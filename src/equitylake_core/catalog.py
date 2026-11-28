@@ -92,6 +92,10 @@ def copy_catalog(source: str | Path, target: str | Path) -> None:
     (target / DATA_LINK).write_text(lake_data_root(source).as_posix(), encoding="utf-8")
 
 
+#: Where a lake's catalog connection spills, under the lake (not the working directory).
+TEMP_DIR = Path("staging") / "duckdb-tmp"
+
+
 class CatalogError(RuntimeError):
     """The lake directory is missing, or is not a lake."""
 
@@ -273,6 +277,10 @@ class Catalog:
             self.con.execute("SET TimeZone = 'UTC'")
             if memory_limit:
                 self.con.execute(f"SET memory_limit = {quote_literal(memory_limit)}")
+            # DuckDB spills to ".tmp" under the process's working directory unless
+            # told otherwise; a scheduled job runs from "/", which is read-only, and
+            # a commit check that spills there fails. A lake spills into itself.
+            temp_directory = temp_directory or self.root / TEMP_DIR
             if temp_directory:
                 self.con.execute(
                     f"SET temp_directory = {quote_literal(Path(temp_directory).as_posix())}"

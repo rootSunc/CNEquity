@@ -165,3 +165,9 @@ def test_a_record_table_is_read_whole_and_kept_until_the_snapshot_moves(tmp_path
                 assert sorted(writer.records("_notes").rows()) == [("a", 1), ("b", 2)]
         assert sorted(reader.records("_notes").rows()) == [("a", 1), ("b", 2)]
         assert "snapshot_id" in reader.records("_notes", "dataset, snapshot_id").columns
+
+
+def test_a_lake_spills_into_itself_not_the_working_directory(lake, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    spill = lake.execute("SELECT current_setting('temp_directory')").fetchone()[0]
+    assert spill == (lake.root / "staging" / "duckdb-tmp").as_posix()
