@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cnequity.adapters.sina import bars as sina
+from cnequity.datasets.daily_bars import sina as sina
 
 
 def test_parse_payload_null_and_bad_json():
@@ -266,12 +266,13 @@ def test_request_uses_client(monkeypatch):
 
     seen = {}
 
-    def get(url, params=None, headers=None):
-        seen["params"] = params
+    def get(url, headers=None):
+        seen["url"], seen["headers"] = url, headers
         return Resp()
 
     client = SimpleNamespace(get=get, close=lambda: None)
     monkeypatch.setattr(sina, "to_sina_symbol", lambda s: "sh600519")
     out = sina._request("600519.SH", 1, client)
     assert out is not None
-    assert seen["params"]["symbol"] == "sh600519"
+    assert "symbol=sh600519" in seen["url"] and "datalen=1" in seen["url"]
+    assert seen["headers"]["Referer"] == "https://finance.sina.com.cn/"

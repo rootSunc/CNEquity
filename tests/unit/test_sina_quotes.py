@@ -5,7 +5,7 @@ from datetime import date
 import httpx
 import pytest
 
-from cnequity.adapters.sina import quotes
+from cnequity.datasets.daily_bars import sina as quotes
 
 DAY = date(2026, 11, 24)
 # Recorded from hq.sinajs.cn on 2026-11-24 after the close (bid/ask levels kept).

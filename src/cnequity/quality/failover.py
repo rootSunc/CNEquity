@@ -64,7 +64,7 @@ def _fetch_daily_bars_peer(
     config: Config, backup: str, trade_date: date, symbols: set[str] | list[str] | None
 ) -> pl.DataFrame:
     if backup == "sina":
-        from cnequity.adapters.sina.quotes import fetch_daily_bars_sina_quotes
+        from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina_quotes
 
         return fetch_daily_bars_sina_quotes(trade_date, symbols or [], config=config)
     if backup == "eastmoney":

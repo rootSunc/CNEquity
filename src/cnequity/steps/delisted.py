@@ -237,7 +237,7 @@ def discover_delisted(
     left pending, so a transient outage never gets misfiled as "never issued" —
     that misfiling would silently and permanently shrink the universe.
     """
-    from cnequity.adapters.sina.bars import symbol_exists
+    from cnequity.datasets.daily_bars.sina import symbol_exists
 
     default_probe = probe is None
     probe = probe or (lambda sym, client: symbol_exists(sym, client=client, config=config))
@@ -1162,7 +1162,7 @@ def backfill_delisted_bars(
     ``delisted_ingested`` marker is not completion authority because it was not
     window-scoped and marked empty fetches done.
     """
-    from cnequity.adapters.sina.bars import fetch_daily_bars_sina, symbol_exists
+    from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina, symbol_exists
     from cnequity.steps.http_common import write_fetched
 
     end = end or _reference_date(config)

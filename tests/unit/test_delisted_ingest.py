@@ -350,7 +350,7 @@ def test_init_recovers_and_publishes_delisted_bars_before_legacy_ownership_retry
         assert kwargs["end"] == end
         return _bars(symbol, date(2023, 10, 9), end)
 
-    monkeypatch.setattr("cnequity.adapters.sina.bars.fetch_daily_bars_sina", fetch)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
     engine._recover_init_delisted_bars(run_id, end, {})
 
     assert calls == ["600070.SH"]
@@ -379,7 +379,7 @@ def test_init_partial_recovery_publishes_progress_and_retries_only_missing_targe
             raise ConnectionError("fixture source unavailable")
         return _bars(symbol, start, end)
 
-    monkeypatch.setattr("cnequity.adapters.sina.bars.fetch_daily_bars_sina", fetch)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
     recovery = engine._recover_init_delisted_bars(run_id, end, {})
     assert recovery["coverage_status"] == "partial"
     assert calls == ["600070.SH", "600083.SH"]
@@ -402,9 +402,9 @@ def test_init_accepts_published_pre_window_no_data_evidence(tmp_path, monkeypatc
         calls.append(symbol)
         return pl.DataFrame()
 
-    monkeypatch.setattr("cnequity.adapters.sina.bars.fetch_daily_bars_sina", fetch)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
     monkeypatch.setattr(
-        "cnequity.adapters.sina.bars.symbol_exists", lambda *a, **k: date(2009, 12, 15)
+        "cnequity.datasets.daily_bars.sina.symbol_exists", lambda *a, **k: date(2009, 12, 15)
     )
     engine._recover_init_delisted_bars(run_id, end, {})
     assert delisted_recovery_covers(cfg, start, end, ["600070.SH"])

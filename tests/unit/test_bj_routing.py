@@ -112,7 +112,7 @@ def test_bse_is_primary_for_a_current_single_session(tmp_path, monkeypatch):
     def no_sina(*args, **kwargs):
         raise AssertionError("Sina should not be called when BSE covers the BJ tip")
 
-    monkeypatch.setattr("cnequity.adapters.sina.bars.fetch_daily_bars_sina", no_sina)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", no_sina)
     result = fetch_bars_via_sina(
         cfg,
         ["920000.BJ"],
@@ -150,7 +150,7 @@ def test_bse_rows_are_counted_with_sina_residuals(tmp_path, monkeypatch):
         "cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *args, **kwargs: bse
     )
     monkeypatch.setattr(
-        "cnequity.adapters.sina.bars.fetch_daily_bars_sina",
+        "cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina",
         lambda symbol, **kwargs: _bars(symbol, [day]),
     )
 

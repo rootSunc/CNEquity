@@ -8,6 +8,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.rate_limit import (
+    http_status_of,
     sina_retry,
 )
 from cnequity.run_scope import backfill_of
@@ -43,7 +44,7 @@ def fetch_bars_via_sina(
     import httpx
     import polars as pl
 
-    from cnequity.adapters.sina.bars import fetch_daily_bars_sina
+    from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina
     from cnequity.steps.http_common import write_fetched
 
     default_fetch = fetch is None
@@ -181,13 +182,16 @@ def fetch_bars_via_sina(
         except _Stop as stop:
             return symbol, None, stop.reason
         except Exception as exc:  # noqa: BLE001 — keep the rest of the board
-            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            from equitylake_core.source import FetchError
+
+            status_code = http_status_of(exc)
             logger.warning("sina bars failed for %s: %s", symbol, exc)
             if status_code in _SINA_RATE_LIMIT_STATUS_CODES:
                 reason = "rate_limited"
             elif status_code is not None:
                 reason = "http_error"
-            elif isinstance(exc, httpx.TransportError):
+            elif isinstance(exc, httpx.TransportError) or isinstance(exc, FetchError):
+                # A core fetch that ends without a status got no answer at all.
                 reason = "transport_error"
             else:
                 reason = "parse_or_adapter_error"

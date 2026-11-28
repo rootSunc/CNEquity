@@ -191,8 +191,10 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
         return ProbeStatus.BLOCKED, _detail(exc)
     if isinstance(exc, ProbeEmpty):
         return ProbeStatus.EMPTY, _detail(exc)
-    if isinstance(exc, httpx.HTTPStatusError):
-        code = exc.response.status_code
+    from cnequity.domain.rate_limit import http_status_of
+
+    code = http_status_of(exc) if isinstance(exc, (httpx.HTTPStatusError, RuntimeError)) else None
+    if code is not None:
         if code in _BLOCKED_STATUS_CODES:
             return ProbeStatus.BLOCKED, f"HTTP {code}"
         return ProbeStatus.DOWN, f"HTTP {code}"
@@ -302,7 +304,7 @@ def _probe_em_datacenter(config: Config) -> str:
 
 
 def _probe_sina(config: Config) -> str:
-    from cnequity.adapters.sina.bars import symbol_exists
+    from cnequity.datasets.daily_bars.sina import symbol_exists
 
     last = symbol_exists("600519.SH", config=config)
     if last is None:

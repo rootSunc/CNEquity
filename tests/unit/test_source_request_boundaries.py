@@ -93,7 +93,7 @@ def test_pboc_requests_hold_the_pboc_lease(monkeypatch, tmp_path):
 
 
 def test_sina_bar_calls_hold_the_sina_bars_lease(tmp_path):
-    from cnequity.adapters.sina import bars
+    from cnequity.datasets.daily_bars import sina as bars
 
     tracker = _Tracker()
 

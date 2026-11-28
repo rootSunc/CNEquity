@@ -261,7 +261,7 @@ def test_a_sina_backup_snapshots_sina_quotes_for_the_requested_symbols(tmp_path,
         asked.append(sorted(symbols))
         return _bars_df(trade_date=trade_date)
 
-    monkeypatch.setattr("cnequity.adapters.sina.quotes.fetch_daily_bars_sina_quotes", sina)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina_quotes", sina)
     monkeypatch.setattr(
         "cnequity.quality.failover.fetch_daily_bars_clist",
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("push2 clist must not be asked")),

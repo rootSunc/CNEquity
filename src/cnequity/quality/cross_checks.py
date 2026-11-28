@@ -1394,7 +1394,7 @@ def _curated_closes(config: Config, trade_date: date, symbols: list[str]) -> dic
 def _sina_closes(symbols: list[str], trade_date: date, *, config=None) -> dict[str, float]:
     import httpx
 
-    from cnequity.adapters.sina.bars import fetch_daily_bars_sina
+    from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina
 
     out: dict[str, float] = {}
     with httpx.Client(timeout=20.0) as client:

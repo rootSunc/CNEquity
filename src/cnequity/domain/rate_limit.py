@@ -732,6 +732,14 @@ SINA_RATE_LIMIT_COOLDOWN_SECONDS = 30.0
 SINA_RATE_LIMIT_CIRCUIT_SECONDS = 120.0
 
 
+def http_status_of(exc: BaseException) -> int | None:
+    """The HTTP status an exception carries: an httpx response's, or a core ``FetchError``'s."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status is None:
+        status = getattr(exc, "status", None)
+    return status if isinstance(status, int) else None
+
+
 def sina_retry(
     config,
     lane: str,
@@ -766,7 +774,7 @@ def sina_retry(
             with nullcontext() if request_managed else source_request(config, lane):
                 return operation()
         except Exception as exc:  # noqa: BLE001 - classified on the HTTP status below
-            status = getattr(getattr(exc, "response", None), "status_code", None)
+            status = http_status_of(exc)
             if status not in SINA_RETRY_STATUS_CODES or attempt + 1 >= SINA_FETCH_ATTEMPTS:
                 raise
             if status in SINA_RATE_LIMIT_STATUS_CODES:
