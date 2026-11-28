@@ -34,10 +34,19 @@ _HEADER = struct.Struct("<IIIHH")
 class Session:
     """TDX connections for one fetch, one per sending thread, closed together."""
 
-    def __init__(self, config, *, rate_limit=None, connect: Callable[[], object] | None = None):
+    def __init__(
+        self,
+        config,
+        *,
+        rate_limit=None,
+        connect: Callable[[], object] | None = None,
+        metrics: dict | None = None,
+    ):
         from cnequity.adapters.tdx_protocol.client import _connect_with_retry
 
         self.rate_limit = rate_limit
+        #: Request timings and failures (``source_request_slot_spec``), when given.
+        self.metrics = metrics
         if self.rate_limit is None and config is not None:
             self.rate_limit = config.tdx_rate_limit_spec()
         self._connect = connect or (lambda: _connect_with_retry(config))
@@ -74,7 +83,7 @@ class Session:
         if body is None:
             raise ValueError(f"a TDX request carries its packet as the body: {url}")
         try:
-            with source_request_slot_spec(self.rate_limit):
+            with source_request_slot_spec(self.rate_limit, metrics=self.metrics):
                 wait_spec(self.rate_limit)
                 wire = send(self._client(), body)
         except (LockIOError, LockUnavailable):

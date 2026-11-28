@@ -124,7 +124,7 @@ def _supplement_bj_amounts_from_tdx(
     Only `amount` is written. Keeping the stored volume costs nothing and saves
     the 7,270 rows where Sina is the finer of the two.
     """
-    from cnequity.adapters.tdx_protocol.client import fetch_daily_bars
+    from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
 
     symbols = sorted(set(merged.get_column("symbol").to_list()))
     if not symbols:

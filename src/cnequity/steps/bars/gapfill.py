@@ -242,7 +242,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
     """Stage exact missing exchange-fund keys from the exchange's own day k-line.
 
     For the sub-lot sessions TDX leaves unpublished (zero lots, positive
-    turnover; ``adapters/tdx_protocol/bars.py``). The vendor fallbacks behind
+    turnover; ``datasets/daily_bars/tdx.py``). The vendor fallbacks behind
     this one are EastMoney, which bans an address after heavy use, and THS,
     which may not have the day yet: 501217.SH traded 15 shares on 2026-10-26
     and stayed unresolved through both while the SSE published the bar.

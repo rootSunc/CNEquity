@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import logging
-import queue
-import signal
-import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import as_completed as _as_completed
@@ -14,7 +11,6 @@ import polars as pl
 
 from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
 from cnequity.adapters.eastmoney.trading_status import fetch_trading_status_eastmoney
-from cnequity.adapters.tdx_protocol.bars import fetch_bars_paginated
 from cnequity.adapters.tdx_protocol.session import TDX_DISCOVERY_LOCK, close_quotes_client
 from cnequity.config import Config
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
@@ -72,7 +68,6 @@ _TDX_PROBE_SYMBOL = "000001"  # SSE composite; market=1
 _TDX_MAX_CANDIDATES = 16
 _TDX_PROBE_CONCURRENCY = 8  # parallel probes; first live responder wins
 _TDX_FETCH_ATTEMPTS = 3  # server rotations before a bar fetch fails loud
-_TDX_SYMBOL_REQUEST_TIMEOUT_SECONDS = 30.0
 # TDX exposes not-yet-listed stock/fund placeholders with a tiny positive
 # ``pre_close`` sentinel (observed as 5.877471754111438e-39). The smallest
 # valid price tick for the supported SH/SZ stock and ETF universe is 0.001.
@@ -429,145 +424,6 @@ def _fail_or_mock(
     return mock_df
 
 
-class TdxSymbolRequestTimeout(TimeoutError):
-    """A single TDX symbol request exceeded the bounded wire-call window."""
-
-
-class _TdxSignalTimeout(BaseException):
-    """Signal-only timeout that cannot be swallowed by the vendored client."""
-
-
-def _fetch_symbol_bars_signal_bounded(
-    client,
-    symbol: str,
-    start: date,
-    end: date,
-    *,
-    rate_limit: RateLimitSpec | None,
-    backfill: bool,
-    on_heartbeat: Callable[[], None] | None,
-    metrics: dict[str, int] | None = None,
-) -> list[dict]:
-    """Bound a native socket call from the process' main thread.
-
-    The vendored Cython socket reader can hold the GIL while blocked in
-    ``poll``. In that state a Python watchdog thread cannot wake the main
-    thread's timed queue wait. A POSIX interval timer interrupts the native
-    syscall itself, while the BaseException subclass prevents the vendored
-    broad ``except Exception`` wrapper from swallowing the timeout.
-    """
-
-    def _raise_timeout(_signum, _frame) -> None:
-        raise _TdxSignalTimeout
-
-    previous_handler = signal.getsignal(signal.SIGALRM)
-    previous_timer = signal.getitimer(signal.ITIMER_REAL)
-    started_at = time.monotonic()
-    signal.signal(signal.SIGALRM, _raise_timeout)
-    signal.setitimer(signal.ITIMER_REAL, _TDX_SYMBOL_REQUEST_TIMEOUT_SECONDS)
-    try:
-        try:
-            return fetch_bars_paginated(
-                client,
-                symbol,
-                start,
-                end,
-                rate_limit=rate_limit,
-                backfill=backfill,
-                on_page=on_heartbeat,
-                metrics=metrics,
-            )
-        except _TdxSignalTimeout as exc:
-            raise TdxSymbolRequestTimeout(
-                f"TDX bars timed out for {symbol} after {_TDX_SYMBOL_REQUEST_TIMEOUT_SECONDS:.1f}s"
-            ) from exc
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0.0)
-        signal.signal(signal.SIGALRM, previous_handler)
-        if previous_timer[0] > 0.0:
-            elapsed = time.monotonic() - started_at
-            remaining = max(0.0, previous_timer[0] - elapsed)
-            signal.setitimer(signal.ITIMER_REAL, remaining)
-
-
-def _fetch_symbol_bars_bounded(
-    client,
-    symbol: str,
-    start: date,
-    end: date,
-    *,
-    rate_limit: RateLimitSpec | None,
-    backfill: bool,
-    on_heartbeat: Callable[[], None] | None,
-    metrics: dict[str, int] | None = None,
-) -> list[dict]:
-    """Run one blocking wire request behind a closeable watchdog.
-
-    The vendored socket client normally honors its socket timeout, but a
-    platform-level ``send()`` can still block indefinitely when a peer or
-    proxy disappears. A daemon thread lets the caller close the socket and
-    continue with the already collected rows instead of leaving a batch alive
-    forever. The caller must discard the client after a timeout.
-    """
-    if threading.current_thread() is threading.main_thread() and hasattr(signal, "SIGALRM"):
-        try:
-            return _fetch_symbol_bars_signal_bounded(
-                client,
-                symbol,
-                start,
-                end,
-                rate_limit=rate_limit,
-                backfill=backfill,
-                on_heartbeat=on_heartbeat,
-                metrics=metrics,
-            )
-        except (AttributeError, OSError):
-            # Signal timers are unavailable outside a normal POSIX main
-            # thread; use the daemon-thread fallback below.
-            pass
-
-    result: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=1)
-
-    def _worker() -> None:
-        try:
-            result.put(
-                (
-                    "ok",
-                    fetch_bars_paginated(
-                        client,
-                        symbol,
-                        start,
-                        end,
-                        rate_limit=rate_limit,
-                        backfill=backfill,
-                        on_page=on_heartbeat,
-                        metrics=metrics,
-                    ),
-                )
-            )
-        except Exception as exc:  # noqa: BLE001 — forward the wire error
-            result.put(("error", exc))
-
-    thread = threading.Thread(
-        target=_worker,
-        name=f"tdx-bars-{symbol}",
-        daemon=True,
-    )
-    thread.start()
-    try:
-        kind, value = result.get(timeout=_TDX_SYMBOL_REQUEST_TIMEOUT_SECONDS)
-    except queue.Empty as exc:
-        raise TdxSymbolRequestTimeout(
-            f"TDX bars timed out for {symbol} after {_TDX_SYMBOL_REQUEST_TIMEOUT_SECONDS:.1f}s"
-        ) from exc
-    if kind == "error":
-        assert isinstance(value, Exception)
-        raise value
-    assert kind == "ok"
-    assert isinstance(value, list)
-    return value
-
-
 _MOCK_SHORT_CIRCUIT = "allow_mock enabled; skipping network fetch"
 
 
@@ -658,83 +514,6 @@ def fetch_trading_calendar(
     except Exception as exc:
         reason = f"calendar seed load failed: {exc}"
         return _fail_or_mock("trading_calendar", reason, allow_mock, _mock_calendar(start, end))
-
-
-def fetch_daily_bars(
-    symbols: list[str],
-    start: date,
-    end: date,
-    *,
-    rate_limit: RateLimitSpec | None = None,
-    allow_mock: bool = False,
-    backfill: bool = False,
-    config: Config | None = None,
-    on_heartbeat: Callable[[], None] | None = None,
-    metrics: dict[str, int] | None = None,
-) -> pl.DataFrame:
-    if rate_limit is None and config is not None:
-        rate_limit = config.tdx_rate_limit_spec()
-    if allow_mock:
-        return _fail_or_mock(
-            "daily_bars", _MOCK_SHORT_CIRCUIT, True, _mock_bars(symbols, start, end)
-        )
-    client = None
-    try:
-        # Each parallel worker invokes this function independently and owns
-        # its own Quotes/socket.  A process-wide lock here would serialize all
-        # those workers and defeat the macOS thread backend.
-        client = _quotes_client(config)
-        rows = []
-        for sym in symbols:
-            if on_heartbeat is not None:
-                on_heartbeat()
-            try:
-                rows.extend(
-                    _fetch_symbol_bars_bounded(
-                        client,
-                        sym,
-                        start,
-                        end,
-                        rate_limit=rate_limit,
-                        backfill=backfill,
-                        on_heartbeat=on_heartbeat,
-                        metrics=metrics,
-                    )
-                )
-            except TdxSymbolRequestTimeout as exc:
-                # Closing the client interrupts the stuck native socket; the
-                # remaining symbols stay unresolved for coverage validation
-                # and secondary source failover.
-                logger.warning("TDX daily bars circuit opened: %s", exc)
-                reset_tdx_server_cache()
-                _close_quotes_client(client)
-                client = None
-                break
-            except Exception as exc:
-                # A page failure belongs to this symbol. Keeping already
-                # fetched rows lets coverage validation narrow the retry/
-                # failover scope instead of discarding a whole batch.
-                logger.warning("TDX daily bars failed for %s: %s", sym, exc)
-                reset_tdx_server_cache()
-        if rows:
-            frame = pl.DataFrame(rows).unique(subset=["symbol", "trade_date"], keep="last")
-            if metrics is not None:
-                metrics["rows_read"] = max(int(metrics.get("rows_read", 0)), frame.height)
-                metrics["bytes_read"] = max(
-                    int(metrics.get("bytes_read", 0)), frame.estimated_size()
-                )
-            return frame
-        reason = "TDX returned no bars"
-    except ImportError:
-        reason = "TDX wire client unavailable"
-    except Exception as exc:
-        # Drop the cached server so the next attempt (batch retry) re-probes
-        # for a live one instead of hammering the same dead host.
-        reset_tdx_server_cache()
-        reason = f"TDX fetch failed: {exc}"
-    finally:
-        _close_quotes_client(client)
-    return _fail_or_mock("daily_bars", reason, allow_mock, _mock_bars(symbols, start, end))
 
 
 def fetch_trade_ticks_batch(

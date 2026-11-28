@@ -111,8 +111,8 @@ class IndexBars:
         return [page_request(symbol, 0) for symbol in self.names]
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
-        from cnequity.adapters.tdx_protocol.bars import _page_dates
         from cnequity.adapters.tdx_protocol.history_window import window_pages
+        from cnequity.datasets.daily_bars.tdx import _page_dates
 
         symbol = symbol_of(request)
 
@@ -143,7 +143,7 @@ class IndexBars:
         return [(page, frame) for page, frame, _ in pages]
 
     def parse(self, request: Request, frame: bytes) -> pl.DataFrame:
-        from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+        from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
         rows = records(request, frame)
         if not rows:

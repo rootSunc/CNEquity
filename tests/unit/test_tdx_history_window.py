@@ -3,10 +3,12 @@
 from datetime import date, datetime, timedelta
 
 import pytest
+from tests.tdx_fakes import daily_walk as fetch_bars_paginated
 from tests.tdx_fakes import minute_walk as fetch_minute_bars_paginated
 
-from cnequity.adapters.tdx_protocol.bars import TdxBarsPaginationError, fetch_bars_paginated
 from equitylake_core.source import FetchError as TdxMinuteBarsError
+
+TdxBarsPaginationError = TdxMinuteBarsError
 
 
 class OffsetServer:
@@ -60,7 +62,7 @@ def history(request, monkeypatch):
     # the real wire page size, with multiple pages per date window.
     page_size = 3 if kind != "minute" else 800
     if kind != "minute":
-        monkeypatch.setattr("cnequity.adapters.tdx_protocol.bars._PAGE_SIZE", page_size)
+        monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.PAGE_SIZE", page_size)
 
     def fetch(start, end, **kwargs):
         if kind == "minute":
@@ -202,13 +204,17 @@ def test_history_depth_cannot_wrap_the_wire_offset():
     assert max(calls) == 64800
 
 
-def test_daily_seek_accounts_and_paces_every_actual_request(monkeypatch):
+def test_daily_seek_accounts_and_paces_every_actual_request(monkeypatch, tmp_path):
     from contextlib import contextmanager
 
-    from cnequity.adapters.tdx_protocol import bars
+    from tests.tdx_fakes import install_bars_client
+
+    from cnequity.datasets.daily_bars import tdx as daily
+    from cnequity.domain import rate_limit
 
     server = OffsetServer("daily")
-    monkeypatch.setattr(bars, "_PAGE_SIZE", 3)
+    monkeypatch.setattr(daily, "PAGE_SIZE", 3)
+    install_bars_client(monkeypatch, lambda config: server)
     paced, slots, heartbeats = [], [], []
 
     @contextmanager
@@ -216,18 +222,18 @@ def test_daily_seek_accounts_and_paces_every_actual_request(monkeypatch):
         slots.append(spec)
         yield
 
-    monkeypatch.setattr(bars, "source_request_slot_spec", slot)
-    monkeypatch.setattr(bars, "wait_spec", paced.append)
+    monkeypatch.setattr(rate_limit, "source_request_slot_spec", slot)
+    monkeypatch.setattr(rate_limit, "wait_spec", paced.append)
     metrics = {}
-    rows = fetch_bars_paginated(
-        server,
-        "600519.SH",
+    frame = daily.fetch_daily_bars(
+        ["600519.SH"],
         date(2026, 1, 1),
         date(2026, 1, 3),
         backfill=True,
         metrics=metrics,
-        on_page=lambda: heartbeats.append(1),
+        on_heartbeat=lambda: heartbeats.append(1),
     )
     assert metrics["requests"] == metrics["pages"] == len(server.calls) == len(paced) == len(slots)
-    assert len(heartbeats) == len(server.calls) - 1
-    assert metrics["rows_read"] == len(rows)
+    # One heartbeat before the symbol, then one per page after the first.
+    assert len(heartbeats) == len(server.calls)
+    assert metrics["rows_read"] == frame.height

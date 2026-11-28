@@ -204,7 +204,7 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
 
 
 def _probe_tdx(config: Config) -> str:
-    from cnequity.adapters.tdx_protocol.client import fetch_daily_bars
+    from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
 
     end = _recent_weekday()
     df = fetch_daily_bars(

@@ -291,7 +291,7 @@ def repair_daily_bar_turnover(
                     how="anti",
                 )
                 if not unresolved.is_empty() and config.tdx_enabled:
-                    from cnequity.adapters.tdx_protocol.client import fetch_daily_bars as fetch_tdx
+                    from cnequity.datasets.daily_bars.tdx import fetch_daily_bars as fetch_tdx
                     from cnequity.storage.raw_archive import RawPayloadArchive
 
                     tdx_names = unresolved["symbol"].unique().sort().to_list()

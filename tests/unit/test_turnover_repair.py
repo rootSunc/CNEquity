@@ -60,7 +60,7 @@ def test_opted_in_peer_review_publishes_matching_source_whole_row(lake, monkeypa
     import cnequity.adapters.baostock.delisted_bars as delisted
     import cnequity.adapters.eastmoney.bars as eastmoney
     import cnequity.adapters.exchange.turnover_prices as exchange
-    import cnequity.adapters.tdx_protocol.client as tdx
+    import cnequity.datasets.daily_bars.tdx as tdx
 
     monkeypatch.setattr(
         exchange, "fetch_exchange_turnover_prices", lambda *a, **k: (pl.DataFrame(), [])
@@ -101,7 +101,7 @@ def test_exchange_prices_confirm_whole_bao_bar_without_exchange_turnover():
 
 def test_native_peer_confirms_bao_without_enabling_disabled_http_sources(lake, monkeypatch):
     import cnequity.adapters.baostock.delisted_bars as delisted
-    import cnequity.adapters.tdx_protocol.client as tdx
+    import cnequity.datasets.daily_bars.tdx as tdx
 
     set_run_flags(lake, turnover_peer_review=True)
     lake.sources = {"eastmoney": False, "exchange": False}

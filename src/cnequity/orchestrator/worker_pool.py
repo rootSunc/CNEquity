@@ -15,8 +15,9 @@ from typing import Any
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import fetch_daily_bars, normalize_with_source
+from cnequity.adapters.tdx_protocol.client import normalize_with_source
 from cnequity.config import Config, load_config
+from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.rate_limit import RateLimitSpec
 from cnequity.domain.request_meter import request_meter_scope

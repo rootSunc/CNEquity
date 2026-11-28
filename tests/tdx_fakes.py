@@ -119,10 +119,58 @@ def minute_walk(client, symbol, start, end, *, frequency="1m", **walk) -> list[d
     return source._finish(minutes, rows).to_dicts()
 
 
+def _rows_of(answer) -> list[dict]:
+    if answer is None:
+        return []
+    if hasattr(answer, "to_dicts"):
+        return answer.to_dicts()
+    return list(answer)
+
+
+def daily_walk(
+    client, symbol, start, end, *, backfill=False, on_page=None, metrics=None
+) -> list[dict]:
+    """One symbol's daily bars, walked by the core source against a fake ``client.bars()``.
+
+    Rows travel pickled and ``records`` reads them back, as in :func:`minute_walk`.
+    """
+    import pickle
+    from unittest.mock import patch
+
+    import polars as pl
+
+    from cnequity.datasets.daily_bars import tdx as daily
+    from equitylake_core.source import Fetcher, Policy, Response
+
+    def transport(url, headers, timeout, body=None):
+        try:
+            rows = _rows_of(client.bars(**bars_args(body)))
+        except Exception as exc:  # noqa: BLE001 — a failed send, as the session reports it
+            raise OSError(str(exc)) from exc
+        return Response(200, pickle.dumps(rows))
+
+    walk = daily.DailyBars(start, end, backfill=backfill, on_page=on_page, metrics=metrics)
+    fetcher = Fetcher({tdx.SOURCE: Policy(tdx.SOURCE, attempts=1, transport=transport)})
+    with patch.object(daily, "records", _pickled_rows):
+        rows = daily._rows(walk, fetcher, symbol)
+    if not rows:
+        return []
+    frame = pl.DataFrame(rows).unique(subset=["symbol", "trade_date"], keep="last")
+    if metrics is not None:
+        metrics["rows_read"] = int(metrics.get("rows_read", 0)) + frame.height
+    return frame.sort("trade_date").to_dicts()
+
+
 def install_minute_client(monkeypatch, factory) -> None:
     """Route every TDX connection to ``factory()`` and answer packets from its ``bars()``."""
+    install_bars_client(monkeypatch, factory)
+
+
+def install_bars_client(monkeypatch, factory) -> None:
+    """Route every TDX connection to ``factory(config)``; answer K-line packets from its ``bars()``."""
     import pickle
 
+    from cnequity.datasets.daily_bars import tdx as daily
     from cnequity.datasets.minute_bars import source
 
     monkeypatch.setattr(
@@ -133,9 +181,10 @@ def install_minute_client(monkeypatch, factory) -> None:
         "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
     )
     monkeypatch.setattr(
-        tdx, "send", lambda quotes, body: pickle.dumps(list(quotes.bars(**bars_args(body)) or []))
+        tdx, "send", lambda quotes, body: pickle.dumps(_rows_of(quotes.bars(**bars_args(body))))
     )
     monkeypatch.setattr(source, "records", _pickled_rows)
+    monkeypatch.setattr(daily, "records", _pickled_rows)
 
 
 def price(value: int) -> bytes:

@@ -2,11 +2,9 @@ from datetime import date
 
 import polars as pl
 import pytest
+from tests.tdx_fakes import daily_walk as fetch_bars_paginated
 
-from cnequity.adapters.tdx_protocol.bars import (
-    TdxBarsPaginationError,
-    fetch_bars_paginated,
-)
+from equitylake_core.source import FetchError as TdxBarsPaginationError
 
 
 class FakeClient:
@@ -159,7 +157,7 @@ def test_backfill_mid_page_failure_raises():
         }
     ]
     client = FailOnSecondPageClient([page1, page2])
-    with pytest.raises(TdxBarsPaginationError, match="start=800"):
+    with pytest.raises(TdxBarsPaginationError, match="600519.SH:800"):
         fetch_bars_paginated(
             client, "600519.SH", date(2016, 1, 1), date(2024, 6, 27), backfill=True
         )
@@ -209,7 +207,7 @@ def test_incremental_mid_page_failure_raises_instead_of_returning_partial():
         }
     ]
     client = FailOnSecondPageClient([page1, page2])
-    with pytest.raises(TdxBarsPaginationError, match="start=800"):
+    with pytest.raises(TdxBarsPaginationError, match="600519.SH:800"):
         fetch_bars_paginated(
             client, "600519.SH", date(2024, 6, 25), date(2024, 6, 27), backfill=False
         )

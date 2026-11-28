@@ -268,7 +268,7 @@ def test_daily_bars_no_trade_amount_is_exactly_zero():
     ``int()`` hid it on ``volume``; ``amount`` is a float and kept it, so
     ``amount > 0`` came to mean "was quoted" rather than "traded".
     """
-    from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+    from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
     denormal = 2.0**-127
     pdf = pl.DataFrame(
@@ -290,7 +290,7 @@ def test_daily_bars_no_trade_amount_is_exactly_zero():
 
 
 def test_daily_bars_real_quantities_are_untouched_by_the_zero_snap():
-    from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+    from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
     pdf = pl.DataFrame(
         [
@@ -312,7 +312,7 @@ def test_daily_bars_real_quantities_are_untouched_by_the_zero_snap():
 
 
 def test_daily_bars_skip_missing_or_malformed_quantities():
-    from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+    from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
     base = {
         "date": date(2024, 6, 28),
@@ -331,7 +331,7 @@ def test_daily_bars_skip_missing_or_malformed_quantities():
 
 
 def test_daily_bars_skip_invalid_date_rows_without_losing_valid_rows():
-    from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+    from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
     pdf = pl.DataFrame(
         [
@@ -360,7 +360,7 @@ def test_daily_bars_skip_invalid_date_rows_without_losing_valid_rows():
 
 
 def test_daily_bars_skip_int64_overflow_volume():
-    from cnequity.adapters.tdx_protocol.bars import _parse_bar_rows
+    from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 
     pdf = pl.DataFrame(
         [
