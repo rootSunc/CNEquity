@@ -3081,7 +3081,7 @@ def _policy_base(source: str, registered: set[str]) -> str | None:
 
     Adapters refine provenance beyond the vendor — `eastmoney_cached`,
     `derived_bar_gap`, `exchange_calendar` — and those inherit the base label's
-    terms. Longest match wins so `eastmoney_kline+sina_global` is not mistaken
+    terms. Longest match wins so `eastmoney_datacenter` is not mistaken
     for plain `eastmoney`.
     """
     for candidate in sorted(registered, key=len, reverse=True):

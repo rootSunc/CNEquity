@@ -148,7 +148,7 @@ TRADE_TICKS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
-# Domestic commodity futures main-continuous daily bars (东财主连).
+# Domestic commodity futures main-continuous daily bars (Sina 主连).
 # symbol = {ROOT}0.{EXCH} e.g. AU0.SHF / I0.DCE — not A-share .SH/.SZ.
 COMMODITY_BARS_SCHEMA = {
     "symbol": pl.Utf8,

@@ -66,9 +66,9 @@ def test_class_level_flags_on_doubles_are_read_but_mocks_invent_nothing():
     from unittest.mock import MagicMock
 
     class Double:
-        _commodity_via_eastmoney = True
+        _turnover_repair = True
 
-    assert run_flags_of(Double()).commodity_via_eastmoney is True
+    assert run_flags_of(Double()).turnover_repair is True
     assert run_flags_of(MagicMock()) == RunFlags()
 
 

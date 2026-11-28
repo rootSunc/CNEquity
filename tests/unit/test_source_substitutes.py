@@ -71,16 +71,13 @@ def test_the_measured_outage_reads_as_one_endpoint_not_one_vendor():
     assert {"tdx_protocol", "sina", "ths", "baostock", "exchange"} <= others
 
 
-def test_commodity_bars_is_not_stranded_by_the_host_sina_replaced():
-    """The probe table used to be the only dataset→source map, and it still
-    named EastMoney's history host as the one thing serving commodity_bars."""
+def test_commodity_bars_does_not_depend_on_the_host_sina_replaced():
+    """The probe table once named EastMoney's history host as the one thing
+    serving commodity_bars; the dataset now asks only Sina."""
     report = _report(
         *(_result(p.key, "down" if p.key == "eastmoney_push2his" else "ok") for p in sub.PROBES)
     )
-    entry = _entry(sub.substitution_report(report), "commodity_bars")
-    assert entry.stranded is False
-    assert [v.source for v in entry.healthy] == ["sina"]
-    assert [v.source for v in entry.failing] == ["eastmoney"]
+    assert _entry(sub.substitution_report(report), "commodity_bars") is None
 
 
 def test_a_declared_backup_counts_even_when_no_probe_names_the_dataset():

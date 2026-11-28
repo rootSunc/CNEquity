@@ -280,10 +280,14 @@ def test_sector_fund_flow_rejects_thin_board_category(cfg, monkeypatch):
 
     with pytest.raises(RuntimeError, match=r"industry=49 \(minimum 50\)"):
         rotation.step_sector_fund_flow(cfg, date(2024, 6, 28), "r-flow-thin", {})
-    cfg.sources["eastmoney"] = True
     cfg.sources["sina"] = False
-    # eastmoney still on → commodity ok path
+    with pytest.raises(RuntimeError, match="sina source is disabled"):
+        commodity.step_commodity_bars(cfg, date(2024, 6, 28), "r-off", {})
+    cfg.sources["sina"] = True
     covered(monkeypatch, "commodity_bars", date(2024, 6, 27))
+    monkeypatch.setattr(
+        commodity, "fetch_offshore_commodity_bars_range", lambda *a, **k: pl.DataFrame()
+    )
     monkeypatch.setattr(
         commodity,
         "fetch_commodity_bars",
@@ -308,10 +312,6 @@ def test_sector_fund_flow_rejects_thin_board_category(cfg, monkeypatch):
     monkeypatch.setattr(commodity, "fetch_commodity_bars", lambda *a, **k: pl.DataFrame())
     with pytest.raises(RuntimeError, match="commodity_bars: no rows returned"):
         commodity.step_commodity_bars(cfg, date(2024, 6, 28), "r-empty", {})
-
-    cfg.sources["eastmoney"] = False
-    with pytest.raises(RuntimeError, match="both eastmoney and sina"):
-        commodity.step_commodity_bars(cfg, date(2024, 6, 28), "r", {})
 
     cfg.sources["eastmoney"] = True
     monkeypatch.setattr(

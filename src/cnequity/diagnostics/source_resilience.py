@@ -8,7 +8,7 @@ The report is deliberately derived from :mod:`cnequity.domain.datasets` rather
 than from a second hand-maintained list.  A source name is not automatically an
 independent source: EastMoney's many host names share one WAF/failure domain,
 while TDX and EastMoney do not.  Composite labels (for example
-``eastmoney_kline+sina_global``) are split into their constituent domains.
+``sina_kline+sina_global``) are split into their constituent domains.
 
 No network calls are made here.  The builders are suitable for CI, where a
 non-zero backup gate must be a trustworthy signal rather than a side effect of
@@ -64,6 +64,7 @@ SOURCE_FAILURE_DOMAINS: dict[str, str] = {
     "eastmoney_push2his": "eastmoney",
     "eastmoney_datacenter": "eastmoney",
     "sina": "sina",
+    "sina_kline": "sina",
     "sina_global": "sina",
     "baostock": "baostock",
     "exchange": "exchange",

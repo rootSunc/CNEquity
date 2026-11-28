@@ -155,7 +155,7 @@ cne contract diff old-contract.json dataset-contract.json
 | 数据集 | 支持 | 主来源 | 历史类型 | 回填来源 | 目录请求边界 |
 |---|---|---|---|---|---|
 | futures_member_positions | best_effort | tushare | by_date | — | 2010-01-04 |
-| commodity_bars | extended | sina | by_date | eastmoney_kline+sina_global | — |
+| commodity_bars | extended | sina | by_date | sina_kline+sina_global | — |
 | futures_contracts | optional | futures_exchange | by_date | — | — |
 | option_contracts | optional | futures_exchange | by_date | — | — |
 | futures_bars | optional | futures_exchange | by_date | — | 2002-01-07 |

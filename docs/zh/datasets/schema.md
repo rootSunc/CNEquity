@@ -485,7 +485,7 @@
 
 #### commodity_bars
 
-国内商品期货**主力连续**日 K（东财主连）+ 窄口径外盘（新浪 COMEX 金 ``GC0.CMX``）。
+国内商品期货**主力连续**日 K（新浪主连；2026-08 之前的行来自东财）+ 窄口径外盘（新浪 COMEX 金 ``GC0.CMX``）。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
@@ -497,8 +497,8 @@
 | high | float64 |  |
 | low | float64 |  |
 | close | float64 |  |
-| volume | int64 | 手（东财口径；新浪外盘常为 0） |
-| amount | float64 | 成交额（外盘可空） |
+| volume | int64 | 手（新浪外盘常为 0） |
+| amount | float64 | 成交额（新浪不提供，为空；只有 2026-08 之前的东财行有值） |
 | open_interest | float64 | 可空 |
 | source | string | 溯源（`eastmoney` / `sina`） |
 | data_version | string | 溯源（`eastmoney` / `sina`） |

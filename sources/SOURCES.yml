@@ -129,8 +129,8 @@ sources:
     notes: 用于行情备源与复权因子；具体接口服务条款、访问频率和数据再利用边界尚未核实。
     derived: false
 
-  eastmoney_kline+sina_global:
-    owner: 东方财富 + 新浪财经（复合回填标签）
+  sina_kline+sina_global:
+    owner: 新浪财经（复合回填标签）
     access_type: composite_public_http_endpoint
     tos_url: unknown
     tos_reviewed_at: unknown
@@ -142,7 +142,7 @@ sources:
     rate_limit: unknown
     retained_payloads: unknown
     legal_status: unknown
-    notes: 由东财国内主连与新浪全球期货接口组成的复合回填源；两个上游的条款与组合输出权限均须分别确认。
+    notes: 由新浪国内期货主连与新浪全球期货两个接口组成的复合回填源；接口条款与组合输出权限尚未核实。
     derived: false
 
   cninfo:

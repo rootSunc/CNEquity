@@ -492,7 +492,7 @@ Primary key `(symbol, bar_time)`, partitioned daily. Sina keeps only the most re
 
 #### commodity_bars
 
-Daily bars of domestic commodity futures **main continuous** contracts (EastMoney main continuous) + a narrow set of overseas markets (Sina COMEX gold ``GC0.CMX``).
+Daily bars of domestic commodity futures **main continuous** contracts (Sina main continuous; rows before 2026-08 came from EastMoney) + a narrow set of overseas markets (Sina COMEX gold ``GC0.CMX``).
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -504,8 +504,8 @@ Daily bars of domestic commodity futures **main continuous** contracts (EastMone
 | high | float64 |  |
 | low | float64 |  |
 | close | float64 |  |
-| volume | int64 | Lots (EastMoney basis; often 0 for Sina overseas data) |
-| amount | float64 | Turnover (nullable for overseas) |
+| volume | int64 | Lots (often 0 for Sina overseas data) |
+| amount | float64 | Turnover (Sina serves none, so null; only EastMoney rows before 2026-08 carry it) |
 | open_interest | float64 | Nullable |
 | source | string | Provenance (`eastmoney` / `sina`) |
 | data_version | string | Provenance (`eastmoney` / `sina`) |

@@ -197,7 +197,6 @@ class RunFlags:
     derivatives_refresh: bool = False
     option_source: str | None = None
     derivative_batch: str | None = None
-    commodity_via_eastmoney: bool = False
     #: ``cne mcp --live``: answer from live sources when there is no lake.
     mcp_live: bool = False
 
@@ -219,7 +218,6 @@ LEGACY_RUN_FLAG_ATTRS: dict[str, str] = {
     "_derivatives_refresh": "derivatives_refresh",
     "_option_source": "option_source",
     "_derivative_batch": "derivative_batch",
-    "_commodity_via_eastmoney": "commodity_via_eastmoney",
     "_mcp_live": "mcp_live",
 }
 

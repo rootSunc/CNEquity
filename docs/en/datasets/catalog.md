@@ -155,7 +155,7 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | Dataset | Support | Primary source | History mode | Backfill source | Registry request limit |
 |---|---|---|---|---|---|
 | futures_member_positions | best_effort | tushare | by_date | — | 2010-01-04 |
-| commodity_bars | extended | sina | by_date | eastmoney_kline+sina_global | — |
+| commodity_bars | extended | sina | by_date | sina_kline+sina_global | — |
 | futures_contracts | optional | futures_exchange | by_date | — | — |
 | option_contracts | optional | futures_exchange | by_date | — | — |
 | futures_bars | optional | futures_exchange | by_date | — | 2002-01-07 |

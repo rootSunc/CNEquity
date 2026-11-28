@@ -324,18 +324,19 @@ def _probe_sina_futures(config: Config) -> str:
     """
     from datetime import timedelta
 
-    from cnequity.adapters.sina.domestic_futures import (
+    from cnequity.datasets.commodity_bars.source import (
         DOMESTIC_CONTRACTS,
-        fetch_domestic_commodity_bars_range,
+        fetch_commodity_bars_range,
     )
 
     end = _recent_weekday()
     # One contract, one request: the vendor bans by account, not by endpoint,
     # so a health check must not spend the budget the sweep needs.
-    frame = fetch_domestic_commodity_bars_range(
+    frame = fetch_commodity_bars_range(
         end - timedelta(days=10),
         end,
         contracts=DOMESTIC_CONTRACTS[:1],
+        include_offshore=False,
         config=config,
     )
     if frame.is_empty():
@@ -667,7 +668,7 @@ PROBES: tuple[SourceProbe, ...] = (
         key="eastmoney_push2his",
         label=N_("EastMoney push2his (historical K-lines)"),
         host="push2his.eastmoney.com",
-        powers=("daily_bars", "commodity_bars", "sector_bars"),
+        powers=("daily_bars", "sector_bars"),
         run=_probe_em_push2his,
         note=N_(
             "Shares egress protection with push2; on a refusal the affected sources pause, keep their state, and are re-verified on a small scale after the cooldown."

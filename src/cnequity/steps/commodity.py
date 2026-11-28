@@ -8,16 +8,14 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.commodity_bars import (
+from cnequity.config import Config
+from cnequity.datasets.commodity_bars.source import (
     DEFAULT_BACKFILL_START,
+    RECHECK_DAYS,
     fetch_commodity_bars,
     fetch_commodity_bars_range,
-)
-from cnequity.adapters.sina.global_futures import (
-    RECHECK_DAYS,
     fetch_offshore_commodity_bars_range,
 )
-from cnequity.config import Config
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
@@ -29,8 +27,8 @@ logger = logging.getLogger(__name__)
 def _backfill_range(config: Config, trade_date: date, run_id: str) -> dict:
     """Write a whole backfill window from one range fetch.
 
-    Both vendors answer a contract with its entire history in one request, so
-    the adapter returns every session of the window at once. The generic
+    Sina answers a contract with its entire history in one request, so the
+    source returns every session of the window at once. The generic
     backfill path accepts only rows dated the run day and rejected all of
     them, which is why no domestic history before the daily run ever landed.
     Rows are held to the requested window instead.
@@ -51,15 +49,13 @@ def _backfill_range(config: Config, trade_date: date, run_id: str) -> dict:
             f"commodity_bars: backfill {start.isoformat()}..{end.isoformat()} returned "
             f"{outside} row(s) with a trade_date outside the window"
         )
-    return write_fetched(config, run_id, "commodity_bars", df, source="eastmoney")
+    return write_fetched(config, run_id, "commodity_bars", df, source="sina")
 
 
 @register_step("commodity_bars", group="macro_risk")
 def step_commodity_bars(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    em = bool(config.sources.get("eastmoney", True))
-    sina = bool(config.sources.get("sina", True))
-    if not em and not sina:
-        raise SourceUnavailableError("commodity_bars: both eastmoney and sina sources disabled")
+    if not bool(config.sources.get("sina", True)):
+        raise SourceUnavailableError("commodity_bars: the sina source is disabled")
     if backfill_of(config).active:
         return _backfill_range(config, trade_date, run_id)
     result = run_incremental_fetched(
@@ -68,13 +64,11 @@ def step_commodity_bars(config: Config, trade_date: date, run_id: str, context: 
         run_id,
         "commodity_bars",
         lambda d: fetch_commodity_bars(d, config=config, strict=True),
-        # Row-level ``source`` is set by adapters (eastmoney / sina); this is
-        # only the fallback stamp when a frame lacks the column.
-        source="eastmoney",
+        # Rows carry their own ``source``; this is only the fallback stamp.
+        source="sina",
         allow_empty=False,
     )
-    if sina:
-        _recheck_offshore(config, trade_date, run_id, result)
+    _recheck_offshore(config, trade_date, run_id, result)
     return result
 
 

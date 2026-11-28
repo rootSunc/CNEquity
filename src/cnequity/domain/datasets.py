@@ -1485,7 +1485,7 @@ _SPECS = [
         # this is not `intraday_frequency`.
         row_grain="tick",
     ),
-    # Domestic commodity futures main-continuous (东财主连) + narrow offshore
+    # Domestic commodity futures main-continuous (Sina 主连) + narrow offshore
     # gold (Sina COMEX ``GC0.CMX``); not A-share equity.
     DatasetSpec(
         "commodity_bars",
@@ -1504,7 +1504,7 @@ _SPECS = [
         partition_col="trade_date",
         partition_granularity="year",
         fetch_semantics="by_date",
-        backfill_source="eastmoney_kline+sina_global",
+        backfill_source="sina_kline+sina_global",
         required=False,
         max_staleness_days=2,
     ),
