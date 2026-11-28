@@ -27,13 +27,8 @@
     ]
    },
    {
-    "stage": "eastmoney",
-    "symbols": [
-     "600003.SH"
-    ]
-   },
-   {
     "missing": [
+     "600003.SH@2026-07-20",
      "600003.SH@2026-07-21"
     ],
     "stage": "ths"
@@ -54,22 +49,6 @@
      "check": "fake_exchange_dayk"
     },
     {
-     "check": "daily_bars_eastmoney_gapfill",
-     "dataset": "daily_bars",
-     "direct_failed": 0,
-     "direct_succeeded": 0,
-     "empty_symbols": 0,
-     "failed_symbols": 0,
-     "failure_reasons": {},
-     "message": "EastMoney historical fallback wrote 1 row(s) for 1 remaining symbol(s); status=success",
-     "proxy_failed": 0,
-     "requests": 1,
-     "rows": 1,
-     "rows_written": 1,
-     "severity": "info",
-     "status": "success"
-    },
-    {
      "check": "fake_ths"
     },
     {
@@ -86,18 +65,6 @@
     "baostock": {
      "status": "success"
     },
-    "eastmoney": {
-     "direct_failed": 0,
-     "direct_succeeded": 0,
-     "empty_symbols": 0,
-     "failed_symbols": 0,
-     "failure_reasons": {},
-     "proxy_failed": 0,
-     "requests": 1,
-     "rows": 1,
-     "rows_written": 1,
-     "status": "success"
-    },
     "exchange": {
      "status": "success"
     },
@@ -108,7 +75,7 @@
      "status": "success"
     },
     "ths": {
-     "status": "empty"
+     "status": "success"
     }
    }
   }
@@ -182,14 +149,6 @@
     ]
    },
    {
-    "stage": "eastmoney",
-    "symbols": [
-     "600001.SH",
-     "600002.SH",
-     "600003.SH"
-    ]
-   },
-   {
     "missing": [
      "600001.SH@2026-07-20",
      "600001.SH@2026-07-21",
@@ -241,22 +200,6 @@
      ]
     },
     {
-     "check": "daily_bars_eastmoney_gapfill",
-     "dataset": "daily_bars",
-     "direct_failed": 0,
-     "direct_succeeded": 0,
-     "empty_symbols": 0,
-     "failed_symbols": 0,
-     "failure_reasons": {},
-     "message": "EastMoney historical fallback wrote 0 row(s) for 3 remaining symbol(s); status=empty",
-     "proxy_failed": 0,
-     "requests": 3,
-     "rows": 0,
-     "rows_written": 0,
-     "severity": "warning",
-     "status": "empty"
-    },
-    {
      "check": "fake_ths"
     },
     {
@@ -280,7 +223,7 @@
     {
      "check": "daily_bars_gapfill_incomplete",
      "dataset": "daily_bars",
-     "message": "multi-source gap-fill left 4 symbol\u00d7session key(s) unresolved over 2026-07-20..2026-07-21",
+     "message": "multi-source gap-fill left 4 symbol×session key(s) unresolved over 2026-07-20..2026-07-21",
      "missing_keys": 4,
      "sample_keys": [
       {
@@ -317,18 +260,6 @@
     },
     "baostock_suspensions": {
      "status": "fake"
-    },
-    "eastmoney": {
-     "direct_failed": 0,
-     "direct_succeeded": 0,
-     "empty_symbols": 0,
-     "failed_symbols": 0,
-     "failure_reasons": {},
-     "proxy_failed": 0,
-     "requests": 3,
-     "rows": 0,
-     "rows_written": 0,
-     "status": "empty"
     },
     "exchange": {
      "status": "empty"
@@ -410,10 +341,6 @@
    "source_outcomes": {
     "baostock": {
      "status": "success"
-    },
-    "eastmoney": {
-     "requests": 0,
-     "status": "disabled"
     },
     "exchange": {
      "status": "empty"

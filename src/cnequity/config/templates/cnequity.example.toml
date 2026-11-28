@@ -130,7 +130,7 @@ push2_breaker = true
 # Size it from this egress's own ledger, not from another lake's counts.
 push2_daily_budget = 150
 # One union-field full-market sweep shared by instruments / valuation /
-# fund_flow / the clist bar fallback, reused while the market is closed.
+# fund_flow / the daily_bars peer snapshot, reused while the market is closed.
 push2_shared_snapshot = true
 # push2's own pacing lane, separate from datacenter: one request every
 # push2_min_interval_seconds, push2_max_concurrency in flight.

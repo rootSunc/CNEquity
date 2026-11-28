@@ -173,13 +173,13 @@ SCENARIOS = {
             "exchange": [(A, D1), (A, D2)],
             "exchange_dayk": [(B, D1)],
             "sina": [(B, D2)],
-            "eastmoney": [(C, D1)],
-            "ths": [],
+            "ths": [(C, D1)],
             "baostock": [(C, D2)],
         },
         complete=[A],
     ),
-    # Partial mode skips Sina; EastMoney is switched off; THS and baostock finish.
+    # Partial mode skips Sina; THS and baostock finish. EastMoney (push2) is not
+    # in the chain, switched on or off.
     "partial_mode_eastmoney_off": dict(
         plan={"ths": [(A, D1), (A, D2), (B, D1)], "baostock": [(B, D2), (C, D1), (C, D2)]},
         require_complete=False,

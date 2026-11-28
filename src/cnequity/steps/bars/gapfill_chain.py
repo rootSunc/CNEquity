@@ -103,7 +103,7 @@ def _stage_exchange_dayk(run: _ChainRun) -> None:
 def _stage_sina(run: _ChainRun) -> None:
     # Sina is a bounded recent-tail request now. It remains skipped for the
     # partial-only path because the bulk/primary staging may already contain
-    # valid keys and EastMoney/THS below can filter exact missing pairs.
+    # valid keys and THS below can filter exact missing pairs.
     if not (run.require_complete and run.config.sources.get("sina", True)):
         return
     sina = sina_bars.fetch_bars_via_sina(
@@ -135,98 +135,6 @@ def _stage_sina(run: _ChainRun) -> None:
         )
 
 
-def _stage_eastmoney(run: _ChainRun) -> None:
-    import polars as pl
-
-    from cnequity.adapters.eastmoney.bars import fetch_daily_bars as fetch_em_kline
-    from cnequity.domain.schemas import data_version_for, with_provenance
-    from cnequity.quality.failover import failover_spec, write_backup_snapshot
-
-    config, start, end = run.config, run.start, run.end
-    pending = run.missing_keys()
-    pending_symbols = gapfill._research_first({symbol for symbol, _day in pending})
-    spec = failover_spec(config, "daily_bars")
-    if not (pending_symbols and spec is not None and config.sources.get(spec.backup, True)):
-        if pending_symbols:
-            run.source_outcomes["eastmoney"] = {"status": "disabled", "requests": 0}
-        return
-    diagnostics: dict = {}
-    df = fetch_em_kline(
-        pending_symbols,
-        start,
-        end,
-        config=config,
-        timeout_sec=8.0,
-        diagnostics=diagnostics,
-    )
-    run.rows_read += df.height
-    run.note_empty(diagnostics.get("empty_symbols") or [], "eastmoney")
-    failures = diagnostics.get("failed_symbols") or {}
-    if df.is_empty():
-        status = "failed" if failures else "empty"
-        written = 0
-    else:
-        wanted = pl.DataFrame(
-            {
-                "symbol": [symbol for symbol, _day in sorted(pending)],
-                "trade_date": [day for _symbol, day in sorted(pending)],
-            },
-            schema={"symbol": pl.Utf8, "trade_date": pl.Date},
-        )
-        gap_df = df.join(wanted, on=["symbol", "trade_date"], how="inner")
-        snapshot = with_provenance(
-            df,
-            source=spec.backup,
-            data_version=data_version_for("daily_bars"),
-        )
-        write_backup_snapshot(
-            config,
-            "daily_bars",
-            snapshot,
-            run_id=run.run_id,
-            batch_id="em-kline-snapshot",
-            source=spec.backup,
-            trade_date=end,
-        )
-        written = gapfill._stage_daily_gap_batch(
-            config,
-            run.run_id,
-            batch_id="em-kline-gapfill",
-            source=spec.backup,
-            frame=gap_df,
-            symbols=pending_symbols,
-            start=start,
-            end=end,
-        )
-        run.rows_written += written
-        status = "success" if written else "partial"
-    routes = (diagnostics.get("route_outcomes") or {}).values()
-    run.source_outcomes["eastmoney"] = {
-        "status": status,
-        "requests": len(pending_symbols),
-        "rows": df.height,
-        "rows_written": written,
-        "empty_symbols": len(diagnostics.get("empty_symbols") or []),
-        "failed_symbols": len(failures),
-        "failure_reasons": dict(sorted(failures.items())),
-        "proxy_failed": sum(bool(route.get("proxy_failed")) for route in routes),
-        "direct_failed": sum(bool(route.get("direct_failed")) for route in routes),
-        "direct_succeeded": sum(bool(route.get("direct_succeeded")) for route in routes),
-    }
-    run.findings.append(
-        {
-            "dataset": "daily_bars",
-            "severity": "warning" if status != "success" else "info",
-            "check": "daily_bars_eastmoney_gapfill",
-            "message": (
-                f"EastMoney historical fallback wrote {written} row(s) for "
-                f"{len(pending_symbols)} remaining symbol(s); status={status}"
-            ),
-            **run.source_outcomes["eastmoney"],
-        }
-    )
-
-
 def _stage_ths(run: _ChainRun) -> None:
     ths = gapfill._gapfill_missing_keys_via_ths(
         run.config,
@@ -239,10 +147,9 @@ def _stage_ths(run: _ChainRun) -> None:
 
 
 def _stage_baostock(run: _ChainRun) -> None:
-    # Everything above can be unavailable at once — EastMoney's history host is
-    # unreachable from some egress, THS can be disabled, and the exchange
-    # publishes per session rather than per symbol. Reaching a fourth vendor in
-    # its own failure domain is what keeps the run from ending on "unknown"
+    # Everything above can be unavailable at once — Sina rate-limits, THS can
+    # be disabled, and the exchange publishes per session rather than per
+    # symbol. Reaching another vendor in its own failure domain is what keeps the run from ending on "unknown"
     # when the answer was obtainable; it costs nothing when the chain already
     # resolved everything, because it is only handed what is still missing.
     baostock = gapfill._gapfill_missing_keys_via_baostock(
@@ -260,7 +167,6 @@ MULTIDAY_GAPFILL_CHAIN: tuple[GapFillStage, ...] = (
     GapFillStage("exchange", "exchange", _stage_exchange),
     GapFillStage("exchange_dayk", "exchange", _stage_exchange_dayk, settles_early=True),
     GapFillStage("sina", "sina", _stage_sina),
-    GapFillStage("eastmoney", "eastmoney", _stage_eastmoney),
     GapFillStage("ths", "ths", _stage_ths),
     GapFillStage("baostock", "baostock", _stage_baostock),
 )

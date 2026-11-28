@@ -9,7 +9,7 @@ from datetime import date
 from cnequity.config import Config
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.quality.audit import persist_step_findings
-from cnequity.steps.bars import admission, gapfill, gapfill_chain, staging
+from cnequity.steps.bars import admission, gapfill_chain, staging
 from cnequity.steps.bars._base import logger
 from cnequity.steps.common import (
     list_trading_dates,
@@ -102,19 +102,11 @@ def _finish_daily_bars(
     if tip:
         expected_symbols = set(expected_tdx_symbols) | set(expected_fallback_symbols or [])
         if not historical_tip:
-            staged_before_gapfill = staging._staged_daily_bar_symbols(config, run_id, end)
-            had_tip_gap = bool(expected_symbols - staged_before_gapfill)
-            gap = gapfill._gapfill_tip_via_clist(
-                config, end, run_id, expected_symbols=expected_tdx_symbols
-            )
-            rows_read += int(gap.get("rows_read", 0))
-            rows_written += int(gap.get("rows_written", 0))
-            findings.extend(gap.get("audit_findings") or [])
-            capture_source_outcomes(gap, "tip_clist_gapfill")
-            # A clean primary day still needs an independent peer capture. The
-            # gap-fill path already captures one when it had to query the
-            # clist; avoid issuing that expensive full-market request twice.
-            if not had_tip_gap and expected_symbols:
+            # Tip keys TDX missed go to the per-symbol chain below; the
+            # EastMoney clist snapshot (push2) no longer fills them. The
+            # failover peer snapshot is still taken once a day for the
+            # revision gate, gap or no gap.
+            if expected_symbols:
                 from cnequity.quality.failover import (
                     failover_spec,
                     snapshot_daily_bars_clist,
@@ -169,9 +161,8 @@ def _finish_daily_bars(
             expected_symbols - staging._staged_daily_bar_symbols(config, run_id, end)
         )
         if missing_staged:
-            # clist is a live snapshot: it can supplement today's close but
-            # must never be re-stamped onto an older retry date. Per-symbol
-            # kline is also the bounded second chance for today's clist misses.
+            # The per-symbol chain (exchange, Sina, THS, Baostock) is the
+            # tip's gap-fill.
             kline = gapfill_chain._gapfill_multiday_via_kline(
                 config,
                 run_id,

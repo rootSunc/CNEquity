@@ -2,7 +2,7 @@
 
 One package instead of one 6,000-line module, split along the seams the code
 already had. Each module calls a sibling's helpers through the module
-(``gapfill._gapfill_tip_via_clist(...)``), so a test patches a helper where it
+(``gapfill._gapfill_missing_keys_via_ths(...)``), so a test patches a helper where it
 is defined. Only the public step and repair entry points are re-exported here;
 reach private helpers through their module.
 
