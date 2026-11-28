@@ -647,6 +647,11 @@ class Config:
         # ``announcement_index`` rows, so the wire capture that backs it is the
         # announcement one. Archiving it again would store the same CNINFO
         # pages twice under two dataset names.
+        if dataset == "margin_trading":
+            # The EastMoney path is on the core source protocol (stage 4): its
+            # pages (about nine a day) are kept so a parser change is replayed
+            # offline. The exchange path keeps nothing yet.
+            return self.margin_trading_source == "eastmoney"
         return dataset in {
             "announcement_index",
             "financial_statement_items",

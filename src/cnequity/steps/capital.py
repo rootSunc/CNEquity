@@ -21,11 +21,11 @@ from cnequity.adapters.eastmoney.capital import (
     fetch_block_trades,
     fetch_dragon_tiger,
     fetch_fund_flow,
-    fetch_margin_trading,
     fetch_northbound_flows_range,
     fetch_northbound_holdings,
 )
 from cnequity.config import Config
+from cnequity.datasets.margin_trading.source import archive_for, fetch_margin_trading
 from cnequity.domain.market_time import shanghai_now
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
@@ -408,11 +408,15 @@ def _fetch_margin_via_exchange(day: date, *, config: Config) -> pl.DataFrame:
     return result.rows
 
 
-def _margin_fetcher(source: str):
-    """``(day, *, config) -> frame`` for the selected publisher."""
+def _margin_fetcher(source: str, archive=None):
+    """``(day, *, config) -> frame`` for the selected publisher.
+
+    The EastMoney path is on the core source protocol
+    (``cnequity.datasets.margin_trading``) and keeps its pages in *archive*.
+    """
     if source == "exchange":
         return _fetch_margin_via_exchange
-    return lambda day, *, config: fetch_margin_trading(day, config=config)
+    return lambda day, *, config: fetch_margin_trading(day, config=config, archive=archive)
 
 
 def _existing_margin_dates(
@@ -731,7 +735,9 @@ def step_margin_trading(config: Config, trade_date: date, run_id: str, context: 
         return _backfill_margin_trading(config, trade_date, run_id)
 
     source = _margin_source(config)
-    fetch = _margin_fetcher(source)
+    scope = f"daily:{trade_date.isoformat()}"
+    archive = archive_for(config, run_id, scope) if source == "eastmoney" else None
+    fetch = _margin_fetcher(source, archive)
     grace = _MARGIN_EMPTY_GRACE_DAYS[source]
 
     def _fetch(day: date, *, config: Config) -> pl.DataFrame:
@@ -748,6 +754,13 @@ def step_margin_trading(config: Config, trade_date: date, run_id: str, context: 
         lambda d: _fetch(d, config=config),
         source=source,
         allow_empty=True,
+        raw_archive_evidence_factory=(
+            None
+            if archive is None
+            else lambda: verify_raw_archive(
+                config, "margin_trading", run_id, source="eastmoney", request_scope=scope
+            )
+        ),
     )
 
 

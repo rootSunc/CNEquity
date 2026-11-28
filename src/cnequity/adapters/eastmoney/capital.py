@@ -21,7 +21,6 @@ from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_u
 from cnequity.adapters.eastmoney.raw import configured_archive
 from cnequity.config import Config
 from cnequity.domain.market_time import last_closed_session, shanghai_today
-from cnequity.domain.symbols import infer_exchange_from_code
 from cnequity.run_scope import backfill_of
 from cnequity.storage.raw_archive import RawArchiveError, captured_records
 
@@ -38,8 +37,6 @@ _FUND_FLOW_REPORT_COLUMNS = (
     "SECUCODE,TRADE_DATE,PRIME_INFLOW,SUPERDEAL_INFLOW,SUPERDEAL_OUTFLOW,"
     "BIGDEAL_INFLOW,BIGDEAL_OUTFLOW"
 )
-_MARGIN_REPORT = "RPTA_WEB_RZRQ_GGMX"
-_MARGIN_COLUMNS = "DATE,SCODE,SECUCODE,RZYE,RZMRE,RQYE,RQMCL"
 _NORTH_HOLD_REPORT = "RPT_MUTUAL_HOLDSTOCKNORTH_STA"
 _NORTH_HOLD_COLUMNS = (
     "SECUCODE,TRADE_DATE,MUTUAL_TYPE,HOLD_SHARES,HOLD_MARKET_CAP,HOLD_SHARES_RATIO"
@@ -93,24 +90,6 @@ def _channel(mutual_type: str | int | None) -> str | None:
     if text in {"003", "3"} or "深" in text or "SZ" in text.upper():
         return "SZ"
     return None
-
-
-def _margin_symbol(item: dict) -> str | None:
-    sym = symbol_from_secucode(item.get("SECUCODE"))
-    if sym:
-        return sym
-    code = str(item.get("SCODE", "")).zfill(6)
-    market = str(item.get("TRADE_MARKET") or item.get("MARKET") or "")
-    if "沪" in market or "科创" in market:
-        exch = "SH"
-    elif "京" in market or "北" in market:
-        exch = "BJ"
-    else:
-        # Some margin rows omit both SECUCODE and the market label.  Defaulting
-        # those rows to SZ mislabels 60/68xxxx Shanghai names and breaks joins
-        # with daily_bars; use the same code inference as the other adapters.
-        exch = infer_exchange_from_code(code)
-    return symbol_from_em(code, 1 if exch == "SH" else (2 if exch == "BJ" else 0))
 
 
 def _em_datetime_to_date(value) -> date | None:
@@ -302,46 +281,6 @@ def fetch_fund_flow_datacenter(
     return pl.DataFrame(
         rows, schema_overrides={"medium_net_inflow": pl.Float64, "small_net_inflow": pl.Float64}
     ).unique(subset=["symbol", "trade_date"], keep="last")
-
-
-def fetch_margin_trading(
-    trade_date: date,
-    *,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
-) -> pl.DataFrame:
-    owns = client is None
-    if client is None:
-        client = EastMoneyClient(config=config)
-    ds = trade_date.isoformat()
-    try:
-        raw = fetch_datacenter(
-            client,
-            _MARGIN_REPORT,
-            _MARGIN_COLUMNS,
-            filter_expr=f"(DATE='{ds}')",
-        )
-        rows = []
-        for item in _rows_for_report_date(raw, "DATE", trade_date):
-            sym = _margin_symbol(item)
-            if not sym:
-                continue
-            rows.append(
-                {
-                    "symbol": sym,
-                    "trade_date": trade_date,
-                    "margin_balance": _to_float(item.get("RZYE")),
-                    "margin_buy": _to_float(item.get("RZMRE")),
-                    "short_balance": _to_float(item.get("RQYE")),
-                    "short_sell_volume": _to_float(item.get("RQMCL")),
-                }
-            )
-    finally:
-        if owns:
-            client.close()
-    if not rows:
-        return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "trade_date"], keep="last")
 
 
 _NORTH_BACKFILL_START_YEAR = 2016

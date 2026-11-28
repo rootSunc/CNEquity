@@ -298,6 +298,9 @@ def test_partial_exchange_publishes_and_the_retry_fetches_the_missing_exchange(
 
     monkeypatch.setattr(em, "fetch_exchange_margin_trading", fetch)
     if source == "eastmoney":
+        # The fake below returns rows without wire pages; archiving is covered
+        # in test_margin_trading_source.py.
+        cfg.raw_archive_enabled = False
         monkeypatch.setattr(
             "cnequity.steps.capital.fetch_margin_trading", lambda day, **kwargs: fetch(day).rows
         )

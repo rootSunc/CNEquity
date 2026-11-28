@@ -23,13 +23,6 @@ def test_channel_and_margin_symbol():
     assert cap._channel("002") is None
     assert cap._channel(None) is None
 
-    assert cap._margin_symbol({"SECUCODE": "600519.SH"}) == "600519.SH"
-    assert cap._margin_symbol({"SCODE": "000001", "TRADE_MARKET": "深交所"}) == "000001.SZ"
-    assert cap._margin_symbol({"SCODE": "600000", "TRADE_MARKET": "沪市"}) == "600000.SH"
-    assert cap._margin_symbol({"SCODE": "430047", "TRADE_MARKET": "北交所"}) == "430047.BJ"
-    assert cap._margin_symbol({"SCODE": "600000"}) == "600000.SH"
-    assert cap._margin_symbol({"SCODE": "688001"}) == "688001.SH"
-
 
 def test_quarter_end_dates_order_and_cutoff():
     periods = cap._quarter_end_dates(date(2016, 7, 1))
@@ -63,32 +56,6 @@ def test_fetch_fund_flow_and_margin(monkeypatch):
     df = cap.fetch_fund_flow(date(2025, 1, 2), client=client)
     assert df.height == 1
     assert df["main_net_inflow"][0] == 1.0
-
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: [
-            {
-                "SECUCODE": "000001.SZ",
-                "DATE": "2025-01-02 00:00:00",
-                "RZYE": 10,
-                "RZMRE": 1,
-                "RQYE": 2,
-                "RQMCL": 3,
-            },
-            {
-                "SECUCODE": "000001.SZ",
-                "DATE": "2025-01-02 00:00:00",
-                "RZYE": 10,
-                "RZMRE": 1,
-                "RQYE": 2,
-                "RQMCL": 3,
-            },
-        ],
-    )
-    mdf = cap.fetch_margin_trading(date(2025, 1, 2), client=client)
-    assert mdf.height == 1
-    assert mdf["margin_balance"][0] == 10.0
 
 
 def test_fund_flow_closes_owned_client_when_clist_fails(monkeypatch):
@@ -157,11 +124,11 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
         "_rows_for_report_date",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad report row")),
     )
-    for fetcher in (cap.fetch_margin_trading, cap.fetch_dragon_tiger, cap.fetch_block_trades):
+    for fetcher in (cap.fetch_dragon_tiger, cap.fetch_block_trades):
         with pytest.raises(RuntimeError, match="bad report row"):
             fetcher(date(2025, 1, 2))
 
-    assert len(created) == 4
+    assert len(created) == 3
     assert all(client.closed for client in created)
 
 
@@ -193,16 +160,6 @@ def test_capital_missing_numeric_fields_remain_null(monkeypatch):
             ]
         ),
     )
-
-    margin = cap.fetch_margin_trading(date(2025, 1, 2), client=client)
-    assert margin.row(0, named=True) == {
-        "symbol": "000001.SZ",
-        "trade_date": date(2025, 1, 2),
-        "margin_balance": None,
-        "margin_buy": None,
-        "short_balance": None,
-        "short_sell_volume": 0.0,
-    }
 
     dragon = cap.fetch_dragon_tiger(date(2025, 1, 2), client=client)
     assert dragon["buy_amount"][0] is None
@@ -492,19 +449,6 @@ def test_fetch_dragon_tiger_and_block_trades(monkeypatch):
 
 def test_capital_adapters_drop_rows_from_a_different_trade_date(monkeypatch):
     client = SimpleNamespace(close=lambda: None)
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: [
-            {
-                "SECUCODE": "000001.SZ",
-                "DATE": "2025-01-01 00:00:00",
-                "RZYE": 10,
-            }
-        ],
-    )
-    with pytest.raises(RuntimeError, match="no DATE row"):
-        cap.fetch_margin_trading(date(2025, 1, 2), client=client)
 
     monkeypatch.setattr(
         cap,
@@ -541,9 +485,8 @@ def test_fetch_fund_flow_and_margin_pass_config_to_client(monkeypatch, tmp_path)
     monkeypatch.setattr(cap, "fetch_datacenter", lambda *a, **k: [])
 
     cap.fetch_fund_flow(date(2025, 1, 2), config=cfg)
-    cap.fetch_margin_trading(date(2025, 1, 2), config=cfg)
 
-    assert seen == [cfg, cfg]
+    assert seen == [cfg]
 
 
 class _FundFlowResponse:
