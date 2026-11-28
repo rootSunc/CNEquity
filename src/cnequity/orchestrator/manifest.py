@@ -1523,6 +1523,11 @@ class Manifest:
             ).fetchall()
         dataset_status = self.aggregate_run_status(run_id)
         run_payload = dict(run) if run else None
+        try:
+            metrics = json.loads((run_payload or {}).get("metadata_json") or "{}").get("metrics")
+        except (TypeError, ValueError, AttributeError):
+            metrics = None
+        peak_memory = int((metrics or {}).get("peak_memory_bytes", 0) or 0)
         public_dataset_status = (
             dataset_status["status"]
             if dataset_status["results"]
@@ -1548,6 +1553,8 @@ class Manifest:
             "dataset_status": public_dataset_status,
             "dataset_result_counts": dataset_status["counts"],
             "retry_telemetry": self.get_retry_telemetry(run_id),
+            # The run's peak resident memory; 0 when the platform cannot say.
+            "peak_memory_bytes": peak_memory,
         }
 
     def _mutate_run_metadata(

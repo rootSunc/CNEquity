@@ -213,3 +213,11 @@ def test_windows_reports_peak_memory():
     from cnequity.diagnostics.metrics import _rss_bytes
 
     assert _rss_bytes() > 10 * 1024 * 1024
+
+
+def test_run_summary_reports_the_runs_peak_memory(tmp_path):
+    manifest = Manifest(tmp_path / "manifest.db")
+    run_id = manifest.start_run("daily")
+    assert manifest.run_summary(run_id)["peak_memory_bytes"] == 0
+    manifest.record_stage_metrics(run_id, "fetch", 0.01, {"peak_memory_bytes": 3 << 30})
+    assert manifest.run_summary(run_id)["peak_memory_bytes"] >= 3 << 30
