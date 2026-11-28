@@ -129,7 +129,10 @@ def step_instruments(config: Config, trade_date: date, run_id: str, context: dic
     ask_vendors = _undated_need_vendors(config, df, trade_date)
     stage(N_("fund listing dates"), held=df.height)
     df = _enrich_etf_list_dates_from_profiles(config, df, trade_date)
-    if ask_vendors and config.ingest_listed_funds and config.sources.get("exchange", True):
+    # The exchanges' own fund lists answer for nearly every ETF/LOF in two
+    # requests, so they come before the vendors whatever the ingest scope:
+    # behind them EastMoney's push2 was the only other source of these dates.
+    if ask_vendors and config.sources.get("exchange", True):
         df, listing_findings = _enrich_fund_list_dates_from_exchange(config, df, trade_date, run_id)
         findings.extend(listing_findings)
     stage(N_("listing dates (Baostock, EastMoney)"), held=df.height)
