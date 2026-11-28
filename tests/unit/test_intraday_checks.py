@@ -3,8 +3,8 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
-from cnequity.adapters.tdx_protocol.minute_bars import in_session
 from cnequity.config import Config
+from cnequity.datasets.minute_bars.source import in_session
 from cnequity.domain.schemas import with_provenance
 from cnequity.quality.intraday_checks import (
     RECONCILE_MIN_SYMBOL_DAYS,

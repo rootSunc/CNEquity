@@ -3,12 +3,10 @@
 from datetime import date, datetime, timedelta
 
 import pytest
+from tests.tdx_fakes import minute_walk as fetch_minute_bars_paginated
 
 from cnequity.adapters.tdx_protocol.bars import TdxBarsPaginationError, fetch_bars_paginated
-from cnequity.adapters.tdx_protocol.minute_bars import (
-    TdxMinuteBarsError,
-    fetch_minute_bars_paginated,
-)
+from equitylake_core.source import FetchError as TdxMinuteBarsError
 
 
 class OffsetServer:
@@ -111,7 +109,7 @@ def test_seek_matches_sequential_for_boundaries(history, window):
 def test_seek_errors_do_not_return_a_partial_window(history):
     server, fetch, size = history
     server.fail_at = 4 * size
-    with pytest.raises((TdxBarsPaginationError, TdxMinuteBarsError), match=f"start={4 * size}"):
+    with pytest.raises((TdxBarsPaginationError, TdxMinuteBarsError), match=f"(start=|:){4 * size}"):
         fetch(date(2026, 1, 1), date(2026, 1, 3), backfill=True)
 
 

@@ -84,8 +84,15 @@ class Session:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
         return Response(200, wire)
 
-    def policy(self) -> Policy:
-        return Policy(SOURCE, attempts=ATTEMPTS, transport=self.transport)
+    def open(self) -> None:
+        """Connect the calling thread now, so a source that is down fails before any request."""
+        self._client()
+
+    def policy(self, *, concurrency: int = 1) -> Policy:
+        """The core policy; *concurrency* threads send at once, each on its own connection."""
+        return Policy(
+            SOURCE, attempts=ATTEMPTS, transport=self.transport, concurrency=max(1, concurrency)
+        )
 
     def close(self) -> None:
         from cnequity.adapters.tdx_protocol.session import close_quotes_client

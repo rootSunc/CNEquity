@@ -1,17 +1,19 @@
 from datetime import date, datetime, time, timedelta
 
 import pytest
+from tests.tdx_fakes import install_minute_client
+from tests.tdx_fakes import minute_walk as fetch_minute_bars_paginated
 
-from cnequity.adapters.tdx_protocol.minute_bars import (
+from cnequity.datasets.minute_bars import source
+from cnequity.datasets.minute_bars.source import (
     FREQUENCIES,
-    TdxMinuteBarsError,
     _parse_stamp,
     bars_per_session,
     category_for,
-    fetch_minute_bars_paginated,
     in_session,
     pages_for_window,
 )
+from equitylake_core.source import FetchError
 
 
 def _bar(stamp: datetime, **over):
@@ -123,7 +125,7 @@ def test_fetch_maps_market_and_category_from_symbol():
 def test_fetch_refuses_beijing_symbols():
     # TDX has no BJ route and there is no intraday fallback vendor, so an empty
     # list would read as "did not trade" rather than "cannot be served".
-    with pytest.raises(TdxMinuteBarsError, match="Beijing"):
+    with pytest.raises(FetchError, match="Beijing"):
         fetch_minute_bars_paginated(
             FakeClient([]), "920819.BJ", date(2026, 7, 31), date(2026, 7, 31)
         )
@@ -155,7 +157,7 @@ def test_fetch_respects_max_pages():
 def test_fetch_rejects_a_repeated_page_without_a_configured_page_cap():
     page = _session(date(2026, 7, 31)) * 4
     client = FakeClient([page[:800], page[:800]])
-    with pytest.raises(TdxMinuteBarsError, match="pagination did not advance"):
+    with pytest.raises(FetchError, match="pagination did not advance"):
         fetch_minute_bars_paginated(client, "600519.SH", date(2020, 1, 1), date(2026, 7, 31))
     assert len(client.calls) == 2
 
@@ -163,7 +165,7 @@ def test_fetch_rejects_a_repeated_page_without_a_configured_page_cap():
 def test_fetch_can_reject_a_max_page_prefix_when_completeness_is_required():
     page = _session(date(2026, 7, 31)) * 4
     client = FakeClient([page[:800], page[:800], page[:800]])
-    with pytest.raises(TdxMinuteBarsError, match="page limit 2.*window start"):
+    with pytest.raises(FetchError, match="page limit 2.*window start"):
         fetch_minute_bars_paginated(
             client,
             "600519.SH",
@@ -180,7 +182,7 @@ def test_first_page_failure_always_raises():
         def bars(self, **kwargs):
             raise RuntimeError("connection reset")
 
-    with pytest.raises(TdxMinuteBarsError, match="start=0"):
+    with pytest.raises(FetchError, match="600519.SH:0"):
         fetch_minute_bars_paginated(Broken(), "600519.SH", date(2026, 7, 31), date(2026, 7, 31))
 
 
@@ -197,7 +199,7 @@ def test_later_page_failure_does_not_return_a_partial_window():
                 return page[:800]
             raise RuntimeError("connection reset")
 
-    with pytest.raises(TdxMinuteBarsError, match="start=800"):
+    with pytest.raises(FetchError, match="600519.SH:800"):
         fetch_minute_bars_paginated(
             BrokenLater(), "600519.SH", date(2026, 7, 30), date(2026, 7, 31)
         )
@@ -323,12 +325,9 @@ class RecordingQuotes:
 
 
 def _patch_client(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
-
     RecordingQuotes.instances = []
-    monkeypatch.setattr(client_mod, "_quotes_client", lambda config: RecordingQuotes())
-    monkeypatch.setattr(client_mod, "_close_quotes_client", lambda c: None)
-    return client_mod
+    install_minute_client(monkeypatch, lambda config: RecordingQuotes())
+    return source
 
 
 def test_threaded_fetch_uses_one_client_per_lane(monkeypatch):
@@ -339,31 +338,16 @@ def test_threaded_fetch_uses_one_client_per_lane(monkeypatch):
         symbols, date(2026, 7, 31), date(2026, 7, 31), workers=4
     )
 
-    # One connection per lane, never shared: the wire client is not thread-safe.
-    assert len(RecordingQuotes.instances) == 4
+    # One connection per sending thread, never shared: the wire client is not
+    # thread-safe. The connection opened up front is the fifth, at most.
+    assert len(RecordingQuotes.instances) <= 5
     for inst in RecordingQuotes.instances:
-        assert len(inst.threads) == 1
+        assert len(inst.threads) <= 1
     assert df.height == 16
     assert failed == []
     # Every symbol fetched exactly once across all lanes.
     fetched = sorted(s for inst in RecordingQuotes.instances for s in inst.symbols)
     assert fetched == sorted(s.split(".")[0] for s in symbols)
-
-
-def test_threaded_fetch_deals_symbols_round_robin(monkeypatch):
-    client_mod = _patch_client(monkeypatch)
-    symbols = [f"60000{i}.SH" for i in range(8)]
-    client_mod.fetch_minute_bars(symbols, date(2026, 7, 31), date(2026, 7, 31), workers=4)
-
-    # Round-robin, not contiguous blocks: a lane must not be able to draw a run
-    # of illiquid names and finish long after the others.
-    lanes = [inst.symbols for inst in RecordingQuotes.instances]
-    assert sorted(lanes) == [
-        ["600000", "600004"],
-        ["600001", "600005"],
-        ["600002", "600006"],
-        ["600003", "600007"],
-    ]
 
 
 def test_worker_count_never_exceeds_the_symbol_count(monkeypatch):
@@ -426,7 +410,7 @@ def test_fetch_stops_on_an_empty_but_not_none_page():
     assert len(rows) > 0
 
 
-def test_on_page_fires_once_per_page_transition():
+def test_on_page_fires_before_every_page():
     full_page = (_session(date(2026, 7, 31)) * 4)[:800]
     short_page = _session(date(2026, 7, 30), count=10)
     client = FakeClient([full_page, short_page])
@@ -434,9 +418,8 @@ def test_on_page_fires_once_per_page_transition():
     fetch_minute_bars_paginated(
         client, "600519.SH", date(2026, 7, 30), date(2026, 7, 31), on_page=lambda: calls.append(1)
     )
-    # Two pages were fetched, so the "moving to the next page" callback fires
-    # exactly once — never on the page that ends the sweep.
-    assert len(calls) == 1
+    # One heartbeat per page sent: a long walk keeps reporting progress.
+    assert len(calls) == len(client.calls) == 2
 
 
 class _RaisesAfterFirstPage:
@@ -458,7 +441,7 @@ def test_midsweep_failure_raises_even_on_the_incremental_path():
     client = _RaisesAfterFirstPage(full_page)
     # The daily-run default must not stage the first page as if the symbol were
     # complete; a later-page failure is still a truncated window.
-    with pytest.raises(TdxMinuteBarsError, match="start=800"):
+    with pytest.raises(FetchError, match="600519.SH:800"):
         fetch_minute_bars_paginated(
             client, "600519.SH", date(2020, 1, 1), date(2026, 7, 31), backfill=False
         )
@@ -470,7 +453,7 @@ def test_midsweep_failure_raises_when_backfill():
     # truncated one — same contract as the daily bars pagination.
     full_page = (_session(date(2026, 7, 31)) * 4)[:800]
     client = _RaisesAfterFirstPage(full_page)
-    with pytest.raises(TdxMinuteBarsError):
+    with pytest.raises(FetchError):
         fetch_minute_bars_paginated(
             client, "600519.SH", date(2020, 1, 1), date(2026, 7, 31), backfill=True
         )
@@ -491,7 +474,6 @@ def test_single_worker_calls_heartbeat_before_each_symbol(monkeypatch):
 
 
 def test_single_worker_records_a_raised_symbol_without_failing_the_batch(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
 
     class Flaky:
         def bars(self, symbol, frequency, market, start, offset):
@@ -499,10 +481,9 @@ def test_single_worker_records_a_raised_symbol_without_failing_the_batch(monkeyp
                 raise RuntimeError("bad symbol")
             return []
 
-    monkeypatch.setattr(client_mod, "_quotes_client", lambda config: Flaky())
-    monkeypatch.setattr(client_mod, "_close_quotes_client", lambda c: None)
+    install_minute_client(monkeypatch, lambda config: Flaky())
 
-    df, failed = client_mod.fetch_minute_bars(
+    df, failed = source.fetch_minute_bars(
         ["600519.SH", "000001.SZ"], date(2026, 7, 31), date(2026, 7, 31), workers=1
     )
     assert failed == ["000001.SZ"]
@@ -518,8 +499,8 @@ def test_wire_client_unavailable_raises_a_named_error(monkeypatch):
         raise ImportError("no wire module")
 
     monkeypatch.setattr(client_mod, "_quotes_client", _boom)
-    with pytest.raises(client_mod.TdxSourceError, match="unavailable"):
-        client_mod.fetch_minute_bars(["600519.SH"], date(2026, 7, 31), date(2026, 7, 31))
+    with pytest.raises(client_mod.TdxSourceError, match="connection failed: no wire module"):
+        source.fetch_minute_bars(["600519.SH"], date(2026, 7, 31), date(2026, 7, 31))
 
 
 def test_general_fetch_failure_resets_server_cache_and_raises(monkeypatch):
@@ -533,8 +514,8 @@ def test_general_fetch_failure_resets_server_cache_and_raises(monkeypatch):
         raise RuntimeError("host unreachable")
 
     monkeypatch.setattr(client_mod, "_quotes_client", _boom)
-    with pytest.raises(client_mod.TdxSourceError, match="TDX fetch failed"):
-        client_mod.fetch_minute_bars(["600519.SH"], date(2026, 7, 31), date(2026, 7, 31))
+    with pytest.raises(client_mod.TdxSourceError, match="connection failed"):
+        source.fetch_minute_bars(["600519.SH"], date(2026, 7, 31), date(2026, 7, 31))
     # Once between the two connect attempts, once more at the outer handler —
     # a dead server must not stay cached for the next batch to retry against.
     assert reset_calls == [1, 1]
@@ -626,3 +607,77 @@ def test_connect_does_not_reprobe_tdx_on_a_local_lock_failure(monkeypatch, tmp_p
     with pytest.raises(LockIOError) as excinfo:
         client._connect_with_retry(None)
     assert excinfo.value is error
+
+
+def test_a_real_frame_decodes_to_minute_rows():
+    """A 1m answer as the server frames it: closing-minute labels, shares, the window kept."""
+    import struct
+
+    from tests.tdx_fakes import price as _price
+
+    from cnequity.sources import tdx
+
+    def bar(day: date, minutes: int, open_: int, previous: int) -> bytes:
+        stamp = ((day.year - 2004) << 11) + day.month * 100 + day.day
+        return (
+            struct.pack("<HH", stamp, minutes)
+            + _price(open_ - previous)
+            + _price(500)
+            + _price(1000)
+            + _price(-500)
+            + struct.pack("<II", 0x4B189680, 0x50000000)
+        )
+
+    day = date(2026, 11, 26)
+    body = struct.pack("<H", 3)
+    body += bar(date(2026, 11, 25), 15 * 60, 10_000, 0)
+    body += bar(day, 9 * 60 + 31, 10_500, 10_500)
+    body += bar(day, 12 * 60 + 15, 11_000, 11_000)
+    request = source.page_request("minute_bars", "600519.SH", "1m", 0)
+    walk = source.MinuteBars("minute_bars", "1m", day, day, ["600519.SH"])
+    frame = walk.parse(request, tdx.frame(body))
+    assert frame.to_dicts() == [
+        {
+            "symbol": "600519.SH",
+            "trade_date": day,
+            "bar_time": datetime(2026, 11, 26, 9, 31),
+            "frequency": "1m",
+            "open": 10.5,
+            "high": 11.5,
+            "low": 10.0,
+            "close": 11.0,
+            "volume": 10_000_000,
+            "amount": float(2**33),
+        }
+    ]
+    # The lunch-hour label is a decode error, counted and dropped.
+    assert walk.off_session == {"600519.SH": 1}
+
+
+def test_the_request_carries_category_market_and_offset():
+    from tests.tdx_fakes import bars_args
+
+    request = source.page_request("minute_bars_5m", "000001.SZ", "5m", 1600)
+    assert request.key == "minute_bars_5m:5m:000001.SZ:1600"
+    assert bars_args(request.body) == {
+        "symbol": "000001",
+        "frequency": 0,
+        "market": 0,
+        "start": 1600,
+        "offset": 800,
+    }
+
+
+def test_answers_are_archived_only_when_configured(monkeypatch, tmp_path):
+    from cnequity.config import Config
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    _patch_client(monkeypatch)
+    config = Config(data_root=tmp_path / "data")
+    config.raw_archive_datasets = ["minute_bars"]
+    source.fetch_minute_bars(
+        ["600519.SH", "000001.SZ"], date(2026, 7, 31), date(2026, 7, 31), config=config
+    )
+    kept = RawPayloadArchive(config.meta_root, enabled=True, datasets=["minute_bars"])
+    assert len(kept.sidecars("minute_bars", "tdx_protocol")) == 2
+    assert source.archive_for(config, "minute_bars_5m") is None

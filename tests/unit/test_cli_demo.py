@@ -733,7 +733,7 @@ def _minute_frame(symbols: list[str], day: date, bars: int = 240) -> pl.DataFram
     """A synthetic full session, right-labelled like the real source."""
     from datetime import datetime, timedelta
 
-    from cnequity.adapters.tdx_protocol.minute_bars import in_session
+    from cnequity.datasets.minute_bars.source import in_session
 
     stamps: list[datetime] = []
     stamp = datetime(day.year, day.month, day.day, 9, 31)

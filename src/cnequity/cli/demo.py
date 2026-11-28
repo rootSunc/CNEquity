@@ -495,7 +495,7 @@ def _run_intraday_demo(cfg: Config, engine, symbols: list[str], end: date, days:
     240-bar session visible, not to seed anything. The source only keeps ~95
     trading days of 1m, so the window is clamped to what the demo asks for.
     """
-    from cnequity.adapters.tdx_protocol.minute_bars import bars_per_session
+    from cnequity.datasets.minute_bars.source import bars_per_session
 
     intraday_days = min(days, 5)
     start = _start_for_days(cfg, end, intraday_days)

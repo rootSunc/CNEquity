@@ -7,26 +7,13 @@ from datetime import date, timedelta
 
 import polars as pl
 import pytest
+from tests.tdx_fakes import price as _price
 
 from cnequity.adapters.tdx_protocol.client import TdxSourceError
 from cnequity.datasets.index_bars import source
 from cnequity.sources import tdx
 
 _VOL, _AMOUNT = 0x4B189680, 0x50000000  # 1e7 and 2**33 once decoded
-
-
-def _price(value: int) -> bytes:
-    """TDX's signed varint: 6 bits and a sign in the first byte, 7 bits after."""
-    sign, value = (0x40 if value < 0 else 0), abs(value)
-    first = (value & 0x3F) | sign
-    value >>= 6
-    out = bytearray()
-    while value:
-        out.append(first | 0x80)
-        first = value & 0x7F
-        value >>= 7
-    out.append(first)
-    return bytes(out)
 
 
 def bars_body(days: list[date], *, base: int = 3000_000) -> bytes:
