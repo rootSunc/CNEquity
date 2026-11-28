@@ -221,8 +221,7 @@ def share_structure_from_sweep(
     config: Config, run_id: str, trade_date: date, events: list[dict]
 ) -> list[dict]:
     """Snapshot, compare and (when EastMoney is stale) back up the sweep's share events."""
-    from cnequity.adapters.tdx_protocol.client import quotes_client_factory
-    from cnequity.adapters.tdx_protocol.corporate_actions import fetch_share_events_tdx
+    from cnequity.datasets.corporate_actions.xdxr import fetch_share_events_tdx
     from cnequity.steps.http_common import verify_raw_archive, write_fetched
     from cnequity.storage.source_snapshots import SnapshotStore
 
@@ -261,7 +260,6 @@ def share_structure_from_sweep(
     scope = f"share_backup:{trade_date.isoformat()}"
     refetched = fetch_share_events_tdx(
         sorted(set(tdx_only["symbol"])),
-        client_factory=quotes_client_factory(config),
         config=config,
         run_id=run_id,
         request_scope=scope,

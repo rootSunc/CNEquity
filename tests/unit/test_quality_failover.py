@@ -205,11 +205,7 @@ def test_snapshot_corporate_actions_tdx_backup_noop_when_tdx_disabled(tmp_path):
 def test_snapshot_corporate_actions_tdx_backup_noop_when_empty(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, tdx_enabled=True)
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.quotes_client_factory",
-        lambda config: lambda: None,
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.corporate_actions.fetch_corporate_actions_tdx",
+        "cnequity.datasets.corporate_actions.xdxr.fetch_corporate_actions_tdx",
         lambda symbols, **k: pl.DataFrame(),
     )
     fo.snapshot_corporate_actions_tdx_backup(
@@ -238,11 +234,7 @@ def test_snapshot_corporate_actions_tdx_backup_writes_snapshot(tmp_path, monkeyp
         schema_overrides={"allotment_ratio": pl.Float64, "allotment_price": pl.Float64},
     )
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.quotes_client_factory",
-        lambda config: lambda: None,
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.corporate_actions.fetch_corporate_actions_tdx",
+        "cnequity.datasets.corporate_actions.xdxr.fetch_corporate_actions_tdx",
         lambda symbols, **k: tdx_df,
     )
     fo.snapshot_corporate_actions_tdx_backup(

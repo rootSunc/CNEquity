@@ -1,18 +1,17 @@
-"""Offline coverage for TDX xdxr → corporate_actions normalization."""
+"""TDX xdxr on the core protocol: requests, frames, archive, and the event mapping."""
 
 from __future__ import annotations
 
 import struct
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from types import SimpleNamespace
 
-import pandas as pd
 import polars as pl
 import pytest
+from tests.tdx_fakes import dividend, install
 
-from cnequity.adapters.tdx_protocol import corporate_actions as ca
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions import xdxr as ca
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
 
@@ -171,272 +170,123 @@ def test_rows_from_xdxr_does_not_turn_malformed_event_amount_into_zero():
     assert ca._rows_from_xdxr("600519.SH", pdf) == []
 
 
-def test_fetch_xdxr_for_symbol_empty_and_filter(monkeypatch):
-    class Boom:
-        def xdxr(self, symbol, market=None):
-            raise RuntimeError("offline")
-
-    assert ca.fetch_xdxr_for_symbol(Boom(), "600519.SH").is_empty()
-
-    class Empty:
-        def xdxr(self, symbol, market=None):
-            return None
-
-    assert ca.fetch_xdxr_for_symbol(Empty(), "600519.SH").is_empty()
-
-    class Ok:
-        def xdxr(self, symbol, market=None):
-            return pd.DataFrame(
-                [
-                    {
-                        "year": 2024,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 10.0,
-                        "songzhuangu": 0,
-                        "peigu": 0,
-                        "peigujia": 0,
-                    },
-                    {
-                        "year": 2023,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 5.0,
-                        "songzhuangu": 0,
-                        "peigu": 0,
-                        "peigujia": 0,
-                    },
-                ]
-            )
-
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    df = ca.fetch_xdxr_for_symbol(Ok(), "600519.SH", on_date=date(2024, 6, 28))
-    assert df.height == 1
+def test_a_symbol_is_asked_once_and_only_its_events_on_the_day_kept(monkeypatch):
+    server = install(
+        monkeypatch, {"600519.SH": [dividend(2024, 6, 28), dividend(2023, 6, 28, 5.0)]}
+    )
+    df = ca.fetch_corporate_actions_tdx(["600519.SH"], trade_date=date(2024, 6, 28))
     assert df["ex_date"].to_list() == [date(2024, 6, 28)]
+    assert df["cash_dividend"].to_list() == [1.0]
+    assert server.asked == [(1, "600519")] and server.connections == 1
 
 
-def test_fetch_xdxr_for_symbol_dedupes_duplicate_action_rows(monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            return pd.DataFrame(
-                [
-                    {
-                        "year": 2024,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 10.0,
-                        "songzhuangu": 0,
-                        "peigu": 0,
-                        "peigujia": 0,
-                    },
-                    {
-                        "year": 2024,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 10.0,
-                        "songzhuangu": 0,
-                        "peigu": 0,
-                        "peigujia": 0,
-                    },
-                ]
-            )
-
-    df = ca.fetch_xdxr_for_symbol(Client(), "600519.SH")
-    assert df.height == 1
+def test_a_backfill_keeps_every_event_and_dedupes_repeats(monkeypatch):
+    same = dividend(2024, 6, 28)
+    install(monkeypatch, {"600519.SH": [same, same, dividend(2023, 6, 28, 5.0)]})
+    df = ca.fetch_corporate_actions_tdx(["600519.SH", "600519.SH"], backfill=True)
+    assert sorted(df["ex_date"].to_list()) == [date(2023, 6, 28), date(2024, 6, 28)]
 
 
-def test_fetch_xdxr_for_symbol_resolves_bj_to_market_2(monkeypatch):
-    """Regression: BJ symbols silently queried market=0 (深圳) and got nothing.
+def test_an_empty_answer_is_an_empty_frame_with_the_schema(monkeypatch):
+    install(monkeypatch)
+    empty = ca.fetch_corporate_actions_tdx(["000001.SZ"], trade_date=date(2024, 6, 28))
+    assert empty.is_empty() and "action_type" in empty.schema
 
-    ``quotes.xdxr()`` falls back to ``market_for_stock()`` when no market is
-    given, and that heuristic only distinguishes SH/SZ — it has no notion of
-    北交所. Every BJ symbol therefore queried the wrong market and came back
-    with an empty (not erroring) result, which is indistinguishable from "this
-    stock has no corporate actions". Verified live: market=0 returned 0 events
-    for every BJ code sampled; market=2 returned real ones for the same codes
-    (920002.BJ: 15, 920014.BJ: 34, ...). ``fetch_bars_paginated`` already
-    resolves BJ to market=2 correctly for daily bars — this applies the same
-    resolution to xdxr.
+
+def test_the_market_comes_from_the_exchange_suffix(monkeypatch):
+    """Regression: BJ symbols once queried market=0 (深圳) and got nothing.
+
+    The code heuristic knows only SH and SZ, and an empty answer looks like a
+    stock with no actions. Verified live: market=0 returned 0 events for every
+    BJ code sampled; market=2 returned real ones (920002.BJ: 15, 920014.BJ: 34).
     """
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    seen = {}
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            seen["symbol"] = symbol
-            seen["market"] = market
-            return None
-
-    ca.fetch_xdxr_for_symbol(Client(), "920055.BJ")
-    assert seen == {"symbol": "920055", "market": 2}
+    server = install(monkeypatch)
+    ca.fetch_corporate_actions_tdx(["920055.BJ", "600519.SH", "000001.SZ"], backfill=True)
+    assert server.asked == [(2, "920055"), (1, "600519"), (0, "000001")]
 
 
-def test_fetch_xdxr_for_symbol_still_resolves_sh_sz(monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    seen = []
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            seen.append((symbol, market))
-            return None
-
-    ca.fetch_xdxr_for_symbol(Client(), "600519.SH")
-    ca.fetch_xdxr_for_symbol(Client(), "000001.SZ")
-    assert seen == [("600519", 1), ("000001", 0)]
-
-
-def test_fetch_corporate_actions_tdx_dedupes(monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    monkeypatch.setattr(ca, "close_quotes_client", lambda client: None)
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            return pd.DataFrame(
-                [
-                    {
-                        "year": 2024,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 10.0,
-                        "songzhuangu": 0,
-                        "peigu": 0,
-                        "peigujia": 0,
-                    }
-                ]
-            )
-
-    out = ca.fetch_corporate_actions_tdx(
-        ["600519.SH", "600519.SH"],
-        trade_date=date(2024, 6, 28),
-        backfill=False,
-        client_factory=Client,
-    )
-    assert out.height == 1
-
-    empty = ca.fetch_corporate_actions_tdx(
-        ["000001.SZ"],
-        trade_date=date(2024, 6, 28),
-        client_factory=lambda: SimpleNamespace(xdxr=lambda symbol: None),
-    )
-    assert empty.is_empty()
-    assert "action_type" in empty.schema
-
-
-def test_fetch_corporate_actions_tdx_paces_and_reports_each_symbol(monkeypatch):
-    waits = []
-    progress = []
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: waits.append(True))
-    monkeypatch.setattr(ca, "close_quotes_client", lambda client: None)
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            return None
-
+def test_each_symbol_is_paced_and_reported(monkeypatch):
+    install(monkeypatch)
+    waits, progress = [], []
+    monkeypatch.setattr("cnequity.domain.rate_limit.wait_spec", lambda *a, **k: waits.append(1))
     ca.fetch_corporate_actions_tdx(
         ["600519.SH", "000001.SZ", "920055.BJ"],
-        client_factory=Client,
         on_progress=lambda done, total: progress.append((done, total)),
     )
-
     assert len(waits) == 3
     assert progress == [(1, 3), (2, 3), (3, 3)]
 
 
-def test_fetch_corporate_actions_tdx_strict_rejects_symbol_fetch_error(monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    monkeypatch.setattr(ca, "close_quotes_client", lambda client: None)
-
-    class Client:
-        def xdxr(self, symbol, market=None):
-            raise ConnectionError("socket reset")
-
+def test_a_dropped_connection_is_reopened_once_then_the_symbol_fails(monkeypatch):
+    server = install(monkeypatch, {"600519.SH": ConnectionError("socket reset")})
+    monkeypatch.setattr("time.sleep", lambda s: None)
     with pytest.raises(RuntimeError, match="TDX xdxr failed for 600519.SH"):
-        ca.fetch_corporate_actions_tdx(
-            ["600519.SH"],
-            trade_date=date(2024, 6, 28),
-            client_factory=Client,
-            strict=True,
-        )
+        ca.fetch_corporate_actions_tdx(["600519.SH"], trade_date=date(2024, 6, 28), strict=True)
+    assert len(server.asked) == 2 and server.connections == 2
+    # Not strict and not archived: the symbol is skipped, the rest answered.
+    server.answers["000001.SZ"] = [dividend(2024, 6, 28)]
+    df = ca.fetch_corporate_actions_tdx(["600519.SH", "000001.SZ"], trade_date=date(2024, 6, 28))
+    assert df["symbol"].to_list() == ["000001.SZ"]
 
 
-def test_fetch_corporate_actions_tdx_archives_exact_wire_per_request(tmp_path, monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    monkeypatch.setattr(ca, "close_quotes_client", lambda client: None)
+def test_a_garbled_frame_fails_the_symbol(monkeypatch):
+    from cnequity.sources import tdx
 
-    row = {
-        "year": 2024,
-        "month": 6,
-        "day": 28,
-        "category": 1,
-        "fenhong": 10.0,
-        "songzhuangu": 0.0,
-        "peigu": 0.0,
-        "peigujia": 0.0,
-    }
+    install(monkeypatch)
+    monkeypatch.setattr(tdx, "send", lambda q, packet: tdx.frame(b"")[:-1] + b"xx")
+    with pytest.raises(RuntimeError, match="TDX xdxr failed"):
+        ca.fetch_corporate_actions_tdx(["600519.SH"], backfill=True, strict=True)
 
-    class Client:
-        def __init__(self):
-            self.last_response_wire = None
 
-        def xdxr(self, symbol, market=None):
-            self.last_response_wire = f"wire-{symbol}".encode()
-            return pd.DataFrame([row])
-
+def test_every_answer_is_archived_as_its_frame_and_replays(tmp_path, monkeypatch):
+    install(monkeypatch, {"600519.SH": [dividend(2024, 6, 28)], "000001.SZ": []})
     config = Config(data_root=tmp_path / "lake", raw_archive_compression="none")
     frame = ca.fetch_corporate_actions_tdx(
-        ["600519.SH"],
-        trade_date=date(2024, 6, 28),
-        client_factory=Client,
-        config=config,
-        run_id="run-wire",
+        ["600519.SH", "000001.SZ"], backfill=True, config=config, run_id="run-wire"
     )
-
     assert frame.height == 1
-    records = RawPayloadArchive(config.meta_root).records("corporate_actions")
-    assert len(records) == 1
-    assert RawPayloadArchive(config.meta_root).read(records[0]) == b"wire-600519"
-    assert records[0].run_id == "run-wire"
-    assert records[0].http_metadata["wire_exact"] is True
+    kept = RawPayloadArchive(config.meta_root).records("corporate_actions")
+    assert sorted(r.request_params["key"] for r in kept) == ["xdxr:000001.SZ", "xdxr:600519.SH"]
+    assert {r.source for r in kept} == {"tdx_protocol"} and {r.run_id for r in kept} == {"run-wire"}
+    answers = {r.request_params["key"]: [RawPayloadArchive(config.meta_root).read(r)] for r in kept}
+    assert ca.replay(answers).equals(frame.select(ca.replay(answers).columns))
 
 
-def test_fetch_corporate_actions_tdx_captureless_archive_fails_before_rows(tmp_path, monkeypatch):
-    monkeypatch.setattr(ca, "wait_spec", lambda *a, **k: None)
-    monkeypatch.setattr(ca, "close_quotes_client", lambda client: None)
-
-    class Captureless:
-        def xdxr(self, symbol, market=None):
-            return pd.DataFrame(
-                [
-                    {
-                        "year": 2024,
-                        "month": 6,
-                        "day": 28,
-                        "category": 1,
-                        "fenhong": 10.0,
-                        "songzhuangu": 0.0,
-                        "peigu": 0.0,
-                        "peigujia": 0.0,
-                    }
-                ]
-            )
-
+def test_an_archived_fetch_fails_when_a_symbol_gets_no_answer(tmp_path, monkeypatch):
+    install(monkeypatch, {"600519.SH": ConnectionError("socket reset")})
+    monkeypatch.setattr("time.sleep", lambda s: None)
     config = Config(data_root=tmp_path / "lake", raw_archive_compression="none")
-    with pytest.raises(RawArchiveError, match="no exact wire bytes"):
+    with pytest.raises(RawArchiveError, match="no exact wire answer"):
         ca.fetch_corporate_actions_tdx(
-            ["600519.SH"],
-            trade_date=date(2024, 6, 28),
-            client_factory=Captureless,
-            config=config,
-            run_id="run-missing-wire",
+            ["600519.SH"], trade_date=date(2024, 6, 28), config=config, run_id="run-x"
         )
-    assert not (config.meta_root / "raw").exists()
+
+
+def test_an_archive_needs_a_run_id(tmp_path, monkeypatch):
+    install(monkeypatch, {"600519.SH": [dividend(2024, 6, 28)]})
+    config = Config(data_root=tmp_path / "lake", raw_archive_compression="none")
+    with pytest.raises(RawArchiveError, match="run_id"):
+        ca.fetch_corporate_actions_tdx(["600519.SH"], backfill=True, config=config)
+
+
+def test_a_session_keeps_one_connection_per_thread_across_symbols(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from cnequity.sources import tdx
+
+    server = install(monkeypatch)
+    with tdx.Session(None) as session:
+        chunks = [["600519.SH", "600000.SH"], ["000001.SZ", "000002.SZ"]]
+        with ThreadPoolExecutor(2) as pool:
+            list(
+                pool.map(
+                    lambda chunk: ca.fetch_corporate_actions_tdx(
+                        chunk, backfill=True, session=session
+                    ),
+                    chunks,
+                )
+            )
+    assert len(server.asked) == 4 and server.connections <= 2
 
 
 def test_fund_unit_split_becomes_an_action_and_non_tradable_contraction_does_not():

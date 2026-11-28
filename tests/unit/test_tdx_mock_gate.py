@@ -100,7 +100,10 @@ def test_corporate_actions_default_backfill_reaches_research_floor(monkeypatch, 
         },
         schema_overrides={"allotment_ratio": pl.Float64, "allotment_price": pl.Float64},
     )
-    monkeypatch.setattr(tdx, "fetch_corporate_actions_tdx", lambda *args, **kwargs: row)
+    monkeypatch.setattr(
+        "cnequity.datasets.corporate_actions.xdxr.fetch_corporate_actions_tdx",
+        lambda *args, **kwargs: row,
+    )
 
     out = tdx.fetch_corporate_actions(
         date(2005, 12, 31),

@@ -1,0 +1,140 @@
+"""TDX (通达信) quote servers on the core protocol: the transport.
+
+A TDX request is a binary packet sent on a TCP connection, and its answer is
+the frame that comes back: a 16-byte header and a body, zlib-compressed when
+the header says so. A core :class:`~equitylake_core.source.Request` carries
+the packet as its ``body``; its ``url`` only names the request. The transport
+sends the packet as it is and returns the frame as it is, so the archive keeps
+exactly what the server said and a dataset parses it offline the same way.
+
+A :class:`Session` holds one connection per thread that sends through it,
+opened on first use with the server choice and handshake the TDX client
+already makes, and closed together. Each packet takes the shared TDX pacing
+lease, so lanes and other processes never exceed the configured rate. A
+connection that fails is dropped and the next attempt opens a new one.
+"""
+
+from __future__ import annotations
+
+import struct
+import threading
+import zlib
+from collections.abc import Callable, Mapping
+
+from equitylake_core.source import FetchError, Policy, Request, Response
+
+#: The core policy name of TDX requests.
+SOURCE = "tdx_protocol"
+#: Attempts per packet: a dropped connection is reopened once before the
+#: request fails.
+ATTEMPTS = 2
+_HEADER = struct.Struct("<IIIHH")
+
+
+class Session:
+    """TDX connections for one fetch, one per sending thread, closed together."""
+
+    def __init__(self, config, *, rate_limit=None, connect: Callable[[], object] | None = None):
+        from cnequity.adapters.tdx_protocol.client import _connect_with_retry
+
+        self.rate_limit = rate_limit
+        if self.rate_limit is None and config is not None:
+            self.rate_limit = config.tdx_rate_limit_spec()
+        self._connect = connect or (lambda: _connect_with_retry(config))
+        self._local = threading.local()
+        self._open: list[object] = []
+        self._lock = threading.Lock()
+
+    def _client(self):
+        quotes = getattr(self._local, "quotes", None)
+        if quotes is None:
+            quotes = self._connect()
+            self._local.quotes = quotes
+            with self._lock:
+                self._open.append(quotes)
+        return quotes
+
+    def _drop(self) -> None:
+        from cnequity.adapters.tdx_protocol.session import close_quotes_client
+
+        quotes = getattr(self._local, "quotes", None)
+        self._local.quotes = None
+        if quotes is not None:
+            with self._lock:
+                if quotes in self._open:
+                    self._open.remove(quotes)
+            close_quotes_client(quotes)
+
+    def transport(
+        self, url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
+    ) -> Response:
+        from cnequity.domain.rate_limit import source_request_slot_spec, wait_spec
+        from equitylake_core.lock import LockIOError, LockUnavailable
+
+        if body is None:
+            raise ValueError(f"a TDX request carries its packet as the body: {url}")
+        try:
+            with source_request_slot_spec(self.rate_limit):
+                wait_spec(self.rate_limit)
+                wire = send(self._client(), body)
+        except (LockIOError, LockUnavailable):
+            raise
+        except Exception as exc:  # noqa: BLE001 — a socket in an unknown state is not reused
+            self._drop()
+            raise OSError(f"{type(exc).__name__}: {exc}") from exc
+        return Response(200, wire)
+
+    def policy(self) -> Policy:
+        return Policy(SOURCE, attempts=ATTEMPTS, transport=self.transport)
+
+    def close(self) -> None:
+        from cnequity.adapters.tdx_protocol.session import close_quotes_client
+
+        with self._lock:
+            open_, self._open = self._open, []
+        for quotes in open_:
+            close_quotes_client(quotes)
+
+    def __enter__(self) -> Session:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+
+def send(quotes, packet: bytes) -> bytes:
+    """Send *packet* on *quotes*' connection; the exact frame that answers it."""
+    from cnequity.adapters.tdx_protocol._wire.parser.raw_parser import RawParser
+
+    wire_client = getattr(quotes, "_client", quotes)
+    command = RawParser(wire_client.client, lock=wire_client.lock)
+    command.setParams(bytearray(packet))
+    command.call_api()
+    frame = command.last_response_wire
+    if not isinstance(frame, bytes):
+        raise OSError("the TDX connection returned no response frame")
+    return frame
+
+
+def body_of(request: Request, frame: bytes) -> bytes:
+    """The decompressed body of a TDX response *frame*; :class:`FetchError` if it is not one."""
+    if len(frame) < _HEADER.size:
+        raise FetchError(request, f"a {len(frame)}-byte frame is shorter than its header")
+    *_, zipped, unzipped = _HEADER.unpack(frame[: _HEADER.size])
+    body = frame[_HEADER.size :]
+    if len(body) != zipped:
+        raise FetchError(request, f"the frame holds {len(body)} body bytes, its header {zipped}")
+    if zipped == unzipped:
+        return body
+    try:
+        out = zlib.decompress(body)
+    except zlib.error as exc:
+        raise FetchError(request, f"the body does not decompress: {exc}") from None
+    if len(out) != unzipped:
+        raise FetchError(request, f"the body decompresses to {len(out)} bytes, not {unzipped}")
+    return out
+
+
+def frame(body: bytes) -> bytes:
+    """An uncompressed response frame holding *body*: what a test server sends."""
+    return _HEADER.pack(0, 0, 0, len(body), len(body)) + body

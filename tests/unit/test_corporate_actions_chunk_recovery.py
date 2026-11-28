@@ -167,29 +167,23 @@ def test_lanes_never_exceed_the_pacing_floor():
     assert events._xdxr_lanes(single, 81) == 1
 
 
-def test_a_stopped_sweep_sends_no_further_requests():
-    from cnequity.adapters.tdx_protocol import corporate_actions as tdx_ca
+def test_a_stopped_sweep_sends_no_further_requests(monkeypatch):
+    import pytest
+    from tests.tdx_fakes import install
 
-    asked: list[str] = []
+    from cnequity.datasets.corporate_actions import xdxr as tdx_ca
 
-    class _Client:
-        def xdxr(self, *, symbol, market):
-            asked.append(symbol)
-            return None
-
+    server = install(monkeypatch)
     stop = {"now": False}
 
     def report(done):
         stop["now"] = done >= 2
 
-    import pytest
-
     with pytest.raises(tdx_ca.SweepStopped):
         tdx_ca.fetch_corporate_actions_tdx(
             ["600519.SH", "000001.SZ", "300750.SZ", "601318.SH"],
             backfill=True,
-            client_factory=_Client,
             progress_report=report,
             should_stop=lambda: stop["now"],
         )
-    assert asked == ["600519", "000001"]
+    assert [code for _, code in server.asked] == ["600519", "000001"]

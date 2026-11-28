@@ -1,56 +1,56 @@
-"""TDX xdxr (除权除息、基金份额折算) → corporate_actions schema."""
+"""TDX xdxr (除权除息、份额折算、股本变动) on the core source protocol.
+
+One request per symbol: the xdxr packet for its market and code, answered by
+the symbol's whole event history. The answer is archived as the frame the
+server sent (``cnequity.sources.tdx``), so every row here can be rebuilt
+offline from the archive (:func:`replay`). The same answer carries the
+share-count changes ``share_structure`` checks against, at no extra request.
+
+Which symbols to ask, and how a day's answers are merged with EastMoney's, is
+the step's business (``steps/events.py``); this module only asks and reads.
+"""
 
 from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable
+import struct
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.session import close_quotes_client
-from cnequity.domain.rate_limit import RateLimitSpec, source_request_slot_spec, wait_spec
-from cnequity.progress import sweep_progress
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from cnequity.sources import tdx
+from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request
 
 logger = logging.getLogger(__name__)
+
+#: The xdxr packet before its ``<B6s`` market and code.
+_PACKET = bytes.fromhex("0c1f187600010b000b000f000100")
+_MARKETS = {"SH": 1, "SZ": 0, "BJ": 2}
+_EXCHANGES = {market: exch for exch, market in _MARKETS.items()}
+
+EMPTY_SCHEMA = {
+    "symbol": pl.Utf8,
+    "ex_date": pl.Date,
+    "action_type": pl.Utf8,
+    "cash_dividend": pl.Float64,
+    "bonus_ratio": pl.Float64,
+    "transfer_ratio": pl.Float64,
+    "allotment_ratio": pl.Float64,
+    "allotment_price": pl.Float64,
+}
+SHARE_EVENT_SCHEMA = {
+    "symbol": pl.Utf8,
+    "change_date": pl.Date,
+    "total_shares": pl.Float64,
+    "float_a_shares": pl.Float64,
+}
 
 
 class SweepStopped(RuntimeError):
     """A parallel xdxr sweep was cancelled while this chunk was still running."""
-
-
-def _configured_archive(
-    config,
-    dataset: str,
-    *,
-    run_id: str | None = None,
-    request_scope: str | None = None,
-) -> RawPayloadArchive | None:
-    """Build a strict archive for an explicitly governed source adapter."""
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    should_archive = getattr(config, "should_archive_raw", None)
-    if callable(should_archive) and not should_archive(dataset):
-        return None
-    if not bool(getattr(config, "raw_archive_enabled", True)):
-        return None
-    scope = str(request_scope or f"dataset:{dataset}")
-    nonce = begin_capture(config, dataset, run_id, source="tdx_protocol", request_scope=scope)
-    return RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source="tdx_protocol",
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
 
 
 _ACTION_TYPES = {
@@ -244,81 +244,117 @@ def share_events_from_xdxr(symbol: str, pdf: pl.DataFrame) -> list[dict]:
     return list(events.values())
 
 
-def fetch_xdxr_for_symbol(
-    client,
-    symbol: str,
-    *,
-    rate_limit: RateLimitSpec | None = None,
-    on_date: date | None = None,
-    strict: bool = False,
-    archive: RawPayloadArchive | None = None,
-    archive_dataset: str = "corporate_actions",
-    archive_run_id: str | None = None,
-    request_scope: str | None = None,
-    share_events: list[dict] | None = None,
-) -> pl.DataFrame:
-    """One symbol's ex-events; with *share_events*, also collect its share changes."""
+def request_for(symbol: str) -> Request:
+    """The xdxr request for *symbol* (``600000.SH``).
+
+    The market comes from the exchange suffix, never from the code: the code
+    heuristic knows only SH and SZ, and a BJ code asked as Shenzhen comes back
+    empty rather than failing (920002.BJ: 0 events as SZ, 15 as BJ).
+    """
     code, _, exch = symbol.partition(".")
-    # ``quotes.xdxr()`` falls back to ``market_for_stock()`` when market is
-    # omitted, and that heuristic only distinguishes SH/SZ — it has no notion
-    # of 北交所 at all, so every BJ symbol silently queried market=0 (深圳) and
-    # got back an empty (not erroring) result. Confirmed live: market=0 returns
-    # 0 events for every BJ code sampled; market=2 (北京) returns real ones for
-    # the same codes (920002.BJ: 15 events, 920014.BJ: 34, ...). This mirrors
-    # the resolution `fetch_bars_paginated` already does correctly for daily
-    # bars — the fix here is applying that same pattern to xdxr.
-    market = 1 if exch == "SH" else (0 if exch == "SZ" else 2)
+    market = _MARKETS.get(exch, 2)
+    return Request(
+        tdx.SOURCE,
+        f"xdxr:{symbol}",
+        f"tdx://xdxr/{market}/{code}",
+        params=(("symbol", code), ("market", str(market))),
+        body=_PACKET + struct.pack("<B6s", market, code.encode()),
+    )
+
+
+def symbol_of(request: Request) -> str:
+    return request.key.partition(":")[2]
+
+
+def records(request: Request, frame: bytes) -> list[dict]:
+    """The xdxr records a response *frame* holds; :class:`FetchError` if it cannot be read."""
+    from cnequity.adapters.tdx_protocol._wire.parser.std.get_xdxr_info import GetXdXrInfo
+
+    body = tdx.body_of(request, frame)
     try:
-        with source_request_slot_spec(rate_limit):
-            wait_spec(rate_limit)
-            raw = client.xdxr(symbol=code, market=market)
-    except Exception as exc:
-        logger.debug("TDX xdxr failed for %s: %s", symbol, exc)
-        if archive is not None and archive.enabled:
-            raise RawArchiveError(
-                f"TDX corporate_actions {symbol}: exact wire response unavailable"
-            ) from exc
-        if strict:
-            raise RuntimeError(f"TDX xdxr failed for {symbol}") from exc
-        return pl.DataFrame()
+        return list(GetXdXrInfo(None).parseResponse(body) or [])
+    except (struct.error, IndexError, ValueError) as exc:
+        raise FetchError(request, f"unreadable xdxr body: {exc}") from None
 
-    if archive is not None and archive.enabled:
-        wire = getattr(client, "last_response_wire", None)
-        if isinstance(wire, bytearray):
-            wire = bytes(wire)
-        elif isinstance(wire, memoryview):
-            wire = wire.tobytes()
-        if not isinstance(wire, bytes):
-            raise RawArchiveError(
-                f"TDX corporate_actions {symbol}: response has no exact wire bytes"
-            )
-        archive.archive(
-            archive_dataset,
-            wire,
-            source="tdx_protocol",
-            request_params={"symbol": code, "market": market},
-            run_id=archive_run_id,
-            payload_format="bytes",
-            http_metadata={"wire_exact": True, "protocol": "tdx", "compressed_frame": True},
-            observation_id=(
-                f"{archive_run_id or 'anonymous'}:xdxr:{symbol}:"
-                f"scope={request_scope or 'scope-unknown'}"
-            ),
-            request_scope=request_scope,
-        )
 
-    if raw is None or len(raw) == 0:
-        return pl.DataFrame()
-
-    pdf = pl.from_pandas(raw) if hasattr(raw, "columns") else pl.DataFrame(raw)
-    if share_events is not None:
-        share_events.extend(share_events_from_xdxr(symbol, pdf))
-    rows = _rows_from_xdxr(symbol, pdf)
-    if on_date is not None:
-        rows = [r for r in rows if r["ex_date"] == on_date]
+def events(symbol: str, rows: list[dict], *, on_date: date | None = None) -> pl.DataFrame:
+    """*symbol*'s ex-events in its xdxr *rows*, only those on *on_date* when given."""
     if not rows:
         return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "ex_date", "action_type"], keep="last")
+    out = _rows_from_xdxr(symbol, pl.DataFrame(rows))
+    if on_date is not None:
+        out = [row for row in out if row["ex_date"] == on_date]
+    if not out:
+        return pl.DataFrame()
+    return pl.DataFrame(out).unique(subset=["symbol", "ex_date", "action_type"], keep="last")
+
+
+def _archive(config, dataset: str, run_id: str | None, request_scope: str | None):
+    """The run's capture of *dataset*'s TDX answers, or ``None`` when not archived."""
+    from cnequity.adapters.eastmoney.raw import configured_archive
+    from cnequity.sources.archive import PayloadArchive
+    from cnequity.storage.raw_archive import RawArchiveError
+
+    scope = request_scope or f"dataset:{dataset}"
+    kept = configured_archive(
+        config, dataset, run_id=run_id, request_scope=scope, source=tdx.SOURCE
+    )
+    if kept is None or not kept.enabled:
+        return None
+    if not run_id:
+        raise RawArchiveError(f"TDX {dataset} archive requires a non-empty run_id")
+    return PayloadArchive(kept, dataset, source=tdx.SOURCE, run_id=run_id, request_scope=scope)
+
+
+def ask(
+    symbols: Sequence[str],
+    *,
+    config=None,
+    run_id: str | None = None,
+    request_scope: str | None = None,
+    dataset: str = "corporate_actions",
+    rate_limit=None,
+    strict: bool = False,
+    session: tdx.Session | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    on_symbol: Callable[[int], None] | None = None,
+):
+    """Each symbol's xdxr records, in order, as ``(symbol, rows)``.
+
+    A symbol that got no usable answer fails the call when its answers are
+    archived (the capture must hold every answer it publishes) or *strict*;
+    otherwise it is logged and skipped.
+    """
+    from cnequity.storage.raw_archive import RawArchiveError
+
+    archive = _archive(config, dataset, run_id, request_scope)
+    own = session is None
+    session = session or tdx.Session(config, rate_limit=rate_limit)
+    fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive)
+    try:
+        for index, symbol in enumerate(symbols, start=1):
+            if should_stop is not None and should_stop():
+                # A parallel sweep is shutting down; this chunk will not be
+                # recorded, so its remaining symbols are not worth a request.
+                raise SweepStopped(f"corporate_actions sweep stopped before {symbol}")
+            request = request_for(symbol)
+            try:
+                rows = records(request, fetcher.fetch(request))
+            except FetchError as exc:
+                if archive is not None:
+                    raise RawArchiveError(
+                        f"TDX {dataset} {symbol}: no exact wire answer ({exc})"
+                    ) from exc
+                if strict:
+                    raise RuntimeError(f"TDX xdxr failed for {symbol}") from exc
+                logger.debug("TDX xdxr failed for %s: %s", symbol, exc)
+                rows = []
+            yield symbol, rows
+            if on_symbol is not None:
+                on_symbol(index)
+    finally:
+        if own:
+            session.close()
 
 
 def fetch_corporate_actions_tdx(
@@ -326,82 +362,55 @@ def fetch_corporate_actions_tdx(
     *,
     trade_date: date | None = None,
     backfill: bool = False,
-    client_factory,
-    rate_limit: RateLimitSpec | None = None,
+    rate_limit=None,
     strict: bool = False,
     on_progress: Callable[[int, int], None] | None = None,
     config=None,
     run_id: str | None = None,
-    archive: RawPayloadArchive | None = None,
     request_scope: str | None = None,
     progress_report: Callable[[int], None] | None = None,
     progress_offset: int = 0,
     should_stop: Callable[[], bool] | None = None,
     share_events: list[dict] | None = None,
+    session: tdx.Session | None = None,
 ) -> pl.DataFrame:
-    if archive is None:
-        archive = _configured_archive(
-            config,
-            "corporate_actions",
-            run_id=run_id,
-            request_scope=request_scope,
-        )
-    if archive is not None and archive.enabled and not run_id:
-        raise RawArchiveError("TDX corporate_actions archive requires a non-empty run_id")
-    client = None
-    frames: list[pl.DataFrame] = []
+    """The ex-events of *symbols*: every one when *backfill*, else those on *trade_date*.
+
+    With *share_events*, the share-count changes in the same answers are added
+    to it.
+    """
+    from cnequity.progress import sweep_progress
+
     on_date = None if backfill else trade_date
     total = len(symbols)
-    # A whole-market sweep arrives here one chunk at a time, so counting this
-    # call's own symbols restarted at 1/100 every hundred names: a hundred
-    # identical progress bars, no sense of how much market was left, and no
-    # usable ETA. The caller that owns the sweep passes its own reporter —
-    # which must outlive the chunk, or the elapsed time behind the estimate
-    # would reset while the count kept climbing.
+    # A whole-market sweep arrives one chunk at a time; the caller that owns
+    # the sweep passes its own reporter so the count and ETA span the market.
     report = progress_report or sweep_progress(logger, "corporate_actions TDX xdxr", total)
-    try:
-        # ``client_factory`` returns a client owned by this invocation.  The
-        # socket is touched by one thread only, so no global session lock is
-        # needed; holding one would block unrelated daily/minute lanes.
-        client = client_factory()
-        for index, sym in enumerate(symbols, start=1):
-            if should_stop is not None and should_stop():
-                # A parallel sweep is shutting down; this chunk will not be
-                # recorded, so its remaining symbols are not worth a request.
-                raise SweepStopped(f"corporate_actions sweep stopped before {sym}")
-            df = fetch_xdxr_for_symbol(
-                client,
-                sym,
-                rate_limit=rate_limit,
-                on_date=on_date,
-                strict=strict,
-                archive=archive,
-                archive_run_id=run_id,
-                request_scope=request_scope,
-                share_events=share_events,
-            )
-            if df.height:
-                frames.append(df)
-            if on_progress is not None:
-                on_progress(index, total)
-            report(progress_offset + index)
-    finally:
-        close_quotes_client(client)
 
+    def progressed(index: int) -> None:
+        if on_progress is not None:
+            on_progress(index, total)
+        report(progress_offset + index)
+
+    frames: list[pl.DataFrame] = []
+    for symbol, rows in ask(
+        symbols,
+        config=config,
+        run_id=run_id,
+        request_scope=request_scope,
+        rate_limit=rate_limit,
+        strict=strict,
+        session=session,
+        should_stop=should_stop,
+        on_symbol=progressed,
+    ):
+        if share_events is not None and rows:
+            share_events.extend(share_events_from_xdxr(symbol, pl.DataFrame(rows)))
+        frame = events(symbol, rows, on_date=on_date)
+        if frame.height:
+            frames.append(frame)
     if not frames:
-        return pl.DataFrame(
-            schema={
-                "symbol": pl.Utf8,
-                "ex_date": pl.Date,
-                "action_type": pl.Utf8,
-                "cash_dividend": pl.Float64,
-                "bonus_ratio": pl.Float64,
-                "transfer_ratio": pl.Float64,
-                "allotment_ratio": pl.Float64,
-                "allotment_price": pl.Float64,
-            }
-        )
-
+        return pl.DataFrame(schema=EMPTY_SCHEMA)
     out = pl.concat(frames, how="diagonal_relaxed")
     return out.unique(subset=["symbol", "ex_date", "action_type"], keep="last")
 
@@ -409,39 +418,39 @@ def fetch_corporate_actions_tdx(
 def fetch_share_events_tdx(
     symbols: list[str],
     *,
-    client_factory,
     config=None,
     run_id: str | None = None,
     request_scope: str | None = None,
-    rate_limit: RateLimitSpec | None = None,
+    rate_limit=None,
+    session: tdx.Session | None = None,
 ) -> pl.DataFrame:
     """TDX share-change events for *symbols*, archived as ``share_structure`` evidence."""
-    archive = _configured_archive(
-        config, "share_structure", run_id=run_id, request_scope=request_scope
-    )
-    events: list[dict] = []
-    client = client_factory()
-    try:
-        for symbol in symbols:
-            fetch_xdxr_for_symbol(
-                client,
-                symbol,
-                rate_limit=rate_limit,
-                strict=True,
-                archive=archive,
-                archive_dataset="share_structure",
-                archive_run_id=run_id,
-                request_scope=request_scope,
-                share_events=events,
-            )
-    finally:
-        close_quotes_client(client)
-    return pl.DataFrame(
-        events,
-        schema={
-            "symbol": pl.Utf8,
-            "change_date": pl.Date,
-            "total_shares": pl.Float64,
-            "float_a_shares": pl.Float64,
-        },
-    )
+    out: list[dict] = []
+    for symbol, rows in ask(
+        symbols,
+        config=config,
+        run_id=run_id,
+        request_scope=request_scope,
+        dataset="share_structure",
+        rate_limit=rate_limit,
+        strict=True,
+        session=session,
+    ):
+        if rows:
+            out.extend(share_events_from_xdxr(symbol, pl.DataFrame(rows)))
+    return pl.DataFrame(out, schema=SHARE_EVENT_SCHEMA)
+
+
+def replay(answers: Mapping[str, Sequence[bytes]]) -> pl.DataFrame:
+    """Every ex-event in saved xdxr answers (request key → frames in capture order)."""
+    fetcher = ReplayFetcher(answers)
+    frames = []
+    for key in sorted(answers):
+        symbol = key.partition(":")[2]
+        request = request_for(symbol)
+        frame = events(symbol, records(request, fetcher.fetch(request)))
+        if frame.height:
+            frames.append(frame)
+    if not frames:
+        return pl.DataFrame(schema=EMPTY_SCHEMA)
+    return pl.concat(frames, how="diagonal_relaxed")

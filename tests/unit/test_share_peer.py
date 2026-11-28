@@ -6,8 +6,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.corporate_actions import share_events_from_xdxr
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions.xdxr import share_events_from_xdxr
 from cnequity.steps import share_peer
 
 DAY = date(2026, 10, 30)
@@ -182,7 +182,7 @@ def _stored_lake(cfg, fetched_at):
 
 
 def _sweep(cfg, monkeypatch, written):
-    from cnequity.adapters.tdx_protocol import corporate_actions as tdx
+    from cnequity.datasets.corporate_actions import xdxr as tdx
 
     backup = _events([("000002.SZ", date(2026, 9, 2), 9.7e9, 9.7e9)])
     monkeypatch.setattr(tdx, "fetch_share_events_tdx", lambda *a, **k: backup)

@@ -16,7 +16,6 @@ from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
 from cnequity.adapters.eastmoney.corporate_actions import fetch_corporate_actions_eastmoney
 from cnequity.adapters.eastmoney.trading_status import fetch_trading_status_eastmoney
 from cnequity.adapters.tdx_protocol.bars import fetch_bars_paginated
-from cnequity.adapters.tdx_protocol.corporate_actions import fetch_corporate_actions_tdx
 from cnequity.adapters.tdx_protocol.session import TDX_DISCOVERY_LOCK, close_quotes_client
 from cnequity.config import Config
 from cnequity.domain.frames import with_columns_unless_blank
@@ -253,11 +252,6 @@ def _quotes_client(config: Config | None = None):
     # ordinary pages; later page calls use the pickle-friendly spec below.
     with source_request(config, "tdx_protocol"):
         return Quotes.factory(**kwargs)
-
-
-def quotes_client_factory(config: Config | None = None):
-    """Callable factory for corporate_actions xdxr (one client per batch)."""
-    return lambda: _quotes_client(config)
 
 
 # A cold TCP handshake to a TDX host occasionally times out under sustained
@@ -1151,11 +1145,12 @@ def fetch_corporate_actions(
     frames: list[pl.DataFrame] = []
     try:
         if symbols:
+            from cnequity.datasets.corporate_actions.xdxr import fetch_corporate_actions_tdx
+
             tdx_df = fetch_corporate_actions_tdx(
                 symbols,
                 trade_date=trade_date,
                 backfill=backfill,
-                client_factory=quotes_client_factory(config),
                 rate_limit=rate_limit,
                 strict=backfill and primary_only,
                 on_progress=on_progress,
