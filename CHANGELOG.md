@@ -2,6 +2,15 @@
 
 这里记录面向用户的主要功能、修复与兼容性变化。历史版本中的命令名反映当时的接口；当前用法以 [联网与写入清单](docs/zh/reference/cli-surface.md)为准。升级前阅读[升级与兼容性](docs/zh/getting-started/installation.md#升级与兼容性)。
 
+## [Unreleased]
+
+- **行为变化：** `[storage.free_space]` 的 `warn_gb`、`stop_gb` 默认改为 `"auto"`，按湖所在磁盘的大小取值：`warn_gb` 为磁盘的 15%（最多 50GB），`stop_gb` 为 5%（最多 10GB）。此前固定为 50GB 和 10GB，50GB 左右的磁盘上会一直告警并让每日维护判为失败。显式写了数字的配置不受影响。
+- `cne doctor` 在 DuckDB 某项内存上限超过本机内存一半时给出警告，并指向小内存机器的配置建议。在 Linux 容器里按容器的内存限制计算。
+- `cne status` 的运行摘要新增 `peak_memory_bytes`：这次运行的峰值内存，用来判断内存上限还能不能调高。
+- Linux 上 `cne storage usage` 的「删除后至少能释放」能识别 btrfs、XFS 的 reflink 克隆，不再把共享的块算成可释放。
+- Windows 上也能查看卡住的运行停在哪里：按日志提示在临时目录创建 `cne-stack-<pid>` 文件，所有线程的调用栈写到 stderr（Linux 和 macOS 仍用 `kill -USR1`）。
+- `cne run maintain --notify` 和定时维护的桌面通知扩展到 Linux 桌面（`notify-send`）和 Windows（系统通知），此前只有 macOS。
+
 ## [0.25.0] — 2026-11-24 · 数据、修订和抓取台账全部收进湖目录，旧目录布局退役，升级需运行一次 `cne upgrade --apply`
 
 - **升级步骤（不兼容变更）：** 升级后运行一条命令：`cne upgrade --apply`（不加 `--apply` 先预览）。它先检查这台机器能不能完成升级（湖目录需要的 DuckDB 扩展、磁盘空间），检查未通过时停止迁移并报告原因；然后把湖的记录备份到 `backups/upgrade-<时间>/`，把每个已发布的数据集登记进湖目录、逐行核对，全部一致后才切换，再运行其余还欠的迁移（其中 `revision-records` 把修订记录导入湖目录，`drop-generations` 删除旧发布方式留下的目录，不可恢复，见下），全程显示进度。支持硬链接时链接数据文件，否则需要空间复制；中途停下可以重跑，从停下的地方继续。升级完成前 `cne run`、`cne backfill`、`cne derive`、`cne repair --apply` 都拒绝写入并提示运行 `cne upgrade`，读取不受影响，定时任务在升级后的下一次运行自动恢复。升级会清理旧布局，需要回退时使用升级前的数据副本。扩展首次使用自动下载；官方扩展站点连不上时设置 `EQUITYLAKE_EXTENSION_DIR` 或 `EQUITYLAKE_EXTENSION_MIRROR`。
