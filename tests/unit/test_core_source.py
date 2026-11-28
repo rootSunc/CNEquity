@@ -362,3 +362,46 @@ def test_an_answer_the_source_cannot_read_fails_only_its_request():
     got = gather(fetcher, Picky(), pl.DataFrame({"period": ["a", "b"], "entity": ["", ""]}))
     assert got.rows.height == 1
     assert [str(f) for f in got.failed] == ["vendor b: unreadable"]
+
+
+def test_a_fresh_archived_answer_is_used_instead_of_asking_again(tmp_path):
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+
+    archive = RawArchive(tmp_path / "raw")
+    request = replace(REQUEST, reuse_within=3600.0)
+    wire = Wire(Response(200, b"first"))
+    fetcher = wire.fetcher(Policy("vendor"), archive=archive)
+    assert fetcher.fetch(request) == b"first"
+    assert fetcher.fetch(request) == b"first"
+    assert len(wire.sent) == 1 and fetcher.reused == {"vendor": 1}
+
+    # Too old, a refusal, or a body the check refuses: ask the source.
+    old = datetime.now(timezone.utc) - timedelta(hours=2)
+    archive.put("vendor", "stale", "u", {}, 200, b"old", fetched_at=old)
+    assert archive.fresh("vendor", "stale", 3600) is None
+    archive.put("vendor", "refused", "u", {}, 503, b"busy")
+    assert archive.fresh("vendor", "refused", 3600) is None
+
+    from equitylake_core.source import Retry
+
+    def busy(body):
+        if body == b"first":
+            raise Retry("not an answer")
+
+    wire = Wire(Response(200, b"second"))
+    again = wire.fetcher(Policy("vendor"), archive=archive)
+    assert again.fetch(request, check=busy) == b"second"
+    assert again.reused == {}
+
+
+def test_a_request_without_reuse_always_asks():
+    class Keeps:
+        def put(self, *args):
+            return None
+
+        def fresh(self, source, key, max_age):
+            raise AssertionError("not asked")
+
+    wire = Wire(Response(200, b"ok"))
+    assert wire.fetcher(Policy("vendor"), archive=Keeps()).fetch(REQUEST) == b"ok"

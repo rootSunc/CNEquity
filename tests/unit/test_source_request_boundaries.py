@@ -75,27 +75,20 @@ def test_nbs_curl_calls_hold_the_nbs_lease(monkeypatch, tmp_path):
     assert tracker.peak <= 1
 
 
-def test_pboc_text_calls_hold_the_pboc_lease(monkeypatch, tmp_path):
-    from cnequity.adapters.pboc import _tables
+def test_pboc_requests_hold_the_pboc_lease(monkeypatch, tmp_path):
+    from curl_cffi import requests as cr
+
+    from cnequity.sources import pboc
+    from equitylake_core.source import Fetcher, Request
 
     tracker = _Tracker()
-
-    class Response:
-        text = "pbc"
-        encoding = None
-
-        def raise_for_status(self):
-            return None
-
-    class Client:
-        def get(self, _url, **_kwargs):
-            return tracker.call(Response())
-
-    monkeypatch.setattr(_tables, "client", lambda: Client())
+    reply = SimpleNamespace(status_code=200, content=b"pbc")
+    monkeypatch.setattr(cr, "get", lambda _url, **_kwargs: tracker.call(reply))
     cfg = _config(tmp_path, "pboc", limit=1)
-    out = _run_four(lambda _index: _tables.get_text("https://pbc.test", config=cfg))
+    fetcher = Fetcher({pboc.SOURCE: pboc.policy(cfg)})
+    out = _run_four(lambda i: fetcher.fetch(Request(pboc.SOURCE, f"k{i}", "https://pbc.test")))
 
-    assert out == ["pbc"] * 4
+    assert out == [b"pbc"] * 4
     assert tracker.peak <= 1
 
 

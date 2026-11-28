@@ -18,7 +18,7 @@ import json
 import os
 import uuid
 from collections.abc import Iterator, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from equitylake_core.lock import file_lock
@@ -88,6 +88,37 @@ class RawArchive:
         path = self.root / source / str(entry["day"]) / f"{entry['sha256']}.gz"
         with gzip.open(path, "rb") as handle:
             return handle.read()
+
+    def fresh(
+        self, source: str, key: str, max_age: float, *, now: datetime | None = None
+    ) -> bytes | None:
+        """The newest successful answer to *key* fetched within *max_age* seconds, if kept.
+
+        Only the days that window reaches are read.
+        """
+        at = now or datetime.now(timezone.utc)
+        since = at - timedelta(seconds=max_age)
+        home = self.root / source
+        if not home.is_dir():
+            return None
+        found = None
+        for directory in sorted(path for path in home.iterdir() if path.is_dir()):
+            if directory.name < f"{since:%Y-%m-%d}":
+                continue
+            index = directory / INDEX
+            if not index.is_file():
+                continue
+            for line in index.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                entry = {**json.loads(line), "day": directory.name}
+                if (
+                    entry["key"] == key
+                    and entry["status"] == 200
+                    and since <= datetime.fromisoformat(entry["fetched_at"]) <= at
+                ):
+                    found = entry
+        return None if found is None else self.body(source, found)
 
     def latest(self, source: str, key: str) -> bytes | None:
         """The body of the most recent successful response for request *key*, if kept."""

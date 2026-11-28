@@ -69,7 +69,10 @@ class Archive(Protocol):
     """Where :class:`Fetcher` keeps every response it receives.
 
     :class:`equitylake_core.raw.RawArchive` is one; a market with its own
-    archive passes an object with this method.
+    archive passes an object with this method. An archive that also has
+    ``fresh(source, key, max_age) -> bytes | None`` (the newest successful
+    answer to *key* no older than *max_age* seconds) lets a request with
+    :attr:`Request.reuse_within` be answered without asking the source.
     """
 
     def put(
@@ -101,6 +104,11 @@ class Request:
     #: Sent as a POST body when given; a GET otherwise. The key must tell two
     #: bodies apart, because the archive records the key, not the body.
     body: bytes | None = None
+    #: Seconds an archived answer to this key stays good enough to use instead
+    #: of asking again: for a publisher whose pages change slowly and who
+    #: should not be asked every run. ``None`` always asks. Pages that
+    #: :meth:`Fetcher.walk` follows inherit it.
+    reuse_within: float | None = None
 
     def with_params(self, **changes: str) -> Request:
         merged = {**dict(self.params), **changes}
@@ -180,6 +188,8 @@ class Fetcher:
         #: Requests sent and bytes received, by source.
         self.requests: dict[str, int] = {}
         self.bytes: dict[str, int] = {}
+        #: Requests answered from the archive (``reuse_within``), by source.
+        self.reused: dict[str, int] = {}
 
     def _start(self, request: Request, policy: Policy) -> None:
         """Book this request's start ``min_interval`` after the last one's, then wait for it.
@@ -205,6 +215,9 @@ class Fetcher:
         """
         policy = self.policies[request.source]
         transport = policy.transport or self._transport
+        kept = self._reuse(request, check)
+        if kept is not None:
+            return kept
         if request.params:
             sep = "&" if "?" in request.url else "?"
             url = request.url + sep + urllib.parse.urlencode(request.params)
@@ -248,6 +261,23 @@ class Fetcher:
             if response.status not in RETRYABLE:
                 break
         raise FetchError(request, reason, status)
+
+    def _reuse(self, request: Request, check: Callable[[bytes], None] | None) -> bytes | None:
+        """A fresh archived answer to *request* that passes *check*, if the archive has one."""
+        fresh = getattr(self.archive, "fresh", None)
+        if request.reuse_within is None or fresh is None:
+            return None
+        body = fresh(request.source, request.key, request.reuse_within)
+        if body is None:
+            return None
+        if check is not None:
+            try:
+                check(body)
+            except Retry:
+                return None
+        with self._lock:
+            self.reused[request.source] = self.reused.get(request.source, 0) + 1
+        return body
 
     def fetch_all(self, requests: Sequence[Request]) -> list[bytes | FetchError]:
         """Each request's body, or the :class:`FetchError` it ended in, in the order asked.

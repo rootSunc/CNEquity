@@ -572,9 +572,13 @@ def _probe_szse(config: Config) -> str:
 
 
 def _probe_pboc(config: Config) -> str:
-    from cnequity.adapters.pboc._tables import STATS_INDEX, get_text
+    from cnequity.sources import pboc
+    from equitylake_core.source import Fetcher, Request
 
-    html = get_text(STATS_INDEX, config=config)
+    fetcher = Fetcher({pboc.SOURCE: pboc.policy(config)})
+    html = fetcher.fetch(Request(pboc.SOURCE, "pboc:index", pboc.STATS_INDEX)).decode(
+        "utf-8", "replace"
+    )
     if "社会融资" not in html:  # i18n-ignore — text on the PBOC page
         raise ProbeBlocked(
             Message(

@@ -405,7 +405,6 @@ def test_macro_adapter_preserves_other_series_when_pboc_fails(monkeypatch):
 
 
 def test_canonical_social_financing_fetch_is_strict(monkeypatch):
-    from cnequity.adapters.pboc import social_financing
     from cnequity.datasets.macro_indicators import source as macro_indicators
 
     seen: dict[str, bool] = {}
@@ -414,14 +413,13 @@ def test_canonical_social_financing_fetch_is_strict(monkeypatch):
         seen["strict"] = strict
         raise RuntimeError("partial PBOC series")
 
-    monkeypatch.setattr(social_financing, "fetch_social_financing", _fail)
+    monkeypatch.setattr(macro_indicators, "fetch_social_financing", _fail)
     with pytest.raises(RuntimeError, match="partial PBOC series"):
         macro_indicators._social_financing_rows(date(2024, 6, 28))
     assert seen == {"strict": True}
 
 
 def test_pboc_year_failure_retains_other_year_rows_and_records_specific_gap(monkeypatch):
-    from cnequity.adapters.pboc import social_financing
     from cnequity.datasets.macro_indicators import source as indicators
 
     def partial(*, failures_by_year, completed_years, **_kwargs):
@@ -429,7 +427,7 @@ def test_pboc_year_failure_retains_other_year_rows_and_records_specific_gap(monk
         completed_years.add(2026)
         return [{"obs_date": date(2026, 1, 31), "value": 100.0}]
 
-    monkeypatch.setattr(social_financing, "fetch_social_financing", partial)
+    monkeypatch.setattr(indicators, "fetch_social_financing", partial)
     failures = []
     completed = set()
     rows = indicators._social_financing_rows(

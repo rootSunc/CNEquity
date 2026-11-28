@@ -1010,6 +1010,56 @@ class RawPayloadArchive:
                 raise RawArchiveError(f"invalid raw archive metadata: {path}") from exc
         return out
 
+    def latest_answer(
+        self,
+        dataset: str,
+        source: str,
+        key: str,
+        *,
+        since: datetime,
+    ) -> bytes | None:
+        """The newest 200 answer whose ``request_params["key"]`` is *key*, captured at or after *since*.
+
+        Reads only the capture days from *since* on, so a lookup stays cheap
+        however long the archive grows.
+        """
+        self._validate_roots()
+        home = _safe_archive_path(
+            self.root,
+            Path(_safe_component(dataset, "dataset"))
+            / f"source={_safe_component(source, 'unknown')}",
+            label="source",
+        )
+        if _lstat(home) is None:
+            return None
+        cutoff = since.astimezone(timezone.utc)
+        best: RawPayloadRecord | None = None
+        for day in sorted(home.iterdir()):
+            if (
+                not day.name.startswith("captured_date=")
+                or day.name < f"captured_date={cutoff:%Y-%m-%d}"
+            ):
+                continue
+            for path in _sidecar_paths(day):
+                try:
+                    payload = _load_sidecar(path)
+                except (OSError, ValueError, RawArchiveError):
+                    continue
+                params = payload.get("request_params") or {}
+                if (
+                    payload.get("schema_version") != _ARCHIVE_SCHEMA_VERSION
+                    or params.get("key") != key
+                    or payload.get("response_status") != 200
+                ):
+                    continue
+                payload.pop("schema_version", None)
+                record = RawPayloadRecord(**payload)
+                if datetime.fromisoformat(record.captured_at) < cutoff:
+                    continue
+                if best is None or record.captured_at > best.captured_at:
+                    best = record
+        return None if best is None else self.read(best)
+
     def record(self, metadata_path: str | Path) -> RawPayloadRecord:
         """Load and integrity-check one sidecar without enumerating a dataset.
 

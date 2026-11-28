@@ -25,7 +25,6 @@ therefore paces nothing itself.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -232,38 +231,3 @@ def settle(client, failed: list[FetchError]) -> None:
         if failure.status == 200 and str(failure).split(": ", 1)[-1].startswith(f"retry: {BUSY}"):
             host_guard.trip(getattr(client, "config", None), failure.request.url, str(failure))
             return
-
-
-class PayloadArchive:
-    """The core archive protocol over CNEquity's raw archive, for one capture.
-
-    *archive* comes from ``configured_archive``, which opened the capture the
-    run's publish later seals (``verify_raw_archive``). Only answers are kept:
-    a refusal is not evidence of anything the lake stores.
-    """
-
-    def __init__(self, archive, dataset: str, *, run_id: str | None, request_scope: str):
-        self.archive, self.dataset = archive, dataset
-        self.run_id, self.request_scope = run_id, request_scope
-
-    def put(self, source, key, url, params, status, body):
-        if status != 200:
-            return None
-        digest = hashlib.sha256(body).hexdigest()[:16]
-        return self.archive.archive(
-            self.dataset,
-            body,
-            source="eastmoney",
-            request_params={"key": key, **dict(params)},
-            run_id=self.run_id,
-            url=url,
-            response_status=status,
-            payload_format="bytes",
-            http_metadata={"wire_exact": True, "response_envelope": "json"},
-            pagination={"page": int(_PAGE.search(url).group(1)) if _PAGE.search(url) else 1},
-            observation_id=(
-                f"{self.run_id or 'anonymous'}:eastmoney:{key}:payload={digest}:"
-                f"scope={self.request_scope}"
-            ),
-            request_scope=self.request_scope,
-        )

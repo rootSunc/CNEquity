@@ -1,4 +1,4 @@
-"""PBOC 社会融资规模增量 adapter (issue #10).
+"""PBOC 社会融资规模增量 (issue #10), on the core source protocol.
 
 Covers the two defects that live parsing turned up: a second, percentage-unit
 table stacked in the same sheet, and overlapping year workbooks carrying
@@ -13,8 +13,9 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from cnequity.adapters.pboc import _tables
-from cnequity.adapters.pboc import social_financing as sf
+from cnequity.datasets.macro_indicators import source as sf
+from cnequity.sources import pboc as _tables
+from equitylake_core.source import Policy, Response
 
 # Layout of a real workbook: bilingual title, an explicit unit line, a header
 # block, then one row per month. Months the PBOC has not published yet are
@@ -104,31 +105,43 @@ _INDEX = """
 
 def test_year_sections_accept_either_quote_style():
     """The site mixes single- and double-quoted attributes on one page."""
-    assert _tables.year_sections(_INDEX) == {
+    assert _tables.year_sections(_INDEX.encode()) == {
         2026: f"{_tables.BASE}/diaochatongjisi/116219/116319/2026ntjsj/index.html",
         2020: f"{_tables.BASE}/diaochatongjisi/116219/116319/3959050/index.html",
     }
 
 
-def _patch_pipeline(monkeypatch, per_year: dict[int, list[list]]):
-    monkeypatch.setattr(
-        _tables,
-        "year_sections",
-        lambda *a, **k: {y: f"{_tables.BASE}/{y}/index.html" for y in per_year},
+def _fake_site(monkeypatch, per_year: dict[int, list[list]], *, failing=(), index_error=None):
+    """Answer the PBOC walk from *per_year*; a year in *failing* refuses its workbook.
+
+    Returns the URLs asked, in order.
+    """
+    asked: list[str] = []
+    index = "".join(
+        f"<a href='/{y}/index.html'>{y}年统计数据</a>" for y in sorted(per_year, reverse=True)
     )
+
+    def transport(url, headers, timeout):
+        asked.append(url)
+        path = url.removeprefix(_tables.BASE)
+        if url == _tables.STATS_INDEX:
+            if index_error is not None:
+                raise index_error
+            return Response(200, index.encode())
+        year = int(path.split("/")[1])
+        if path.endswith("/index.html"):
+            return Response(200, f"<a href='/{year}/topic.html'>社会融资规模</a>".encode())
+        if path.endswith("/topic.html"):
+            html = f"社会融资规模增量统计表 <a href='/{year}/wb.xlsx'>下载</a>"
+            return Response(200, html.encode())
+        if year in failing:
+            raise OSError("timeout")
+        return Response(200, _workbook(per_year[year]))
+
     monkeypatch.setattr(
-        _tables, "workbook_url", lambda section, **kw: section.replace("index.html", "wb")
+        _tables, "policy", lambda config: Policy(_tables.SOURCE, attempts=1, transport=transport)
     )
-
-    class _Resp:
-        def __init__(self, content):
-            self.content = content
-
-    def _fake_get(url, **kwargs):
-        year = int(url.rstrip("/wb").rsplit("/", 1)[-1])
-        return _Resp(_workbook(per_year[year]))
-
-    monkeypatch.setattr(_tables, "get_bytes", lambda url: _fake_get(url).content)
+    return asked
 
 
 def test_a_later_workbook_supersedes_an_earlier_vintage(monkeypatch):
@@ -138,7 +151,7 @@ def test_a_later_workbook_supersedes_an_earlier_vintage(monkeypatch):
     the 2017 file still carries the original 36970.49. Descending year order is
     load-bearing, not incidental.
     """
-    _patch_pipeline(
+    _fake_site(
         monkeypatch,
         {
             2017: [["2017.01", 36970.493675329046]],
@@ -152,14 +165,7 @@ def test_a_later_workbook_supersedes_an_earlier_vintage(monkeypatch):
 
 
 def test_one_unreachable_year_does_not_lose_the_rest(monkeypatch):
-    _patch_pipeline(monkeypatch, {2025: [["2025.01", 1.0]], 2026: [["2026.01", 2.0]]})
-
-    def _flaky(section, **kw):
-        if "2025" in section:
-            raise RuntimeError("timeout")
-        return section.replace("index.html", "wb")
-
-    monkeypatch.setattr(_tables, "workbook_url", _flaky)
+    _fake_site(monkeypatch, {2025: [["2025.01", 1.0]], 2026: [["2026.01", 2.0]]}, failing={2025})
     failures: dict[int, str] = {}
     completed: set[int] = set()
     rows = sf.fetch_social_financing(
@@ -171,74 +177,72 @@ def test_one_unreachable_year_does_not_lose_the_rest(monkeypatch):
 
 
 def test_strict_mode_rejects_a_partial_yearly_series(monkeypatch):
-    _patch_pipeline(
-        monkeypatch,
-        {2025: [["2025.01", 1.0]], 2026: [["2026.01", 2.0]]},
-    )
-
-    def _flaky(section, **kw):
-        if "2025" in section:
-            raise RuntimeError("timeout")
-        return section.replace("index.html", "wb")
-
-    monkeypatch.setattr(_tables, "workbook_url", _flaky)
-    with pytest.raises(_tables.PBOCSeriesError, match="2025"):
+    _fake_site(monkeypatch, {2025: [["2025.01", 1.0]], 2026: [["2026.01", 2.0]]}, failing={2025})
+    with pytest.raises(sf.PBOCSeriesError, match="2025"):
         sf.fetch_social_financing(start_year=2015, strict=True)
 
 
 def test_unreachable_index_degrades_to_empty(monkeypatch):
-    def _boom(*_a, **_k):
-        raise RuntimeError("network down")
-
-    monkeypatch.setattr(_tables, "year_sections", _boom)
-    assert sf.fetch_social_financing() == []
+    _fake_site(monkeypatch, {}, index_error=OSError("network down"))
+    failures: dict[int, str] = {}
+    assert sf.fetch_social_financing(failures_by_year=failures) == []
+    assert "statistics index unavailable" in failures[0]
 
 
 def test_strict_mode_rejects_an_unreachable_index(monkeypatch):
-    def _boom(*_a, **_k):
-        raise RuntimeError("network down")
-
-    monkeypatch.setattr(_tables, "year_sections", _boom)
-    with pytest.raises(_tables.PBOCSeriesError, match="index unavailable"):
+    _fake_site(monkeypatch, {}, index_error=OSError("network down"))
+    with pytest.raises(sf.PBOCSeriesError, match="index unavailable"):
         sf.fetch_social_financing(strict=True)
+
+
+def test_a_topic_page_without_the_workbook_fails_that_year(monkeypatch):
+    asked = _fake_site(monkeypatch, {2026: [["2026.01", 2.0]]})
+    real = _tables.policy(None).transport
+
+    def no_link(url, headers, timeout):
+        if url.endswith("/topic.html"):
+            asked.append(url)
+            return Response(200, "另一张表".encode())
+        return real(url, headers, timeout)
+
+    monkeypatch.setattr(
+        _tables, "policy", lambda config: Policy(_tables.SOURCE, attempts=1, transport=no_link)
+    )
+    failures: dict[int, str] = {}
+    assert sf.fetch_social_financing(start_year=2026, failures_by_year=failures) == []
+    assert "no 社会融资规模增量统计表 workbook link found" in failures[2026]
 
 
 @pytest.mark.parametrize("start_year", [2015, 2026])
 def test_start_year_bounds_the_sweep(monkeypatch, start_year):
-    _patch_pipeline(monkeypatch, {2015: [["2015.01", 1.0]], 2026: [["2026.01", 2.0]]})
+    _fake_site(monkeypatch, {2015: [["2015.01", 1.0]], 2026: [["2026.01", 2.0]]})
     years = {r["obs_date"].year for r in sf.fetch_social_financing(start_year=start_year)}
     assert min(years) >= start_year
 
 
-def test_completed_years_are_reused_after_a_later_year_fails(tmp_path, monkeypatch):
+def test_fresh_archived_pages_answer_the_next_run_and_a_failed_year_is_asked_again(
+    tmp_path, monkeypatch
+):
     from cnequity.config import Config
 
     cfg = Config(data_root=tmp_path / "data")
-    monkeypatch.setattr(
-        _tables,
-        "year_sections",
-        lambda **kw: {2026: "https://pbc.invalid/2026", 2025: "https://pbc.invalid/2025"},
+    asked = _fake_site(
+        monkeypatch, {2026: [["2026.01", 100]], 2025: [["2025.01", 100]]}, failing={2025}
     )
-    calls = []
+    with pytest.raises(sf.PBOCSeriesError, match="2025"):
+        sf.fetch_social_financing(
+            config=cfg, start_year=2025, strict=True, today=date(2026, 11, 25)
+        )
+    first = list(asked)
+    assert len(first) == 7  # the index, then three pages a year
 
-    def workbook(section, **kw):
-        calls.append(section)
-        if section.endswith("2025") and len(calls) == 2:
-            raise ConnectionError("temporarily unavailable")
-        return section + "/workbook.xlsx"
-
-    monkeypatch.setattr(_tables, "workbook_url", workbook)
-    monkeypatch.setattr(
-        _tables, "get_bytes", lambda url, **kw: _workbook([[f"{url.split('/')[-2]}.01", 100]])
+    asked = _fake_site(monkeypatch, {2026: [["2026.01", 100]], 2025: [["2025.01", 100]]})
+    rows = sf.fetch_social_financing(
+        config=cfg, start_year=2025, strict=True, today=date(2026, 11, 25)
     )
-
-    with pytest.raises(_tables.PBOCSeriesError, match="2025"):
-        sf.fetch_social_financing(config=cfg, start_year=2025, strict=True)
-    rows = sf.fetch_social_financing(config=cfg, start_year=2025, strict=True)
 
     assert len(rows) == 2
-    assert calls == [
-        "https://pbc.invalid/2026",
-        "https://pbc.invalid/2025",
-        "https://pbc.invalid/2025",
-    ]
+    # The index and every 2026 page came from the archive; only 2025's
+    # workbook, which failed, is asked again (its section and topic pages
+    # answered last time and are still fresh).
+    assert asked == [f"{_tables.BASE}/2025/wb.xlsx"]

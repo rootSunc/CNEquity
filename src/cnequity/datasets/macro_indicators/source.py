@@ -6,7 +6,7 @@ a stored row always names the feed it came from.
 Every series except 社融 and 离岸人民币 comes from EastMoney's datacenter
 (``cnequity.sources.eastmoney_dc``); 离岸人民币 is the Sina forex day-kline
 close (``fx_susdcnh``); 社融 comes from the PBOC, which publishes it
-(``cnequity.adapters.pboc``, not on this protocol yet). push2his is not
+(``cnequity.sources.pboc``, answered from the raw archive while fresh). push2his is not
 consulted.
 
 Two ways in, as before:
@@ -34,7 +34,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.sources import eastmoney_dc, sina
+from cnequity.sources import eastmoney_dc, pboc, sina
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -500,6 +500,146 @@ def fetch_macro_indicators(
     return rows.unique(subset=["indicator_id", "obs_date"], keep="first", maintain_order=True)
 
 
+# --- 社融, from the PBOC ------------------------------------------------------
+#
+# 社会融资规模 is a PBOC statistic, read from the PBOC's own 社会融资规模增量统计表
+# rather than a republisher, for a reason measured on 2026-08-01: MOFCOM, which
+# this replaced, was serving 2026-04 as 6245 after the PBOC had revised it to
+# 6238, and its newest month was two release cycles behind. The intermediary was
+# propagating a superseded vintage, so it is not a safe backup either.
+
+SOCIAL_FINANCING_TOPIC = "社会融资规模"
+SOCIAL_FINANCING_TABLE = "社会融资规模增量统计表"
+#: Column 0 is the month, column 1 the headline 增量; the rest are its components.
+SOCIAL_FINANCING_COLUMN = 1
+SOCIAL_FINANCING_START_YEAR = 2015
+
+
+class PBOCSeriesError(RuntimeError):
+    """The publisher did not provide a complete requested series."""
+
+
+class _SocialFinancing:
+    """The core ``Source`` for the per-year walks to each 社融 workbook."""
+
+    def __init__(self, requests: list[Request]):
+        self.requests = requests
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        return list(self.requests)
+
+    def following(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        return pboc.following(
+            request, body, topic=SOCIAL_FINANCING_TOPIC, table_label=SOCIAL_FINANCING_TABLE
+        )
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        schema = {"year": pl.Int32, "obs_date": pl.Date, "value": pl.Float64}
+        if pboc.page_of(request) < 3:
+            return pl.DataFrame(schema=schema)
+        rows = pboc.parse_month_column(body, SOCIAL_FINANCING_COLUMN)
+        if not rows:
+            raise FetchError(request, "parsed to no rows; layout may have changed")
+        year = pboc.year_of(request)
+        return pl.DataFrame([{"year": year, **row} for row in rows], schema=schema)
+
+
+def _pboc_archive(config):
+    """Where PBOC answers are kept and reused from: the raw archive, without a run capture.
+
+    Always kept, whatever ``[raw_archive]`` says: these pages and workbooks
+    are what the old ``meta/source_cache/pboc`` held, and without them every
+    run would walk the site again.
+    """
+    if config is None or not hasattr(config, "meta_root"):
+        return None
+    from cnequity.sources.archive import PayloadArchive
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    kept = RawPayloadArchive(
+        config.meta_root,
+        enabled=True,
+        datasets=[DATASET],
+        compression=getattr(config, "raw_archive_compression", "gzip"),
+        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
+    )
+    return PayloadArchive(kept, DATASET, source=pboc.SOURCE)
+
+
+def fetch_social_financing(
+    *,
+    config=None,
+    start_year: int = SOCIAL_FINANCING_START_YEAR,
+    strict: bool = False,
+    failures_by_year: dict[int, str] | None = None,
+    completed_years: set[int] | None = None,
+    today: date | None = None,
+) -> list[dict]:
+    """社融增量 as ``[{"obs_date", "value"}, ...]``, every year from *start_year*.
+
+    Newest year first, and the first reading of a month wins. Workbooks overlap:
+    the 2019 file restates 2017-2019 under the 完善后 caliber (2017-01 = 37720)
+    while the 2017 file still carries the original 36970.49. The later
+    publication is the current official series, so descending order is
+    load-bearing.
+
+    By default a year that cannot be read is recorded in *failures_by_year*
+    (``0`` for the index) and skipped, so a later run fills it. ``strict``
+    raises instead, for paths that must not advance on a partial series.
+    """
+    fetcher = Fetcher({pboc.SOURCE: pboc.policy(config)}, archive=_pboc_archive(config))
+    try:
+        sections = pboc.year_sections(fetcher.fetch(pboc.index_request()))
+    except FetchError as exc:
+        logger.warning("PBOC statistics index unavailable: %s", exc)
+        if failures_by_year is not None:
+            failures_by_year[0] = f"statistics index unavailable: {exc}"
+        if strict:
+            raise PBOCSeriesError("PBOC statistics index unavailable") from exc
+        return []
+
+    on = today or date.today()
+    years = sorted((y for y in sections if y >= start_year), reverse=True)
+    requests = [pboc.table_request("social_financing", y, sections[y], today=on) for y in years]
+    got = gather(fetcher, _SocialFinancing(requests), pl.DataFrame())
+    failures = {pboc.year_of(f.request): str(f) for f in got.failed}
+    for year, reason in sorted(failures.items()):
+        logger.warning("PBOC %s %s skipped: %s", year, SOCIAL_FINANCING_TABLE, reason)
+    logger.info(
+        "PBOC %s: %d request(s), %d answered from the archive",
+        SOCIAL_FINANCING_TABLE,
+        fetcher.requests.get(pboc.SOURCE, 0),
+        fetcher.reused.get(pboc.SOURCE, 0),
+    )
+
+    rows: list[dict] = []
+    if not got.rows.is_empty():
+        seen: set[date] = set()
+        for year in years:
+            year_rows = got.rows.filter(pl.col("year") == year)
+            if year_rows.is_empty():
+                continue
+            if completed_years is not None:
+                completed_years.add(year)
+            for obs, value in year_rows.select("obs_date", "value").iter_rows():
+                if obs not in seen:
+                    seen.add(obs)
+                    rows.append({"obs_date": obs, "value": value})
+
+    if failures_by_year is not None:
+        failures_by_year.update(failures)
+    if strict and failures:
+        details = "; ".join(f"{year}: {reason}" for year, reason in sorted(failures.items()))
+        raise PBOCSeriesError(f"PBOC {SOCIAL_FINANCING_TABLE} series is incomplete: {details}")
+    if not rows:
+        logger.warning("PBOC %s returned no usable rows", SOCIAL_FINANCING_TABLE)
+        if failures_by_year is not None and not failures:
+            failures_by_year[0] = f"PBOC {SOCIAL_FINANCING_TABLE} returned no usable rows"
+        if strict:
+            raise PBOCSeriesError(f"PBOC {SOCIAL_FINANCING_TABLE} returned no usable rows")
+    return rows
+
+
 def _social_financing_rows(
     trade_date: date,
     *,
@@ -507,22 +647,13 @@ def _social_financing_rows(
     failures: list[tuple[str, str]] | None = None,
     completed_units: set[str] | None = None,
 ) -> list[dict]:
-    """社融增量 from the PBOC's own statistical tables.
-
-    Read from the publisher rather than a republisher. MOFCOM, which this
-    replaced, was two release cycles behind *and* serving a superseded vintage
-    (2026-04 as 6245 after the PBOC had revised it to 6238) — so it was not a
-    safe backup either, only a quieter way to be wrong. See issue #10.
-    """
+    """社融增量 rows for the run day; see :func:`fetch_social_financing`."""
     # Defaults on, like eastmoney: this is the primary feed for the indicator.
     if config is not None and not config.sources.get("pboc", True):
         return []
-
-    from cnequity.adapters.pboc import social_financing
-
     year_failures: dict[int, str] = {}
     completed_years: set[int] = set()
-    series = social_financing.fetch_social_financing(
+    series = fetch_social_financing(
         config=config,
         strict=failures is None,
         failures_by_year=year_failures,

@@ -128,7 +128,11 @@ def archive_for(config, run_id: str, request_scope: str):
     kept = configured_archive(config, DATASET, run_id=run_id, request_scope=request_scope)
     if kept is None:
         return None
-    return eastmoney_dc.PayloadArchive(kept, DATASET, run_id=run_id, request_scope=request_scope)
+    from cnequity.sources.archive import PayloadArchive
+
+    return PayloadArchive(
+        kept, DATASET, source="eastmoney", run_id=run_id, request_scope=request_scope
+    )
 
 
 def fetch_margin_trading(
