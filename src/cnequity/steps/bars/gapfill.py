@@ -88,7 +88,7 @@ def _gapfill_complete_symbols_via_exchange(
     """
     import polars as pl
 
-    from cnequity.adapters.exchange.daily_quotes import fetch_sse_daily_quotes
+    from cnequity.datasets.daily_bars.exchange import fetch_sse_daily_quotes
     from cnequity.storage import StagingWriter
 
     requested = set(dict.fromkeys(symbols))

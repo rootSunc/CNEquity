@@ -45,7 +45,7 @@ def test_daily_job_mock(config, monkeypatch, caplog):
         lambda trade_date, *, config: tdx._mock_instruments().filter(pl.col("exchange") == "BJ"),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes",
+        "cnequity.datasets.daily_bars.bse.fetch_daily_quotes",
         lambda trade_date, *, symbols, config: tdx._mock_bars(
             sorted(symbols), trade_date, trade_date
         ),

@@ -507,7 +507,7 @@ def _probe_bse(config: Config) -> str:
     """Check the first board page without consuming a full ~30-page sweep."""
     import httpx
 
-    from cnequity.adapters.bse.daily_quotes import (
+    from cnequity.sources.bse import (
         _HEADERS,
         _QUOTATION_API,
         _QUOTATION_PAGE,

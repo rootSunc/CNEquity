@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import pytest
@@ -133,7 +134,7 @@ def test_status_fetch_reports_a_partial_exchange_snapshot(monkeypatch):
 
 # --- Exchange daily quotes ---------------------------------------------------
 
-from cnequity.adapters.exchange import daily_quotes  # noqa: E402
+from cnequity.datasets.daily_bars import exchange as daily_quotes  # noqa: E402
 
 TRADE_DATE = date(2026, 8, 28)
 
@@ -141,7 +142,7 @@ TRADE_DATE = date(2026, 8, 28)
 class _Resp:
     def __init__(self, payload=None, content=b""):
         self._payload = payload
-        self.content = content
+        self.content = content or (json.dumps(payload).encode() if payload is not None else b"")
 
     def raise_for_status(self):
         return None

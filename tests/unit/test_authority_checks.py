@@ -356,7 +356,7 @@ def _bars_lake(tmp_path, rows: list[dict]) -> Config:
 
 
 def _publish_quotes(monkeypatch, rows: list[dict], *, covered=("sse", "szse")):
-    import cnequity.adapters.exchange.daily_quotes as dq
+    import cnequity.datasets.daily_bars.exchange as dq
 
     quotes = dq._finish(
         [
@@ -476,7 +476,7 @@ def test_bars_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
 
 
 def test_an_unreachable_exchange_is_not_a_disagreement(monkeypatch, tmp_path):
-    import cnequity.adapters.exchange.daily_quotes as dq
+    import cnequity.datasets.daily_bars.exchange as dq
 
     rows = [{"symbol": "600000.SH", "close": 9.0}]
     monkeypatch.setattr(

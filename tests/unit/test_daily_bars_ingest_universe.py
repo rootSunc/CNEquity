@@ -628,7 +628,7 @@ def test_bj_tip_comes_from_one_exchange_snapshot_not_one_request_per_symbol(tmp_
             }
         )
 
-    monkeypatch.setattr("cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", fake_quotes)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", fake_quotes)
 
     result = _fetch_bj_tip_via_bse(cfg, ["920184.BJ", "920204.BJ", "920223.BJ"], D3, run_id)
 
@@ -652,7 +652,7 @@ def test_a_failing_exchange_snapshot_leaves_sina_as_the_backstop(tmp_path, monke
     def boom(*args, **kwargs):
         raise RuntimeError("BSE WAF")
 
-    monkeypatch.setattr("cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", boom)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", boom)
 
     result = _fetch_bj_tip_via_bse(cfg, ["920184.BJ"], D3, run_id)
 
@@ -781,7 +781,7 @@ def test_exchange_tip_covers_the_board_and_leaves_tdx_the_remainder(tmp_path, mo
     arrived bundled into the same sweep that paid for the reconciliation tail.
     Routing it here is what prices the two separately.
     """
-    from cnequity.adapters.exchange.daily_quotes import ExchangeQuotesResult
+    from cnequity.datasets.daily_bars.exchange import ExchangeQuotesResult
     from cnequity.steps.bars.tip_fetch import _fetch_tip_via_exchange
 
     cfg = _cfg(tmp_path)
@@ -798,7 +798,7 @@ def test_exchange_tip_covers_the_board_and_leaves_tdx_the_remainder(tmp_path, mo
             failures={},
         )
 
-    monkeypatch.setattr("cnequity.adapters.exchange.daily_quotes.fetch_exchange_daily_quotes", fake)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.exchange.fetch_exchange_daily_quotes", fake)
 
     result = _fetch_tip_via_exchange(cfg, ["600519.SH", "000001.SZ", "600001.SH"], D3, run_id)
 
@@ -813,7 +813,7 @@ def test_exchange_tip_covers_the_board_and_leaves_tdx_the_remainder(tmp_path, mo
 
 def test_one_exchange_failing_leaves_its_symbols_to_tdx(tmp_path, monkeypatch):
     """SZSE resets the connection often enough that this must never be a swap."""
-    from cnequity.adapters.exchange.daily_quotes import ExchangeQuotesResult
+    from cnequity.datasets.daily_bars.exchange import ExchangeQuotesResult
     from cnequity.steps.bars.tip_fetch import _fetch_tip_via_exchange
 
     cfg = _cfg(tmp_path)
@@ -826,7 +826,7 @@ def test_one_exchange_failing_leaves_its_symbols_to_tdx(tmp_path, monkeypatch):
             failures={"SZSE": "Connection reset by peer"},
         )
 
-    monkeypatch.setattr("cnequity.adapters.exchange.daily_quotes.fetch_exchange_daily_quotes", half)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.exchange.fetch_exchange_daily_quotes", half)
 
     result = _fetch_tip_via_exchange(cfg, ["600519.SH", "000001.SZ"], D3, run_id)
 
@@ -843,7 +843,7 @@ def test_a_failing_snapshot_never_fails_the_step(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("exchange down")
 
-    monkeypatch.setattr("cnequity.adapters.exchange.daily_quotes.fetch_exchange_daily_quotes", boom)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.exchange.fetch_exchange_daily_quotes", boom)
 
     result = _fetch_tip_via_exchange(cfg, ["600519.SH"], D3, run_id)
 
@@ -858,7 +858,7 @@ def test_a_halted_symbol_is_not_written_at_a_zero_price():
     open/high/low = 0.0, close = 54.67). Written through, those zeros reach the
     lake as a >99% single-day drawdown.
     """
-    from cnequity.adapters.exchange.daily_quotes import _is_untraded_quote
+    from cnequity.datasets.daily_bars.exchange import _is_untraded_quote
 
     assert _is_untraded_quote(0.0, 0.0, 0.0, 54.67) is True
     # A limit-locked session is open == high == low == close, but never at zero.

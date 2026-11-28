@@ -106,7 +106,7 @@ def test_bse_is_primary_for_a_current_single_session(tmp_path, monkeypatch):
     monkeypatch.setattr("cnequity.steps.bars.staging.list_trading_dates", lambda *args: [day])
     monkeypatch.setattr("cnequity.steps.bars.tip_fetch.list_trading_dates", lambda *args: [day])
     monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", lambda *args, **kwargs: bse
+        "cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *args, **kwargs: bse
     )
 
     def no_sina(*args, **kwargs):
@@ -147,7 +147,7 @@ def test_bse_rows_are_counted_with_sina_residuals(tmp_path, monkeypatch):
     monkeypatch.setattr("cnequity.steps.bars.staging.list_trading_dates", lambda *args: [day])
     monkeypatch.setattr("cnequity.steps.bars.tip_fetch.list_trading_dates", lambda *args: [day])
     monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", lambda *args, **kwargs: bse
+        "cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *args, **kwargs: bse
     )
     monkeypatch.setattr(
         "cnequity.adapters.sina.bars.fetch_daily_bars_sina",
@@ -175,9 +175,7 @@ def test_bse_tip_amount_requires_exact_sina_ohlcv(tmp_path, monkeypatch):
     )
     day = date(2026, 8, 21)
     bse = _bars("920000.BJ", [day]).with_columns(pl.lit(1234.5).alias("amount"))
-    monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", lambda *a, **k: bse
-    )
+    monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: bse)
 
     result = fetch_bars_via_sina(
         cfg,
@@ -207,9 +205,7 @@ def test_bse_tip_mismatch_keeps_sina_amount_null(tmp_path, monkeypatch):
         pl.lit(2.0).alias("close"),
         pl.lit(1234.5).alias("amount"),
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", lambda *a, **k: bse
-    )
+    monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: bse)
 
     result = fetch_bars_via_sina(
         cfg,
@@ -256,9 +252,7 @@ def test_bse_curated_repair_does_not_call_sina(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "cnequity.steps.bars.index_history.load_symbols", lambda config: ["920000.BJ"]
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes", lambda *a, **k: bse
-    )
+    monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: bse)
 
     result = repair_bse_tip_amounts_from_curated(cfg, day, "run-repair", ["920000.BJ"])
 
@@ -284,7 +278,7 @@ def test_bse_curated_repair_does_not_claim_success_when_bse_is_unavailable(tmp_p
         "cnequity.steps.bars.index_history.load_symbols", lambda config: ["920000.BJ"]
     )
     monkeypatch.setattr(
-        "cnequity.adapters.bse.daily_quotes.fetch_daily_quotes",
+        "cnequity.datasets.daily_bars.bse.fetch_daily_quotes",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("BSE down")),
     )
 

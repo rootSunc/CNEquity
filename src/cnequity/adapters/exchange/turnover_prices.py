@@ -5,9 +5,9 @@ from datetime import date
 import httpx
 import polars as pl
 
-from cnequity.adapters.exchange.daily_quotes import SZSE_URL
 from cnequity.adapters.exchange.etf_profiles import _get_official_response, _workbook_records
 from cnequity.adapters.exchange.fund_volume import PARAMS, URL_ROOT, parse_sse_dayk
+from cnequity.datasets.daily_bars.exchange import SZSE_URL
 from cnequity.storage.raw_archive import RawPayloadArchive
 
 COLUMNS = ["symbol", "trade_date", "open", "high", "low", "close"]

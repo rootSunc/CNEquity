@@ -10,6 +10,7 @@ carried in 证券简称.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import polars as pl
@@ -126,6 +127,8 @@ def test_a_snapshot_for_another_session_is_refused(monkeypatch):
     """A current board relabelled as another day would manufacture a PIT fact."""
 
     class _Response:
+        content = json.dumps({"date": "20260914", "time": 150000, "list": []}).encode()
+
         def raise_for_status(self):
             return None
 
@@ -142,6 +145,8 @@ def test_a_snapshot_for_another_session_is_refused(monkeypatch):
 
 def test_a_mid_session_snapshot_is_refused(monkeypatch):
     class _Response:
+        content = json.dumps({"date": "20260915", "time": 113000, "list": []}).encode()
+
         def raise_for_status(self):
             return None
 
@@ -192,8 +197,8 @@ def test_quotes_and_status_share_one_request_per_exchange(tmp_path, monkeypatch)
 
     import pandas as pd
 
-    from cnequity.adapters.exchange import daily_quotes
     from cnequity.config import Config
+    from cnequity.datasets.daily_bars import exchange as daily_quotes
 
     workbook = io.BytesIO()
     pd.DataFrame(
@@ -216,7 +221,7 @@ def test_quotes_and_status_share_one_request_per_exchange(tmp_path, monkeypatch)
     class Response:
         def __init__(self, is_sse):
             self.is_sse = is_sse
-            self.content = b"" if is_sse else workbook.getvalue()
+            self.content = json.dumps(self.json()).encode() if is_sse else workbook.getvalue()
 
         def raise_for_status(self):
             pass
@@ -426,7 +431,11 @@ class _FundClient:
         client = self
 
         class Response:
-            content = b"" if "yunhq" in url else _szse_fund_workbook(*client._szse)
+            content = (
+                json.dumps(_sse_fund_payload(*client._sse)).encode()
+                if "yunhq" in url
+                else _szse_fund_workbook(*client._szse)
+            )
 
             def raise_for_status(self):
                 pass
@@ -505,6 +514,8 @@ def test_both_fund_boards_failing_is_empty_rather_than_an_exception(monkeypatch)
 
 def test_a_fund_board_for_another_session_is_refused(monkeypatch):
     class Response:
+        content = json.dumps({"date": "20260914", "time": 153000, "list": [["510300"]]}).encode()
+
         def raise_for_status(self):
             pass
 
@@ -657,37 +668,46 @@ def test_the_daily_exchange_snapshot_records_traded_funds_too(tmp_path, monkeypa
 
 
 def test_a_board_request_is_retried_after_a_transport_error(tmp_path, monkeypatch):
-    from cnequity.adapters.exchange import board_snapshot
     from cnequity.config import Config
+    from cnequity.sources import exchange_boards
 
-    monkeypatch.setattr(board_snapshot, "_sleep", lambda _s: None)
+    monkeypatch.setattr(exchange_boards, "_sleep", lambda _s: None)
     calls = []
+    payload = {"date": "20261027", "time": 150003, "list": [["600519"]]}
 
-    def fetch():
-        calls.append(1)
-        if len(calls) == 1:
-            raise ConnectionError("Recv failure: Connection reset by peer")
-        return {"rows": 1}
+    class Client:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            if len(calls) == 1:
+                raise ConnectionError("Recv failure: Connection reset by peer")
+            return type("R", (), {"status_code": 200, "content": json.dumps(payload).encode()})()
 
-    cfg = Config(data_root=tmp_path / "data")
-    assert board_snapshot._cached(cfg, "szse", date(2026, 10, 27), fetch) == {"rows": 1}
+    cfg = Config(data_root=tmp_path / "data", source_intervals={"exchange": 0.0})
+    day = date(2026, 10, 27)
+    got = exchange_boards.sse_snapshot(day, config=cfg, client_factory=Client)
+    assert got["list"] == [["600519"]]
+    assert len(calls) == 2
+    # The kept answer stands in for the next reader within five minutes.
+    assert exchange_boards.sse_snapshot(day, config=cfg, client_factory=Client) == got
     assert len(calls) == 2
 
 
 def test_a_board_answer_that_fails_validation_is_not_retried(tmp_path, monkeypatch):
-    import pytest
-
-    from cnequity.adapters.exchange import board_snapshot
     from cnequity.config import Config
+    from cnequity.sources import exchange_boards
 
-    monkeypatch.setattr(board_snapshot, "_sleep", lambda _s: None)
+    monkeypatch.setattr(exchange_boards, "_sleep", lambda _s: None)
     calls = []
+    payload = {"date": "20261027", "time": 113000, "list": [["600519"]]}
 
-    def fetch():
-        calls.append(1)
-        raise ValueError("SSE snapshot is mid-session")
+    class Client:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            return type("R", (), {"status_code": 200, "content": json.dumps(payload).encode()})()
 
-    cfg = Config(data_root=tmp_path / "data")
-    with pytest.raises(ValueError):
-        board_snapshot._cached(cfg, "sse", date(2026, 10, 27), fetch)
-    assert len(calls) == 1
+    cfg = Config(data_root=tmp_path / "data", source_intervals={"exchange": 0.0})
+    for _ in range(2):
+        with pytest.raises(ValueError, match="mid-session"):
+            exchange_boards.sse_snapshot(date(2026, 10, 27), config=cfg, client_factory=Client)
+    # Not asked again within one reading, and a kept mid-session answer is not reused.
+    assert len(calls) == 2

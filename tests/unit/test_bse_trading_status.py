@@ -16,6 +16,7 @@ from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
 class _Response:
     def __init__(self, text: str, status_code: int = 200):
         self.text = text
+        self.content = text.encode("utf-8")
         self.status_code = status_code
 
     def raise_for_status(self):

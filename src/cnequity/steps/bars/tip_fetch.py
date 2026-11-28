@@ -26,7 +26,7 @@ def _fetch_tip_via_exchange(
     not replace auction-based daily bars from TDX/Sina/THS. Keeping those SZ
     symbols uncovered lets the regular quote path fetch compatible quantities.
     """
-    from cnequity.adapters.exchange.daily_quotes import fetch_exchange_daily_quotes
+    from cnequity.datasets.daily_bars.exchange import fetch_exchange_daily_quotes
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage import StagingWriter
 
@@ -272,7 +272,7 @@ def _fetch_bj_tip_via_bse(
     is not `trade_date`, so this can never stamp today's prices onto an older
     session. Anything it does not return stays with the Sina backstop.
     """
-    from cnequity.adapters.bse.daily_quotes import fetch_daily_quotes
+    from cnequity.datasets.daily_bars.bse import fetch_daily_quotes
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage import StagingWriter
 

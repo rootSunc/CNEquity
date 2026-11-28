@@ -87,7 +87,7 @@ def fetch_bars_via_sina(
         if len(sessions) == 1 and not backfill_of(config).active:
             bse_attempted = True
             try:
-                from cnequity.adapters.bse.daily_quotes import fetch_daily_quotes
+                from cnequity.datasets.daily_bars.bse import fetch_daily_quotes
 
                 bse = fetch_daily_quotes(sessions[0], symbols=bse_symbols, config=config)
             except Exception as exc:  # noqa: BLE001 — Sina remains the fallback

@@ -386,7 +386,7 @@ def _supplement_bse_tip_amounts(
     if not bse_symbols or not config.sources.get("bse", False):
         return merged, []
 
-    from cnequity.adapters.bse.daily_quotes import fetch_daily_quotes
+    from cnequity.datasets.daily_bars.bse import fetch_daily_quotes
 
     try:
         bse = fetch_daily_quotes(trade_date, symbols=bse_symbols, config=config)

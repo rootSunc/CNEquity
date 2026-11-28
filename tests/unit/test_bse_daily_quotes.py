@@ -6,8 +6,9 @@ from datetime import date
 import httpx
 import pytest
 
-from cnequity.adapters.bse.daily_quotes import BseMarketDataError, fetch_daily_quotes
 from cnequity.config import Config
+from cnequity.datasets.daily_bars.bse import BseMarketDataError, fetch_daily_quotes
+from equitylake_core.source import FetchError
 
 
 class _Response:
@@ -139,7 +140,7 @@ def test_landing_refusal_stops_before_quotation_api(tmp_path):
 
     client = _Client({}, landing_code=429)
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(FetchError, match="HTTP 429"):
         fetch_daily_quotes(date(2026, 8, 21), client=client, config=cfg)
     with pytest.raises(SourceCoolingDown):
         fetch_daily_quotes(date(2026, 8, 21), client=client, config=cfg)
@@ -186,23 +187,26 @@ def test_rejects_underfilled_or_inconsistent_board_pages(tmp_path):
 
 
 def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypatch):
-    from cnequity.adapters.bse import daily_quotes
     from cnequity.adapters.bse.instruments import fetch_bse_instruments
     from cnequity.adapters.bse.trading_status import fetch_trading_status_bse
+    from cnequity.sources import bse as board
 
-    cfg = Config(data_root=tmp_path / "data")
-    calls = []
+    cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
+    clients = []
 
-    def fetch_uncached(*, client=None, config=None):
-        calls.append(1)
-        return [{**_row(), "hqzqjc": "中裕科技"}], 1
+    def client(**_kwargs):
+        fake = _Client({0: _jsonp([{**_row(), "hqzqjc": "中裕科技"}], total=1)})
+        clients.append(fake)
+        return fake
 
-    monkeypatch.setattr(daily_quotes, "_read_board_uncached", fetch_uncached)
+    monkeypatch.setattr(board.httpx, "Client", client)
     day = date(2026, 8, 21)
     assert fetch_daily_quotes(day, config=cfg).height == 1
     assert fetch_bse_instruments(day, config=cfg).height == 1
     assert fetch_trading_status_bse(["920571.BJ"], day, config=cfg).complete
-    assert len(calls) == 1
+    # One walk; the kept pages answer the other two readers.
+    assert len(clients) == 1
+    assert clients[0].posted == [0]
     from cnequity.diagnostics.source_limits import build_source_limits
 
     assert build_source_limits(cfg)["sources"]["bse"]["cache_reuse_today"]["caches"] == {
@@ -211,4 +215,4 @@ def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypat
 
     # A complete old session must not become today's board or absence proof.
     assert fetch_daily_quotes(date(2026, 8, 24), config=cfg).is_empty()
-    assert len(calls) == 2
+    assert len(clients) == 2

@@ -133,7 +133,7 @@ def test_szse_report_cannot_fill_auction_daily_bar_gaps(tmp_path, monkeypatch):
         return _bar_frame(["000001.SZ"], day).drop("source", "data_version", "fetched_at")
 
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.daily_quotes.fetch_szse_daily_quotes",
+        "cnequity.datasets.daily_bars.exchange.fetch_szse_daily_quotes",
         fetch_szse,
     )
 
@@ -158,7 +158,7 @@ def test_exchange_gapfill_skips_long_windows_before_network_calls(tmp_path, monk
     cfg.sources["exchange"] = True
     run_id = Manifest(cfg.manifest_path).start_run("backfill")
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.daily_quotes.fetch_szse_daily_quotes",
+        "cnequity.datasets.daily_bars.exchange.fetch_szse_daily_quotes",
         lambda *args, **kwargs: pytest.fail("long windows must skip exchange daily files"),
     )
 

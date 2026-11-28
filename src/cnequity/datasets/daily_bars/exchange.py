@@ -40,13 +40,13 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.exchange.board_snapshot import (
+from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
+from cnequity.sources.exchange_boards import (
     SSE_SELECT,
     SSE_URL,  # noqa: F401 — re-exported for trading_status
     sse_snapshot,
     szse_report,
 )
-from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ _EMPTY_QUOTES = pl.DataFrame(
 
 # SSE's own quote host. One request covers 主板 (60x), 科创板 (688/689) and B
 # shares (900); the B shares are dropped by `is_all_a_symbol`. The field order
-# of each row follows `SSE_SELECT` (defined with the request in `board_snapshot`).
+# of each row follows `SSE_SELECT` (defined with the request in `sources.exchange_boards`).
 _SSE_HEADERS = {"Referer": "https://www.sse.com.cn/"}
 # HHMMSS, as the snapshot reports it. 15:00 is the continuous-auction close;
 # the closing call is settled by the time the field passes it.

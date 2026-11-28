@@ -29,10 +29,10 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.bse.daily_quotes import read_board
 from cnequity.adapters.exchange.st_lists import is_st_name
 from cnequity.domain.symbols import format_symbol
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
+from cnequity.sources.bse import read_board
 
 logger = logging.getLogger(__name__)
 

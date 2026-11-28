@@ -25,9 +25,9 @@ from datetime import date
 import httpx
 import polars as pl
 
-from cnequity.adapters.bse.daily_quotes import BseMarketDataError
 from cnequity.adapters.bse.trading_status import board_names
 from cnequity.adapters.cninfo.listings import fetch_listing_calendar
+from cnequity.sources.bse import BseMarketDataError
 
 logger = logging.getLogger(__name__)
 

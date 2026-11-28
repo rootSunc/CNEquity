@@ -325,7 +325,7 @@ def _daily_bars_vs_exchange_outcome(config: Config, trade_date: date) -> Authori
     if curated.is_empty():
         return AuthorityCheckOutcome("skipped_no_curated", [])
 
-    from cnequity.adapters.exchange.daily_quotes import fetch_exchange_daily_quotes
+    from cnequity.datasets.daily_bars.exchange import fetch_exchange_daily_quotes
 
     official = fetch_exchange_daily_quotes(trade_date, config=config)
     if official.is_empty:
