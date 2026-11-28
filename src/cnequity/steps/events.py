@@ -510,7 +510,6 @@ def _heal_unrecorded_ex_events(config: Config, trade_date: date, run_id: str, ra
 
 
 #: Quotes per TDX request (the protocol's batch limit).
-_QUOTE_BATCH = 80
 
 
 def _previous_closes(config: Config, trade_date: date, symbols: list[str]) -> dict[str, float]:
@@ -575,7 +574,7 @@ def _drop_stored_splits(config: Config, tdx: pl.DataFrame) -> pl.DataFrame:
 
 
 def detect_ex_symbols(
-    config: Config, trade_date: date, symbols: list[str], *, client=None
+    config: Config, trade_date: date, symbols: list[str], *, session=None
 ) -> set[str]:
     """Symbols whose exchange previous close for *trade_date* is not their last close.
 
@@ -588,11 +587,11 @@ def detect_ex_symbols(
     catch those. Only meaningful while *trade_date* is the current session.
     """
     from cnequity.adapters.tdx_protocol._wire.helper import get_security_coefficient
-    from cnequity.adapters.tdx_protocol.client import _quotes_client
     from cnequity.domain.symbols import parse_symbol
+    from cnequity.sources import tdx_quotes
 
     previous = _previous_closes(config, trade_date, symbols)
-    pairs = []
+    by_code: dict[tuple[int, str], str] = {}
     for symbol in symbols:
         if symbol not in previous:
             continue
@@ -601,30 +600,21 @@ def detect_ex_symbols(
         except ValueError:
             continue
         if info.exchange in ("SH", "SZ"):
-            pairs.append((1 if info.exchange == "SH" else 0, info.code, symbol))
-    owns = client is None
-    client = client or _quotes_client(config)
+            by_code[(1 if info.exchange == "SH" else 0, info.code)] = symbol
     found: set[str] = set()
-    try:
-        for start in range(0, len(pairs), _QUOTE_BATCH):
-            batch = pairs[start : start + _QUOTE_BATCH]
-            by_code = {(market, code): symbol for market, code, symbol in batch}
-            for quote in client.security_quotes([(m, c) for m, c, _ in batch]):
-                symbol = by_code.get((quote.get("market"), quote.get("code")))
-                raw = quote.get("last_close_raw")
-                if symbol is None or not raw:
-                    continue
-                try:
-                    tick = get_security_coefficient(quote["market"], quote["code"])
-                except NotImplementedError:
-                    # A code range the wire helper cannot price; the weekly
-                    # sweep still reaches it.
-                    continue
-                if abs(raw * tick - previous[symbol]) >= tick / 2:
-                    found.add(symbol)
-    finally:
-        if owns:
-            client.close()
+    for quote in tdx_quotes.ask(list(by_code), config=config, session=session):
+        symbol = by_code.get((quote.get("market"), quote.get("code")))
+        raw = quote.get("last_close_raw")
+        if symbol is None or not raw:
+            continue
+        try:
+            tick = get_security_coefficient(quote["market"], quote["code"])
+        except NotImplementedError:
+            # A code range the wire helper cannot price; the weekly sweep
+            # still reaches it.
+            continue
+        if abs(raw * tick - previous[symbol]) >= tick / 2:
+            found.add(symbol)
     return found
 
 

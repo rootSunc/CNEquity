@@ -97,7 +97,6 @@ def _fetch_tip_via_tdx_quotes(
     did not trade or did not come back stays with the sweep.
     """
     from cnequity.domain.market_time import last_closed_session
-    from cnequity.domain.rate_limit import wait_spec
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage import StagingWriter
 
@@ -106,16 +105,10 @@ def _fetch_tip_via_tdx_quotes(
         return empty
     if last_closed_session() != trade_date:
         return empty
-    from cnequity.adapters.tdx_protocol.client import _connect_with_retry
-    from cnequity.adapters.tdx_protocol.quotes import quote_bars
+    from cnequity.datasets.daily_bars.quotes import quote_bars
 
-    spec = config.tdx_rate_limit_spec()
     try:
-        client = _connect_with_retry(config)
-        try:
-            rows = quote_bars(client, symbols, trade_date, pace=lambda: wait_spec(spec))
-        finally:
-            client.close()
+        rows = quote_bars(symbols, trade_date, config=config)
     except Exception as exc:  # noqa: BLE001 — the per-symbol sweep still owns these
         logger.warning(
             "TDX quote tip unavailable (%s: %s); per-symbol sweep", type(exc).__name__, exc

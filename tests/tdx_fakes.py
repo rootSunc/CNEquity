@@ -150,3 +150,61 @@ def price(value: int) -> bytes:
         value >>= 7
     out.append(first)
     return bytes(out)
+
+
+def quote_pairs(packet: bytes) -> list[tuple[int, str]]:
+    """The ``(market, code)`` pairs a batch-quotes packet names."""
+    body = packet[22:]
+    return [(body[i], body[i + 1 : i + 7].decode()) for i in range(0, len(body), 7)]
+
+
+def install_quote_client(monkeypatch, client) -> None:
+    """Answer batch-quotes packets from ``client.get_security_quotes(pairs)`` (rows, pickled)."""
+    import pickle
+
+    from cnequity.sources import tdx_quotes
+
+    monkeypatch.setattr(
+        "cnequity.adapters.tdx_protocol.client._connect_with_retry", lambda config=None: client
+    )
+    monkeypatch.setattr(
+        "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
+    )
+    monkeypatch.setattr(
+        tdx,
+        "send",
+        lambda quotes, body: pickle.dumps(
+            list(quotes.get_security_quotes(quote_pairs(body)) or [])
+        ),
+    )
+    monkeypatch.setattr(tdx_quotes, "records", _pickled_rows)
+
+
+def quotes_body(quotes: list[dict]) -> bytes:
+    """A batch-quotes answer body: each quote's price, previous close, OHLC, volume, amount."""
+    out = bytearray(b"\xb1\xcb") + struct.pack("<H", len(quotes))
+    for q in quotes:
+        out += struct.pack("<B6sH", q["market"], q["code"].encode(), 0)
+        price = q["price_raw"]
+        for value in (
+            price,
+            q["last_close_raw"] - price,
+            q["open_raw"] - price,
+            q["high_raw"] - price,
+            q["low_raw"] - price,
+            0,  # server time
+            0,
+            q["vol"],
+            0,  # current volume
+        ):
+            out += _varint(value)
+        out += struct.pack("<I", q["amount_raw"])
+        out += b"".join(_varint(0) for _ in range(4 + 20))
+        out += b"\x00\x00"
+        out += b"".join(_varint(0) for _ in range(4))
+        out += struct.pack("<hH", 0, 0)
+    return bytes(out)
+
+
+def _varint(value: int) -> bytes:
+    return price(value)

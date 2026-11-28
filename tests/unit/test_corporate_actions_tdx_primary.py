@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import polars as pl
+from tests.tdx_fakes import install_quote_client
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
@@ -41,7 +42,7 @@ class FakeQuotes:
     def __init__(self, last_close_raw):
         self.raw = last_close_raw
 
-    def security_quotes(self, pairs):
+    def get_security_quotes(self, pairs):
         return [{"market": m, "code": c, "last_close_raw": self.raw.get(c)} for m, c in pairs]
 
     def close(self):
@@ -54,9 +55,9 @@ def test_detector_flags_an_adjusted_previous_close(tmp_path, monkeypatch):
         events, "_previous_closes", lambda c, d, s: {"600017.SH": 2.81, "600519.SH": 1349.98}
     )
     # 600017 pays 0.033: the exchange's previous close drops to 2.78.
-    client = FakeQuotes({"600017": 278, "600519": 134998})
+    install_quote_client(monkeypatch, FakeQuotes({"600017": 278, "600519": 134998}))
 
-    found = detect_ex_symbols(cfg, DAY, ["600017.SH", "600519.SH"], client=client)
+    found = detect_ex_symbols(cfg, DAY, ["600017.SH", "600519.SH"])
 
     assert found == {"600017.SH"}
 
