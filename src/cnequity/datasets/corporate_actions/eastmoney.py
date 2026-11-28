@@ -1,4 +1,16 @@
-"""EastMoney corporate actions (backup for TDX xdxr)."""
+"""EastMoney's dividend report ``RPT_SHAREBONUS_DET`` on the core source protocol.
+
+The daily step's peer for TDX: one equality ``in`` list asks the whole
+reconciliation window at once; a named ex-date (``cne repair ex-dates``) is
+one equality filter. A backfill pages the whole report by ex-date, newest
+first, and stops at the first page that ends before the floor. Range
+predicates on the date column are refused by the datacenter (code=9501), so
+there is no other way to bound it. Measured 2026-11-26: the walk back to
+2015-09-29 is 78 pages of 500, inside the datacenter's 100-page limit
+(``cnequity.sources.eastmoney_dc``), growing by about 7 pages a year.
+
+Pages are judged and archived by ``eastmoney_dc``; the rows are parsed here.
+"""
 
 from __future__ import annotations
 
@@ -8,15 +20,9 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.datacenter import (
-    EastMoneyDatacenterError,
-    fetch_datacenter,
-)
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
-from cnequity.config import Config
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
-from cnequity.run_scope import backfill_of
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from cnequity.sources import eastmoney_dc
+from equitylake_core.source import Fetcher, FetchError, Request
 
 logger = logging.getLogger(__name__)
 
@@ -196,139 +202,121 @@ def _parse_rows(row: dict) -> list[dict]:
     return rows
 
 
+class _Walk:
+    """``eastmoney_dc`` paging, stopped at the first page that ends before *floor*."""
+
+    def __init__(self, floor: date | None):
+        self.floor = floor
+
+    def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        following = eastmoney_dc.following(request, body, earlier)
+        if following is None or self.floor is None:
+            return following
+        for item in reversed(eastmoney_dc.records(request, body)):
+            parsed = _ex_date(item)
+            if parsed is not None:
+                return None if parsed < self.floor else following
+        return following
+
+
+def _archive(config, run_id: str | None, scope: str):
+    from cnequity.adapters.eastmoney.raw import configured_archive
+    from cnequity.sources.archive import PayloadArchive
+    from cnequity.storage.raw_archive import RawArchiveError
+
+    kept = configured_archive(
+        config, "corporate_actions", run_id=run_id, request_scope=scope, source="eastmoney"
+    )
+    if kept is None or not kept.enabled:
+        return None
+    if not run_id:
+        raise RawArchiveError("EastMoney corporate_actions archive requires a non-empty run_id")
+    return PayloadArchive(
+        kept, "corporate_actions", source="eastmoney", run_id=run_id, request_scope=scope
+    )
+
+
 def fetch_corporate_actions_eastmoney(
     trade_date: date,
     *,
     backfill: bool = False,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
+    client=None,
+    config=None,
     run_id: str | None = None,
     request_scope: str | None = None,
     dates: list[date] | None = None,
 ) -> pl.DataFrame:
-    """Ex-dividend events for *trade_date*, or for every day in *dates*.
+    """Ex-dividend events for *trade_date*, every day in *dates*, or the backfill window.
 
-    *dates* asks for a whole daily reconciliation window in one query — an
-    equality ``in`` list, which the report parses where a range once failed
-    (see below) — instead of one query per day: the 30-day window cost ~30
-    requests on every daily run.
+    *dates* asks a whole daily reconciliation window in one equality ``in``
+    list instead of one query per day. A page that gets no usable answer
+    raises :class:`EastMoneyDatacenterError`, as does a daily answer with rows
+    but none on the days asked.
     """
-    owns = client is None
-    if client is None:
-        client = EastMoneyClient(config=config)
-    wanted = set(dates) if dates else {trade_date}
+    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+    from cnequity.run_scope import backfill_of
 
-    # No range predicate on the backfill path. EastMoney's datacenter rejects
-    # range comparisons on date columns — "参数预处理错误: org.antlr.v4.runtime.
-    # InputMismatchException (code=9501)" — the same change that broke
-    # share_unlock_schedule and northbound_flows. Here it took out
-    # `cne backfill corporate_actions` entirely. Equality still parses, so the
-    # daily path keeps its exact-date filter; the backfill pages the report
-    # newest-first (it is already sorted that way) and stops at the first page
-    # that ends before the floor.
-    stop_after = None
+    wanted = set(dates) if dates else {trade_date}
+    floor = ceiling = None
     if backfill:
         date_filter = ""
         floor = backfill_of(config).start or _BACKFILL_FLOOR
         ceiling = backfill_of(config).end or trade_date
-
-        def stop_after(batch: list[dict]) -> bool:
-            for item in reversed(batch):
-                parsed = _ex_date(item)
-                if parsed is not None:
-                    return parsed < floor
-            return False
+        label = f"backfill:{floor.isoformat()}..{ceiling.isoformat()}"
     elif dates:
         listed = ",".join(f"'{d.isoformat()}'" for d in sorted(wanted))
         date_filter = f"({_EX_DATE_COL} in ({listed}))"
+        label = f"in:{min(wanted).isoformat()}..{max(wanted).isoformat()}:{len(wanted)}"
     else:
-        ds = trade_date.isoformat()
-        date_filter = f"({_EX_DATE_COL}='{ds}')"
+        date_filter = f"({_EX_DATE_COL}='{trade_date.isoformat()}')"
+        label = trade_date.isoformat()
+    scope = request_scope or f"{'backfill' if backfill else 'daily'}:{trade_date.isoformat()}"
+    request = eastmoney_dc.report_request(
+        _REPORT,
+        _COLUMNS,
+        key=f"corporate_actions:{label}",
+        filter_expr=date_filter,
+        sort_columns=_EX_DATE_COL,
+        sort_types="-1",
+    )
 
-    retries = config.max_retries if config is not None else 3
-    backoff = float(config.retry_backoff_seconds if config is not None else 5)
-
+    owns = client is None
+    if client is None:
+        client = EastMoneyClient(config=config)
     try:
+        rate_limit_if_unconfigured(client, config)
+        fetcher = Fetcher(
+            {eastmoney_dc.SOURCE: eastmoney_dc.policy(client)},
+            archive=_archive(config, run_id, scope),
+        )
         try:
-            rate_limit_if_unconfigured(client, config)
-            archive = None
-            if config is not None and hasattr(config, "meta_root"):
-                archive_dataset = "corporate_actions"
-                should_archive = getattr(config, "should_archive_raw", None)
-                if should_archive is None or should_archive(archive_dataset):
-                    capture_scope = request_scope or (
-                        f"{'backfill' if backfill else 'daily'}:{trade_date.isoformat()}"
-                    )
-                    nonce = begin_capture(
-                        config,
-                        archive_dataset,
-                        run_id,
-                        source="eastmoney",
-                        request_scope=capture_scope,
-                    )
-                    archive = RawPayloadArchive(
-                        config.meta_root,
-                        enabled=getattr(config, "raw_archive_enabled", False),
-                        datasets=[archive_dataset],
-                        compression=getattr(config, "raw_archive_compression", "gzip"),
-                        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-                        capture_owner=config,
-                        capture_run_id=run_id,
-                        capture_source="eastmoney",
-                        capture_scope=capture_scope,
-                        capture_nonce=nonce,
-                    )
-            if archive is not None and archive.enabled and not run_id:
-                raise RawArchiveError(
-                    "EastMoney corporate_actions archive requires a non-empty run_id"
-                )
-            datacenter_kwargs = {
-                "filter_expr": date_filter,
-                "sort_columns": _EX_DATE_COL,
-                "sort_types": "-1",
-                "max_retries": retries,
-                "retry_backoff_seconds": backoff,
-                "stop_after": stop_after,
-            }
-            if archive is not None:
-                datacenter_kwargs.update(
-                    {
-                        "archive": archive,
-                        "archive_dataset": "corporate_actions",
-                        "archive_run_id": run_id,
-                    }
-                )
-            raw = fetch_datacenter(client, _REPORT, _COLUMNS, **datacenter_kwargs)
-        except EastMoneyDatacenterError:
-            raise
-        except Exception as exc:
+            pages = fetcher.walk(request, _Walk(floor))
+            raw = [item for page, body in pages for item in eastmoney_dc.records(page, body)]
+        except FetchError as exc:
+            eastmoney_dc.settle(client, [exc])
             raise EastMoneyDatacenterError(
-                f"EastMoney corporate_actions failed for filter {date_filter!r}"
+                f"EastMoney corporate_actions failed for filter {date_filter!r}: {exc}"
             ) from exc
-
-        rows = []
-        outside_daily = 0
-        for item in raw:
-            parsed_rows = _parse_rows(item)
-            if not parsed_rows:
-                continue
-            for parsed in parsed_rows:
-                if not backfill and parsed["ex_date"] not in wanted:
-                    outside_daily += 1
-                    continue
-                if backfill and not (floor <= parsed["ex_date"] <= ceiling):
-                    continue
-                rows.append({**parsed, "_plan": item.get("REPORT_DATE")})
-
-        if not backfill and outside_daily and not rows:
-            raise EastMoneyDatacenterError(
-                "EastMoney corporate_actions response contains no "
-                f"EX_DIVIDEND_DATE row for {', '.join(sorted(d.isoformat() for d in wanted))}"
-            )
     finally:
         if owns:
             client.close()
 
+    rows = []
+    outside_daily = 0
+    for item in raw:
+        for parsed in _parse_rows(item):
+            if not backfill and parsed["ex_date"] not in wanted:
+                outside_daily += 1
+                continue
+            if backfill and not (floor <= parsed["ex_date"] <= ceiling):
+                continue
+            rows.append({**parsed, "_plan": item.get("REPORT_DATE")})
+    if not backfill and outside_daily and not rows:
+        raise EastMoneyDatacenterError(
+            "EastMoney corporate_actions response contains no "
+            f"EX_DIVIDEND_DATE row for {', '.join(sorted(d.isoformat() for d in wanted))}"
+        )
     if not rows:
         return pl.DataFrame()
     # One row per plan (a page repeat keeps the last), then plans add up: an

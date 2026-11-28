@@ -13,11 +13,11 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
-from cnequity.adapters.eastmoney.corporate_actions import fetch_corporate_actions_eastmoney
 from cnequity.adapters.eastmoney.trading_status import fetch_trading_status_eastmoney
 from cnequity.adapters.tdx_protocol.bars import fetch_bars_paginated
 from cnequity.adapters.tdx_protocol.session import TDX_DISCOVERY_LOCK, close_quotes_client
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
 from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.rate_limit import (
     RateLimitSpec,

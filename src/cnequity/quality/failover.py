@@ -8,8 +8,8 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.bars import fetch_daily_bars_clist
-from cnequity.adapters.eastmoney.corporate_actions import fetch_corporate_actions_eastmoney
 from cnequity.config import Config, FailoverDatasetSpec
+from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.storage.source_snapshots import SnapshotStore
 

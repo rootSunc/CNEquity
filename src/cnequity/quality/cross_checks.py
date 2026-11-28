@@ -19,9 +19,9 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.corporate_actions import EASTMONEY_BACKFILL_FLOOR
 from cnequity.adapters.exchange.st_lists import is_st_name
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions.eastmoney import EASTMONEY_BACKFILL_FLOOR
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
 from cnequity.domain.holidays_cn import session_expr

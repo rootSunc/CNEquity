@@ -1,4 +1,4 @@
-"""EastMoney corporate actions parsing + fetch flow (backup for TDX xdxr)."""
+"""EastMoney corporate actions: row parsing, and the report read on the core protocol."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.eastmoney.corporate_actions import (
+from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+from cnequity.datasets.corporate_actions.eastmoney import (
     _map_action_type,
     _num,
     _parse_row,
     _parse_rows,
     fetch_corporate_actions_eastmoney,
 )
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 
 
 def test_num_handles_bad_values():
@@ -209,276 +209,226 @@ def test_parse_row_skips_invalid_equity_codes():
 
 
 class _Client:
-    def __init__(self):
+    """A datacenter answering ``pages`` (row lists) by ``pageNumber``; records URLs."""
+
+    def __init__(self, *pages: list[dict], count: int | None = None):
+        self.pages = list(pages)
+        lists = [p for p in pages if isinstance(p, list)]
+        self.count = count if count is not None else sum(len(p) for p in lists)
+        self.urls: list[str] = []
         self.closed = False
+        self.config = None
+
+    def get(self, url):
+        import json
+        import re
+        from types import SimpleNamespace
+
+        self.urls.append(url)
+        if self.pages and isinstance(self.pages[0], Exception):
+            raise self.pages[0]
+        if self.pages and self.pages[0] == "busy":
+            body = {"success": False, "message": "服务器繁忙", "code": 9999}
+            return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
+        page = int(re.search(r"pageNumber=(\d+)", url).group(1))
+        if not self.pages or not self.count:
+            body = {"success": False, "message": "返回数据为空", "code": 9201}
+        else:
+            body = {
+                "success": True,
+                "result": {
+                    "pages": len(self.pages),
+                    "count": self.count,
+                    "data": self.pages[page - 1],
+                },
+            }
+        return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
 
     def close(self):
         self.closed = True
 
 
-def test_fetch_corporate_actions_eastmoney_backfill_filter_and_dedupe(monkeypatch):
-    seen_filters = []
+def _filter(url: str) -> str:
+    from urllib.parse import parse_qs, urlsplit
 
-    seen_stop = []
+    return parse_qs(urlsplit(url).query).get("filter", [""])[0]
 
-    def _fake_fetch_datacenter(client, report, columns, *, filter_expr, **kwargs):
-        seen_filters.append(filter_expr)
-        seen_stop.append(kwargs.get("stop_after"))
-        return [
-            {
-                "SECURITY_CODE": "600519",
-                "EX_DIVIDEND_DATE": "2024-06-28",
-                "IMPL_PLAN_PROFILE": "10送3",
-                "BONUS_RATIO": "3",
-            },
-            {
-                "SECURITY_CODE": "600519",
-                "EX_DIVIDEND_DATE": "2024-06-28",
-                "IMPL_PLAN_PROFILE": "10送5",
-                "BONUS_RATIO": "5",
-            },
+
+def _row(code: str, ex: str, profile: str, **fields) -> dict:
+    return {"SECURITY_CODE": code, "EX_DIVIDEND_DATE": ex, "IMPL_PLAN_PROFILE": profile, **fields}
+
+
+def _window(start, end):
+    return type(
+        "Cfg",
+        (),
+        {"_backfill_start": start, "_backfill_end": end, "rate_limit": lambda self, s: None},
+    )()
+
+
+def test_a_backfill_has_no_date_predicate_and_a_page_repeat_keeps_the_last_row():
+    client = _Client(
+        [
+            _row("600519", "2024-06-28", "10送3", BONUS_RATIO="3"),
+            _row("600519", "2024-06-28", "10送5", BONUS_RATIO="5"),
             {"SECURITY_CODE": "000001", "IMPL_PLAN_PROFILE": ""},  # no ex-date, dropped
         ]
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
     )
-    client = _Client()
     df = fetch_corporate_actions_eastmoney(date(2024, 6, 28), backfill=True, client=client)
-    # No range predicate: EastMoney rejects those on date columns now
-    # (InputMismatchException, code=9501), which took `cne backfill
-    # corporate_actions` from working to failing outright. The window is bounded
-    # by early-stopping the newest-first paging instead.
-    assert seen_filters[0] == ""
-    assert callable(seen_stop[0]), "backfill must bound itself via stop_after"
+    # No range predicate: EastMoney rejects those on date columns (code=9501);
+    # the walk is bounded by stopping the newest-first paging instead.
+    assert _filter(client.urls[0]) == ""
+    assert "sortColumns=EX_DIVIDEND_DATE&sortTypes=-1" in client.urls[0]
     assert client.closed is False
-    # unique(keep="last") on (symbol, ex_date, action_type) keeps the second row.
-    assert df.height == 1
-    assert df.row(0, named=True)["bonus_ratio"] == 0.5
+    assert df.height == 1 and df.row(0, named=True)["bonus_ratio"] == 0.5
 
 
-def test_fetch_corporate_actions_eastmoney_sums_plans_sharing_an_ex_date(monkeypatch):
+def test_plans_sharing_an_ex_date_add_up():
     # 301039.SZ: the 2025 annual and 2026 Q1 dividends both went ex on
     # 2026-07-06; the exchange's previous close fell by their 0.35 total.
     plans = [
-        ("2025-12-31 00:00:00", 2.1, "10派2.10元(含税,扣税后1.89元)"),
-        ("2026-03-31 00:00:00", 1.4, "10派1.40元(含税,扣税后1.26元)"),
-    ]
-
-    def _fake_fetch_datacenter(client, report, columns, *, filter_expr, **kwargs):
-        rows = [
-            {
-                "SECURITY_CODE": "301039",
-                "SECUCODE": "301039.SZ",
-                "EX_DIVIDEND_DATE": "2026-07-06 00:00:00",
-                "REPORT_DATE": report_date,
-                "PRETAX_BONUS_RMB": cash,
-                "IMPL_PLAN_PROFILE": profile,
-            }
-            for report_date, cash, profile in plans
+        _row(
+            "301039",
+            "2026-07-06 00:00:00",
+            profile,
+            SECUCODE="301039.SZ",
+            REPORT_DATE=report_date,
+            PRETAX_BONUS_RMB=cash,
+        )
+        for report_date, cash, profile in [
+            ("2025-12-31 00:00:00", 2.1, "10派2.10元(含税,扣税后1.89元)"),
+            ("2026-03-31 00:00:00", 1.4, "10派1.40元(含税,扣税后1.26元)"),
         ]
-        return rows + rows[:1]  # a page repeat is not a third plan
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
-    )
-    df = fetch_corporate_actions_eastmoney(date(2026, 7, 6), client=_Client())
+    ]
+    df = fetch_corporate_actions_eastmoney(date(2026, 7, 6), client=_Client([*plans, plans[0]]))
     assert df.height == 1
     assert df.row(0, named=True)["cash_dividend"] == pytest.approx(0.35)
 
 
-def test_fetch_corporate_actions_eastmoney_honors_bounded_backfill_end(monkeypatch):
-    def _fake_fetch_datacenter(client, report, columns, *, filter_expr, **kwargs):
-        return [
-            {
-                "SECURITY_CODE": "600519",
-                "EX_DIVIDEND_DATE": "2024-06-30",
-                "IMPL_PLAN_PROFILE": "10派1",
-                "PRETAX_BONUS_RMB": "1",
-            },
-            {
-                "SECURITY_CODE": "600519",
-                "EX_DIVIDEND_DATE": "2024-07-01",
-                "IMPL_PLAN_PROFILE": "10派1",
-                "PRETAX_BONUS_RMB": "1",
-            },
+def test_a_backfill_keeps_only_its_window():
+    client = _Client(
+        [
+            _row("600519", "2024-07-01", "10派1", PRETAX_BONUS_RMB="1"),
+            _row("600519", "2024-06-30", "10派1", PRETAX_BONUS_RMB="1"),
         ]
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
     )
-    config = type(
-        "Cfg",
-        (),
-        {
-            "_backfill_start": date(2024, 1, 1),
-            "_backfill_end": date(2024, 6, 30),
-            "max_retries": 3,
-            "retry_backoff_seconds": 5.0,
-            "rate_limit": lambda self, source: None,
-        },
-    )()
     df = fetch_corporate_actions_eastmoney(
-        date(2024, 6, 30), backfill=True, client=_Client(), config=config
+        date(2024, 6, 30),
+        backfill=True,
+        client=client,
+        config=_window(date(2024, 1, 1), date(2024, 6, 30)),
     )
     assert df["ex_date"].to_list() == [date(2024, 6, 30)]
 
 
-def test_fetch_corporate_actions_eastmoney_tip_filter_and_empty(monkeypatch):
-    seen_filters = []
-
-    def _fake_fetch_datacenter(client, report, columns, *, filter_expr, **kwargs):
-        seen_filters.append(filter_expr)
-        return []
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
-    )
-    df = fetch_corporate_actions_eastmoney(date(2024, 6, 28), backfill=False, client=_Client())
-    assert "2024-06-28" in seen_filters[0]
+def test_a_day_is_one_equality_filter_and_an_empty_report_is_no_rows():
+    client = _Client()
+    df = fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=client)
+    assert _filter(client.urls[0]) == "(EX_DIVIDEND_DATE='2024-06-28')"
     assert df.is_empty()
 
 
-def test_fetch_corporate_actions_eastmoney_rejects_stale_daily_rows(monkeypatch):
-    def _fake_fetch_datacenter(client, report, columns, *, filter_expr, **kwargs):
-        return [
-            {
-                "SECURITY_CODE": "600519",
-                "EX_DIVIDEND_DATE": "2024-06-27",
-                "IMPL_PLAN_PROFILE": "10派1",
-                "PRETAX_BONUS_RMB": "1",
-            }
+def test_a_window_is_one_in_list_and_keeps_only_its_days():
+    client = _Client(
+        [
+            _row("600000", "2026-09-22 00:00:00", "10派1", PRETAX_BONUS_RMB="1"),
+            _row("600001", "2026-09-20 00:00:00", "10派1", PRETAX_BONUS_RMB="1"),
         ]
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
     )
+    days = [date(2026, 9, 22), date(2026, 9, 23), date(2026, 9, 24)]
+    out = fetch_corporate_actions_eastmoney(date(2026, 9, 24), client=client, dates=days)
+    assert _filter(client.urls[0]) == (
+        "(EX_DIVIDEND_DATE in ('2026-09-22','2026-09-23','2026-09-24'))"
+    )
+    assert out["symbol"].to_list() == ["600000.SH"] and len(client.urls) == 1
 
+
+def test_a_daily_answer_with_no_row_on_the_day_is_refused():
+    client = _Client([_row("600519", "2024-06-27", "10派1", PRETAX_BONUS_RMB="1")])
     with pytest.raises(EastMoneyDatacenterError, match="EX_DIVIDEND_DATE row for 2024-06-28"):
-        fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=_Client())
-
-
-def test_fetch_corporate_actions_eastmoney_owns_and_closes_default_client(monkeypatch):
-    created: list[_Client] = []
-
-    def _factory(**kwargs):
-        client = _Client()
-        created.append(client)
-        return client
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.EastMoneyClient", _factory)
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        lambda *a, **k: [],
-    )
-    fetch_corporate_actions_eastmoney(date(2024, 6, 28))
-    assert created[0].closed is True
-
-
-def test_fetch_corporate_actions_closes_owned_client_when_parsing_fails(monkeypatch):
-    created: list[_Client] = []
-
-    def _factory(**kwargs):
-        client = _Client()
-        created.append(client)
-        return client
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.EastMoneyClient", _factory)
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        lambda *a, **k: [{}],
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions._parse_rows",
-        lambda row: (_ for _ in ()).throw(RuntimeError("bad corporate action row")),
-    )
-
-    with pytest.raises(RuntimeError, match="bad corporate action row"):
-        fetch_corporate_actions_eastmoney(date(2024, 6, 28))
-    assert created[0].closed is True
-
-
-def test_fetch_corporate_actions_eastmoney_reraises_datacenter_error_and_closes(monkeypatch):
-    def _boom(*a, **k):
-        raise EastMoneyDatacenterError("boom")
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter", _boom)
-    client = _Client()
-    with pytest.raises(EastMoneyDatacenterError):
         fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=client)
 
 
-def test_fetch_corporate_actions_eastmoney_wraps_unexpected_error(monkeypatch):
-    def _boom(*a, **k):
-        raise RuntimeError("timeout")
+def test_an_owned_client_is_closed_whatever_happens(monkeypatch):
+    created: list[_Client] = []
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter", _boom)
-    with pytest.raises(EastMoneyDatacenterError, match="corporate_actions failed"):
-        fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=_Client())
+    def factory(**kwargs):
+        created.append(_Client([{"SECURITY_CODE": "600519", "EX_DIVIDEND_DATE": "2024-06-28"}]))
+        return created[-1]
 
-
-def test_fetch_corporate_actions_eastmoney_uses_config_retries_and_rate_limit(monkeypatch):
-    seen_kwargs = {}
-    rate_limit_calls = []
-
-    class _Cfg:
-        max_retries = 7
-        retry_backoff_seconds = 2
-
-        def rate_limit(self, source):
-            rate_limit_calls.append(source)
-
-    def _fake_fetch_datacenter(client, report, columns, *, max_retries, retry_backoff_seconds, **k):
-        seen_kwargs["max_retries"] = max_retries
-        seen_kwargs["retry_backoff_seconds"] = retry_backoff_seconds
-        return []
-
+    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", factory)
+    fetch_corporate_actions_eastmoney(date(2024, 6, 28))
+    assert created[0].closed is True
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter",
-        _fake_fetch_datacenter,
+        "cnequity.datasets.corporate_actions.eastmoney._parse_rows",
+        lambda row: (_ for _ in ()).throw(RuntimeError("bad corporate action row")),
     )
-    fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=_Client(), config=_Cfg())
-    assert seen_kwargs == {"max_retries": 7, "retry_backoff_seconds": 2.0}
-    assert rate_limit_calls == ["eastmoney"]
+    with pytest.raises(RuntimeError, match="bad corporate action row"):
+        fetch_corporate_actions_eastmoney(date(2024, 6, 28))
+    assert created[1].closed is True
 
 
-def test_backfill_stops_paging_once_past_the_floor(monkeypatch):
-    """The floor is enforced by early-stopping, since the filter cannot express it."""
-    from datetime import date as _date
+def test_a_dead_route_fails_at_once_and_a_busy_page_after_three_tries(monkeypatch):
+    import httpx
 
-    pages = [
-        [{"SECURITY_CODE": "600519", "EX_DIVIDEND_DATE": "2026-06-26", "BONUS_RATIO": "1"}],
-        [{"SECURITY_CODE": "600519", "EX_DIVIDEND_DATE": "2010-06-26", "BONUS_RATIO": "1"}],
-    ]
-    captured = {}
+    from cnequity.sources.eastmoney_dc import RouteDown
 
-    def _fake(client, report, columns, *, filter_expr, stop_after=None, **kwargs):
-        captured["stop_after"] = stop_after
-        return pages[0]
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter", _fake)
-    fetch_corporate_actions_eastmoney(_date(2026, 8, 7), backfill=True, client=_Client())
-    stop = captured["stop_after"]
-    assert stop(pages[0]) is False, "a page inside the window must not stop paging"
-    assert stop(pages[1]) is True, "a page ending before the floor must stop it"
-    assert stop([{"SECURITY_CODE": "x"}]) is False, "no parseable date — keep going"
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    dead = _Client(httpx.ReadTimeout("timeout"))
+    with pytest.raises(RouteDown):
+        fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=dead)
+    assert len(dead.urls) == 1
+    busy = _Client("busy")
+    monkeypatch.setattr("cnequity.adapters.eastmoney.host_guard.trip", lambda *a, **k: None)
+    with pytest.raises(EastMoneyDatacenterError, match="failed for filter"):
+        fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=busy)
+    assert len(busy.urls) == 3
 
 
-def test_backfill_default_floor_keeps_first_documented_snapshot_date(monkeypatch):
-    captured = {}
+def test_a_caller_owned_client_without_config_is_paced_by_the_config():
+    paced = []
+    config = type("Cfg", (), {"rate_limit": lambda self, source: paced.append(source)})()
+    fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=_Client(), config=config)
+    assert paced == ["eastmoney"]
 
-    def _fake(client, report, columns, *, filter_expr, stop_after=None, **kwargs):
-        captured["stop_after"] = stop_after
-        return []
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.corporate_actions.fetch_datacenter", _fake)
-    fetch_corporate_actions_eastmoney(date(2026, 8, 7), backfill=True, client=_Client())
+def test_a_backfill_stops_paging_once_a_page_ends_before_the_floor():
+    full = [_row("600519", "2024-06-28", "10派1", PRETAX_BONUS_RMB="1")] * 500
+    old = [_row("600519", "2015-01-05", "10派1", PRETAX_BONUS_RMB="1")] * 500
+    client = _Client(full, old, full, full, count=2000)
+    fetch_corporate_actions_eastmoney(
+        date(2024, 6, 30),
+        backfill=True,
+        client=client,
+        config=_window(date(2016, 1, 1), date(2024, 6, 30)),
+    )
+    assert len(client.urls) == 2
 
-    stop = captured["stop_after"]
-    assert stop([{"EX_DIVIDEND_DATE": "2015-09-29"}]) is False
-    assert stop([{"EX_DIVIDEND_DATE": "2015-09-28"}]) is True
+
+def test_the_default_backfill_floor_is_the_first_documented_date():
+    client = _Client(
+        [
+            _row("600519", "2015-09-29", "10派1", PRETAX_BONUS_RMB="1"),
+            _row("600519", "2015-09-28", "10派1", PRETAX_BONUS_RMB="1"),
+        ]
+    )
+    df = fetch_corporate_actions_eastmoney(
+        date(2024, 6, 30), backfill=True, client=client, config=_window(None, date(2024, 6, 30))
+    )
+    assert df["ex_date"].to_list() == [date(2015, 9, 29)]
+
+
+def test_every_page_is_archived_under_the_run(tmp_path):
+    from cnequity.config import Config
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    cfg = Config(data_root=tmp_path / "data")
+    client = _Client([_row("600519", "2024-06-28", "10派1", PRETAX_BONUS_RMB="1")])
+    fetch_corporate_actions_eastmoney(
+        date(2024, 6, 28), client=client, config=cfg, run_id="run-em", request_scope="daily:x"
+    )
+    kept = RawPayloadArchive(cfg.meta_root, enabled=True).records("corporate_actions")
+    assert [r.request_params["key"] for r in kept] == ["corporate_actions:2024-06-28:p1"]
+    assert {r.source for r in kept} == {"eastmoney"} and {r.request_scope for r in kept} == {
+        "daily:x"
+    }

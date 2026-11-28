@@ -238,7 +238,7 @@ def test_corporate_actions_captureless_backfill_fails_before_staging(tmp_path, m
 
 def test_parse_row_maps_current_eastmoney_columns():
     """Guards against EM column drift (EX_DIVIDEND_DATE/PRETAX_BONUS_RMB/IT_RATIO)."""
-    from cnequity.adapters.eastmoney.corporate_actions import _parse_row
+    from cnequity.datasets.corporate_actions.eastmoney import _parse_row
 
     cash = _parse_row(
         {
