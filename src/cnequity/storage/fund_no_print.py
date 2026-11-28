@@ -165,13 +165,19 @@ def _proof_stamp(meta_root, proof_path, record) -> list | None:
     """Identity of a proof and the archived bytes it names, or None if unknowable."""
     from pathlib import Path
 
+    from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
+
     if not isinstance(record, dict) or not record.get("payload_path"):
         return None
     payload = (Path(meta_root) / str(record["payload_path"])).resolve()
     try:
         payload.relative_to(Path(meta_root).resolve())
-        proof_info, payload_info = proof_path.stat(), payload.stat()
-    except (OSError, ValueError):
+        proof_info = proof_path.stat()
+        # The loose payload, or the day's pack once the day is packed.
+        payload_info = RawPayloadArchive(meta_root).stored_stat(str(record["payload_path"]))
+    except (OSError, ValueError, RawArchiveError):
+        return None
+    if payload_info is None:
         return None
     return [
         proof_info.st_size,

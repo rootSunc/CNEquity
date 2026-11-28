@@ -78,6 +78,7 @@
 | `cne storage inspect` | 无 | 读取版本与保留原因 |
 | `cne storage plan` | 无 | 预览自动清理现在会删除哪些代；不删除数据 |
 | `cne storage raw-external` | 无 | 登记外置原文目录；本地保留来源记录，不移动或删除文件 |
+| `cne storage raw-pack` | 无 | 把早于 [raw_archive].pack_after_days 的原始归档日期打包成 Parquet，核对后删除散文件；不加 --apply 只预览 |
 | `cne storage release` | 无 | 解除指定版本的手动保留；案例依赖保留不变 |
 | `cne storage usage` | 无 | 读取磁盘占用：各部分的文件数、占用和删除至少能释放的空间（识别 APFS 克隆），以及湖数据文件的目录状态 |
 | `cne storage verify-catalog` | 无 | 只读；核对发布进湖目录的每个修订，其快照里的行与发布时记录的摘要是否一致 |

@@ -64,7 +64,7 @@ A full config without `extends` still works, with missing keys falling back to b
 | `[minute_bars]`, `[trade_ticks]`, `[futures]` | Minute bars, ticks, and futures and options, off by default. Request volume and disk use grow with scope; check usage on a small scope first |
 | `[orchestrator]` | Concurrency and retries: `workers`, `tdx_daily_workers`, `source_concurrency` (in-flight requests per source), `batch_size`, `max_retries`, `batch_stale_seconds`, `batch_stall_seconds` |
 | `[on_demand]` | Datasets fetched on demand (default `stock_news`, `research_reports`), triggered by `cne query --dataset X --symbol Y` |
-| `[raw_archive]` | Raw source responses are compressed into `meta/raw`. Request credentials, proxy settings, cookies, and authorization headers are never archived. Register large originals in an external directory with `cne storage raw-external` |
+| `[raw_archive]` | Raw source responses are compressed into `meta/raw`. Request credentials, proxy settings, cookies, and authorization headers are never archived. Register large originals in an external directory with `cne storage raw-external`. `pack_after_days` (default 7, 0 off): `cne run maintain` packs each day older than this into two Parquet files, read in place; preview or run it with `cne storage raw-pack` |
 
 ## Sources {#sources}
 

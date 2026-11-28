@@ -64,7 +64,7 @@ enabled = false
 | `[minute_bars]`、`[trade_ticks]`、`[futures]` | 分钟线、分笔、期货与期权，默认关闭。请求量和磁盘量随范围增长，先在小范围核对用量 |
 | `[orchestrator]` | 并发与重试：`workers`、`tdx_daily_workers`、`source_concurrency`（每个来源的在途请求上限）、`batch_size`、`max_retries`、`batch_stale_seconds`、`batch_stall_seconds` |
 | `[on_demand]` | 按需抓取的数据集（默认 `stock_news`、`research_reports`），由 `cne query --dataset X --symbol Y` 触发 |
-| `[raw_archive]` | 来源原始响应压缩存到 `meta/raw`。请求凭证、代理设置、Cookie 和 authorization 头一律不存档。大原文可用 `cne storage raw-external` 登记到外置目录 |
+| `[raw_archive]` | 来源原始响应压缩存到 `meta/raw`。请求凭证、代理设置、Cookie 和 authorization 头一律不存档。大原文可用 `cne storage raw-external` 登记到外置目录。`pack_after_days`（默认 7，0 关闭）：`cne run maintain` 把早于这个天数的日期各打包成两个 Parquet 文件，原地读取，可用 `cne storage raw-pack` 预览或手动执行 |
 
 ## 来源 {#sources}
 

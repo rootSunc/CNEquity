@@ -374,6 +374,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
         "读取磁盘占用：各部分的文件数、占用和删除至少能释放的空间（识别 APFS 克隆），以及湖数据文件的目录状态",
     ),
     "storage plan": ("无", "预览自动清理现在会删除哪些代；不删除数据"),
+    "storage raw-pack": (
+        "无",
+        "把早于 [raw_archive].pack_after_days 的原始归档日期打包成 Parquet，核对后删除散文件；不加 --apply 只预览",
+    ),
     "storage raw-external": ("无", "登记外置原文目录；本地保留来源记录，不移动或删除文件"),
     "storage catalog-retention": (
         "无",

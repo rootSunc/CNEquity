@@ -374,6 +374,9 @@ class Config:
     raw_archive_datasets: list[str] = field(default_factory=list)
     raw_archive_compression: str = "gzip"
     raw_archive_max_payload_bytes: int | None = 32 * 1024 * 1024
+    # `cne run maintain` packs archive days at least this old into two Parquet
+    # files each (storage/raw_pack.py); 0 leaves every day as loose files.
+    raw_archive_pack_after_days: int = 7
     # How long a source-empty observation may suppress another expensive
     # per-symbol retry.  The evidence is still invalidated by instrument /
     # status identity changes; this TTL is only a bound on a quiet source.
@@ -1315,6 +1318,13 @@ def load_config(path: str | Path) -> Config:
     raw_archive_raw = raw.get("raw_archive", {})
     if not isinstance(raw_archive_raw, dict):
         raw_archive_raw = {}
+    pack_after_days = raw_archive_raw.get("pack_after_days", 7)
+    if (
+        isinstance(pack_after_days, bool)
+        or not isinstance(pack_after_days, int)
+        or pack_after_days < 0
+    ):
+        raise ValueError("[raw_archive].pack_after_days must be an integer >= 0")
     failover_datasets: list[FailoverDatasetSpec] = []
     for item in failover_raw.get("datasets", []):
         failover_datasets.append(
@@ -1411,6 +1421,7 @@ def load_config(path: str | Path) -> Config:
         raw_archive_enabled=bool(raw_archive_raw.get("enabled", True)),
         raw_archive_datasets=[str(item) for item in raw_archive_raw.get("datasets", [])],
         raw_archive_compression=str(raw_archive_raw.get("compression", "gzip")),
+        raw_archive_pack_after_days=pack_after_days,
         raw_archive_max_payload_bytes=(
             int(raw_archive_raw["max_payload_bytes"])
             if raw_archive_raw.get("max_payload_bytes") is not None

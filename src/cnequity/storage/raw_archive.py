@@ -27,6 +27,8 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from cnequity.storage.atomic import publish_once, write_json_atomic
+from cnequity.storage.raw_pack import PACK_FILES, SIDECARS, is_packed, packed, packed_entries
+from cnequity.storage.raw_pack import stored_stat as _stored_stat
 
 _SENSITIVE_KEY = re.compile(
     r"(?:token|secret|password|passwd|authorization|cookie|proxy|api[_-]?key|access[_-]?key|signature|credential)",
@@ -361,6 +363,33 @@ def _read_json_object(path: Path, *, label: str) -> dict[str, Any]:
     return payload
 
 
+def _load_sidecar(path: Path) -> dict[str, Any]:
+    """A sidecar from its loose file, else from its day's pack (``raw_pack``)."""
+    if _lstat(path) is not None:
+        return _read_json_object(path, label="metadata")
+    data = packed(path)
+    if data is None:
+        raise FileNotFoundError(path)
+    try:
+        payload = json.loads(data)
+    except ValueError as exc:
+        raise RawArchiveError(f"invalid packed raw metadata: {path}") from exc
+    if not isinstance(payload, dict):
+        raise RawArchiveError(f"invalid packed raw metadata: {path}")
+    return payload
+
+
+def _sidecar_paths(root: Path) -> list[Path]:
+    """Every sidecar under *root*, loose or packed, by the path it is known by."""
+    found: set[Path] = set()
+    for path in _files_no_follow(root):
+        if path.suffix == ".json":
+            found.add(path)
+        elif path.name == SIDECARS:
+            found.update(path.parent / name for name, _ in packed_entries(path.parent, SIDECARS))
+    return sorted(found)
+
+
 def _files_no_follow(root: Path) -> list[Path]:
     """Recursively list archive files without traversing directory links."""
 
@@ -512,7 +541,25 @@ def _verify_stored_payload(
     sequence of the same length.  Re-reading and decoding the existing file
     on every archive hit makes that case observable before metadata is
     returned or a replay is allowed.
+
+    A packed payload (``raw_pack``) is stored decoded, so its compressed form
+    cannot be compared; its size and digest are, against the record and the
+    digest its name carries.
     """
+    if _lstat(path) is None:
+        content = packed(path)
+        if content is None:
+            raise FileNotFoundError(path)
+        if payload_bytes is not None and len(content) != int(payload_bytes):
+            raise RawArchiveError(f"raw payload size mismatch after decompression: {path}")
+        actual = hashlib.sha256(content).hexdigest()
+        if actual != path.name.split(".", 1)[0] or (digest and actual != str(digest)):
+            raise RawArchiveError(f"raw payload digest mismatch: {path}")
+        if expected_compressed is not None and (
+            _decompress_payload(expected_compressed, compression, path) != content
+        ):
+            raise RawArchiveError(f"immutable raw payload bytes changed: {path}")
+        return content
     _reject_regular_file(path, label="payload")
     try:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -697,7 +744,7 @@ class RawPayloadArchive:
             # Readers and immutable re-archives must agree while old local
             # payloads are being copied. Never validate an external copy and
             # then return a receipt whose preferred local bytes are corrupt.
-            if _lstat(local) is not None:
+            if _lstat(local) is not None or is_packed(local):
                 return local
             if not root.is_dir():
                 raise RawArchiveError(f"external raw storage is unavailable: {root}")
@@ -739,16 +786,55 @@ class RawPayloadArchive:
                             raise RawArchiveError(f"conflicting raw payload copies: {relative}")
                 else:
                     result[relative] = path
+        # A packed day exports its two pack files; what they hold counts as present.
+        present = set(result)
+        sidecars: list[tuple[Path, dict[str, Any]]] = []
         for relative, path in list(result.items()):
-            if relative.suffix != ".json":
-                continue
-            record = _read_json_object(path, label="metadata")
+            if relative.suffix == ".json":
+                sidecars.append((relative, _read_json_object(path, label="metadata")))
+            elif relative.name in PACK_FILES:
+                for name, data in packed_entries(path.parent, relative.name):
+                    present.add(relative.parent / name)
+                    if relative.name == SIDECARS:
+                        sidecars.append((relative.parent / name, json.loads(data)))
+        for _relative, record in sidecars:
             if record.get("schema_version") == _ARCHIVE_SCHEMA_VERSION and record.get(
                 "payload_path"
             ):
-                if Path(record["payload_path"]) not in result:
+                if Path(record["payload_path"]) not in present:
                     raise RawArchiveError(f"missing raw archive payload: {record['payload_path']}")
         return result
+
+    def sidecars(
+        self, dataset: str, source: str | None = None, *, name_glob: str = "*.json"
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """``(metadata_path, sidecar)`` of a dataset's observations, loose or packed.
+
+        Reads sidecars only, never payloads: for callers that pick an
+        observation by its request before reading it with :meth:`read`.
+        *name_glob* matches the sidecar's file name; results are sorted by path.
+        """
+        from fnmatch import fnmatchcase
+
+        self._validate_roots()
+        if not dataset or _safe_component(dataset, "") != dataset:
+            raise RawArchiveError("invalid raw archive dataset")
+        root = self.root / dataset
+        if source is not None:
+            if _safe_component(source, "") != source:
+                raise RawArchiveError("invalid raw archive source")
+            root = root / f"source={source}"
+        if _lstat(root) is None:
+            return []
+        out = []
+        for path in _sidecar_paths(root):
+            if fnmatchcase(path.name, name_glob):
+                out.append((path.relative_to(self.meta_root).as_posix(), _load_sidecar(path)))
+        return out
+
+    def stored_stat(self, relative: str | Path) -> os.stat_result | None:
+        """The file holding a logical path's bytes now (loose or its pack), or ``None``."""
+        return _stored_stat(self.payload_file(relative))
 
     def archive(
         self,
@@ -813,7 +899,8 @@ class RawPayloadArchive:
             metadata_path.relative_to(self.root),
             label="metadata",
         )
-        _write_bytes_once(payload_path, compressed)
+        if _lstat(payload_path) is not None or not is_packed(payload_path):
+            _write_bytes_once(payload_path, compressed)
         # Do not trust an existing content-addressed file merely because its
         # path and byte length match.  Re-decode and hash it on every archive
         # hit, including the same-size replacement case.
@@ -850,10 +937,9 @@ class RawPayloadArchive:
             ),
             capture_nonce=self._capture_nonce,
         )
-        metadata_info = _lstat(metadata_path)
-        if metadata_info is not None:
+        if _lstat(metadata_path) is not None or is_packed(metadata_path):
             try:
-                existing = _read_json_object(metadata_path, label="metadata")
+                existing = _load_sidecar(metadata_path)
             except (OSError, ValueError, RawArchiveError) as exc:
                 raise RawArchiveError(f"invalid existing raw metadata: {metadata_path}") from exc
             if existing.get("payload_sha256") != digest:
@@ -908,10 +994,9 @@ class RawPayloadArchive:
         if _lstat(root) is None:
             return []
         out: list[RawPayloadRecord] = []
-        for path in sorted(path for path in _files_no_follow(root) if path.suffix == ".json"):
-            _reject_regular_file(path, label="metadata")
+        for path in _sidecar_paths(root):
             try:
-                payload = _read_json_object(path, label="metadata")
+                payload = _load_sidecar(path)
                 if payload.get("schema_version") != _ARCHIVE_SCHEMA_VERSION:
                     continue
                 payload.pop("schema_version", None)
@@ -943,9 +1028,10 @@ class RawPayloadArchive:
         if not relative.parts or relative.is_absolute() or ".." in relative.parts:
             raise RawArchiveError(f"unsafe raw metadata path: {metadata_path}")
         path = _safe_archive_path(self.meta_root, relative, label="metadata")
-        _reject_regular_file(path, label="metadata")
+        if _lstat(path) is None and not is_packed(path):
+            raise FileNotFoundError(path)
         try:
-            payload = _read_json_object(path, label="metadata")
+            payload = _load_sidecar(path)
             if payload.get("schema_version") != _ARCHIVE_SCHEMA_VERSION:
                 raise RawArchiveError(f"unsupported raw metadata schema: {path}")
             payload.pop("schema_version", None)

@@ -1867,7 +1867,8 @@ msgid ""
 "Checks daily group results, retries outstanding keys, runs the audit and freshness\n"
 "gate, probes sources, and checks run evidence. If a catalog exists, maintenance\n"
 "applies retention and can delete expired snapshots and files. It also writes\n"
-"and rotates metadata backups, previews routine cleanup, and fails when free\n"
+"and rotates metadata backups, packs raw-archive days older than\n"
+"[raw_archive].pack_after_days, previews routine cleanup, and fails when free\n"
 "disk space is below [storage.free_space].warn_gb.\n"
 "The timer schedules the weekly whole-lake audit separately. Use --full-audit-only\n"
 "to run just the audit when it is due."
@@ -1877,7 +1878,7 @@ msgstr ""
 "\n"
 "检查分组结果、重试覆盖欠账、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
 "有湖目录时，维护会应用保留策略，可能清理到期快照与文件。\n"
-"维护也会写入和轮换元数据备份、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
+"维护也会写入和轮换元数据备份、把早于 [raw_archive].pack_after_days 的原始归档日期打包、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
 
 #: cnequity/cli/setup_cmds.py
@@ -4080,6 +4081,14 @@ msgstr "人民银行 调查统计司（社融）"
 msgid "POST API; a non-trading day returns a 200 with only an all-zero \"total\" row."
 msgstr "POST 接口；休市日返回只有全零「总计」的 200。"
 
+#: cnequity/cli/storage_cmds.py
+msgid "Pack raw-archive days older than [raw_archive].pack_after_days into two Parquet files each."
+msgstr "把早于 [raw_archive].pack_after_days 的原始归档日期各打包成两个 Parquet 文件。"
+
+#: cnequity/cli/storage_cmds.py
+msgid "Pack the days and delete their loose files once checked; without it, only report."
+msgstr "打包这些日期，核对无误后删除原来的散文件；不加则只报告。"
+
 #: cnequity/diagnostics/health_page.py
 #, python-brace-format
 msgid "Page generated at {generated} · data written to <code>meta/source_health/</code> by <code>cne sources probe</code> · probe again: <code>cne sources probe --vantage cn</code>"
@@ -4377,6 +4386,10 @@ msgstr "demo 写完之后查询失败：{exc}"
 #: cnequity/cli/demo.py
 msgid "Querying the sample through the public API"
 msgstr "通过公开 API 查询样例"
+
+#: cnequity/cli/schedule_cmds.py
+msgid "Raw archive packing"
+msgstr "原始归档打包"
 
 #: cnequity/cli/govern_cmds.py
 msgid ""

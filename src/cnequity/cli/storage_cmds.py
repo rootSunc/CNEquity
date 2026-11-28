@@ -76,6 +76,25 @@ def raw_external(config_path: str, dataset: str, source: str, root: Path, format
     )
 
 
+@storage.command("raw-pack")
+@config_option
+@click.option(
+    "--apply",
+    is_flag=True,
+    help=N_("Pack the days and delete their loose files once checked; without it, only report."),
+)
+def raw_pack(config_path: str, apply: bool):
+    """Pack raw-archive days older than [raw_archive].pack_after_days into two Parquet files each."""
+    from cnequity.storage.raw_pack import pack_raw_archive
+
+    cfg = _cfg(config_path)
+    attach_log_file(cfg, "storage-raw-pack")
+    result = pack_raw_archive(cfg, apply=apply)
+    _emit(result)
+    if result["failed"]:
+        raise SystemExit(1)
+
+
 @storage.command("inspect")
 @config_option
 @click.option("--keep", type=click.IntRange(min=0), default=None, help=_KEEP_HELP)

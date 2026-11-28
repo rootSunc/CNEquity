@@ -73,10 +73,9 @@ def _matches(record, spec):
 
 
 def _payload(config, archive, client, spec, *, refresh, run_id):
-    directory = config.meta_root / "raw" / DATASET / f"source={spec['source']}"
-    for path in sorted(directory.glob(f"captured_date=*/{spec['sha256']}*.json"), reverse=True):
+    observations = archive.sidecars(DATASET, spec["source"], name_glob=f"{spec['sha256']}*.json")
+    for _path, record in reversed(observations):
         try:
-            record = json.loads(path.read_text())
             if _matches(record, spec):
                 payload = archive.read(record)
                 datetime.fromisoformat(record["captured_at"])

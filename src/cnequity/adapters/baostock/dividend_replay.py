@@ -50,9 +50,7 @@ class DividendReplay:
     def __init__(self, archive, requested):
         self.archive = archive
         self.index = {}
-        root = archive.meta_root / "raw/corporate_actions/source=baostock"
-        for path in root.rglob("*.json"):
-            record = json.loads(path.read_text())
+        for _path, record in archive.sidecars("corporate_actions", "baostock"):
             params = record.get("request_params", {})
             key = (params.get("symbol"), params.get("year"))
             if (

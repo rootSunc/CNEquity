@@ -118,21 +118,20 @@ def _cached_peer(config, archive, path, params, symbol):
         if not _peer_identity(receipt, params):
             raise ValueError("fund peer archive request identity differs")
         return receipt, parse_fund_peer(archive.read(receipt), symbol)
-    root = config.meta_root / "raw" / DATASET / "source=eastmoney"
     compatible = []
-    metadata_paths = (
-        path
-        for directory in sorted(root.glob("captured_date=*"), reverse=True)
-        for path in directory.glob("*.json")
+    # Newest days first, through the archive (which also reads packed days).
+    observations = sorted(
+        archive.sidecars(DATASET, "eastmoney"),
+        key=lambda item: item[0].rsplit("/", 2)[-2],
+        reverse=True,
     )
-    for count, metadata in enumerate(metadata_paths):
+    for count, (_path, receipt) in enumerate(observations):
         if count >= 512:
             break
         try:
-            receipt = json.loads(metadata.read_text())
             if _peer_identity(receipt, params):
                 compatible.append(receipt)
-        except (OSError, ValueError, AttributeError):
+        except (ValueError, AttributeError):
             continue
     for receipt in sorted(compatible, key=lambda r: r.get("captured_at", ""), reverse=True):
         try:

@@ -490,6 +490,9 @@ turnover_max_fraction = 0.15
 enabled = true
 compression = "gzip"
 max_payload_bytes = 33554432
+# `cne run maintain` packs days at least this old into two Parquet files per
+# day (zstd), read in place; 0 keeps every payload as its own file.
+pack_after_days = 7
 # Omit datasets to archive the built-in critical/snapshot-only set, including
 # per-page financial and shareholder backfills. This trades disk for recovery.
 # datasets = ["announcement_index", "financial_statement_items", "top_holders"]
