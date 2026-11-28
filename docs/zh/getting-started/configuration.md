@@ -140,7 +140,7 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 - 空间检查默认按磁盘大小取值（`[storage.free_space]` 的 `"auto"`），50GB 的盘上约为剩 7.5GB 告警、剩 2.5GB 停止写入。显式写过 `warn_gb = 50` 的配置在小盘上会一直告警并让每日维护判为失败，改回 `"auto"` 或更小的值。
 - 定期运行 `cne run clean`。
 
-**副本占多少空间取决于文件系统。** 快照和演练副本在 macOS 的 APFS、Linux 的 btrfs 和 XFS（reflink）上是克隆，几乎不占额外空间；Windows 上用 Python 3.12 或更高版本时，ReFS 和开发驱动器（Dev Drive，Windows 11 24H2 起）同样克隆。Linux 的 ext4 和 Windows 的 NTFS 不支持克隆，每个副本占满整份空间，磁盘紧张时少建快照和演练副本。
+**副本占多少空间取决于文件系统。** 快照和演练副本在 macOS 的 APFS、Linux 的 btrfs 和 XFS（reflink）上是克隆，几乎不占额外空间；Windows 上用 Python 3.12 或更高版本时，ReFS 和开发驱动器（Dev Drive，Windows 11 24H2 起）同样克隆。Linux 的 ext4 和 Windows 的 NTFS 不支持克隆，每个副本占满整份空间，磁盘紧张时少建快照和演练副本。Windows 上修复和派生改写分区时，取出的分区也是复制而不是硬链接（Windows 无法把链接出的文件设为只读来防止改写），改写期间临时多占这些分区的空间。
 
 ## 环境变量 {#environment}
 

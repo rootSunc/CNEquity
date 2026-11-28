@@ -3979,8 +3979,8 @@ msgid "On disk"
 msgstr "占用"
 
 #: cnequity/cli/schedule_cmds.py
-msgid "On problems, also show a desktop notification (macOS)."
-msgstr "有问题时同时弹出桌面通知（macOS）。"
+msgid "On problems, also show a desktop notification (macOS, Linux desktops, Windows)."
+msgstr "有问题时同时弹出桌面通知（macOS、Linux 桌面、Windows）。"
 
 #: cnequity/cli/run_cmds.py
 msgid "One group from [job.events.groups] (default: run all in order)."

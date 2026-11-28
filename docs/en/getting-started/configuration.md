@@ -140,7 +140,7 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 - The space checks scale with the disk by default (`"auto"` under `[storage.free_space]`): on a 50GB disk they warn below about 7.5GB free and stop writes below 2.5GB. A config that sets `warn_gb = 50` explicitly warns all the time on a small disk and fails daily maintenance; set it back to `"auto"` or to a smaller value.
 - Run `cne run clean` regularly.
 
-**How much a copy takes depends on the file system.** Snapshots and rehearsal copies are clones on macOS APFS and on Linux btrfs and XFS (reflink), and take almost no extra space. On Windows with Python 3.12 or newer, ReFS and Dev Drive volumes (from Windows 11 24H2) clone as well. Linux ext4 and Windows NTFS cannot clone, so each copy takes its full size; on a tight disk, make fewer snapshots and rehearsal copies.
+**How much a copy takes depends on the file system.** Snapshots and rehearsal copies are clones on macOS APFS and on Linux btrfs and XFS (reflink), and take almost no extra space. On Windows with Python 3.12 or newer, ReFS and Dev Drive volumes (from Windows 11 24H2) clone as well. Linux ext4 and Windows NTFS cannot clone, so each copy takes its full size; on a tight disk, make fewer snapshots and rehearsal copies. On Windows, repairs and derives also copy the partitions they check out instead of hard-linking them (Windows cannot make a linked file read-only to protect it), so those partitions take extra space while they are rewritten.
 
 ## Environment variables {#environment}
 

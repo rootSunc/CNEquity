@@ -6,7 +6,6 @@ import argparse
 import logging
 import os
 import secrets
-import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from cnequity.fd_limit import raise_open_file_limit
 from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import _, use_language
 from cnequity.meta_layout import SCHEDULER_EVENTS_LAST
+from cnequity.notify import available as notify_available
 from cnequity.ops.catalog import OpsError
 from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.runner import OpsService
@@ -232,7 +232,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
                         if due is None:
                             continue
                         params = {"full_audit_only": True}
-                        if sys.platform == "darwin":
+                        if notify_available():
                             params["notify"] = True
                         scheduled = {"job": job, "session": due.isoformat()}
                     else:
@@ -254,7 +254,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
                                 datasets=params["datasets"], root=params["snapshot_root"]
                             )
                         elif job == "maintain":
-                            params = {"notify": True} if sys.platform == "darwin" else {}
+                            params = {"notify": True} if notify_available() else {}
                         else:
                             params = (
                                 _daily_params(saved, session)
