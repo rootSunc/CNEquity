@@ -361,11 +361,12 @@ def lake_empty(config) -> bool:
     if config is None:
         return True
     from cnequity.storage import revision_records
+    from cnequity.storage.revisions import is_lake_meta
 
-    if revision_records.enabled(config.meta_root):
+    if is_lake_meta(config.meta_root):
         records = revision_records.records_for(config.meta_root)
         return records is None or not any(records.current.values())
-    # Older lakes can still be browsed before an upgrade.
+    # A folder of Parquet that is not a lake is read as it is.
     curated = Path(config.curated_root)
     if not curated.exists():
         return True

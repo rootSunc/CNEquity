@@ -8,14 +8,14 @@ from datetime import date, datetime, timedelta, timezone
 
 import polars as pl
 from click.testing import CliRunner
-from tests.legacy_lake import commit_generation
+from tests.catalog_seed import publish_rows
 
 from cnequity.cli.main import cli
 from cnequity.config import Config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.storage import StagingWriter
-from cnequity.storage.revisions import RevisionStore
+from cnequity.storage.lifecycle import LifecycleStore
 from cnequity.storage.staging_cleanup import list_staging_run_ids
 
 
@@ -36,8 +36,7 @@ allow_mock = true
     return str(path)
 
 
-def _bar() -> pl.DataFrame:
-    trade_date = date(2024, 6, 28)
+def _bar(trade_date: date = date(2024, 6, 28), close: float = 10.5) -> pl.DataFrame:
     return pl.DataFrame(
         [
             {
@@ -46,12 +45,12 @@ def _bar() -> pl.DataFrame:
                 "open": 10.0,
                 "high": 11.0,
                 "low": 9.0,
-                "close": 10.5,
+                "close": close,
                 "volume": 1000,
                 "amount": 10_500.0,
                 "source": "mock",
                 "data_version": "v1",
-                "fetched_at": "2024-06-28T00:00:00+00:00",
+                "fetched_at": datetime(2024, 6, 28, tzinfo=timezone.utc),
             }
         ]
     )
@@ -75,32 +74,24 @@ def _stage(cfg: Config, manifest: Manifest, *, compacted: bool) -> str:
     return run_id
 
 
-def _publish_two_generations(cfg: Config) -> str:
-    store = RevisionStore(cfg.meta_root, cfg.curated_root)
-    first_path = cfg.curated_root / "daily_bars" / "trade_date=2024-06-18" / "part-merged.parquet"
-    first_path.parent.mkdir(parents=True)
-    first_path.write_bytes(b"day-1")
-    commit_generation(
-        store,
-        "daily_bars",
-        run_id="run-1",
-        changed_files=[first_path],
-        schema_version=1,
-        contract_fingerprint="contract",
-    )
-    second = cfg.curated_root / "daily_bars" / "trade_date=2024-06-19" / "part-merged.parquet"
-    second.parent.mkdir(parents=True)
-    second.write_bytes(b"day-2")
-    receipt = commit_generation(
-        store,
-        "daily_bars",
-        run_id="run-2",
-        changed_files=[second],
-        schema_version=1,
-        contract_fingerprint="contract",
-    )
-    assert receipt is not None
-    return receipt.revision_id
+def _publish_two_revisions(cfg: Config) -> str:
+    """Publish two days of bars, one revision each; returns the current revision's id."""
+    publish_rows(cfg, "daily_bars", _bar(date(2024, 6, 18), 10.1), run_id="run-1")
+    both = pl.concat([_bar(date(2024, 6, 18), 10.1), _bar(date(2024, 6, 19), 10.2)])
+    revision = publish_rows(cfg, "daily_bars", both, run_id="run-2")
+    assert revision is not None
+    return revision.revision_id
+
+
+def _revisions(cfg: Config) -> set[str]:
+    return {o["revision_id"] for o in LifecycleStore(cfg.meta_root).inventory()}
+
+
+def _closes(cfg: Config) -> list[float]:
+    from cnequity.query import catalog_read, load
+
+    catalog_read.close_all()
+    return load("daily_bars", config=cfg).sort("trade_date")["close"].to_list()
 
 
 def _objects(stdout: str) -> list[dict]:
@@ -120,8 +111,8 @@ def _objects(stdout: str) -> list[dict]:
 def test_noninteractive_clean_does_not_delete(tmp_path, monkeypatch):
     cfg_path = _config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
-    _publish_two_generations(cfg)
-    before = {path.name for path in (cfg.meta_root / "revisions" / "data" / "daily_bars").iterdir()}
+    _publish_two_revisions(cfg)
+    before = _revisions(cfg)
     monkeypatch.setattr("cnequity.cli.maintain_cmds._stdin_is_tty", lambda: False)
 
     result = CliRunner().invoke(
@@ -135,15 +126,15 @@ def test_noninteractive_clean_does_not_delete(tmp_path, monkeypatch):
     assert len(payloads) == 1
     assert payloads[0]["confirmation_required"] == "none"
     assert payloads[0]["bytes_freed"] == 0
-    assert {
-        path.name for path in (cfg.meta_root / "revisions" / "data" / "daily_bars").iterdir()
-    } == before
+    assert payloads[0]["catalog_retention"]["snapshots_expired"] > 0
+    assert _revisions(cfg) == before
 
 
 def test_declining_the_prompt_deletes_nothing(tmp_path, monkeypatch):
     cfg_path = _config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
-    current = _publish_two_generations(cfg)
+    current = _publish_two_revisions(cfg)
+    before = _revisions(cfg)
     monkeypatch.setattr("cnequity.cli.maintain_cmds._stdin_is_tty", lambda: True)
 
     result = CliRunner().invoke(
@@ -156,17 +147,17 @@ def test_declining_the_prompt_deletes_nothing(tmp_path, monkeypatch):
     payloads = _objects(result.stdout)
     assert len(payloads) == 1
     assert payloads[0]["confirmation_required"] == "interactive"
-    root = cfg.meta_root / "revisions" / "data" / "daily_bars" / current
-    assert (root / "trade_date=2024-06-19" / "part-merged.parquet").read_bytes() == b"day-2"
+    assert _revisions(cfg) == before and current in before
+    assert _closes(cfg) == [10.1, 10.2]
 
 
-def test_confirming_deletes_old_generations_and_compacted_staging_only(tmp_path, monkeypatch):
+def test_confirming_expires_old_revisions_and_deletes_compacted_staging_only(tmp_path, monkeypatch):
     cfg_path = _config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
     manifest = Manifest(cfg.manifest_path)
     compacted = _stage(cfg, manifest, compacted=True)
     unfinished = _stage(cfg, manifest, compacted=False)
-    current = _publish_two_generations(cfg)
+    current = _publish_two_revisions(cfg)
     log = cfg.data_root / "logs" / "cne-old.log"
     log.parent.mkdir()
     log.write_bytes(b"keep this log")
@@ -187,30 +178,21 @@ def test_confirming_deletes_old_generations_and_compacted_staging_only(tmp_path,
     assert compacted in preview["candidate_run_ids"]
     assert unfinished not in preview["candidate_run_ids"]
     assert deleted["deleted"] is True
-    removed = {
-        revision_id
-        for item in deleted["revision_generations"]
-        for revision_id in item["removed_revision_ids"]
-    }
-    assert current not in removed
-    assert removed
+    assert deleted["catalog_retention"]["snapshots_expired"] > 0
     assert deleted["staging"]["removed_run_ids"] == [compacted]
-    names = {path.name for path in (cfg.meta_root / "revisions" / "data" / "daily_bars").iterdir()}
-    assert current in names
-    assert names.isdisjoint(removed)
+    assert _revisions(cfg) == {current}
     assert compacted not in list_staging_run_ids(cfg.staging_root)
     assert unfinished in list_staging_run_ids(cfg.staging_root)
     assert log.read_bytes() == b"keep this log"
-    current_root = cfg.meta_root / "revisions" / "data" / "daily_bars" / current
-    assert (current_root / "trade_date=2024-06-19" / "part-merged.parquet").read_bytes() == b"day-2"
+    assert _closes(cfg) == [10.1, 10.2]
 
 
-def test_declining_staging_keeps_it_while_old_generations_can_go(tmp_path, monkeypatch):
+def test_declining_staging_keeps_it_while_old_revisions_can_go(tmp_path, monkeypatch):
     cfg_path = _config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
     manifest = Manifest(cfg.manifest_path)
     compacted = _stage(cfg, manifest, compacted=True)
-    current = _publish_two_generations(cfg)
+    current = _publish_two_revisions(cfg)
     monkeypatch.setattr("cnequity.cli.maintain_cmds._stdin_is_tty", lambda: True)
 
     result = CliRunner().invoke(
@@ -222,15 +204,10 @@ def test_declining_staging_keeps_it_while_old_generations_can_go(tmp_path, monke
     assert result.exit_code == 0, result.output
     _preview, deleted = _objects(result.stdout)
     assert "staging" not in deleted
-    assert deleted["revision_generations"]
-    assert current not in {
-        revision_id
-        for item in deleted["revision_generations"]
-        for revision_id in item["removed_revision_ids"]
-    }
+    assert deleted["catalog_retention"]["snapshots_expired"] > 0
+    assert _revisions(cfg) == {current}
     assert compacted in list_staging_run_ids(cfg.staging_root)
-    current_root = cfg.meta_root / "revisions" / "data" / "daily_bars" / current
-    assert (current_root / "trade_date=2024-06-19" / "part-merged.parquet").read_bytes() == b"day-2"
+    assert _closes(cfg) == [10.1, 10.2]
 
 
 def test_in_use_staging_is_kept_even_when_deletion_is_accepted(tmp_path, monkeypatch):
@@ -245,7 +222,6 @@ def test_in_use_staging_is_kept_even_when_deletion_is_accepted(tmp_path, monkeyp
         cfg,
         _Selection(
             keep_revision_generations=1,
-            generations=0,
             staging_run_ids=[unfinished],
             log_retention_days=30,
             logs=0,
@@ -259,28 +235,26 @@ def test_in_use_staging_is_kept_even_when_deletion_is_accepted(tmp_path, monkeyp
     assert unfinished in list_staging_run_ids(cfg.staging_root)
 
 
-def test_automatic_retention_does_not_delete_staging_or_the_current_generation(tmp_path):
-    from cnequity.storage.revisions import retain_revision_generations
+def test_automatic_retention_does_not_delete_staging_or_the_current_revision(tmp_path):
+    from cnequity.storage.catalog_bridge import catalog_retention
 
     cfg = Config(data_root=tmp_path / "data")
-    current = _publish_two_generations(cfg)
+    current = _publish_two_revisions(cfg)
     staging = cfg.staging_root / "daily_bars" / "run_id=live" / "part.parquet"
     staging.parent.mkdir(parents=True)
     staging.write_bytes(b"still in use")
-    curated = cfg.curated_root / "daily_bars" / "trade_date=2024-06-19" / "part-merged.parquet"
 
-    retain_revision_generations(cfg.meta_root, keep=1)
+    assert catalog_retention(cfg, apply=True, keep=1)["snapshots_expired"] > 0
 
     assert staging.read_bytes() == b"still in use"
-    assert curated.read_bytes() == b"day-2"
-    current_root = cfg.meta_root / "revisions" / "data" / "daily_bars" / current
-    assert (current_root / "trade_date=2024-06-19" / "part-merged.parquet").read_bytes() == b"day-2"
+    assert _revisions(cfg) == {current}
+    assert _closes(cfg) == [10.1, 10.2]
 
 
 def test_dry_run_does_not_ask(tmp_path, monkeypatch):
     cfg_path = _config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
-    _publish_two_generations(cfg)
+    _publish_two_revisions(cfg)
     monkeypatch.setattr("cnequity.cli.maintain_cmds._stdin_is_tty", lambda: True)
 
     result = CliRunner().invoke(

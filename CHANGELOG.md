@@ -14,6 +14,8 @@
 - Windows 上也能查看卡住的运行停在哪里：按日志提示在临时目录创建 `cne-stack-<pid>` 文件，所有线程的调用栈写到 stderr（Linux 和 macOS 仍用 `kill -USR1`）。
 - `cne run maintain --notify` 和定时维护的桌面通知扩展到 Linux 桌面（`notify-send`）和 Windows（系统通知），此前只有 macOS。
 - **不兼容变更**：不再升级 0.25.0 之前建立、且没有完成 0.25 升级的湖。这样的湖在写入、`cne migrate`、`cne upgrade` 时报错，`cne doctor` 报错误，提示先安装 cnequity 0.25.x 运行 `cne upgrade --apply`，再装回本版本；已完成 0.25 升级的湖不受影响。0.25 的 26 个迁移及只为它们存在的修复代码一并移除，`cne upgrade` 只运行之后版本新增的迁移；0.25.0 之前格式的快照（format 1）也只能用 0.25.x 恢复。
+- **不兼容变更**：湖只从湖目录读取修订，不再读 `meta/revisions` 下的指针和回执文件，也不再有按代目录管理的历史版本。`cne storage plan` 改为预览自动清理会让多少个历史快照过期（输出 `snapshots_expired`、`snapshots_kept`）；`cne run clean` 不再预览或询问删除历史代，JSON 去掉 `revision_generations`，湖目录快照的过期照旧；面板的历史版本删除只处理湖目录快照，旧版本生成的、选了代目录的删除计划会被拒绝，需要重新生成。没有 `meta/storage.json` 的目录不算湖，`load()` 和 SQL 视图照旧直接读其中的 Parquet。
+- 修复：按修订号读取一个已被自动清理过期的修订时，此前报“没有数据，请运行 `cne init`”，现在说明该修订已不再保留，并提示用 `cne storage hold` 保留修订；发布后的自动清理报告实际释放的字节数（此前恒为 0）。面板的历史版本删除如果在湖目录快照已过期、日志还没记下时中断，重试时会被当成计划已过时而永远无法继续，并挡住之后所有清理；现在重试会认出已过期的快照，接着完成。
 
 ## [0.25.0] — 2026-11-24 · 数据、修订和抓取台账全部收进湖目录，旧目录布局退役，升级需运行一次 `cne upgrade --apply`
 

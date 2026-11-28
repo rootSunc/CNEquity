@@ -259,19 +259,6 @@ def test_snapshot_rejects_unknown_dataset_and_duplicate_name(tmp_path):
         store.create("once", ["daily_bars"])
 
 
-def test_a_lake_not_yet_on_its_catalog_is_not_snapshotted(tmp_path):
-    from tests.legacy_lake import publish_generation
-
-    from cnequity.storage.lake_record import LakeMigrationRequired
-
-    cfg = Config(data_root=tmp_path / "lake")
-    publish_generation(cfg, "daily_bars", _bars(date(2024, 6, 18), {"600000.SH": 10.0}))
-    store = SnapshotStore(cfg, tmp_path / "snapshots")
-    with pytest.raises(LakeMigrationRequired, match="cne upgrade"):
-        store.create("old", ["daily_bars"])
-    assert not store.path("old").exists()
-
-
 def test_snapshot_rejects_traversal_in_manifest(tmp_path):
     cfg = Config(data_root=tmp_path / "lake")
     _write_bars(cfg)

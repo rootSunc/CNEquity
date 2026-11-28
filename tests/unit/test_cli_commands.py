@@ -1146,15 +1146,16 @@ def test_clean_previews_the_configured_retention_unless_overridden(
     config = _write_config(tmp_path, extra="[storage.retention]\nkeep_generations = 0")
     observed = []
 
-    def preview(meta_root, *, keep):
+    def preview(cfg, *, apply, keep):
         observed.append(keep)
-        return []
+        return None
 
-    monkeypatch.setattr("cnequity.cli.maintain_cmds.preview_revision_retention", preview)
+    monkeypatch.setattr("cnequity.cli.maintain_cmds.catalog_retention", preview)
     options = ["--keep-revision-generations", str(override)] if override is not None else []
     result = CliRunner().invoke(cli, ["run", "clean", "--dry-run", "--config", config, *options])
     assert result.exit_code == 0, result.output
-    assert observed == [keep]
+    # Keep 0 turns retention off: nothing is previewed.
+    assert observed == ([keep] if keep else [])
 
 
 def test_stats_show_scans_curated_when_no_stats_exist(tmp_path, cfg_path):

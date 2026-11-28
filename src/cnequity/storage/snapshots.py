@@ -1137,14 +1137,8 @@ class SnapshotStore:
         answers a read pinned to it, and a result made against this lake can
         be reproduced from the snapshot.
         """
-        from cnequity.storage.lake_record import LakeMigrationRequired
-        from cnequity.storage.revision_records import enabled
         from cnequity.storage.revisions import RevisionStore
 
-        if not enabled(self.config.meta_root):
-            raise LakeMigrationRequired(
-                "a snapshot is made of a lake on its catalog; run `cne upgrade --apply` first"
-            )
         store = RevisionStore(
             self.config.meta_root,
             self.config.curated_root,

@@ -26,7 +26,6 @@ from cnequity.storage.revision_records import (
     HISTORY_TABLE,
     RECEIPT_COLUMNS,
     SYNC_TABLE,
-    receipt_columns,
 )
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.catalog import (
@@ -35,23 +34,10 @@ from equitylake_core.catalog import (
     METADATA,
     REVISIONS_TABLE,
     Catalog,
-    ImportResult,
     quote_identifier,
     quote_literal,
 )
 from equitylake_core.lock import LockTimeout, lake_files, lake_read
-
-
-@dataclass(frozen=True)
-class Comparison:
-    dataset: str
-    revision_rows: int
-    catalog_rows: int
-    same_content: bool
-
-    @property
-    def matches(self) -> bool:
-        return self.revision_rows == self.catalog_rows and self.same_content
 
 
 def lake_root(config) -> Path:
@@ -66,67 +52,11 @@ def open_lake(config):
     return Lake(lake_root(config), core_registry())
 
 
-def committed_source(config, dataset: str) -> tuple[str, str] | None:
-    """The Parquet glob and revision id of *dataset*'s committed generation, if it has one."""
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    pointer = store.current_pointer(dataset)
-    root = store.current_root(dataset)
-    if pointer is None or root is None or not any(root.rglob("*.parquet")):
-        return None
-    return (root / "**" / "*.parquet").as_posix(), str(pointer.get("revision_id", ""))
-
-
 def _scan(glob: str) -> str:
     return f"read_parquet({quote_literal(glob)}, union_by_name = true, hive_partitioning = false)"
 
 
-def import_dataset(config, catalog: Catalog, dataset: str) -> ImportResult | None:
-    """Register *dataset*'s committed generation in the catalog as one snapshot."""
-    committed = _committed_files(config, dataset)
-    if committed is None:
-        return None
-    revision_id, root, files = committed
-    with catalog.transaction(message=f"import {dataset} from revision {revision_id}"):
-        rows = _register(catalog, dataset, root, add=sorted(files), remove=[])
-    return ImportResult(dataset, rows, catalog.snapshot())
-
-
-def compare_dataset(config, catalog: Catalog, dataset: str) -> Comparison | None:
-    """Compare the catalog table with the committed generation, whole rows at a time.
-
-    Each side is reduced to its row count and two order-independent digests of
-    every row (an XOR and a sum of row hashes), so the comparison does not
-    depend on file layout or row order, and a pair of duplicated rows cannot
-    cancel out.
-    """
-    source = committed_source(config, dataset)
-    if source is None or not catalog.has_table(dataset):
-        return None
-    table = quote_identifier(dataset)
-    columns = [row[0] for row in catalog.execute(f"DESCRIBE {table}").fetchall()]
-    row = "hash(" + ", ".join(quote_identifier(column) for column in columns) + ")"
-    digest = f"SELECT count(*), bit_xor({row}), sum({row}::HUGEINT) FROM "
-    old = catalog.execute(digest + _scan(source[0])).fetchone()
-    new = catalog.execute(digest + table).fetchone()
-    return Comparison(
-        dataset=dataset,
-        revision_rows=old[0],
-        catalog_rows=new[0],
-        same_content=old[1:] == new[1:],
-    )
-
-
 # --- keeping the catalog in step with the revision store ---------------------------
-
-
-@dataclass(frozen=True)
-class SyncResult:
-    dataset: str
-    # "current": nothing to do; "imported": first copy; "partitions": only the
-    # changed partitions were replaced; "replaced": the whole table was.
-    action: str
-    revision_id: str
-    partitions: int = 0
 
 
 SYNC_FILES_TABLE = "_sync_files"
@@ -425,37 +355,6 @@ def _table_keys_unique(catalog: Catalog, dataset: str) -> bool:
     )
 
 
-def _committed_files(config, dataset: str) -> tuple[str, Path, dict[str, str]] | None:
-    """Revision id, generation root and ``relative path -> digest`` of the committed files."""
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    pointer = store.current_pointer(dataset)
-    root = store.current_root(dataset)
-    if pointer is None or root is None:
-        return None
-    files: dict[str, str] = {}
-    receipt_rel = pointer.get("receipt")
-    if receipt_rel:
-        try:
-            receipt = json.loads((Path(config.meta_root) / receipt_rel).read_text("utf-8"))
-            prefix = f"{dataset}/"
-            for entry in receipt["generation_files"]:
-                path = entry["path"]
-                files[path[len(prefix) :] if path.startswith(prefix) else path] = entry["sha256"]
-        except (KeyError, OSError, TypeError, ValueError):
-            files = {}
-    on_disk = {path.relative_to(root).as_posix() for path in root.rglob("*.parquet")}
-    if set(files) != on_disk:
-        # No usable receipt: identify a file by its size and modification time.
-        # Files carried over between generations are hard links and keep both.
-        files = {}
-        for relative in on_disk:
-            stat = (root / relative).stat()
-            files[relative] = f"{stat.st_size}:{stat.st_mtime_ns}"
-    if not files:
-        return None
-    return str(pointer.get("revision_id", "")), root, files
-
-
 def _partition_of(relative: str) -> str | None:
     head = relative.split("/", 1)[0]
     return head if "=" in head and "/" in relative else None
@@ -477,142 +376,6 @@ def _partition_predicate(column: str, column_type: str, granularity: str, value:
     if column_type == "VARCHAR" and granularity == "quarter":
         return f"{name} = {literal}"
     return None
-
-
-def _lake_key(relative: str) -> tuple[str, str]:
-    """The lake folder and partition-file name a generation file goes by."""
-    head, _, rest = relative.partition("/")
-    if "=" in head and rest:
-        return head.partition("=")[2], Path(rest).name
-    return "", Path(relative).name
-
-
-def _laid_out_files(catalog: Catalog, dataset: str) -> dict[tuple[str, str] | None, list[str]]:
-    """The table's data files by lake folder and name; ``None`` collects files not laid out so."""
-    from cnequity.storage.lake_write import _LAID_OUT, logical_name
-
-    table = catalog.table_dir(dataset)
-    found: dict[tuple[str, str] | None, list[str]] = {}
-    for path in _listed_files(catalog, dataset):
-        relative = Path(path).relative_to(table) if table in Path(path).parents else None
-        key = None
-        if relative is not None and len(relative.parts) <= 2 and _LAID_OUT.match(relative.name):
-            key = (relative.parts[0] if len(relative.parts) == 2 else "", logical_name(path))
-        found.setdefault(key, []).append(path)
-    return found
-
-
-def _listed_files(catalog: Catalog, dataset: str) -> list[str]:
-    return [
-        row[0]
-        for row in catalog.execute(
-            f"SELECT data_file FROM ducklake_list_files('{ALIAS}', ?)", [dataset]
-        ).fetchall()
-    ]
-
-
-#: Where a file goes whose rows are not all of the partition its directory names.
-MIXED_FOLDER = "_mixed"
-
-
-def _misfiled(catalog: Catalog, dataset: str, root: Path, relatives: list[str]) -> set[str]:
-    """The generation files holding a row outside the partition their directory names.
-
-    The lake reads a partition's range off its folder, so a file is filed
-    under a partition only if every row in it belongs there. An old writer
-    could leave a month's file with another month's rows in it; such a file
-    is kept apart, and split the first time a partition in it changes.
-    """
-    from cnequity.domain.partitions import parse_partition, partition_value
-
-    spec = DATASETS[dataset]
-    if not spec.partition_col or not relatives:
-        return set()
-    column = quote_identifier(spec.partition_col)
-    listed = ", ".join(quote_literal((root / relative).as_posix()) for relative in relatives)
-    try:
-        bounds = catalog.execute(
-            f"SELECT filename, min({column}), max({column}), count(*) - count({column}) "
-            f"FROM read_parquet([{listed}], union_by_name => true, hive_partitioning => false, "
-            "filename => true) GROUP BY filename"
-        ).fetchall()
-    except Exception:  # no such column in these files: nothing can be said of them
-        return set(relatives)
-    by_path = {Path(path).as_posix(): (low, high, nulls) for path, low, high, nulls in bounds}
-    out = set()
-    for relative in relatives:
-        folder = _lake_key(relative)[0]
-        low, high, nulls = by_path.get((root / relative).as_posix(), (None, None, 1))
-        period = parse_partition(folder) if folder else None
-        fits = period is not None and low is not None and not nulls
-        if fits:
-            try:
-                first, last = _as_day(low), _as_day(high)
-                fits = (
-                    partition_value(period.start, spec.partition_granularity) == folder
-                    and period.start <= first
-                    and last <= period.end
-                )
-            except (TypeError, ValueError):
-                # Not a date (a quarter label): the value itself names the partition.
-                fits = str(low) == folder and str(high) == folder
-        if not fits:
-            out.add(relative)
-    return out
-
-
-def _as_day(value):
-    from datetime import date, datetime
-
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    return date.fromisoformat(str(value)[:10])
-
-
-def _register(
-    catalog: Catalog, dataset: str, root: Path, *, add: list[str], remove: list[str]
-) -> int:
-    """Inside an open transaction: make the generation files *add* data files of the table.
-
-    Each is linked into the lake under ``<table>/<partition value>/`` and
-    registered as it is; a file whose column types the table cannot read is
-    written once more with the table's types. *remove* are the lake files
-    they replace. Returns the rows registered.
-    """
-    from cnequity.storage.lake_write import _place, _protect, lake_file_name
-    from equitylake_core.write import Swap, apply_swap
-
-    sources = [root / relative for relative in add]
-    types = None
-    if sources:
-        types = catalog.file_types(sources)
-        if catalog.has_table(dataset):
-            types = {**types, **catalog.column_types(dataset)}
-    table = catalog.table_dir(dataset)
-    misfiled = _misfiled(catalog, dataset, root, add)
-    placed: list[Path] = []
-    try:
-        for relative, source in zip(add, sources, strict=True):
-            folder, name = _lake_key(relative)
-            if relative in misfiled:
-                folder = MIXED_FOLDER
-            target = (table / folder if folder else table) / lake_file_name(name)
-            placed.append(target)
-            if catalog.file_fits(dataset, source, types=types):
-                _place(source, target)
-            else:
-                catalog.conform_file(dataset, source, target, types=types)
-            _protect(target)
-        return apply_swap(
-            catalog,
-            Swap(dataset, tuple(path.as_posix() for path in placed), tuple(remove)),
-        )
-    except BaseException:
-        for path in placed:
-            path.unlink(missing_ok=True)
-        raise
 
 
 def _ensure_history_table(catalog: Catalog) -> None:
@@ -706,123 +469,6 @@ def revision_snapshot(catalog: Catalog, dataset: str, revision_id: str) -> tuple
     return (int(row[0]), bool(row[1])) if row else None
 
 
-def _record_history(
-    catalog: Catalog,
-    dataset: str,
-    revision_id: str,
-    *,
-    snapshot: int | None = None,
-    receipt: dict | None = None,
-) -> None:
-    """Remember which snapshot now holds *dataset* at *revision_id*.
-
-    Only for a revision synced in from a generation: recorded after the data
-    commit and the delete fold, in a commit of its own, so the snapshot named
-    is a file-complete one. A crash in between only loses the entry; that
-    revision is then read from its generation. A revision published into the
-    catalog needs no entry (see ``REVISIONS_TABLE``). *receipt* is the
-    revision's receipt; the entry keeps what it says (:data:`RECEIPT_COLUMNS`).
-    """
-    _ensure_history_table(catalog)
-    if revision_snapshot(catalog, dataset, revision_id) is not None:
-        return
-    if snapshot is None:
-        snapshot = catalog.snapshot()
-    values = {
-        "dataset": dataset,
-        "revision_id": revision_id,
-        "snapshot": snapshot,
-        "unique_keys": bool(keys_unique(catalog, dataset)),
-        **(receipt_columns(receipt) if receipt else {}),
-    }
-    names = ", ".join(values)
-    marks = ", ".join("?" for _ in values)
-    catalog.execute(
-        f"INSERT INTO {HISTORY_TABLE} ({names}) VALUES ({marks})", list(values.values())
-    )
-
-
-def sync_dataset(config, catalog: Catalog, dataset: str) -> SyncResult | None:
-    """Sync *dataset*, then leave its table file-complete (see ``equitylake_core.catalog``)."""
-    prepare_record_tables(catalog)
-    result = _sync_dataset(config, catalog, dataset)
-    if result is None:
-        return None
-    if result.action != "current":
-        catalog.fold_deletes(dataset)
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    receipt = store.receipt_file(dataset)
-    if receipt is not None and receipt.revision_id != result.revision_id:
-        receipt = None
-    _record_history(
-        catalog, dataset, result.revision_id, receipt=receipt.to_dict() if receipt else None
-    )
-    return result
-
-
-def _sync_dataset(config, catalog: Catalog, dataset: str) -> SyncResult | None:
-    """Bring the catalog table to the committed revision, replacing only the files that changed.
-
-    The generation's files become the table's data files as they are: each is
-    linked into the lake and registered, and the lake file it replaces is
-    dropped whole, in one transaction with the sync record. The change is
-    found by comparing the committed file list with the one recorded at the
-    last sync. A table whose files are not laid out this way (the catalog
-    wrote them itself) is replaced whole, once.
-    """
-    committed = _committed_files(config, dataset)
-    if committed is None:
-        return None
-    revision_id, root, new = committed
-    _ensure_sync_table(catalog)
-    existed = catalog.has_table(dataset)
-    previous = synced_revision(catalog, dataset) if existed else None
-    was_unique = keys_unique(catalog, dataset) if existed else None
-    if previous is not None and previous[0] == revision_id:
-        if was_unique is None:  # synced before the flag existed: check once
-            _record_sync(catalog, dataset, revision_id, new, _table_keys_unique(catalog, dataset))
-        return SyncResult(dataset, "current", revision_id)
-
-    held = _laid_out_files(catalog, dataset) if existed else {}
-    wanted: dict[tuple[str, str], str] = {}
-    for relative in new:
-        wanted.setdefault(_lake_key(relative), relative)
-    whole = (
-        not existed
-        or previous is None
-        or None in held
-        or len(wanted) != len(new)
-        or any(len(paths) > 1 for paths in held.values())
-    )
-    if whole:
-        add = sorted(new)
-        remove = sorted(path for paths in held.values() for path in paths)
-    else:
-        old = previous[1]
-        add, remove = [], []
-        for key, relative in sorted(wanted.items()):
-            if key in held and old.get(relative) == new[relative]:
-                continue
-            add.append(relative)
-            remove.extend(held.get(key, []))
-        remove.extend(path for key, paths in held.items() if key not in wanted for path in paths)
-    if existed and None in held:
-        # Registered files are refused by a table the catalog partitions itself.
-        catalog.unpartition(dataset)
-    with catalog.transaction(message=f"sync {dataset} to revision {revision_id}"):
-        if add or remove:
-            _register(catalog, dataset, root, add=add, remove=remove)
-        _record_sync(catalog, dataset, revision_id, new, _table_keys_unique(catalog, dataset))
-    if not existed:
-        return SyncResult(dataset, "imported", revision_id)
-    if whole:
-        return SyncResult(dataset, "replaced", revision_id)
-    folders = {_lake_key(relative)[0] for relative in add} | {
-        Path(path).parent.name for path in remove
-    }
-    return SyncResult(dataset, "partitions", revision_id, len(folders))
-
-
 def catalog_is_current(config, catalog: Catalog, dataset: str) -> bool:
     """True when the catalog table holds exactly the lake's current revision of *dataset*."""
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
@@ -830,45 +476,6 @@ def catalog_is_current(config, catalog: Catalog, dataset: str) -> bool:
     return pointer is not None and synced_revision_id(catalog, dataset) == str(
         pointer.get("revision_id", "")
     )
-
-
-def sync_all(config, catalog: Catalog, progress=None) -> list[SyncResult]:
-    """Bring every dataset with a committed generation to its committed revision.
-
-    *progress* is called with each dataset's name before it is synced.
-    """
-    catalog.keep_rows_in_files()
-    prepare_record_tables(catalog)
-    results = []
-    for dataset in sorted(DATASETS):
-        if (
-            progress is not None
-            and committed_source(config, dataset) is not None
-            and not catalog_is_current(config, catalog, dataset)
-        ):
-            progress(dataset)
-        result = sync_dataset(config, catalog, dataset)
-        if result is not None:
-            results.append(result)
-        if catalog.has_table(dataset) and catalog.data_files(dataset) is None:
-            catalog.fold_deletes(dataset)
-    return results
-
-
-def sync_summary(results: list[SyncResult]) -> dict:
-    """Counts by action, and the datasets that were not already current."""
-    counts: dict[str, int] = {}
-    for result in results:
-        counts[result.action] = counts.get(result.action, 0) + 1
-    return {
-        "datasets": len(results),
-        "actions": counts,
-        "changed": [
-            {"dataset": r.dataset, "action": r.action, "partitions": r.partitions}
-            for r in results
-            if r.action != "current"
-        ],
-    }
 
 
 # --- export -------------------------------------------------------------------------
@@ -1318,72 +925,6 @@ def archived_revision(catalog: Catalog, dataset: str, revision_id: str) -> str |
         [dataset, revision_id],
     ).fetchone()
     return None if row is None else row[0]
-
-
-def archive_generation(catalog: Catalog, dataset: str, revision_id: str, root: Path) -> int:
-    """Move the generation at *root* into a catalog table of its own; returns its rows.
-
-    The files are linked into the lake (copied where links are not possible)
-    and registered as they are, a file whose column types differ from the
-    others written once more with the table's types. The table's rows are
-    compared with the generation's whole rows before the archive is recorded;
-    a difference rolls everything back. The generation itself is the caller's
-    to delete afterwards.
-    """
-    from cnequity.storage.lake_write import _place, _protect, lake_file_name
-    from equitylake_core.write import Swap, apply_swap
-
-    relatives = sorted(path.relative_to(root).as_posix() for path in root.rglob("*.parquet"))
-    if not relatives:
-        raise ValueError(f"{dataset} revision {revision_id}: no Parquet under {root}")
-    table = archive_table_name(dataset, revision_id)
-    sources = [root / relative for relative in relatives]
-    types = catalog.file_types(sources)
-    folder = catalog.table_dir(table)
-    placed: list[Path] = []
-    if not catalog.has_table(ARCHIVE_TABLE):
-        catalog.execute(
-            f"CREATE TABLE {ARCHIVE_TABLE} "
-            "(dataset VARCHAR, revision_id VARCHAR, table_name VARCHAR, row_count BIGINT)"
-        )
-        catalog.keep_rows_inline(ARCHIVE_TABLE)
-    try:
-        with catalog.transaction(message=f"archive {dataset} revision {revision_id}"):
-            for relative, source in zip(relatives, sources, strict=True):
-                head, _, name = relative.rpartition("/")
-                target = (folder / head if head else folder) / lake_file_name(name)
-                placed.append(target)
-                if catalog.file_fits(table, source, types=types):
-                    _place(source, target)
-                else:
-                    catalog.conform_file(table, source, target, types=types)
-                _protect(target)
-            rows = apply_swap(catalog, Swap(table, tuple(p.as_posix() for p in placed), ()))
-            # Whole rows on both sides, the generation's read with the table's
-            # column types, so a file written again with wider types compares equal.
-            kinds = catalog.column_types(table)
-            cast = ", ".join(
-                f"CAST({quote_identifier(name)} AS {kind})" for name, kind in kinds.items()
-            )
-            digest = (
-                "SELECT count(*), bit_xor(h), sum(h::HUGEINT) FROM (SELECT hash({}) AS h FROM {})"
-            )
-            expected = catalog.execute(digest.format(cast, _scan_files(sources))).fetchone()
-            found = catalog.execute(digest.format(cast, quote_identifier(table))).fetchone()
-            if tuple(found) != tuple(expected):
-                raise CatalogArchiveError(
-                    f"{dataset} revision {revision_id}: the archived rows differ from the "
-                    f"generation's ({found[0]} rows against {expected[0]})"
-                )
-            catalog.execute(
-                f"INSERT INTO {ARCHIVE_TABLE} VALUES (?, ?, ?, ?)",
-                [dataset, revision_id, table, rows],
-            )
-    except BaseException:
-        for path in placed:
-            path.unlink(missing_ok=True)
-        raise
-    return rows
 
 
 class CatalogArchiveError(RuntimeError):

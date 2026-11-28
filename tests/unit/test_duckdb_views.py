@@ -17,6 +17,14 @@ from cnequity.query.parquet_scan import parquet_glob
 from cnequity.query.views import _view_glob, ensure_duckdb_views
 
 
+def _views(cfg: Config):
+    """Publish what the test wrote as Parquet folders, then build the views over the catalog."""
+    from tests.catalog_seed import publish_folders
+
+    publish_folders(cfg)
+    return ensure_duckdb_views(cfg)
+
+
 @pytest.mark.parametrize(
     "dataset", ["financial_statement_items", "index_constituents", "daily_bars"]
 )
@@ -122,7 +130,7 @@ def test_original_financial_and_dated_weight_evidence_match_all_readers(tmp_path
         .sort(cols[0])
         .rows()
     )
-    db = ensure_duckdb_views(Config(data_root=tmp_path))
+    db = _views(Config(data_root=tmp_path))
     with duckdb.connect(str(db), read_only=True) as con:
         sql = con.execute(f"SELECT {', '.join(cols)} FROM {dataset} ORDER BY {cols[0]}").fetchall()
     assert eager == lazy == sql == expected
@@ -188,7 +196,7 @@ def test_corporate_action_evidence_matches_all_readers(tmp_path, older, newer, e
     frame.write_parquet(root / "legacy-fragments.parquet")
     eager = dedupe_by_primary_key(frame, "corporate_actions")
     lazy = dedupe_lazy_by_primary_key(frame.lazy(), "corporate_actions").collect()
-    db = ensure_duckdb_views(Config(data_root=tmp_path))
+    db = _views(Config(data_root=tmp_path))
     cols = ["cash_dividend", "payment_date", "payment_source"]
     with duckdb.connect(str(db), read_only=True) as con:
         sql = con.execute(f"SELECT {', '.join(cols)} FROM corporate_actions").fetchall()
@@ -223,7 +231,7 @@ def test_reviewed_stock_terms_outrank_newer_vendor_in_sql(tmp_path):
     root = tmp_path / "curated/corporate_actions"
     root.mkdir(parents=True)
     rows.write_parquet(root / "legacy.parquet")
-    db = ensure_duckdb_views(Config(data_root=tmp_path))
+    db = _views(Config(data_root=tmp_path))
     with duckdb.connect(str(db), read_only=True) as con:
         assert con.execute("SELECT transfer_ratio FROM corporate_actions").fetchall() == [(0.4,)]
     assert dedupe_by_primary_key(rows, "corporate_actions")["transfer_ratio"].to_list() == [0.4]
@@ -246,7 +254,7 @@ def test_ensure_duckdb_views_accepts_native_windows_style_root(tmp_path):
     # resolve().as_posix() is a no-op, so the assertion still holds.
     data_root = tmp_path / "cnequity"
     cfg = Config(data_root=data_root)
-    db = ensure_duckdb_views(cfg)
+    db = _views(cfg)
     assert db.exists()
     # The helper itself must never feed a backslash into the SQL it builds —
     # re-check the path form used for globs.
@@ -280,7 +288,7 @@ def test_duckdb_views_dedupe_duplicate_primary_keys(tmp_path):
     }
     pl.DataFrame(newer).write_parquet(partition / "part-new.parquet")
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db)) as con:
         rows = con.execute("SELECT symbol, close FROM daily_bars ORDER BY symbol").fetchall()
     assert rows == [("600519.SH", 1900.0)]
@@ -371,7 +379,7 @@ def test_duckdb_views_dedupe_prefers_primary_source_on_same_timestamp(tmp_path):
         {**common, "close": [1900.0], "source": ["tdx_protocol"], "data_version": ["v1"]}
     ).write_parquet(partition / "part-primary.parquet")
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db), read_only=True) as con:
         rows = con.execute("SELECT source, close FROM daily_bars").fetchall()
 
@@ -399,7 +407,7 @@ def test_duckdb_views_dedupe_legacy_rows_by_source_without_fetch_time(tmp_path):
         partition / "part-primary.parquet"
     )
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db), read_only=True) as con:
         rows = con.execute("SELECT source, close FROM daily_bars").fetchall()
 
@@ -423,7 +431,7 @@ def test_duckdb_trading_status_view_accepts_legacy_text_fetch_time(tmp_path):
         }
     ).write_parquet(partition / "legacy-text-time.parquet")
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db), read_only=True) as con:
         rows = con.execute("SELECT symbol, fetched_at FROM trading_status").fetchall()
 
@@ -452,7 +460,7 @@ def test_duckdb_views_merge_optional_columns_by_name(tmp_path):
         partition / "part-without-amount.parquet"
     )
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db)) as con:
         rows = con.execute("SELECT symbol, amount FROM daily_bars ORDER BY symbol").fetchall()
     assert rows == [("000001.SZ", None), ("600519.SH", 1000.0)]
@@ -490,7 +498,7 @@ def test_duckdb_qfq_views_use_the_correct_anchor(tmp_path):
         }
     ).write_parquet(data_root / "derived" / "adj_factors" / "part.parquet")
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db), read_only=True) as con:
         full = con.execute(
             "SELECT trade_date, qfq_close FROM daily_bars_adj ORDER BY trade_date"
@@ -526,7 +534,7 @@ def test_apostrophe_in_lake_path_preserves_real_data(tmp_path):
             "close": [10.0],
         }
     ).write_parquet(partition / "part.parquet")
-    db = ensure_duckdb_views(Config(data_root=root))
+    db = _views(Config(data_root=root))
     with duckdb.connect(str(db), read_only=True) as con:
         assert con.execute("SELECT close FROM daily_bars").fetchall() == [(10.0,)]
 
@@ -554,7 +562,7 @@ def test_central_bank_rates_joins_calendar_rows_by_series_code(tmp_path):
         }
     ).write_parquet(partition / "part.parquet")
 
-    db = ensure_duckdb_views(Config(data_root=data_root))
+    db = _views(Config(data_root=data_root))
     with duckdb.connect(str(db)) as con:
         rows = con.execute(
             "SELECT bank, policy, actual, change, surprise FROM central_bank_rates"

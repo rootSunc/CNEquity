@@ -73,7 +73,6 @@ def test_a_missing_state_file_is_not_opened(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
     store._drop_state_revision("hot_rank")
-    assert store.receipt_file("hot_rank") is None
     state = cfg.meta_root / "state"
     assert not state.exists()
 

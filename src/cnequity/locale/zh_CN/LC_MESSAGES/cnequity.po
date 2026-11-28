@@ -2335,11 +2335,6 @@ msgstr "删除 {count} 个超过 {days} 天的来源快照运行？每个数据�
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format
-msgid "Delete {generations} historical generations from this preview? The generation currently in use, holds, generations with an unusable receipt, and all staging stay."
-msgstr "删除这次预览中的 {generations} 个历史版本吗？正在使用的一代、hold、收据不能用的代，以及全部 staging 都会留下。"
-
-#: cnequity/cli/maintain_cmds.py
-#, python-brace-format
 msgid "Delete {staging} compacted staging runs that are not in use? Running, locked, unfinished, uncompacted, orphaned and held staging stays."
 msgstr "删除 {staging} 个已合并且不在使用中的 staging 吗？正在运行、被锁住、未完成、未合并、orphan 和 hold 的 staging 会留下。"
 
@@ -3416,8 +3411,8 @@ msgstr "保留 {total} 项设置中的 {kept} 项；其余跟随每个版本的�
 
 #: cnequity/cli/_shared.py
 #, python-brace-format
-msgid "Kept the latest {keep} generations per dataset, removed {removed} older ones, and released {freed_bytes} bytes that no kept generation shares."
-msgstr "每个数据集保留最近 {keep} 代，删掉更早的 {removed} 代，释放了 {freed_bytes} 字节（只计没有保留代继续共享的文件）。"
+msgid "Kept the latest {keep} revisions per dataset, expired {removed} older catalog snapshots, and released {freed_bytes} bytes."
+msgstr "每个数据集保留最近 {keep} 个修订，让 {removed} 个更早的湖目录快照过期，释放 {freed_bytes} 字节。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Keys to probe, comma-separated; costly/challenged endpoints are probed only when listed explicitly."
@@ -4189,22 +4184,22 @@ msgid ""
 "\n"
 "\n"
 "A terminal and a scheduler see the same preview. Only an interactive terminal is asked,\n"
-"and the default answer is no. Historical generations, staging, run logs, source snapshots\n"
-"and stale run locks are separate questions. --dry-run never asks, so scheduled runs stay\n"
-"preview-only.\n"
+"and the default answer is no. Historical catalog snapshots, staging, run logs, source\n"
+"snapshots and stale run locks are separate questions. --dry-run never asks, so scheduled\n"
+"runs stay preview-only.\n"
 "Staging that is running, locked, unfinished, uncompacted, orphaned or held is never\n"
 "deleted, even when the answer is yes. The newest source snapshot per dataset and source,\n"
-"held items, current versions and generations without a usable receipt are kept.\n"
-"Backfill and the daily run never delete staging or the generation currently in use."
+"held items and current versions are kept.\n"
+"Backfill and the daily run never delete staging or the version currently in use."
 msgstr ""
 "先预览过期数据，再按类别逐一询问是否删除。\n"
 "\n"
 "\n"
 "终端和定时任务看到的预览相同。只有交互终端会被询问，默认不删。\n"
-"历史版本、staging、运行日志、来源快照和过期运行锁各问一次。--dry-run 从不询问，因此定时运行仍然只预览。\n"
+"历史湖目录快照、staging、运行日志、来源快照和过期运行锁各问一次。--dry-run 从不询问，因此定时运行仍然只预览。\n"
 "正在运行、被锁住、未完成、未合并、orphan 或 hold 的 staging 不会删除，即使回答是也不会。\n"
-"每个数据集和来源最新的来源快照、hold 的项目、当前版本和收据不能用的代会保留。\n"
-"回补和日更不会删除 staging，也不会删除当前正在使用的一代。"
+"每个数据集和来源最新的来源快照、hold 的项目和当前版本会保留。\n"
+"回补和日更不会删除 staging，也不会删除当前正在使用的版本。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Preview only. Run `cne migrate --apply` to apply and record them."
@@ -4235,8 +4230,8 @@ msgstr ""
 "个别迁移可能访问数据源或清理被取代的文件。常规旧湖升级请用 `cne upgrade`。"
 
 #: cnequity/cli/storage_cmds.py
-msgid "Preview which generations retention would delete now; deletes nothing."
-msgstr "预览自动清理现在会删除哪些代；不删除任何数据。"
+msgid "Preview which historical revisions retention would expire now; deletes nothing."
+msgstr "预览自动清理现在会让哪些历史修订过期；不删除数据。"
 
 #: cnequity/domain/datasets.py
 msgid "Prices"

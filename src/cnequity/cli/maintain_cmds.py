@@ -34,7 +34,6 @@ from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.query.parquet_scan import scan_parquet_files
 from cnequity.storage.catalog_bridge import catalog_retention
-from cnequity.storage.revisions import preview_revision_retention, retain_revision_generations
 from cnequity.storage.source_snapshots import (
     DEFAULT_SNAPSHOT_RETENTION_DAYS,
     clean_source_snapshots,
@@ -584,13 +583,13 @@ def clean(
 
     \b
     A terminal and a scheduler see the same preview. Only an interactive terminal is asked,
-    and the default answer is no. Historical generations, staging, run logs, source snapshots
-    and stale run locks are separate questions. --dry-run never asks, so scheduled runs stay
-    preview-only.
+    and the default answer is no. Historical catalog snapshots, staging, run logs, source
+    snapshots and stale run locks are separate questions. --dry-run never asks, so scheduled
+    runs stay preview-only.
     Staging that is running, locked, unfinished, uncompacted, orphaned or held is never
     deleted, even when the answer is yes. The newest source snapshot per dataset and source,
-    held items, current versions and generations without a usable receipt are kept.
-    Backfill and the daily run never delete staging or the generation currently in use.
+    held items and current versions are kept.
+    Backfill and the daily run never delete staging or the version currently in use.
 
     """
     if dry_run and reconcile_runs:
@@ -607,7 +606,6 @@ def clean(
         logging_settings(cfg).retention_days if log_retention_days is None else log_retention_days
     )
     keep = revision_keep(cfg, keep_revision_generations)
-    generations = preview_revision_retention(cfg.meta_root, keep=keep)
     catalog_ret = catalog_retention(cfg, apply=False, keep=keep) if keep > 0 else None
     catalog_snapshots = int(catalog_ret["snapshots_expired"]) if catalog_ret else 0
     reconciled: dict[str, int] | None = None
@@ -632,7 +630,6 @@ def clean(
     )
     selection = _Selection(
         keep_revision_generations=keep,
-        generations=sum(len(item.candidate_revision_ids) for item in generations),
         staging_run_ids=list(result.candidate_run_ids),
         log_retention_days=log_days,
         logs=len(logs.removed),
@@ -657,12 +654,7 @@ def clean(
         "staging_inventory": result.inventory,
         "staging_run_count": len(result.inventory),
         "bytes_freed": 0,
-        "logical_bytes_selected": (
-            result.bytes_selected
-            + snaps.bytes_freed
-            + logs.bytes_freed
-            + sum(item.logical_bytes_selected for item in generations)
-        ),
+        "logical_bytes_selected": (result.bytes_selected + snaps.bytes_freed + logs.bytes_freed),
         "source_snapshots": {
             "removed_run_dirs": [],
             "candidate_run_dirs": snaps.removed_run_dirs,
@@ -678,17 +670,6 @@ def clean(
             "logical_bytes_selected": logs.bytes_freed,
         },
         "stale_run_locks": {"removed": 0, "candidates": stale_locks},
-        "revision_generations": [
-            {
-                "dataset": item.dataset,
-                "removed": len(item.removed_revision_ids),
-                "kept": len(item.kept_revision_ids),
-                "bytes_freed": item.freed_bytes,
-                "candidates": len(item.candidate_revision_ids),
-                "logical_bytes_selected": item.logical_bytes_selected,
-            }
-            for item in generations
-        ],
         "catalog_retention": catalog_ret,
     }
     emit_json(payload, indent=2)
@@ -701,7 +682,6 @@ class _Selection:
     """How much of each kind the preview offered, and the retention it used."""
 
     keep_revision_generations: int
-    generations: int
     staging_run_ids: list[str]
     log_retention_days: int
     logs: int
@@ -713,8 +693,7 @@ class _Selection:
 
     def any(self) -> bool:
         return bool(
-            self.generations
-            or self.catalog_snapshots
+            self.catalog_snapshots
             or self.staging_run_ids
             or self.logs
             or self.snapshot_run_dirs
@@ -778,26 +757,6 @@ def _delete_preview_selection(cfg, selection: _Selection) -> None:
                 ).format(run_id=run_id, reason=reason),
                 err=True,
             )
-    if selection.generations and selection.keep_revision_generations > 0:
-        agreed = _confirm(
-            _(
-                "Delete {generations} historical generations from this preview? The generation "
-                "currently in use, holds, generations with an unusable receipt, and all staging "
-                "stay."
-            ).format(generations=selection.generations)
-        )
-        if agreed:
-            removed = retain_revision_generations(
-                cfg.meta_root, keep=selection.keep_revision_generations
-            )
-            deleted["revision_generations"] = [
-                {
-                    "dataset": item.dataset,
-                    "removed_revision_ids": list(item.removed_revision_ids),
-                    "freed_bytes": item.freed_bytes,
-                }
-                for item in removed
-            ]
     if selection.catalog_snapshots and selection.keep_revision_generations > 0:
         agreed = _confirm(
             _(

@@ -26,7 +26,7 @@ from cnequity.domain.partitions import (
     parse_partition,
     partition_value,
 )
-from cnequity.storage.revisions import catalog_only, resolve_committed_root
+from cnequity.storage.revisions import resolve_committed_root
 
 # Re-exported for callers that reach for it here; it is dataset registry
 # metadata and lives in the domain layer so `storage` can read it without
@@ -61,9 +61,8 @@ def _current_from_catalog_only(resolved: Path, *, meta_root: Path | None, curren
     """
     from cnequity.query.catalog_read import generation_identity
 
-    if not current or generation_identity(resolved) is None:
-        return False
-    return catalog_only(Path(meta_root) if meta_root is not None else Path(resolved).parents[3])
+    del meta_root
+    return current and generation_identity(resolved) is not None
 
 
 def dataset_has_parquet(

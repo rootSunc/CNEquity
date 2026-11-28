@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cnequity.meta_layout import LAKE_DIR, REVISION_DATA, REVISION_RECORDS, STORAGE_RECORD
+from cnequity.meta_layout import LAKE_DIR, REVISION_DATA, REVISION_RECORDS
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalog
 from equitylake_core.catalog_cache import OpenCatalogs
 from equitylake_core.lock import lake_read
@@ -239,7 +239,6 @@ _lock = threading.Lock()
 _READER_THREADS = 1
 _readers = OpenCatalogs(limit=4)
 _cache: dict[Path, CatalogRecords] = {}
-_settings: dict[Path, tuple[tuple[int, int], bool]] = {}
 
 
 def _with_reader(root: Path, use):
@@ -269,56 +268,6 @@ def latest_snapshot(root: Path) -> int | None:
     return None if row[0] is None else int(row[0])
 
 
-def _stamp(path: Path) -> int:
-    try:
-        return path.stat().st_mtime_ns
-    except FileNotFoundError:
-        return 0
-
-
-def enabled(meta_root: Path | str) -> bool:
-    """Whether the catalog is the record of the revisions of the lake at *meta_root*.
-
-    True for a lake that started on its catalog, and for an earlier one once
-    the ``revision-records`` migration imported its receipts. Only such a
-    lake is written: a publish records its revision nowhere else.
-    """
-    return _enabled(Path(meta_root))
-
-
-def _enabled(meta: Path) -> bool:
-    """Whether *meta*'s lake publishes into its catalog and its receipts are all in it."""
-    from cnequity.storage.lake_record import lake_file
-
-    storage, lake = meta / STORAGE_RECORD, lake_file(meta)
-    stamps = (_stamp(storage), _stamp(lake))
-    known = _settings.get(meta)
-    if known is not None and known[0] == stamps:
-        return known[1]
-    try:
-        setting = json.loads(storage.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        setting = None
-    try:
-        record = json.loads(lake.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        record = None
-    if not isinstance(setting, dict):
-        enabled = False
-    else:
-        from cnequity.storage.lake_record import _parse
-
-        created = record.get("created_with") if isinstance(record, dict) else None
-        done = (record.get("migrations") or {}) if isinstance(record, dict) else {}
-        enabled = setting.get("publish") == STORAGE_CATALOG and (
-            setting.get("revisions") == STORAGE_CATALOG
-            or MIGRATION_ID in done
-            or (created is not None and _parse(created) >= _parse(INTRODUCED_IN))
-        )
-    _settings[meta] = (stamps, enabled)
-    return enabled
-
-
 def _has_tables(root: Path, *names: str) -> bool:
     return _with_reader(root, lambda catalog: all(catalog.has_table(name) for name in names))
 
@@ -338,14 +287,14 @@ def _load_current(root: Path) -> dict[str, RevisionRecord | None]:
 
 
 def records_for(meta_root: Path) -> CatalogRecords | None:
-    """The catalog's revisions for the lake whose metadata is *meta_root*; ``None`` to read files.
+    """The catalog's revisions for the lake whose metadata is *meta_root*; ``None`` without one.
 
     The lake keeps its catalog beside ``meta/`` (``<data root>/lake``).
     """
     meta = Path(meta_root)
     root = (meta.parent / LAKE_DIR).resolve()
     catalog_file = root / CATALOG_FILE
-    if not catalog_file.is_file() or not _enabled(meta):
+    if not catalog_file.is_file():
         return None
     snapshot = latest_snapshot(root)
     if snapshot is None:
@@ -373,7 +322,6 @@ def forget(meta_root: Path | None = None) -> None:
             _readers.close(root)
         if meta_root is None:
             _cache.clear()
-            _settings.clear()
 
 
 atexit.register(forget)

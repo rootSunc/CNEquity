@@ -23,7 +23,7 @@ from cnequity.domain.schemas import DATASET_SCHEMAS, OPTIONAL_COLUMNS, PRIMARY_K
 from cnequity.meta_layout import LAKE_DIR
 from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.locator import layer_name, logical_root
-from cnequity.storage.revisions import catalog_only, resolve_committed_root
+from cnequity.storage.revisions import is_lake_meta, resolve_committed_root
 from equitylake_core.catalog import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -91,18 +91,11 @@ def _view_glob(data_root: str, spec: DatasetSpec) -> tuple[str, bool]:
 def _current_pointer(meta_root: Path, dataset: str) -> dict | None:
     """The current revision of *dataset* as the lake records it, without creating anything.
 
-    A lake that keeps its revisions in its catalog is asked there; any other
-    is asked only when the dataset has a pointer file, so a path that names no
-    lake stays purely lexical.
+    Asked of the lake's catalog; a path that names no lake has none, and stays
+    purely lexical.
     """
-    from cnequity.storage.revision_records import enabled
     from cnequity.storage.revisions import RevisionStore
 
-    if (
-        not enabled(meta_root)
-        and not (meta_root / "revisions" / dataset / "current.json").is_file()
-    ):
-        return None
     try:
         return RevisionStore(meta_root, meta_root.parent / "curated", create=False).current_pointer(
             dataset
@@ -353,8 +346,9 @@ def _views_inputs(config: Config, *, require_data: bool) -> dict:
         ).encode()
     )
     datasets: dict[str, str] = {}
-    # A lake that reads only its catalog never reads a folder: none can change its views.
-    catalog_lake = catalog_only(config.meta_root)
+    # A lake reads only its catalog: no folder can change its views. A folder
+    # of Parquet that is not a lake (no ``meta/storage.json``) is read as it is.
+    catalog_lake = is_lake_meta(config.meta_root)
     for name, spec in sorted(DATASETS.items()):
         digest = hashlib.sha256()
         pointer = _current_pointer(config.data_root / "meta", name)
@@ -484,10 +478,9 @@ def _define_views(
     root = config.data_root.resolve().as_posix()
 
     resources_for(config, "read").apply(con)
-    # On a lake that reads only its catalog, a dataset the catalog does not
-    # hold is empty, whatever a folder under curated/ or derived/ still holds.
-    catalog_lake = catalog_only(config.meta_root)
-
+    # On a lake, a dataset the catalog does not hold is empty, whatever a folder
+    # under curated/ or derived/ still holds. A folder that is not a lake is read.
+    catalog_lake = is_lake_meta(config.meta_root)
     for name, spec in sorted(DATASETS.items()):
         if only is not None and name not in only:
             continue

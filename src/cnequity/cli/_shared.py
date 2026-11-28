@@ -401,7 +401,7 @@ def parse_date_option(value: str | None, flag: str) -> date | None:
 
 
 def attach_revision_retention(config, payload: dict) -> None:
-    """Delete generations beyond ``[storage.retention].keep_generations`` after a publish.
+    """Expire catalog snapshots beyond ``[storage.retention].keep_generations`` after a publish.
 
     On by default (keep 5); 0 turns it off. A failure is written onto *payload*
     and stderr; it does not change the publish that already completed.
@@ -423,7 +423,7 @@ def attach_revision_retention(config, payload: dict) -> None:
     if report["removed"]:
         click.echo(
             _(
-                "Kept the latest {keep} generations per dataset, removed {removed} older ones, and released {freed_bytes} bytes that no kept generation shares."
+                "Kept the latest {keep} revisions per dataset, expired {removed} older catalog snapshots, and released {freed_bytes} bytes."
             ).format(
                 keep=report["keep"],
                 removed=report["removed"],

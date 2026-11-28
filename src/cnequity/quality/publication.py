@@ -41,13 +41,6 @@ def _link_read_only(source: str, target: str) -> str:
     return target
 
 
-def _records_in_catalog(config: Config) -> bool:
-    """Whether *config*'s lake keeps its revisions in its catalog, with no pointer files."""
-    from cnequity.storage.revision_records import enabled
-
-    return enabled(config.meta_root)
-
-
 def _forget(view: Config) -> None:
     from cnequity.query import catalog_read
     from cnequity.storage.revision_records import forget
@@ -77,25 +70,9 @@ def _clone_lake(config: Config, view: Config, catalog_datasets: set[str]) -> Non
     if target.exists():
         shutil.rmtree(target)
     copy_catalog(source, target)
-    if _records_in_catalog(config):
-        write_json_atomic(
-            view.meta_root / STORAGE_RECORD, {"publish": "catalog", "revisions": "catalog"}
-        )
-        return
-    # A rehearsed publish leaves its pointer in the view; drop it, so a
-    # dataset the real lake keeps as a generation is read as one again.
-    for stale in (view.meta_root / "revisions").glob("*/current.json"):
-        stale.unlink()
-    for name in sorted(catalog_datasets):
-        pointer = config.meta_root / "revisions" / name / "current.json"
-        if not pointer.is_file():
-            continue
-        payload = json.loads(pointer.read_text(encoding="utf-8"))
-        for relative in (pointer.relative_to(config.meta_root), Path(payload.get("receipt", ""))):
-            if relative.name and (config.meta_root / relative).is_file():
-                stored = view.meta_root / relative
-                stored.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(config.meta_root / relative, stored)
+    write_json_atomic(
+        view.meta_root / STORAGE_RECORD, {"publish": "catalog", "revisions": "catalog"}
+    )
 
 
 def _has_catalog(config: Config) -> bool:

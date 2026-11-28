@@ -1,21 +1,14 @@
-"""Revision retention: registered holds, references and reviewed deletion.
+"""Revision retention: registered holds and reviewed deletion.
 
-One retention model: keep the newest N generations per dataset
-(``[storage.retention].keep_generations``). Backfill and the daily run delete
-the rest right away (``revisions.retain_revision_generations``); a person can
-also delete chosen history earlier, through an immutable plan and a journalled
-purge on the dashboard. Current versions and holds always stay.
+The lake catalog keeps the newest revisions of each dataset
+(``[storage.retention]``) and expires the rest; a person can also delete chosen
+history earlier, through an immutable plan and a journalled purge on the
+dashboard. Current versions and holds always stay.
 
 A hold is placed on purpose: ``cne storage hold`` (with an optional last day,
-after which it lapses) or a reviewed case's dependency. Releases before 0.25.0
-also held every revision whose id appeared in any text file under ``meta/`` or
-the operator's notes; those holds never lapsed, pinned most of the lake's old
-files, and are released by the ``explicit-holds`` migration.
-
-A seven-day mark-and-wait phase used to sit beside this. Automatic retention
-deleted the marked generations before their wait ended, so it protected
-nothing and was removed; registries still carrying its ``pending`` marks load
-without them.
+after which it lapses) or a reviewed case's dependency. Hold kinds that releases
+before 0.25.0 derived from a revision id seen in a file were released by the
+0.25 upgrade; a registry that still carries one loads it as retired.
 """
 
 from __future__ import annotations
@@ -34,8 +27,6 @@ from cnequity.config.retention import DEFAULT_KEEP_GENERATIONS, revision_keep
 from cnequity.file_lock import lake_mutation_lock
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.revisions import (
-    RevisionStore,
-    _exclusive_tree_bytes,
     _reject_symlink_path,
     sha256_file,
 )
@@ -399,8 +390,6 @@ class LifecycleStore:
         from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog
         from equitylake_core.lock import lake_read
 
-        if not revision_records.enabled(self.meta):
-            return []
         lake_dir = self.meta.parent / LAKE_DIR
         if not (lake_dir / CATALOG_FILE).is_file():
             return []
@@ -456,103 +445,13 @@ class LifecycleStore:
         return items
 
     def inventory(self, *, measure: bool = True) -> list[dict]:
-        """Every retained revision; *measure* False leaves ``exclusive_bytes`` as None.
+        """Every retained revision the lake catalog holds.
 
-        Measuring walks every file of every legacy generation directory (a
-        third of a storage page's build on a real lake) for a figure only the
-        raw ``cne storage inspect`` report shows; plans measure it again.
+        *measure* is kept for callers; catalog revisions report their size
+        from the catalog, so there is nothing to walk.
         """
-        root = self.meta / "revisions"
-        _reject_symlink_path(root)
-        result = []
-        seen: set[tuple[str, str]] = set()
-        if root.exists():
-            store = RevisionStore(self.meta, self.meta.parent / "curated", create=False)
-            data = root / "data"
-            _reject_symlink_path(data)
-            datasets = {p.name for p in root.iterdir() if p.name != "data" and p.is_dir()}
-            if data.exists():
-                datasets.update(p.name for p in data.iterdir() if p.is_dir())
-            for dataset in sorted(datasets):
-                if not _TOKEN.fullmatch(dataset):
-                    raise LifecycleError(f"Invalid dataset directory: {dataset}")
-                _reject_symlink_path(root / dataset)
-                generation_root = data / dataset
-                _reject_symlink_path(generation_root)
-                pointer = store.current_pointer(dataset)
-                receipts = {}
-                for path in sorted((root / dataset).glob("*.json")):
-                    if path.name == "current.json":
-                        continue
-                    record = _read(path)
-                    rid, number = record.get("revision_id"), record.get("revision")
-                    if (
-                        not isinstance(rid, str)
-                        or not _TOKEN.fullmatch(rid)
-                        or type(number) is not int
-                        or number < 1
-                        or record.get("dataset") != dataset
-                        or path.name != f"{number:08d}-{rid}.json"
-                    ):
-                        raise LifecycleError(f"Invalid revision receipt: {path}")
-                    # Receipts without retained bytes remain provenance only.
-                    receipts[rid] = (record, sha256_file(path))
-                if not generation_root.exists():
-                    continue
-                for path in sorted(generation_root.iterdir()):
-                    _reject_symlink_path(path)
-                    if not path.is_dir():
-                        raise LifecycleError(f"Unexpected generation entry: {path}")
-                    rid = path.name
-                    record, receipt_digest = receipts.get(rid, ({}, None))
-                    relative = path.relative_to(self.meta).as_posix()
-                    reasons = []
-                    if not pointer:
-                        reasons.append("missing_current_pointer")
-                    if not record:
-                        reasons.append("unreceipted_generation")
-                    elif record.get("generation_path") != relative:
-                        raise LifecycleError(f"Generation path disagrees with receipt: {path}")
-                    files = record.get("generation_files")
-                    if not isinstance(files, list):
-                        reasons.append("missing_file_manifest")
-                        files = []
-                    for item in files:
-                        file_path = Path(item["path"])
-                        if (
-                            file_path.is_absolute()
-                            or ".." in file_path.parts
-                            or len(file_path.parts) < 2
-                            or file_path.parts[0] != dataset
-                            or type(item.get("size_bytes")) is not int
-                            or item["size_bytes"] < 0
-                            or not re.fullmatch(r"[0-9a-f]{64}", item.get("sha256", ""))
-                        ):
-                            raise LifecycleError(f"Invalid generation file manifest: {path}")
-                    info = path.stat()
-                    seen.add((dataset, rid))
-                    result.append(
-                        {
-                            "object_id": f"revision/{dataset}/{rid}",
-                            "dataset": dataset,
-                            "revision_id": rid,
-                            "revision": record.get("revision", 0),
-                            "path": relative,
-                            "receipt_digest": receipt_digest,
-                            "directory_identity": [info.st_dev, info.st_ino, info.st_mtime_ns],
-                            "logical_bytes": sum(f["size_bytes"] for f in files),
-                            "exclusive_bytes": _exclusive_tree_bytes(path) if measure else None,
-                            "current": bool(pointer and pointer["revision_id"] == rid),
-                            # A merge that rewrote files without changing a row
-                            # says so in its receipt; see `inspect`.
-                            "content_changed": (record.get("metadata") or {}).get("content_changed")
-                            is not False,
-                            "pointer_digest": digest(pointer),
-                            "blocked_reasons": reasons,
-                        }
-                    )
-        result.extend(self._catalog_inventory(seen))
-        return result
+        del measure
+        return self._catalog_inventory(set())
 
     def inspect(self, *, keep: int = DEFAULT_KEEP_GENERATIONS, measure: bool = True) -> dict:
         keep = revision_keep(None, keep)
@@ -605,10 +504,7 @@ class LifecycleStore:
         report = self.inspect(keep=keep)
         candidates = [o for o in report["objects"] if not o["blocked_reasons"]]
         for obj in candidates:
-            if obj.get("storage") == "catalog":
-                obj["tree_signature"] = f"catalog-snapshot:{obj['snapshot']}"
-            else:
-                obj["tree_signature"] = _tree_signature(self.meta / obj["path"])
+            obj["tree_signature"] = f"catalog-snapshot:{obj['snapshot']}"
         report["candidate_ids"] = [o["object_id"] for o in candidates]
         report["logical_bytes_selected"] = sum(o["logical_bytes"] for o in candidates)
         return report

@@ -513,7 +513,6 @@ class LakeView:
         from cnequity.quality.planned_coverage import SYNC_DAYS, ledger, planned
         from cnequity.query.reader import read_scope
         from cnequity.storage.catalog_bridge import lake_root
-        from cnequity.storage.revision_records import enabled
         from equitylake_core.catalog import CATALOG_FILE
         from equitylake_core.plan import Scope
 
@@ -523,9 +522,7 @@ class LakeView:
             result: dict[str, Any] = {"start": start, "end": end, "datasets": []}
             if self.config.lake_profile in {"demo", "sample"}:
                 return {**result, "status": "sample"}
-            if not (lake_root(self.config) / CATALOG_FILE).is_file() or not enabled(
-                self.config.meta_root
-            ):
+            if not (lake_root(self.config) / CATALOG_FILE).is_file():
                 return {**result, "status": "unavailable"}
             names = [
                 name
