@@ -513,8 +513,10 @@ keep_days = 7
 # replaced revisions for one day instead of keep_days (current and held ones
 # stay) and `cne run maintain` reports a problem. Below stop_gb, runs, backfills,
 # derives and repairs refuse to fetch or publish anything. 0 turns either off.
-warn_gb = 50
-stop_gb = 10
+# "auto" scales with the disk: warn_gb is 15% of it (at most 50), stop_gb 5%
+# (at most 10).
+warn_gb = "auto"
+stop_gb = "auto"
 
 [universe]
 # Which instrument classes the daily fetch covers. The security master also

@@ -101,7 +101,7 @@ Tushare 默认只用于按需回填（`[sources.tushare].daily = false`）。设
 |---|---|
 | `[quality]` | `publication_gate`：发布前审计候选数据，`off`（默认）、`shadow`、`block`。`audit_gate`：发布后审计报 `error` 时运行怎么办，`off`、`shadow`（默认，只记录到 `meta/quality/audit_gate.jsonl`）、`block`（运行失败，但不撤回已发布数据）。`run_failure_window_hours`（默认 24）和 `run_failure_streak`（默认 3，0 关闭）：窗口内连续这么多次运行不健康时报告 |
 | `[storage.retention]` | `keep_generations`（默认 5）：每个数据集保留的最近修订数，0 不自动清理。`keep_days`（默认 7，0 为不限）：被替换的修订只有在这么多天内当过当前修订才保留。当前修订和 `cne storage hold` 登记过的修订始终保留 |
-| `[storage.free_space]` | 湖所在磁盘的可用空间（GB）。低于 `warn_gb`（默认 50）时，保留策略对被替换的修订只保留一天，`cne run maintain` 判为失败；低于 `stop_gb`（默认 10）时，运行、回补、派生和修复都拒绝开始。0 关闭对应检查 |
+| `[storage.free_space]` | 湖所在磁盘的可用空间（GB）。低于 `warn_gb` 时，保留策略对被替换的修订只保留一天，`cne run maintain` 判为失败；低于 `stop_gb` 时，运行、回补、派生和修复都拒绝开始。0 关闭对应检查。默认 `"auto"` 按磁盘大小取值：`warn_gb` 为磁盘的 15%（最多 50），`stop_gb` 为 5%（最多 10） |
 | `[research]` | `holdout_start`：`cne decision-data` 拒绝触及这一天的窗口，让留作样本外检验的数据不被证据盘点看到 |
 
 两种门禁的分工见[整体设计](../architecture/overview.md#quality)。切换到 `block` 之前，先读 shadow 模式的记录，了解它会多频繁触发。
@@ -137,7 +137,7 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 
 - 缩小范围：`[universe].ingest = "all_a_sh_sz"`，不开 `[minute_bars]`、`[trade_ticks]`、`[futures]`。
 - 少留旧修订：`[storage.retention]` 的 `keep_generations` 调到 2 到 3。
-- 调低空间检查：`[storage.free_space].warn_gb` 默认 50，在 50GB 的盘上会一直告警并让每日维护判为失败，改成 `warn_gb = 10`、`stop_gb = 3` 一类的值。
+- 空间检查默认按磁盘大小取值（`[storage.free_space]` 的 `"auto"`），50GB 的盘上约为剩 7.5GB 告警、剩 2.5GB 停止写入。显式写过 `warn_gb = 50` 的配置在小盘上会一直告警并让每日维护判为失败，改回 `"auto"` 或更小的值。
 - 定期运行 `cne run clean`。
 
 **副本占多少空间取决于文件系统。** 快照和演练副本在 macOS 的 APFS、Linux 的 btrfs 和 XFS（reflink）上是克隆，几乎不占额外空间；Windows 上用 Python 3.12 或更高版本时，ReFS 和开发驱动器（Dev Drive，Windows 11 24H2 起）同样克隆。Linux 的 ext4 和 Windows 的 NTFS 不支持克隆，每个副本占满整份空间，磁盘紧张时少建快照和演练副本。

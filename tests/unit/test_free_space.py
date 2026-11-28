@@ -34,10 +34,13 @@ def _config_file(tmp_path, body: str = ""):
 
 def test_thresholds_load_with_defaults_and_reject_bad_values(tmp_path):
     cfg = load_config(_config_file(tmp_path))
-    assert (cfg.free_space_warn_gb, cfg.free_space_stop_gb) == (50.0, 10.0)
+    assert (cfg.free_space_warn_gb, cfg.free_space_stop_gb) == (None, None)
+    auto = '[storage.free_space]\nwarn_gb = "auto"\nstop_gb = 4\n'
+    cfg = load_config(_config_file(tmp_path, auto))
+    assert (cfg.free_space_warn_gb, cfg.free_space_stop_gb) == (None, 4.0)
     cfg = load_config(_config_file(tmp_path, "[storage.free_space]\nwarn_gb = 0\nstop_gb = 2.5\n"))
     assert (cfg.free_space_warn_gb, cfg.free_space_stop_gb) == (0.0, 2.5)
-    for body in ("stop_gb = -1", "warn_gb = true", "warn_gb = 5\nstop_gb = 8"):
+    for body in ("stop_gb = -1", "warn_gb = true", 'warn_gb = "big"', "warn_gb = 5\nstop_gb = 8"):
         with pytest.raises(ValueError, match="free_space"):
             load_config(_config_file(tmp_path, f"[storage.free_space]\n{body}\n"))
 
@@ -87,3 +90,19 @@ def test_a_config_without_a_data_root_is_not_checked():
 
     require_free_space(SimpleNamespace())
     assert free_space(SimpleNamespace()).level == "ok"
+
+
+@pytest.mark.parametrize(
+    ("total_gb", "warn_gb", "stop_gb"), [(50, 7.5, 2.5), (256, 38.4, 10), (2000, 50, 10)]
+)
+def test_auto_thresholds_scale_with_the_disk(tmp_path, monkeypatch, total_gb, warn_gb, stop_gb):
+    monkeypatch.setattr(
+        module, "_disk_usage", lambda _path: _Usage(total_gb * GB, 0, total_gb * GB // 2)
+    )
+    space = free_space(Config(data_root=tmp_path))
+    assert (space.warn_bytes, space.stop_bytes) == (int(warn_gb * GB), int(stop_gb * GB))
+
+
+def test_a_small_disk_with_room_left_is_not_low(tmp_path, monkeypatch):
+    monkeypatch.setattr(module, "_disk_usage", lambda _path: _Usage(50 * GB, 0, 20 * GB))
+    assert free_space(Config(data_root=tmp_path)).level == "ok"

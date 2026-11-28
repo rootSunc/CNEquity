@@ -8,7 +8,10 @@ Two thresholds, ``[storage.free_space]``:
 * below ``stop_gb``, nothing new is fetched or published: a writer that ran
   the disk full would leave the catalog database or a checkout half written.
 
-Either set to 0 is off. Current revisions and held ones are never affected.
+Either set to 0 is off. ``"auto"`` (the default, ``None`` on the config)
+scales with the disk: ``warn_gb`` is 15% of it and ``stop_gb`` 5%, at most
+50 GB and 10 GB, so a 50 GB disk is not always "low". Current revisions and
+held ones are never affected.
 """
 
 from __future__ import annotations
@@ -21,6 +24,17 @@ from pathlib import Path
 LOW_SPACE_KEEP_DAYS = 1
 
 _GB = 1_000_000_000
+
+#: ``"auto"`` thresholds: (share of the disk, cap in bytes).
+AUTO_WARN = (0.15, 50 * _GB)
+AUTO_STOP = (0.05, 10 * _GB)
+
+
+def _threshold(value: float | None, total: int, auto: tuple[float, int]) -> int:
+    if value is None:
+        share, cap = auto
+        return min(int(total * share), cap)
+    return int(value * _GB)
 
 
 @dataclass(frozen=True)
@@ -69,9 +83,9 @@ def free_space(config) -> FreeSpace:
     while not root.exists() and root != root.parent:
         root = root.parent
     usage = _disk_usage(root)
-    warn = getattr(config, "free_space_warn_gb", 0) or 0
-    stop = getattr(config, "free_space_stop_gb", 0) or 0
-    return FreeSpace(usage.free, usage.total, int(warn * _GB), int(stop * _GB))
+    warn = _threshold(getattr(config, "free_space_warn_gb", 0), usage.total, AUTO_WARN)
+    stop = _threshold(getattr(config, "free_space_stop_gb", 0), usage.total, AUTO_STOP)
+    return FreeSpace(usage.free, usage.total, warn, stop)
 
 
 def require_free_space(config) -> None:

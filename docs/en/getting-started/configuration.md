@@ -101,7 +101,7 @@ Tushare is used only for on-demand backfill by default (`[sources.tushare].daily
 |---|---|
 | `[quality]` | `publication_gate`: audit candidate data before publishing, `off` (default), `shadow`, or `block`. `audit_gate`: what a run does when the post-publication audit reports `error`, `off`, `shadow` (default; records to `meta/quality/audit_gate.jsonl`), or `block` (the run fails, but published data is not retracted). `run_failure_window_hours` (default 24) and `run_failure_streak` (default 3, 0 turns it off): report when this many consecutive runs inside the window are unhealthy |
 | `[storage.retention]` | `keep_generations` (default 5): the latest revisions kept per dataset, 0 for no automatic cleanup. `keep_days` (default 7, 0 for no limit): a replaced revision is kept only if it was current within this many days. The current revision and revisions registered with `cne storage hold` are always kept |
-| `[storage.free_space]` | Free space on the lake's disk, in GB. Below `warn_gb` (default 50), retention keeps replaced revisions for one day and `cne run maintain` fails; below `stop_gb` (default 10), runs, backfills, derives and repairs refuse to start. 0 turns either check off |
+| `[storage.free_space]` | Free space on the lake's disk, in GB. Below `warn_gb`, retention keeps replaced revisions for one day and `cne run maintain` fails; below `stop_gb`, runs, backfills, derives and repairs refuse to start. 0 turns either check off. The default `"auto"` scales with the disk: `warn_gb` is 15% of it (at most 50) and `stop_gb` 5% (at most 10) |
 | `[research]` | `holdout_start`: `cne decision-data` refuses windows reaching this date, keeping out-of-sample data hidden from evidence inventories |
 
 See [Design](../architecture/overview.md#quality) for how the two gates divide the work. Before switching to `block`, read the shadow-mode records to learn how often the gate would fire.
@@ -137,7 +137,7 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 
 - Narrow the scope: `[universe].ingest = "all_a_sh_sz"`, and leave `[minute_bars]`, `[trade_ticks]` and `[futures]` off.
 - Keep fewer old revisions: set `[storage.retention].keep_generations` to 2 or 3.
-- Lower the space checks: `[storage.free_space].warn_gb` defaults to 50, which on a 50GB disk warns all the time and fails daily maintenance; use values such as `warn_gb = 10` and `stop_gb = 3`.
+- The space checks scale with the disk by default (`"auto"` under `[storage.free_space]`): on a 50GB disk they warn below about 7.5GB free and stop writes below 2.5GB. A config that sets `warn_gb = 50` explicitly warns all the time on a small disk and fails daily maintenance; set it back to `"auto"` or to a smaller value.
 - Run `cne run clean` regularly.
 
 **How much a copy takes depends on the file system.** Snapshots and rehearsal copies are clones on macOS APFS and on Linux btrfs and XFS (reflink), and take almost no extra space. On Windows with Python 3.12 or newer, ReFS and Dev Drive volumes (from Windows 11 24H2) clone as well. Linux ext4 and Windows NTFS cannot clone, so each copy takes its full size; on a tight disk, make fewer snapshots and rehearsal copies.

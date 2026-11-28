@@ -194,7 +194,7 @@ def _no_outbound_network(request, monkeypatch):
 def _plenty_of_disk_space(monkeypatch):
     """Tests see an ample disk, so [storage.free_space] never depends on the machine.
 
-    Below the default warn_gb (50 GB) retention would keep one day, and below
+    Below warn_gb retention would keep one day, and below
     stop_gb every write would be refused, on a nearly full laptop or CI runner.
     tests/unit/test_free_space.py sets the free space it tests.
     """
