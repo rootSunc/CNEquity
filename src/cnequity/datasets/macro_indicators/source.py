@@ -1,0 +1,544 @@
+"""``macro_indicators`` on the core source protocol: EastMoney, Sina and the PBOC.
+
+Rows carry their own ``source`` rather than taking the step's blanket value, so
+a stored row always names the feed it came from.
+
+Every series except 社融 and 离岸人民币 comes from EastMoney's datacenter
+(``cnequity.sources.eastmoney_dc``); 离岸人民币 is the Sina forex day-kline
+close (``fx_susdcnh``); 社融 comes from the PBOC, which publishes it
+(``cnequity.adapters.pboc``, not on this protocol yet). push2his is not
+consulted.
+
+Two ways in, as before:
+
+* :func:`fetch_macro_indicators` is a run day: each daily rate report for that
+  day, the last year of LPR, the whole history of each monthly report, the
+  day's offshore yuan close and 社融. A failed series is recorded in
+  *failures* and does not drop the others.
+* :func:`fetch_daily_rates_range` is the two daily rates (and the offshore
+  close) over a window: one paged range query per report. A failed rate
+  report fails the window; a failed offshore close does not.
+
+Monthly observations are stamped at month end. EastMoney reports them at month
+*start* (``REPORT_DATE = 2026-07-01``), so they are converted; changing this
+convention would double-write every month already stored under a second key.
+"""
+
+from __future__ import annotations
+
+import calendar
+import logging
+import math
+import re
+from datetime import date, timedelta
+
+import polars as pl
+
+from cnequity.sources import eastmoney_dc, sina
+from equitylake_core.source import Fetcher, FetchError, Request, gather
+
+logger = logging.getLogger(__name__)
+
+DATASET = "macro_indicators"
+
+_TREASURY_REPORT = "RPTA_WEB_TREASURYYIELD"
+_TREASURY_COLUMNS = "SOLAR_DATE,EMM00166466,EMG00001310"
+_SHIBOR_REPORT = "RPT_IMP_INTRESTRATEN"
+_SHIBOR_COLUMNS = "REPORT_DATE,IR_RATE"
+_SHIBOR_FILTER = '(MARKET_CODE="001")(CURRENCY_CODE="CNY")(INDICATOR_ID="203")'
+_LPR_REPORT = "RPTA_WEB_RATE"
+_LPR_COLUMNS = "TRADE_DATE,LPR1Y,LPR5Y"
+#: The first reformed (monthly) LPR. Before it RPTA_WEB_RATE's LPR1Y is the
+#: old daily 贷款基础利率, a different benchmark under the same column.
+LPR_REFORM_DATE = date(2019, 8, 20)
+#: Each run reads the last year of LPR rather than its own day: a release
+#: dated on a weekend (2026-09-20) is never a run day, and a column added
+#: later (LPR5Y, 2026-11-01) gets its recent history on the next run.
+LPR_LOOKBACK_DAYS = 366
+
+#: The two daily rates and the columns their reports carry them in. Both
+#: reports take a ``(COL>='…')(COL<='…')`` range and page it — measured
+#: 2026-09-25: inclusive at both ends, 2016..2026 in six 500-row pages. The
+#: treasury rows also carry the US 10Y. LPR stays a per-day window: its LPR1Y
+#: is the old 贷款基础利率 until 2019-08, so a long range would file a
+#: different benchmark under the same indicator.
+#:   indicator_id: (report, columns, base filter, date column, ((id, value column), ...))
+_DAILY_SERIES = {
+    "cnbond_yield_10y": (
+        _TREASURY_REPORT,
+        _TREASURY_COLUMNS,
+        "",
+        "SOLAR_DATE",
+        (("cnbond_yield_10y", "EMM00166466"), ("usbond_yield_10y", "EMG00001310")),
+    ),
+    "shibor_3m": (
+        _SHIBOR_REPORT,
+        _SHIBOR_COLUMNS,
+        _SHIBOR_FILTER,
+        "REPORT_DATE",
+        (("shibor_3m", "IR_RATE"),),
+    ),
+}
+
+#: First published value of each daily series, measured 2026-09-25. The
+#: treasury report has rows from 1990-12-19, but its 10Y column is null until
+#: 2002-01-04; Shibor 3M starts with Shibor itself on 2006-10-08.
+DAILY_SERIES_FIRST_OBS = {
+    "cnbond_yield_10y": date(2002, 1, 4),
+    "shibor_3m": date(2006, 10, 8),
+}
+
+ROW_SCHEMA = {
+    "indicator_id": pl.Utf8,
+    "obs_date": pl.Date,
+    "value": pl.Float64,
+    "frequency": pl.Utf8,
+    "source": pl.Utf8,
+}
+
+# Monthly series published on EastMoney's 经济数据 pages, read directly.
+#   pmi_manufacturing  制造业 PMI          data.eastmoney.com/cjsj/pmi.html
+#   m2_yoy             M2 同比增长 (%)     data.eastmoney.com/cjsj/hbgyl.html
+# `columns` is the full set the page requests; only `value_column` is kept, but
+# asking for the page's own column list is what keeps the report accepting it.
+MONTHLY_SERIES = {
+    "pmi_manufacturing": {
+        "report": "RPT_ECONOMY_PMI",
+        "columns": "REPORT_DATE,TIME,MAKE_INDEX,MAKE_SAME,NMAKE_INDEX,NMAKE_SAME",
+        "value_column": "MAKE_INDEX",
+    },
+    "m2_yoy": {
+        "report": "RPT_ECONOMY_CURRENCY_SUPPLY",
+        "columns": (
+            "REPORT_DATE,TIME,BASIC_CURRENCY,BASIC_CURRENCY_SAME,"
+            "CURRENCY,CURRENCY_SAME,FREE_CASH,FREE_CASH_SAME"
+        ),
+        # BASIC_CURRENCY is the M2 level; _SAME is its year-on-year change.
+        # CURRENCY_SAME is M1 year-on-year change, read from the same response.
+        "value_column": "BASIC_CURRENCY_SAME",
+        "extra_columns": (("m1_yoy", "CURRENCY_SAME"),),
+    },
+    "cpi_yoy": {
+        "report": "RPT_ECONOMY_CPI",
+        "columns": "REPORT_DATE,TIME,NATIONAL_SAME,NATIONAL_BASE,NATIONAL_SEQUENTIAL",
+        "value_column": "NATIONAL_SAME",
+    },
+    "ppi_yoy": {
+        "report": "RPT_ECONOMY_PPI",
+        "columns": "REPORT_DATE,TIME,BASE,BASE_SAME,BASE_ACCUMULATE",
+        "value_column": "BASE_SAME",
+    },
+}
+
+#: Sina's forex day kline: one call returns the whole published history.
+#: Measured 2026-10-31: bars start 2014-11-07, fields date, open, low, high,
+#: close; the close sits a few pips from EastMoney's push2his print of the
+#: same day. push2his is not a fallback: that host refuses requests, and
+#: splicing the two prints would invent a day change.
+USDCNH_URL = (
+    "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/"
+    "var%20_fx_susdcnh=/NewForexService.getDayKLine?symbol=fx_susdcnh"
+)
+_QUOTED = re.compile(r'"([^"]*)"')
+_MONTH_RE = re.compile(r"^(\d{4})[-年/.](\d{1,2})月?")
+
+
+# --- values and dates --------------------------------------------------------
+
+
+def _finite_float(value: object) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _parse_obs_date(value: object) -> date | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _to_month_end(value: date) -> date:
+    return value.replace(day=calendar.monthrange(value.year, value.month)[1])
+
+
+def parse_series_obs_date(value: object) -> date | None:
+    """A monthly observation date, mapped to the last day of its month.
+
+    Accepts ISO dates (EastMoney's ``2026-07-01 00:00:00``) and separated month
+    forms (``2026年07月份``, ``2026-07``). ``None`` when unparseable: the row
+    is dropped rather than stamped with a fabricated date.
+    """
+    if value is None:
+        return None
+    if isinstance(value, date):
+        return _to_month_end(value)
+    text = str(value).strip()
+    try:
+        return _to_month_end(date.fromisoformat(text[:10]))
+    except ValueError:
+        pass
+    match = _MONTH_RE.match(text)
+    if match:
+        year, month = int(match.group(1)), int(match.group(2))
+        if 1 <= month <= 12:
+            return date(year, month, calendar.monthrange(year, month)[1])
+    return None
+
+
+def _row(indicator_id: str, obs: date, value: float, frequency: str, source: str) -> dict:
+    return {
+        "indicator_id": indicator_id,
+        "obs_date": obs,
+        "value": value,
+        "frequency": frequency,
+        "source": source,
+    }
+
+
+# --- requests ----------------------------------------------------------------
+#
+# Keys say what a request is for and the window its rows must fall in:
+# ``macro_indicators:<kind>:<series>:<from>:<to>``. ``parse`` reads them back.
+
+
+def _key(kind: str, series: str, lo: date | None, hi: date) -> str:
+    return f"{DATASET}:{kind}:{series}:{lo.isoformat() if lo else ''}:{hi.isoformat()}"
+
+
+def _read_key(request: Request) -> tuple[str, str, date | None, date]:
+    base = request.key.rsplit(":p", 1)[0] if request.source == eastmoney_dc.SOURCE else request.key
+    _, kind, series, lo, hi = base.split(":")
+    return kind, series, (date.fromisoformat(lo) if lo else None), date.fromisoformat(hi)
+
+
+def _daily_request(series: str, lo: date, hi: date, *, ranged: bool) -> Request:
+    report, columns, base, column, _ = _DAILY_SERIES[series]
+    if ranged:
+        window = f"({column}>='{lo.isoformat()}')({column}<='{hi.isoformat()}')"
+        return eastmoney_dc.report_request(
+            report,
+            columns,
+            key=_key("range", series, lo, hi),
+            filter_expr=f"{base}{window}",
+            sort_columns=column,
+            sort_types="1",
+        )
+    return eastmoney_dc.report_request(
+        report,
+        columns,
+        key=_key("day", series, hi, hi),
+        filter_expr=f"{base}({column}='{hi.isoformat()}')",
+    )
+
+
+def _lpr_request(day: date) -> Request:
+    lo = max(LPR_REFORM_DATE, day - timedelta(days=LPR_LOOKBACK_DAYS))
+    return eastmoney_dc.report_request(
+        _LPR_REPORT,
+        _LPR_COLUMNS,
+        key=_key("lpr", "lpr_1y", lo, day),
+        filter_expr=f"(TRADE_DATE>='{lo.isoformat()}')(TRADE_DATE<='{day.isoformat()}')",
+    )
+
+
+def _monthly_request(series: str, day: date) -> Request:
+    spec = MONTHLY_SERIES[series]
+    return eastmoney_dc.report_request(
+        spec["report"],
+        spec["columns"],
+        key=_key("monthly", series, None, day),
+        sort_columns="REPORT_DATE",
+        sort_types="-1",
+    )
+
+
+def _usdcnh_request(lo: date, hi: date) -> Request:
+    return Request(sina.SOURCE, _key("usdcnh", "usdcnh", lo, hi), USDCNH_URL)
+
+
+def unit_of(request: Request) -> str:
+    """The name a failed request is reported under: ``<publisher>:<series>``."""
+    kind, series, _, _ = _read_key(request)
+    return f"sina:{series}" if kind == "usdcnh" else f"eastmoney:{series}"
+
+
+# --- parsing -----------------------------------------------------------------
+
+
+def parse_usdcnh(request: Request, body: bytes, lo: date, hi: date) -> list[dict]:
+    """Closes inside ``[lo, hi]`` from one Sina JSONP body.
+
+    A bar outside the window is dropped. A body with no dated bar is refused,
+    so a changed page cannot pass as an empty series.
+    """
+    match = _QUOTED.search(body.decode("utf-8", "replace"))
+    quoted = match.group(1).strip() if match else ""
+    if not quoted:
+        raise FetchError(request, "离岸人民币日K没有行情")
+    rows: list[dict] = []
+    saw_date = False
+    for piece in quoted.split("|"):
+        parts = piece.split(",")
+        if len(parts) < 5 or not parts[0]:
+            continue
+        try:
+            obs = date.fromisoformat(parts[0][:10])
+        except ValueError:
+            continue
+        saw_date = True
+        if not lo <= obs <= hi:
+            continue
+        close = _finite_float(parts[4])
+        if close is None or not 1 < close < 20:
+            continue
+        rows.append(_row("usdcnh", obs, close, "daily", "sina"))
+    if not saw_date:
+        raise FetchError(request, "离岸人民币日K没有日期")
+    return rows
+
+
+def _parse_daily(request: Request, body: bytes, series: str, lo: date, hi: date, ranged: bool):
+    _, _, _, column, targets = _DAILY_SERIES[series]
+    rows = []
+    for item in eastmoney_dc.records(request, body):
+        obs = _parse_obs_date(item.get(column))
+        if obs is None:
+            continue
+        for target_id, value_column in targets:
+            value = _finite_float(item.get(value_column))
+            if value is None:
+                continue
+            if not lo <= obs <= hi:
+                if ranged:
+                    # The report ignored the range filter: file nothing it
+                    # was not asked for.
+                    raise FetchError(
+                        request,
+                        f"returned {column}={obs.isoformat()} for the range "
+                        f"{lo.isoformat()}..{hi.isoformat()}; the range filter was not applied",
+                    )
+                continue
+            rows.append(_row(target_id, obs, value, "daily", "eastmoney"))
+    return rows
+
+
+def _parse_lpr(request: Request, body: bytes, lo: date, hi: date) -> list[dict]:
+    rows = []
+    for item in eastmoney_dc.records(request, body):
+        obs = _parse_obs_date(item.get("TRADE_DATE"))
+        if obs is None or not lo <= obs <= hi:
+            continue
+        for target_id, value_column in (("lpr_1y", "LPR1Y"), ("lpr_5y", "LPR5Y")):
+            value = _finite_float(item.get(value_column))
+            if value is not None:
+                rows.append(_row(target_id, obs, value, "monthly", "eastmoney"))
+    return rows
+
+
+def _parse_monthly(request: Request, body: bytes, series: str, hi: date) -> list[dict]:
+    """Every month up to *hi*: a report returns its whole history (~220 months
+    back to 2008) in one page, and a first run backfills the series."""
+    spec = MONTHLY_SERIES[series]
+    targets = [(series, spec["value_column"]), *spec.get("extra_columns", ())]
+    rows = []
+    for item in eastmoney_dc.records(request, body):
+        obs = parse_series_obs_date(item.get("REPORT_DATE") or item.get("TIME"))
+        if obs is None or obs > hi:
+            continue
+        for target_id, value_column in targets:
+            value = _finite_float(item.get(value_column))
+            if value is not None:
+                rows.append(_row(target_id, obs, value, "monthly", "eastmoney"))
+    return rows
+
+
+class MacroIndicators:
+    """The core ``Source``: ``plan`` is done by the two fetches below, which
+    know their windows; this parses and pages whatever they asked."""
+
+    def following(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        if request.source == eastmoney_dc.SOURCE:
+            return eastmoney_dc.following(request, body, earlier)
+        return None
+
+    def __init__(self, requests: list[Request] | None = None):
+        self.requests = requests or []
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        return list(self.requests)
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        kind, series, lo, hi = _read_key(request)
+        if kind == "usdcnh":
+            rows = parse_usdcnh(request, body, lo, hi)
+        elif kind in ("day", "range"):
+            rows = _parse_daily(request, body, series, lo, hi, kind == "range")
+        elif kind == "lpr":
+            rows = _parse_lpr(request, body, lo, hi)
+        else:
+            rows = _parse_monthly(request, body, series, hi)
+        return pl.DataFrame(rows, schema=ROW_SCHEMA)
+
+
+# --- fetching ----------------------------------------------------------------
+
+
+def _unavailable(message: str) -> Exception:
+    # Imported here: ``cnequity.orchestrator`` imports the steps, which import this.
+    from cnequity.orchestrator.outcomes import SourceUnavailableError
+
+    return SourceUnavailableError(message)
+
+
+def _gather(requests: list[Request], *, client, config):
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+
+    owns = client is None
+    if client is None:
+        client = EastMoneyClient(config=config)
+    try:
+        policies = {
+            eastmoney_dc.SOURCE: eastmoney_dc.policy(client),
+            sina.SOURCE: sina.policy(config),
+        }
+        got = gather(Fetcher(policies), MacroIndicators(requests), pl.DataFrame())
+        eastmoney_dc.settle(client, got.failed)
+    finally:
+        if owns:
+            client.close()
+    return got
+
+
+def _frame(rows: pl.DataFrame) -> pl.DataFrame:
+    if rows.is_empty():
+        return pl.DataFrame(schema=ROW_SCHEMA)
+    return rows.cast(ROW_SCHEMA)
+
+
+def _sina_enabled(config) -> bool:
+    return config is None or config.sources.get("sina", True)
+
+
+def fetch_daily_rates_range(start: date, end: date, *, client=None, config=None) -> pl.DataFrame:
+    """cnbond_yield_10y, usbond_yield_10y, shibor_3m and usdcnh on every published day in ``[start, end]``.
+
+    The backfill window and the daily run's recent lookback. Days a report
+    carries without a value (treasury rows kept for US-only sessions and CN
+    holidays) are dropped. A rate report that fails fails the window; Sina is
+    a separate host, so losing it does not drop the rates that arrived.
+    """
+    requests = [_daily_request(series, start, end, ranged=True) for series in _DAILY_SERIES]
+    if _sina_enabled(config) and start <= end:
+        requests.append(_usdcnh_request(start, end))
+    got = _gather(requests, client=client, config=config)
+    for failure in got.failed:
+        if failure.request.source == sina.SOURCE:
+            logger.warning("macro usdcnh range fetch failed: %s", failure)
+        else:
+            raise _unavailable(f"macro_indicators: {failure}")
+    return (
+        _frame(got.rows)
+        .unique(subset=["indicator_id", "obs_date"], keep="last", maintain_order=True)
+        .sort(["indicator_id", "obs_date"])
+    )
+
+
+def fetch_macro_indicators(
+    trade_date: date,
+    *,
+    client=None,
+    config=None,
+    failures: list[tuple[str, str]] | None = None,
+    completed_units: set[str] | None = None,
+) -> pl.DataFrame:
+    """One run day of every series; see the module docstring.
+
+    With *failures*, a series that got no usable answer is recorded there as
+    ``(unit, reason)`` and the others are kept; without it, the first failure
+    raises. *completed_units* collects the units that answered.
+    """
+    requests = [
+        _daily_request(series, trade_date, trade_date, ranged=False) for series in _DAILY_SERIES
+    ]
+    requests.append(_lpr_request(trade_date))
+    if _sina_enabled(config):
+        requests.append(_usdcnh_request(trade_date, trade_date))
+    requests.extend(_monthly_request(series, trade_date) for series in MONTHLY_SERIES)
+    got = _gather(requests, client=client, config=config)
+    failed = {unit_of(f.request): str(f) for f in got.failed}
+    if failed and failures is None:
+        raise _unavailable(f"macro_indicators: {got.failed[0]}")
+    if failures is not None:
+        failures.extend(failed.items())
+    if completed_units is not None:
+        completed_units.update(unit_of(r) for r in requests if unit_of(r) not in failed)
+
+    rows = _frame(got.rows)
+    try:
+        social = _social_financing_rows(
+            trade_date, config=config, failures=failures, completed_units=completed_units
+        )
+    except Exception as exc:
+        if failures is None:
+            raise
+        failures.append(("pboc:social_financing", str(exc)))
+        social = []
+    if social:
+        rows = pl.concat([rows, pl.DataFrame(social, schema=ROW_SCHEMA)], how="vertical")
+    if rows.is_empty():
+        return pl.DataFrame()
+    # Daily reports come first, so an LPR already on the daily report wins
+    # over a monthly restatement of the same (indicator_id, obs_date).
+    return rows.unique(subset=["indicator_id", "obs_date"], keep="first", maintain_order=True)
+
+
+def _social_financing_rows(
+    trade_date: date,
+    *,
+    config=None,
+    failures: list[tuple[str, str]] | None = None,
+    completed_units: set[str] | None = None,
+) -> list[dict]:
+    """社融增量 from the PBOC's own statistical tables.
+
+    Read from the publisher rather than a republisher. MOFCOM, which this
+    replaced, was two release cycles behind *and* serving a superseded vintage
+    (2026-04 as 6245 after the PBOC had revised it to 6238) — so it was not a
+    safe backup either, only a quieter way to be wrong. See issue #10.
+    """
+    # Defaults on, like eastmoney: this is the primary feed for the indicator.
+    if config is not None and not config.sources.get("pboc", True):
+        return []
+
+    from cnequity.adapters.pboc import social_financing
+
+    year_failures: dict[int, str] = {}
+    completed_years: set[int] = set()
+    series = social_financing.fetch_social_financing(
+        config=config,
+        strict=failures is None,
+        failures_by_year=year_failures,
+        completed_years=completed_years,
+    )
+    if failures is not None:
+        failures.extend(
+            (f"pboc:social_financing:{year or 'index'}", reason)
+            for year, reason in sorted(year_failures.items())
+        )
+    if completed_units is not None:
+        completed_units.update(f"pboc:social_financing:{year}" for year in completed_years)
+        if not year_failures:
+            completed_units.add("pboc:social_financing")
+    return [
+        _row("social_financing", item["obs_date"], item["value"], "monthly", "pboc")
+        for item in series
+        if item["obs_date"] <= trade_date
+    ]

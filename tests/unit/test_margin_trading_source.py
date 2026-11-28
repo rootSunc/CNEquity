@@ -12,7 +12,7 @@ from cnequity.datasets.margin_trading import source as margin
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.sources import eastmoney_dc
-from equitylake_core.source import FetchError, Request, Retry
+from equitylake_core.source import Request, Retry
 
 DAY = date(2025, 1, 2)
 
@@ -97,7 +97,7 @@ def test_a_day_is_parsed_with_missing_numbers_kept_null_and_duplicates_dropped()
 
 def test_rows_of_another_day_are_refused():
     client = _Client(_page([_row(day="2025-01-01 00:00:00", RZYE=10)]))
-    with pytest.raises(FetchError, match="no DATE row"):
+    with pytest.raises(SourceUnavailableError, match="no DATE row"):
         margin.fetch_margin_trading(DAY, client=client)
 
 

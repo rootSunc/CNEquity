@@ -4,7 +4,13 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.sina.usdcnh import parse_usdcnh_body
+from cnequity.datasets.macro_indicators.source import _usdcnh_request, parse_usdcnh
+from equitylake_core.source import FetchError
+
+
+def parse_usdcnh_body(text, *, start, end):
+    return parse_usdcnh(_usdcnh_request(start, end), text.encode(), start, end)
+
 
 # Field order measured 2026-10-31 against the EastMoney OHLC of the same day:
 # date, open, low, high, close. 6.65280 is the close; 6.65780 is the high.
@@ -33,7 +39,7 @@ def test_a_close_outside_the_sane_range_is_dropped():
 
 
 def test_a_body_without_a_dated_bar_is_refused():
-    with pytest.raises(ValueError, match="没有行情"):
+    with pytest.raises(FetchError, match="没有行情"):
         parse_usdcnh_body("", start=date(2026, 10, 30), end=date(2026, 10, 30))
-    with pytest.raises(ValueError, match="没有日期"):
+    with pytest.raises(FetchError, match="没有日期"):
         parse_usdcnh_body('var _fx="not-a-bar";', start=date(2026, 10, 30), end=date(2026, 10, 30))

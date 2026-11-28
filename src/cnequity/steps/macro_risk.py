@@ -8,12 +8,12 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.adapters.eastmoney.share_unlock import fetch_share_unlock_schedule
-from cnequity.adapters.macro.indicators import (
+from cnequity.config import Config
+from cnequity.datasets.macro_indicators.source import (
     DAILY_SERIES_FIRST_OBS,
     fetch_daily_rates_range,
     fetch_macro_indicators,
 )
-from cnequity.config import Config
 from cnequity.derive.market_breadth import MARKET_BREADTH_METRICS, compute_market_breadth
 from cnequity.orchestrator.outcomes import InputUnavailableError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step

@@ -8,12 +8,14 @@ from urllib.parse import parse_qs, urlsplit
 import polars as pl
 import pytest
 from tests.coverage_fakes import covered
+from tests.macro_fakes import fake_sina, rows_reply
 
 import cnequity.steps  # noqa: F401
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-from cnequity.adapters.macro import indicators
-from cnequity.adapters.macro.indicators import DAILY_SERIES_FIRST_OBS, fetch_daily_rates_range
 from cnequity.config import Config
+from cnequity.datasets.macro_indicators.source import (
+    DAILY_SERIES_FIRST_OBS,
+    fetch_daily_rates_range,
+)
 from cnequity.run_scope import set_backfill
 from cnequity.steps import macro_risk
 from cnequity.steps.common import BACKFILL_START
@@ -30,16 +32,7 @@ class RecordingDatacenterClient:
     def get(self, url, **kwargs):
         query = {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
         self.requests.append(query)
-        rows = self.batches.get(query["reportName"], [])
-
-        class Resp:
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                return {"success": True, "result": {"data": rows}}
-
-        return Resp()
+        return rows_reply(self.batches.get(query["reportName"], []))
 
     def close(self):
         self.closed = True
@@ -66,7 +59,7 @@ def _staged(cfg: Config) -> pl.DataFrame:
 @pytest.fixture(autouse=True)
 def _no_live_usdcnh(monkeypatch):
     """The rate tests answer the datacenter themselves. Sina stays off the network."""
-    monkeypatch.setattr(indicators, "fetch_usdcnh_closes", lambda *args, **kwargs: [])
+    fake_sina(monkeypatch)
 
 
 @pytest.fixture
@@ -154,7 +147,7 @@ def test_range_fetch_refuses_rows_outside_the_window():
         {"RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2015-12-31 00:00:00", "IR_RATE": 3.09}]}
     )
 
-    with pytest.raises(EastMoneyDatacenterError, match="range filter was not applied"):
+    with pytest.raises(RuntimeError, match="range filter was not applied"):
         fetch_daily_rates_range(date(2016, 1, 1), date(2016, 1, 5), client=client)  # type: ignore[arg-type]
 
 
@@ -165,7 +158,7 @@ def test_range_fetch_closes_the_client_it_opened(monkeypatch):
         created.append(RecordingDatacenterClient({}))
         return created[-1]
 
-    monkeypatch.setattr(indicators, "EastMoneyClient", _factory)
+    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _factory)
 
     df = fetch_daily_rates_range(date(2016, 1, 1), date(2016, 1, 5))
 
@@ -331,46 +324,26 @@ def test_daily_run_reads_only_a_short_recent_window(cfg, monkeypatch):
 
 
 def test_range_fetch_keeps_the_offshore_yuan_close_and_ignores_a_bad_quote(monkeypatch):
-    calls: list[tuple[date, date]] = []
-
-    def _closes(start, end, **kwargs):
-        calls.append((start, end))
-        return [
-            {
-                "indicator_id": "usdcnh",
-                "obs_date": date(2026, 10, 29),
-                "value": 6.6558,
-                "frequency": "daily",
-                "source": "sina",
-            },
-            {
-                "indicator_id": "usdcnh",
-                "obs_date": date(2026, 10, 30),
-                "value": 6.6528,
-                "frequency": "daily",
-                "source": "sina",
-            },
-        ]
-
-    monkeypatch.setattr(indicators, "fetch_usdcnh_closes", _closes)
+    asked = fake_sina(
+        monkeypatch,
+        {date(2026, 10, 28): 6.66, date(2026, 10, 29): 6.6558, date(2026, 10, 30): 6.6528},
+    )
     client = RecordingDatacenterClient(
         {"RPTA_WEB_TREASURYYIELD": [{"SOLAR_DATE": "2026-10-30 00:00:00", "EMM00166466": 1.62}]}
     )
 
     df = fetch_daily_rates_range(date(2026, 10, 29), date(2026, 10, 30), client=client)  # type: ignore[arg-type]
 
-    assert calls == [(date(2026, 10, 29), date(2026, 10, 30))]
+    assert len(asked) == 1 and asked[0].endswith("?symbol=fx_susdcnh")
     yuan = df.filter(pl.col("indicator_id") == "usdcnh").sort("obs_date")
+    # The whole history comes back; only the window is kept.
     assert yuan.select("obs_date", "value", "source").rows() == [
         (date(2026, 10, 29), 6.6558, "sina"),
         (date(2026, 10, 30), 6.6528, "sina"),
     ]
     assert df.filter(pl.col("indicator_id") == "cnbond_yield_10y").height == 1
 
-    def _broken(start, end, **kwargs):
-        raise RuntimeError("sina refused")
-
-    monkeypatch.setattr(indicators, "fetch_usdcnh_closes", _broken)
+    fake_sina(monkeypatch, error=OSError("sina refused"))
     kept = fetch_daily_rates_range(date(2026, 10, 30), date(2026, 10, 30), client=client)  # type: ignore[arg-type]
     assert kept["indicator_id"].to_list() == ["cnbond_yield_10y"]
 

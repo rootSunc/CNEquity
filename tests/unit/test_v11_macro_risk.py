@@ -3,13 +3,13 @@ from datetime import date
 import polars as pl
 import pytest
 from tests.coverage_fakes import covered
+from tests.macro_fakes import DatacenterReply, fake_sina
 
 import cnequity.steps  # noqa: F401
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.adapters.eastmoney.share_unlock import fetch_share_unlock_schedule
-from cnequity.adapters.macro import indicators
-from cnequity.adapters.macro.indicators import fetch_macro_indicators
 from cnequity.config import Config
+from cnequity.datasets.macro_indicators import source as indicators
+from cnequity.datasets.macro_indicators.source import fetch_macro_indicators
 from cnequity.derive.market_breadth import compute_market_breadth
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.query import load
@@ -17,7 +17,7 @@ from cnequity.query import load
 
 @pytest.fixture(autouse=True)
 def _no_live_usdcnh(monkeypatch):
-    monkeypatch.setattr(indicators, "fetch_usdcnh_closes", lambda *args, **kwargs: [])
+    fake_sina(monkeypatch)
 
 
 class FakeDatacenterClient:
@@ -26,20 +26,12 @@ class FakeDatacenterClient:
         self.closed = False
 
     def get(self, url, **kwargs):
-        class Resp:
-            def __init__(self, data):
-                self._data = data
-
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                return {"success": True, "result": {"data": self._data}}
-
         for key, rows in self.batches.items():
             if key in url:
-                return Resp(rows)
-        return Resp([])
+                if isinstance(rows, dict):
+                    return DatacenterReply(rows)
+                return DatacenterReply({"success": True, "result": {"data": rows}})
+        return DatacenterReply({"success": True, "result": {"data": []}})
 
     def close(self):
         self.closed = True
@@ -73,7 +65,7 @@ class FakeCninfoClient:
 
 def _no_social_financing(monkeypatch):
     """Keep tests hermetic — 社融 is a live MOFCOM call."""
-    from cnequity.adapters.macro import indicators as macro_indicators
+    from cnequity.datasets.macro_indicators import source as macro_indicators
 
     monkeypatch.setattr(
         macro_indicators, "_social_financing_rows", lambda _td, config=None, **_kwargs: []
@@ -242,15 +234,14 @@ def test_macro_indicators_honours_eastmoney_source_switch(tmp_path):
         macro_risk.step_macro_indicators(cfg, date(2024, 6, 28), "run-disabled", {})
 
 
+_REJECTED = {"success": False, "message": "treasury schema changed", "code": 9501}
+
+
 def test_macro_indicators_fails_loud_on_daily_source_error(monkeypatch):
     _no_social_financing(monkeypatch)
-
-    def _boom(*_args, **_kwargs):
-        raise EastMoneyDatacenterError("treasury schema changed")
-
-    monkeypatch.setattr("cnequity.adapters.macro.indicators.fetch_datacenter", _boom)
-    with pytest.raises(EastMoneyDatacenterError, match="treasury schema changed"):
-        fetch_macro_indicators(date(2024, 6, 28), client=FakeDatacenterClient({}))  # type: ignore[arg-type]
+    client = FakeDatacenterClient({"RPTA_WEB_TREASURYYIELD": _REJECTED})
+    with pytest.raises(RuntimeError, match="treasury schema changed"):
+        fetch_macro_indicators(date(2024, 6, 28), client=client)  # type: ignore[arg-type]
 
 
 def test_macro_indicators_closes_owned_client_on_source_error(monkeypatch):
@@ -258,16 +249,12 @@ def test_macro_indicators_closes_owned_client_on_source_error(monkeypatch):
     created: list[FakeDatacenterClient] = []
 
     def _factory(**_kwargs):
-        client = FakeDatacenterClient({})
+        client = FakeDatacenterClient({"RPTA_WEB_TREASURYYIELD": _REJECTED})
         created.append(client)
         return client
 
-    def _boom(*_args, **_kwargs):
-        raise EastMoneyDatacenterError("source unavailable")
-
-    monkeypatch.setattr("cnequity.adapters.macro.indicators.EastMoneyClient", _factory)
-    monkeypatch.setattr("cnequity.adapters.macro.indicators.fetch_datacenter", _boom)
-    with pytest.raises(EastMoneyDatacenterError, match="source unavailable"):
+    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _factory)
+    with pytest.raises(RuntimeError, match="treasury schema changed"):
         fetch_macro_indicators(date(2024, 6, 28))
     assert created[0].closed is True
 
@@ -306,7 +293,7 @@ def test_macro_monthly_series_come_from_eastmoney_directly(monkeypatch):
     assert by_id["m2_yoy"] == "eastmoney"
 
 
-def test_macro_m2_reads_the_yoy_column_not_a_positional_fallback():
+def test_macro_m2_reads_the_yoy_column_not_a_positional_fallback(monkeypatch):
     """`m2_yoy` must be M2 年同比, i.e. BASIC_CURRENCY_SAME.
 
     The AkShare path matched columns by substring with a
@@ -316,15 +303,13 @@ def test_macro_m2_reads_the_yoy_column_not_a_positional_fallback():
     and the lake stored M0 month-over-month growth under the name `m2_yoy`.
     Reading a named field cannot fail that way.
     """
-    from cnequity.adapters.macro.indicators import _EM_MONTHLY_SERIES, _eastmoney_monthly
-
-    assert _EM_MONTHLY_SERIES["m2_yoy"]["value_column"] == "BASIC_CURRENCY_SAME"
-    rows = _eastmoney_monthly(
-        FakeDatacenterClient(_EM_MONTHLY_BATCHES),  # type: ignore[arg-type]
+    _no_social_financing(monkeypatch)
+    assert indicators.MONTHLY_SERIES["m2_yoy"]["value_column"] == "BASIC_CURRENCY_SAME"
+    rows = fetch_macro_indicators(
         date(2024, 6, 28),
+        client=FakeDatacenterClient(_EM_MONTHLY_BATCHES),  # type: ignore[arg-type]
     )
-    m2 = [r for r in rows if r["indicator_id"] == "m2_yoy"]
-    assert [r["value"] for r in m2] == [7.0]
+    assert rows.filter(pl.col("indicator_id") == "m2_yoy")["value"].to_list() == [7.0]
 
 
 def test_macro_monthly_extracts_m1_cpi_ppi_and_lpr5y(monkeypatch):
@@ -361,21 +346,20 @@ def test_macro_monthly_extracts_m1_cpi_ppi_and_lpr5y(monkeypatch):
     assert values["usbond_yield_10y"] == 4.32
 
 
-def test_macro_monthly_obs_dates_land_on_month_end_and_respect_trade_date():
+def test_macro_monthly_obs_dates_land_on_month_end_and_respect_trade_date(monkeypatch):
     """Month-start REPORT_DATE is converted; future months are not published early."""
-    from cnequity.adapters.macro.indicators import _eastmoney_monthly
-
-    rows = _eastmoney_monthly(
-        FakeDatacenterClient(_EM_MONTHLY_BATCHES),  # type: ignore[arg-type]
+    _no_social_financing(monkeypatch)
+    rows = fetch_macro_indicators(
         date(2024, 6, 28),
+        client=FakeDatacenterClient(_EM_MONTHLY_BATCHES),  # type: ignore[arg-type]
     )
-    pmi = [r for r in rows if r["indicator_id"] == "pmi_manufacturing"]
+    pmi = rows.filter(pl.col("indicator_id") == "pmi_manufacturing")
     # 2024-05 kept at month end; 2024-07 is past trade_date and dropped.
-    assert [r["obs_date"] for r in pmi] == [date(2024, 5, 31)]
+    assert pmi["obs_date"].to_list() == [date(2024, 5, 31)]
 
 
 def test_social_financing_comes_from_pboc(monkeypatch):
-    from cnequity.adapters.macro import indicators as macro_indicators
+    from cnequity.datasets.macro_indicators import source as macro_indicators
 
     monkeypatch.setattr(
         macro_indicators,
@@ -400,7 +384,7 @@ def test_social_financing_comes_from_pboc(monkeypatch):
 
 
 def test_macro_adapter_preserves_other_series_when_pboc_fails(monkeypatch):
-    from cnequity.adapters.macro import indicators
+    from cnequity.datasets.macro_indicators import source as indicators
 
     def fail(*args, **kwargs):
         raise RuntimeError("2023 workbook unavailable")
@@ -421,8 +405,8 @@ def test_macro_adapter_preserves_other_series_when_pboc_fails(monkeypatch):
 
 
 def test_canonical_social_financing_fetch_is_strict(monkeypatch):
-    from cnequity.adapters.macro import indicators as macro_indicators
     from cnequity.adapters.pboc import social_financing
+    from cnequity.datasets.macro_indicators import source as macro_indicators
 
     seen: dict[str, bool] = {}
 
@@ -437,8 +421,8 @@ def test_canonical_social_financing_fetch_is_strict(monkeypatch):
 
 
 def test_pboc_year_failure_retains_other_year_rows_and_records_specific_gap(monkeypatch):
-    from cnequity.adapters.macro import indicators
     from cnequity.adapters.pboc import social_financing
+    from cnequity.datasets.macro_indicators import source as indicators
 
     def partial(*, failures_by_year, completed_years, **_kwargs):
         failures_by_year[2025] = "workbook timeout"
@@ -508,7 +492,7 @@ def test_pboc_failure_keeps_eastmoney_rows_and_reports_the_failed_unit(tmp_path,
 
 @pytest.mark.parametrize("enabled", [False])
 def test_social_financing_honours_sources_pboc(tmp_path, enabled):
-    from cnequity.adapters.macro.indicators import _social_financing_rows
+    from cnequity.datasets.macro_indicators.source import _social_financing_rows
 
     cfg = Config(data_root=tmp_path / "data")
     cfg.sources = {"pboc": enabled}
@@ -781,7 +765,9 @@ def test_load_macro_indicators_by_date_range(tmp_path):
 
 
 def test_parse_series_obs_date_handles_month_formats():
-    from cnequity.adapters.macro.indicators import _parse_series_obs_date
+    from cnequity.datasets.macro_indicators.source import (
+        parse_series_obs_date as _parse_series_obs_date,
+    )
 
     # Monthly-only helper: every accepted form maps to the month's last day.
     # EastMoney reports monthly observations at month *start*, and curated has
@@ -839,19 +825,20 @@ def test_lake_health_snapshot(tmp_path):
 
 
 def test_lpr_reads_the_last_year_so_a_weekend_release_and_a_new_column_land(monkeypatch):
-    from cnequity.adapters.macro import indicators as macro_indicators
 
     _no_social_financing(monkeypatch)
+    from urllib.parse import parse_qs, urlsplit
+
     asked: list[str] = []
-    real = macro_indicators.fetch_datacenter
 
-    def spy(client, report, columns, **kwargs):
-        if report == "RPTA_WEB_RATE":
-            asked.append(kwargs.get("filter_expr"))
-        return real(client, report, columns, **kwargs)
+    class Spy(FakeDatacenterClient):
+        def get(self, url, **kwargs):
+            query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+            if query["reportName"] == "RPTA_WEB_RATE":
+                asked.append(query["filter"])
+            return super().get(url, **kwargs)
 
-    monkeypatch.setattr(macro_indicators, "fetch_datacenter", spy)
-    client = FakeDatacenterClient(
+    client = Spy(
         {
             "RPTA_WEB_RATE": [
                 {"TRADE_DATE": "2026-10-20 00:00:00", "LPR1Y": 3, "LPR5Y": 3.5},
