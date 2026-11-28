@@ -405,3 +405,99 @@ def test_a_request_without_reuse_always_asks():
 
     wire = Wire(Response(200, b"ok"))
     assert wire.fetcher(Policy("vendor"), archive=Keeps()).fetch(REQUEST) == b"ok"
+
+
+def test_a_driven_source_fans_out_and_returns_only_the_pages_it_keeps():
+    import json
+
+    import polars as pl
+
+    from equitylake_core.source import gather
+
+    class Splitting:
+        """Asks the whole day; a total over 2 is asked again in two halves."""
+
+        def plan(self, gaps):
+            return [Request("vendor", "day", "https://example.test/all", cells=(("d", ""),))]
+
+        def answer(self, fetcher, request):
+            body = fetcher.fetch(request)
+            if json.loads(body)["total"] <= 2:
+                return [(request, body)]
+            halves = [replace_url(request, part) for part in ("a", "b")]
+            return [(half, fetcher.fetch(half)) for half in halves]
+
+        def parse(self, request, body):
+            return pl.DataFrame({"id": json.loads(body)["ids"]}, schema={"id": pl.String})
+
+    def replace_url(request, part):
+        from dataclasses import replace
+
+        return replace(request, key=f"day:{part}", url=f"https://example.test/{part}")
+
+    bodies = {
+        "https://example.test/all": b'{"total": 3, "ids": ["1", "2"]}',
+        "https://example.test/a": b'{"total": 2, "ids": ["1", "2"]}',
+        "https://example.test/b": b'{"total": 1, "ids": ["3"]}',
+    }
+    sent = []
+
+    def transport(url, headers, timeout):
+        sent.append(url)
+        return Response(200, bodies[url])
+
+    fetcher = Fetcher({"vendor": Policy("vendor")}, transport=transport)
+    got = gather(fetcher, Splitting(), pl.DataFrame({"period": ["d"], "entity": [""]}))
+    assert sorted(got.rows["id"].to_list()) == ["1", "2", "3"]
+    assert fetcher.requests == {"vendor": 3} and len(sent) == 3
+
+
+def test_a_driven_source_that_cannot_answer_fails_only_its_request():
+    import polars as pl
+
+    from equitylake_core.source import gather
+
+    class Refusing:
+        def plan(self, gaps):
+            return [
+                Request("vendor", p, f"https://example.test/{p}", cells=((p, ""),))
+                for p in gaps["period"].to_list()
+            ]
+
+        def answer(self, fetcher, request):
+            if request.key == "bad":
+                raise FetchError(request, "the split did not add up")
+            return [(request, fetcher.fetch(request))]
+
+        def parse(self, request, body):
+            return pl.DataFrame()
+
+    fetcher = Fetcher({"vendor": Policy("vendor")}, transport=lambda url, h, t: Response(200, b""))
+    got = gather(fetcher, Refusing(), pl.DataFrame({"period": ["bad", "ok"], "entity": ["", ""]}))
+    assert [f.request.key for f in got.failed] == ["bad"]
+    assert got.empty == [("ok", "")]
+
+
+def test_a_replay_answers_each_key_in_capture_order_and_repeats_the_last():
+    from equitylake_core.source import ReplayFetcher, Retry
+
+    replay = ReplayFetcher({"bars/2024-01-02": [b"first", b"second"]})
+    assert replay.fetch(REQUEST) == b"first"
+    assert replay.fetch(REQUEST) == b"second"
+    assert replay.fetch(REQUEST) == b"second"
+    assert replay.requests == {"vendor": 3}
+
+    def wants_second(body):
+        if body != b"second":
+            raise Retry("not yet")
+
+    again = ReplayFetcher({"bars/2024-01-02": [b"first", b"second"]})
+    assert again.fetch(REQUEST, check=wants_second) == b"second"
+
+    def never(body):
+        raise Retry("never")
+
+    with pytest.raises(FetchError, match="retry: never"):
+        ReplayFetcher({"bars/2024-01-02": [b"x"]}).fetch(REQUEST, check=never)
+    with pytest.raises(FetchError, match="no saved answer"):
+        ReplayFetcher({}).fetch(REQUEST)

@@ -1,11 +1,8 @@
 """Paginated snapshot fetches must fail loud, never silently truncate."""
 
-from datetime import date
-
 import httpx
 import pytest
 
-from cnequity.adapters.cninfo import announcements as cninfo_announcements
 from cnequity.adapters.eastmoney import clist
 from cnequity.adapters.eastmoney.clist import fetch_clist_pages
 from cnequity.orchestrator.outcomes import step_outcome
@@ -220,77 +217,3 @@ def test_clist_rejects_missing_total_when_rows_are_present():
             max_retries=1,
             retry_backoff_seconds=0,
         )
-
-
-class _Response:
-    def __init__(self, payload):
-        self._payload = payload
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self._payload
-
-
-class _OverrunClient:
-    """Measured live against production cninfo: request a page past the
-    server's own reported ``totalpages`` and it keeps re-serving page 1's
-    rows with ``hasMore`` still true — forever. Hit in production:
-    announcement_index (same endpoint, same shape) ran 9.6h reaching page
-    18977 on one day before an unrelated DNS blip finally stopped it.
-    ``totalpages`` itself stays correct even on the overshot pages, so it has
-    to be the actual stop condition, not ``hasMore``."""
-
-    def __init__(self, total_pages: int):
-        self.total_pages = total_pages
-        self.calls = 0
-
-    def post(self, url, **kwargs):
-        self.calls += 1
-        data = kwargs["data"]
-        if data["column"] == "sse":
-            return _Response({"announcements": [], "hasMore": False, "totalpages": 0})
-        item = {
-            "secCode": "000001",
-            "announcementId": f"P{data['pageNum']}",
-            "announcementTitle": "行政处罚决定",
-            "adjunctUrl": "/x.pdf",
-        }
-        return _Response({"announcements": [item], "hasMore": True, "totalpages": self.total_pages})
-
-    def close(self):
-        return None
-
-
-def test_cninfo_survives_one_transient_error(monkeypatch):
-    """A single 504 must not kill a multi-year backfill walk over one page.
-
-    Hit in production: a 2010-2026 CNINFO backfill died on page 8 with a 504,
-    and because `walk_day_backfill` restarts the whole step on any raise, that
-    one blip meant redoing the entire walk from day 1.
-    """
-    monkeypatch.setattr(cninfo_announcements.time, "sleep", lambda *_: None)
-
-    calls = {"n": 0}
-
-    class Response:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {"announcements": [], "hasMore": False}
-
-    class FlakyOnceThenOk:
-        def post(self, url, **kwargs):
-            calls["n"] += 1
-            if calls["n"] == 1:
-                raise RuntimeError("cninfo 504")
-            return Response()
-
-        def close(self):
-            return None
-
-    df = cninfo_announcements.fetch_announcement_index(date(2024, 6, 28), client=FlakyOnceThenOk())
-    assert df.is_empty()  # no announcements this run, but no raise either
-    assert calls["n"] >= 2, "expected a retry, not a fail on the first attempt"

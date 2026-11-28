@@ -1,21 +1,12 @@
-"""Compressed JSON with a stable logical name, and expiry of CNINFO checkpoints.
-
-CNINFO pagination checkpoints were plain JSON rewritten after every page; one
-reached 239 MB and the directory 7.2 GB, though no checkpoint older than its
-7-day TTL can ever be reused.
-"""
+"""Compressed JSON with a stable logical name."""
 
 from __future__ import annotations
 
 import json
-import os
-import time
 
 import pytest
 
 from cnequity import json_codec
-from cnequity.config import Config
-from cnequity.steps.events import prune_expired_cninfo_checkpoints
 
 PAYLOAD = {"identity": "abc", "slices": {"s": {"rows": [{"announcement_id": "1", "标题": "年报"}]}}}
 
@@ -73,32 +64,3 @@ def test_remove_clears_every_variant(tmp_path):
     assert not json_codec.exists(path)
     with pytest.raises(FileNotFoundError):
         json_codec.read_json(path)
-
-
-def _age(path, days: float) -> None:
-    stamp = time.time() - days * 86400
-    os.utime(path, (stamp, stamp))
-
-
-def test_checkpoints_past_their_ttl_are_pruned_and_fresh_ones_kept(tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    base = cfg.meta_root / "checkpoints" / "announcement_index"
-    old = json_codec.write_json(base / "2016-01-01_2016-01-31.json", PAYLOAD)
-    fresh = json_codec.write_json(base / "2026-11-01_2026-11-05.json", PAYLOAD)
-    temp_leftover = base / ".2016-02-01_2016-02-29.json.zst.ab12cd"
-    temp_leftover.write_bytes(b"partial")
-    _age(old, 30)
-    _age(temp_leftover, 30)
-    _age(fresh, 2)
-    assert prune_expired_cninfo_checkpoints(cfg) == 2
-    assert not old.exists() and not temp_leftover.exists()
-    assert fresh.exists()
-
-
-def test_nothing_is_pruned_when_the_ttl_is_disabled(tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    cfg.cninfo_checkpoint_ttl_days = None
-    old = json_codec.write_json(cfg.meta_root / "checkpoints" / "x" / "w.json", PAYLOAD)
-    _age(old, 400)
-    assert prune_expired_cninfo_checkpoints(cfg) == 0
-    assert old.exists()

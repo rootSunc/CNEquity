@@ -10,7 +10,10 @@
 
 A source that pages says what the next request is from the body it got
 (:meth:`Fetcher.pages`, or :meth:`Source.following` under :func:`gather`); the
-core does not know any vendor's paging. A body that arrives with status 200 but
+core does not know any vendor's paging. A source whose requests fan out once
+it has seen an answer (a query too large to page through is split by the
+total its first page reports) drives that itself (:meth:`DrivenSource.answer`),
+still sending every request through the fetcher. A body that arrives with status 200 but
 is no answer yet (the server says it is busy, a page it promised comes back
 empty) is judged by the source, which raises :class:`Retry` to have it asked
 again under the policy's attempts.
@@ -335,6 +338,45 @@ class Fetcher:
             current = following(current, body)
 
 
+class ReplayFetcher(Fetcher):
+    """Answers requests from saved bodies instead of a source: an offline replay.
+
+    *answers* maps a request key to the bodies it got, in the order they were
+    captured. A key is answered with its bodies in turn, and the last one
+    again once they run out; a body the check refuses (:class:`Retry`) moves
+    on to the next, as the source would have been asked again. A key with no
+    saved body ends in :class:`FetchError`. Nothing is paced, archived or sent.
+    """
+
+    def __init__(self, answers: Mapping[str, Sequence[bytes]]):
+        super().__init__({})
+        self._answers = {key: list(bodies) for key, bodies in answers.items() if bodies}
+        self._served: dict[str, int] = {}
+
+    def fetch(self, request: Request, check: Callable[[bytes], None] | None = None) -> bytes:
+        bodies = self._answers.get(request.key)
+        if not bodies:
+            raise FetchError(request, "no saved answer")
+        while True:
+            served = self._served.get(request.key, 0)
+            body = bodies[min(served, len(bodies) - 1)]
+            self._served[request.key] = served + 1
+            self.requests[request.source] = self.requests.get(request.source, 0) + 1
+            self.bytes[request.source] = self.bytes.get(request.source, 0) + len(body)
+            if check is None:
+                return body
+            try:
+                check(body)
+            except Retry as exc:
+                if served + 1 >= len(bodies):
+                    raise FetchError(request, f"retry: {exc}", 200) from None
+                continue
+            return body
+
+    def _each(self, requests: Sequence[Request], one: Callable[[Request], Any]) -> list[Any]:
+        return [one(request) for request in requests]
+
+
 class _Judge:
     """One page's body check under :meth:`Fetcher.walk`: keeps the page it names next."""
 
@@ -383,6 +425,27 @@ class PagedSource(Source, Protocol):
         ...
 
 
+class DrivenSource(Source, Protocol):
+    """A source that decides its next requests from the answers it has seen.
+
+    Some queries cannot be read as one series of pages: the publisher caps how
+    deep a query pages, so one that reports more rows is split into narrower
+    queries, and a split that does not add up to the reported total is
+    replaced by another. :func:`gather` hands such a source the fetcher and
+    one planned request; every request it sends still goes through the
+    fetcher, so pacing, the budget, retries, the count and the archive hold.
+    """
+
+    def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
+        """The pages that make up the answer to *request*, each with its body.
+
+        Pages asked for and then set aside (a split that did not add up) are
+        left out; they are still archived. Raise :class:`FetchError` when no
+        complete answer can be had: the request fails and its cells stay gaps.
+        """
+        ...
+
+
 @dataclass
 class Gathered:
     """What a source answered for one set of gaps."""
@@ -400,14 +463,19 @@ def gather(fetcher: Fetcher, source: Source, gaps: pl.DataFrame) -> Gathered:
     The one execution path for a gap whatever asked for it (a daily run, a
     backfill, a repair): the caller writes ``rows`` and records ``empty`` in
     the same snapshot, and leaves ``failed`` for the next plan to find. A
-    source raises :class:`FetchError` from ``parse`` or ``following`` for an
-    answer it cannot read; that request fails and the others stand.
+    source raises :class:`FetchError` from ``parse``, ``following`` or
+    ``answer`` for an answer it cannot read; that request fails and the others
+    stand. A source with ``answer`` (:class:`DrivenSource`) drives its own
+    requests; one with ``following`` is walked page by page.
     """
     requests = source.plan(gaps)
     following = getattr(source, "following", None)
+    driven = getattr(source, "answer", None)
 
     def answer(request: Request) -> list[tuple[Request, bytes]] | FetchError:
         try:
+            if driven is not None:
+                return driven(fetcher, request)
             if following is None:
                 return [(request, fetcher.fetch(request))]
             return fetcher.walk(request, following)
