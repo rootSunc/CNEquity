@@ -48,17 +48,6 @@ CORPORATE_ACTIONS_BACKFILL_START = date(2001, 1, 1)
 
 _close_quotes_client = close_quotes_client
 
-INDEX_SYMBOLS = [
-    ("000001", "SH"),
-    ("399001", "SZ"),
-    ("399006", "SZ"),
-    ("000688", "SH"),
-    ("000016", "SH"),
-    ("000300", "SH"),
-    ("000905", "SH"),
-    ("000852", "SH"),
-]
-
 
 class TdxSourceError(RuntimeError):
     """Raised when the TDX source cannot deliver real data.
@@ -1001,106 +990,6 @@ _MINUTE_BARS_FETCH_SCHEMA = {
     "volume": pl.Int64,
     "amount": pl.Float64,
 }
-
-
-def fetch_index_bars(
-    start: date,
-    end: date,
-    *,
-    rate_limit: RateLimitSpec | None = None,
-    allow_mock: bool = False,
-    backfill: bool = False,
-    config: Config | None = None,
-    allow_partial: bool = False,
-) -> pl.DataFrame:
-    if rate_limit is None and config is not None:
-        rate_limit = config.tdx_rate_limit_spec()
-    symbols = [format_symbol(c, e) for c, e in INDEX_SYMBOLS]
-    if allow_mock:
-        return _fail_or_mock(
-            "index_bars",
-            _MOCK_SHORT_CIRCUIT,
-            True,
-            with_columns_unless_blank(
-                _mock_bars(symbols, start, end), pl.lit("1d").alias("frequency")
-            ),
-        )
-
-    def _fetch_once() -> tuple[list[dict], list[str]]:
-        client = _quotes_client(config)
-        rows: list[dict] = []
-        missing: list[str] = []
-        try:
-            for sym in symbols:
-                try:
-                    sym_rows = fetch_bars_paginated(
-                        client,
-                        sym,
-                        start,
-                        end,
-                        rate_limit=rate_limit,
-                        backfill=backfill,
-                        is_index=True,
-                    )
-                except Exception as exc:
-                    if backfill and not allow_partial:
-                        # Rotate server and retry the whole set — some TDX hosts
-                        # return corrupt bytes for deep index history.
-                        raise TdxSourceError(f"index bars failed for {sym}: {exc}") from exc
-                    # Daily mode: treat hard failures as missing so a partial
-                    # set cannot advance the watermark (lake previously kept
-                    # only 000852.SH on some days while other indices failed).
-                    logger.warning("TDX index bars failed for %s: %s", sym, exc)
-                    missing.append(sym)
-                    continue
-                if not sym_rows:
-                    missing.append(sym)
-                    continue
-                rows.extend(sym_rows)
-        finally:
-            _close_quotes_client(client)
-        return rows, missing
-
-    reason = "TDX returned no index bars"
-    retained: dict[tuple[str, date], dict] = {}
-    try:
-        last_exc: Exception | None = None
-        for attempt in range(_TDX_FETCH_ATTEMPTS):
-            try:
-                rows, missing = _fetch_once()
-                if allow_partial:
-                    retained.update(((row["symbol"], row["trade_date"]), row) for row in rows)
-                # Rotate servers before returning a subset. The step records
-                # missing keys separately so partial facts cannot certify coverage.
-                if missing:
-                    raise TdxSourceError("index bars returned no rows for: " + ", ".join(missing))
-                if rows:
-                    return pl.DataFrame(rows).with_columns(pl.lit("1d").alias("frequency"))
-                break
-            except TdxSourceError as exc:
-                last_exc = exc
-                reset_tdx_server_cache()
-                logger.warning(
-                    "index bars attempt %d/%d failed: %s; rotating server",
-                    attempt + 1,
-                    _TDX_FETCH_ATTEMPTS,
-                    exc,
-                )
-        if last_exc is not None:
-            reason = f"TDX fetch failed: {last_exc}"
-    except ImportError:
-        reason = "TDX wire client unavailable"
-    except Exception as exc:
-        reset_tdx_server_cache()
-        reason = f"TDX fetch failed: {exc}"
-    if allow_partial and retained:
-        return pl.DataFrame(list(retained.values())).with_columns(pl.lit("1d").alias("frequency"))
-    return _fail_or_mock(
-        "index_bars",
-        reason,
-        allow_mock,
-        with_columns_unless_blank(_mock_bars(symbols, start, end), pl.lit("1d").alias("frequency")),
-    )
 
 
 def fetch_corporate_actions(

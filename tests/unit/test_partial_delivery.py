@@ -326,7 +326,7 @@ def test_request_before_history_floor_finishes_without_source_requests(tmp_path,
 
 
 def test_partial_index_bars_publish_without_advancing_complete_coverage(tmp_path, monkeypatch):
-    from cnequity.adapters.tdx_protocol.client import INDEX_SYMBOLS
+    from cnequity.datasets.index_bars.source import INDEX_SYMBOLS
 
     cfg = Config(data_root=tmp_path / "data", publication_gate="block")
     set_backfill(cfg, start=DAY, end=DAY)

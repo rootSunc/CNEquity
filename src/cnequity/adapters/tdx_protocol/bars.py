@@ -5,13 +5,8 @@ TDX reports daily-K ``vol`` in 手; the lake stores 股 (see
 the boundary. Measured over 12,182,204 curated rows, ``amount / close / vol``
 had a median of 100.000 before the conversion — a lot, not a share.
 
-The index path deliberately does **not** convert. ``client.index()`` is a
-different wire call from ``client.bars()``, and its ``vol`` does not reconcile
-against the sum of its constituents at any power of 100 (checked on
-000001.SH: index amount is 77% of the SH stock-sum amount, but the volumes are
-~300× apart, which no shares/lots reading explains). Until that unit is
-pinned down, ``index_bars`` and ``sector_bars`` keep the value TDX sent and
-their own contract; scaling it on a guess would only move the break.
+Index bars are a different wire call and keep TDX's own volume unit; they are
+read in :mod:`cnequity.datasets.index_bars.source`.
 """
 
 from __future__ import annotations
@@ -135,19 +130,14 @@ def fetch_bars_paginated(
     rate_limit: RateLimitSpec | None = None,
     backfill: bool = False,
     on_page: Callable[[], None] | None = None,
-    is_index: bool = False,
     metrics: dict[str, int] | None = None,
 ) -> list[dict]:
     """Fetch daily bars for *sym* in [start, end], paging through TDX history.
 
-    Indices must use the ``index()`` call — ``bars()`` with a stock
-    market id returns corrupt datetimes for index codes (e.g. 399001.SZ).
-
     Backfills locate old windows by date before reading consecutive pages.
     Incremental fetches retain their sequential walk from the tip.
 
-    Stock rows come back with ``volume`` in 股; index rows keep TDX's own unit.
-    See the module docstring for why the two differ.
+    Rows come back with ``volume`` in 股 (see the module docstring).
     """
     code, exch = sym.split(".")
     market = 1 if exch == "SH" else (0 if exch == "SZ" else 2)
@@ -162,21 +152,13 @@ def fetch_bars_paginated(
             # release a burst of already-paced requests onto the socket.
             with source_request_slot_spec(rate_limit, metrics=metrics):
                 wait_spec(rate_limit)
-                if is_index:
-                    raw = client.index(
-                        symbol=code,
-                        frequency=9,
-                        start=offset_pos,
-                        offset=_PAGE_SIZE,
-                    )
-                else:
-                    raw = client.bars(
-                        symbol=code,
-                        frequency=9,
-                        market=market,
-                        start=offset_pos,
-                        offset=_PAGE_SIZE,
-                    )
+                raw = client.bars(
+                    symbol=code,
+                    frequency=9,
+                    market=market,
+                    start=offset_pos,
+                    offset=_PAGE_SIZE,
+                )
         except Exception as exc:
             # A page is part of the requested symbol/window contract. Returning
             # earlier pages as a successful incremental fetch silently advances
@@ -209,7 +191,7 @@ def fetch_bars_paginated(
         limit_message=f"TDX bars pagination exceeded {_MAX_PAGES} pages for {sym}",
         on_page=on_page,
     ):
-        all_rows.extend(_parse_bar_rows(pdf, sym, start, end, volume_in_lots=not is_index))
+        all_rows.extend(_parse_bar_rows(pdf, sym, start, end))
 
     if not all_rows:
         return []

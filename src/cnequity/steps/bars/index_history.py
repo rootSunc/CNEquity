@@ -7,12 +7,9 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import (
-    INDEX_SYMBOLS,
-    fetch_index_bars,
-    normalize_with_source,
-)
+from cnequity.adapters.tdx_protocol.client import normalize_with_source
 from cnequity.config import Config
+from cnequity.datasets.index_bars.source import INDEX_SYMBOLS, fetch_index_bars
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import bar_scope
@@ -60,7 +57,6 @@ def step_index_bars(config: Config, trade_date: date, run_id: str, context: dict
         allow_mock=config.tdx_allow_mock,
         backfill=backfill_of(config).active,
         config=config,
-        allow_partial=True,
     )
     df = normalize_with_source(df, "tdx_protocol")
     missing = _index_bar_missing_keys(config, df, start, end)

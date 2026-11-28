@@ -53,11 +53,8 @@ class OffsetServer:
                 page[-1]["vol"] += 1
         return page
 
-    def index(self, **kwargs):
-        return self.bars(**kwargs)
 
-
-@pytest.fixture(params=["daily", "index", "minute"])
+@pytest.fixture(params=["daily", "minute"])
 def history(request, monkeypatch):
     kind = request.param
     server = OffsetServer(kind)
@@ -70,9 +67,7 @@ def history(request, monkeypatch):
     def fetch(start, end, **kwargs):
         if kind == "minute":
             return fetch_minute_bars_paginated(server, "600519.SH", start, end, **kwargs)
-        return fetch_bars_paginated(
-            server, "600519.SH", start, end, is_index=kind == "index", **kwargs
-        )
+        return fetch_bars_paginated(server, "600519.SH", start, end, **kwargs)
 
     return server, fetch, page_size
 
@@ -91,7 +86,7 @@ def test_seek_returns_exact_window_and_reuses_probes(history):
     assert offsets.count(0) == 2  # one final timestamp-only consistency check
     assert len(offsets[1:-1]) == len(set(offsets[1:-1]))
     assert rows[0]["volume"] == (500 if server.kind == "daily" else 5)
-    assert all(("market" in args) == (server.kind != "index") for _, args in server.calls)
+    assert all("market" in args for _, args in server.calls)
 
 
 @pytest.mark.parametrize("window", ["tip", "whole", "older", "short_tail", "gap"])

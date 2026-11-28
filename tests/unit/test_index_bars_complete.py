@@ -3,67 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
-from unittest.mock import MagicMock
 
 import polars as pl
 import pytest
 
-from cnequity.adapters.tdx_protocol.client import INDEX_SYMBOLS, TdxSourceError, fetch_index_bars
 from cnequity.config import Config
+from cnequity.datasets.index_bars.source import INDEX_SYMBOLS
 from cnequity.steps.bars import step_index_bars
 from cnequity.storage import StagingWriter
-
-
-@pytest.mark.parametrize("allow_partial", [False, True])
-def test_fetch_index_bars_preserves_partial_rows_when_requested(monkeypatch, allow_partial):
-    """Command callers retain the surviving series; strict callers can reject it."""
-
-    def fake_paginated(client, sym, start, end, **kwargs):
-        if sym == "000852.SH":
-            return [
-                {
-                    "symbol": sym,
-                    "trade_date": start,
-                    "open": 1.0,
-                    "high": 1.0,
-                    "low": 1.0,
-                    "close": 1.0,
-                    "volume": 1,
-                    "amount": 1.0,
-                }
-            ]
-        raise RuntimeError(f"tdx down for {sym}")
-
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.fetch_bars_paginated",
-        fake_paginated,
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._quotes_client",
-        lambda config=None: MagicMock(),
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._close_quotes_client",
-        lambda client: None,
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.reset_tdx_server_cache",
-        lambda: None,
-    )
-    # Exhaust retries quickly without sleeping on mock path.
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._TDX_FETCH_ATTEMPTS",
-        1,
-    )
-
-    if allow_partial:
-        frame = fetch_index_bars(
-            date(2026, 7, 10), date(2026, 7, 10), allow_partial=True, backfill=True
-        )
-        assert frame["symbol"].to_list() == ["000852.SH"]
-    else:
-        with pytest.raises(TdxSourceError, match="000001.SH"):
-            fetch_index_bars(date(2026, 7, 10), date(2026, 7, 10), allow_mock=False)
 
 
 def test_index_bar_step_stages_valid_rows_and_records_interior_symbol_session_gap(

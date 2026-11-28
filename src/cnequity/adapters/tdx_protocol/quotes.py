@@ -1,8 +1,8 @@
 """Quotes facade over the vendored TDX wire client.
 
-Keeps the call shape the lake already used (``bars`` / ``index`` / ``xdxr`` /
-``stocks`` returning row dicts) so the migration off mootdx touches this module
-and ``client.py`` only — ``bars.py`` and ``corporate_actions.py`` are unchanged.
+Keeps the call shape the lake already used (``bars`` / ``xdxr`` / ``stocks``
+returning row dicts). Index bars and xdxr are read on the core source protocol
+instead (``datasets/index_bars``, ``datasets/corporate_actions``).
 
 What mootdx contributed on top of the wire protocol was small and is
 reimplemented here: derive the market, cap the page at 800, page the security
@@ -30,19 +30,11 @@ MARKET_SH = 1
 # not pass an explicit market keeps its previous behaviour.
 _SH_PREFIXES = ("50", "51", "60", "68", "90", "110", "113", "132", "204")
 
-# Indices resolve differently from stocks: mootdx routes 00/88/99 to Shanghai,
-# which is why 000001 means the SH composite here but Ping An as a stock code.
-_SH_INDEX_PREFIXES = ("00", "88", "99")
-
 _SECURITY_LIST_PAGE = 1000
 
 
 def market_for_stock(symbol: str) -> int:
     return MARKET_SH if symbol.startswith(_SH_PREFIXES) else MARKET_SZ
-
-
-def market_for_index(symbol: str) -> int:
-    return MARKET_SH if symbol[:2] in _SH_INDEX_PREFIXES else MARKET_SZ
 
 
 def _with_volume(rows: list[dict] | None) -> list[dict]:
@@ -128,23 +120,6 @@ class Quotes:
         mkt = market_for_stock(symbol) if market is None else int(market)
         rows = self._client.get_security_bars(
             int(frequency), mkt, str(symbol), int(start), min(int(offset), MAX_PAGE)
-        )
-        return _with_volume(rows)
-
-    def index(
-        self,
-        symbol: str,
-        frequency: int = CATEGORY_DAILY,
-        start: int = 0,
-        offset: int = MAX_PAGE,
-    ) -> list[dict]:
-        """Index bars — must not go through :meth:`bars`, which mis-decodes them."""
-        rows = self._client.get_index_bars(
-            int(frequency),
-            market_for_index(symbol),
-            str(symbol),
-            int(start),
-            min(int(offset), MAX_PAGE),
         )
         return _with_volume(rows)
 
