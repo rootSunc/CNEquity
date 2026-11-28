@@ -98,6 +98,9 @@ class Request:
     #: The coverage cells, ``(period, entity)``, this request answers: what is
     #: recorded as answered empty when its rows hold none.
     cells: tuple[tuple[str, str], ...] = ()
+    #: Sent as a POST body when given; a GET otherwise. The key must tell two
+    #: bodies apart, because the archive records the key, not the body.
+    body: bytes | None = None
 
     def with_params(self, **changes: str) -> Request:
         merged = {**dict(self.params), **changes}
@@ -110,7 +113,10 @@ class Response:
     body: bytes
 
 
-Transport = Callable[[str, Mapping[str, str], float], Response]
+#: ``transport(url, headers, timeout)`` sends a GET. A request with a body is
+#: sent as ``transport(url, headers, timeout, body)``, a POST, so a transport
+#: that is never given one may take three arguments.
+Transport = Callable[..., Response]
 
 
 @dataclass(frozen=True)
@@ -133,9 +139,14 @@ class Policy:
     transport: Transport | None = None
 
 
-def http_transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-    """One GET with the standard library; a status the server sent is a response, not an error."""
-    request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", **headers})
+def http_transport(
+    url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
+) -> Response:
+    """One GET, or a POST of *body*, with the standard library.
+
+    A status the server sent is a response, not an error.
+    """
+    request = urllib.request.Request(url, data=body, headers={"Accept-Encoding": "gzip", **headers})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:
             body, status = reply.read(), reply.status
@@ -205,7 +216,11 @@ class Fetcher:
                 self._sleep(min(60.0, 2.0**attempt))
             self._start(request, policy)
             try:
-                response = transport(url, policy.headers, policy.timeout)
+                response = (
+                    transport(url, policy.headers, policy.timeout)
+                    if request.body is None
+                    else transport(url, policy.headers, policy.timeout, request.body)
+                )
             except OSError as exc:  # no answer at all: refused, reset, timed out
                 reason, status = f"{type(exc).__name__}: {exc}", None
                 continue
@@ -354,7 +369,9 @@ def gather(fetcher: Fetcher, source: Source, gaps: pl.DataFrame) -> Gathered:
 
     The one execution path for a gap whatever asked for it (a daily run, a
     backfill, a repair): the caller writes ``rows`` and records ``empty`` in
-    the same snapshot, and leaves ``failed`` for the next plan to find.
+    the same snapshot, and leaves ``failed`` for the next plan to find. A
+    source raises :class:`FetchError` from ``parse`` or ``following`` for an
+    answer it cannot read; that request fails and the others stand.
     """
     requests = source.plan(gaps)
     following = getattr(source, "following", None)
@@ -373,7 +390,12 @@ def gather(fetcher: Fetcher, source: Source, gaps: pl.DataFrame) -> Gathered:
         if isinstance(pages, FetchError):
             out.failed.append(pages)
             continue
-        parsed = [source.parse(page, body) for page, body in pages]
+        try:
+            parsed = [source.parse(page, body) for page, body in pages]
+        except FetchError as exc:
+            # An answer the source cannot read fails its request, not the gather.
+            out.failed.append(exc)
+            continue
         rows = [frame for frame in parsed if not frame.is_empty()]
         if not rows:
             out.empty.extend(request.cells)

@@ -326,3 +326,39 @@ def test_any_object_with_put_is_an_archive():
         ("vendor", "bars/2024-01-02", 500, b"no"),
         ("vendor", "bars/2024-01-02", 200, b"ok"),
     ]
+
+
+def test_a_request_with_a_body_is_posted_and_one_without_is_not():
+    seen = []
+
+    def transport(url, headers, timeout, body=None):
+        seen.append((url, body))
+        return Response(200, b"ok")
+
+    fetcher = Fetcher({"s": Policy("s")}, transport=transport, sleep=lambda _s: None)
+    fetcher.fetch(Request("s", "get", "https://example.test/a"))
+    fetcher.fetch(Request("s", "post/1", "https://example.test/b", body=b"[1]"))
+    assert seen == [("https://example.test/a", None), ("https://example.test/b", b"[1]")]
+
+
+def test_an_answer_the_source_cannot_read_fails_only_its_request():
+    import polars as pl
+
+    from equitylake_core.source import gather
+
+    class Picky:
+        def plan(self, gaps):
+            return [Request("vendor", p, f"https://example.test/{p}") for p in gaps["period"]]
+
+        def parse(self, request, body):
+            if body == b"garbled":
+                raise FetchError(request, "unreadable")
+            return pl.DataFrame({"v": [1]})
+
+    bodies = {"https://example.test/a": b"ok", "https://example.test/b": b"garbled"}
+    fetcher = Fetcher(
+        {"vendor": Policy("vendor")}, transport=lambda url, h, t: Response(200, bodies[url])
+    )
+    got = gather(fetcher, Picky(), pl.DataFrame({"period": ["a", "b"], "entity": ["", ""]}))
+    assert got.rows.height == 1
+    assert [str(f) for f in got.failed] == ["vendor b: unreadable"]
