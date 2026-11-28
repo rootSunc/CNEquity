@@ -338,6 +338,9 @@ def build_report(config=None, config_path: Path | None = None) -> Report:
         _check_credentials(config, findings)
         _check_migrations(config, findings)
         _check_tushare(config, findings)
+        from cnequity.diagnostics.memory_check import check_memory
+
+        check_memory(config, findings)
 
     env = _environment()
     if config_path is not None:

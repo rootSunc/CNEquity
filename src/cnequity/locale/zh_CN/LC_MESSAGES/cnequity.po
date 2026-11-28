@@ -1309,6 +1309,10 @@ msgstr "回环地址会同时监听 127.0.0.1 和 localhost。非回环地址必
 msgid "A relative path resolves against the process CWD. A scheduler's (launchd/cron) CWD differs from the one you run by hand, so it silently builds a second, empty lake elsewhere, which may go unnoticed for days."
 msgstr "相对路径按进程 CWD 解析。调度器（launchd/cron）的 CWD 与你手跑时不同，会在别处静默建出第二个空湖，可能几天后才发现。"
 
+#: cnequity/diagnostics/memory_check.py
+msgid "A run that reaches such a limit can use up the memory, and the system may end the process instead of DuckDB spilling to disk."
+msgstr "运行达到这样的上限时可能耗尽内存，系统会结束进程，而不是让 DuckDB 把多出的部分写到磁盘。"
+
 #: cnequity/cli/quality_cmds.py
 msgid "A schedule group you have not scheduled is a scheduling gap, not a failure; run it with `cne run daily --group <name>`."
 msgstr "你没有排期的调度组，是调度缺口而不是失败 —— 用 `cne run daily --group <名字>` 跑它。"
@@ -2530,6 +2534,11 @@ msgstr "删除退市日之后的零成交量日线"
 msgid "DuckDB catalog extensions not installed locally yet: %s"
 msgstr "DuckDB 湖目录扩展尚未在本地安装：%s"
 
+#: cnequity/diagnostics/memory_check.py
+#, python-format
+msgid "DuckDB memory limits are large for this machine's %s GB: %s"
+msgstr "DuckDB 内存上限对这台机器的 %s GB 内存来说偏大：%s"
+
 #: cnequity/ops/settings.py
 msgid "EastMoney"
 msgstr "东财"
@@ -3589,6 +3598,10 @@ msgstr "未给 --config 时的查找顺序：CNE_CONFIG，然后："
 #: cnequity/cli/run_cmds.py
 msgid "Lost for good if a day is missed: "
 msgstr "漏一天就补不回："
+
+#: cnequity/diagnostics/memory_check.py
+msgid "Lower memory_limit under [duckdb] and [duckdb.<workload>], and the [orchestrator] workers; see the configuration reference, Machines with little memory or disk."
+msgstr "调低 [duckdb] 和 [duckdb.<工作负载>] 的 memory_limit，以及 [orchestrator] 的 workers；见配置参考的「小内存和小磁盘的机器」。"
 
 #: cnequity/cli/consume_cmds.py
 #, python-brace-format
