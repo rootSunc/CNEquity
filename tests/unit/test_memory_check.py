@@ -50,3 +50,14 @@ def test_small_machine_settings_and_large_machines_pass():
 
 def test_this_machine_reports_its_memory():
     assert memory_check.physical_memory_bytes() > GIB
+
+
+def test_a_container_limit_is_read_from_cgroup_files(tmp_path):
+    v2, v1 = tmp_path / "memory.max", tmp_path / "limit_in_bytes"
+    v2.write_text("max\n")
+    v1.write_text(f"{4 * GIB}\n")
+    assert memory_check.cgroup_limit_bytes((v2, v1)) == 4 * GIB
+    v2.write_text(f"{2 * GIB}\n")
+    assert memory_check.cgroup_limit_bytes((v2, v1)) == 2 * GIB
+    v1.write_text("9223372036854771712\n")
+    assert memory_check.cgroup_limit_bytes((tmp_path / "absent", v1)) is None

@@ -43,8 +43,30 @@ def parse_size(text: str) -> int | None:
     return None if unit is None else int(float(match.group(1)) * unit)
 
 
+_CGROUP_LIMITS = (
+    "/sys/fs/cgroup/memory.max",  # cgroup v2
+    "/sys/fs/cgroup/memory/memory.limit_in_bytes",  # cgroup v1
+)
+
+
+def cgroup_limit_bytes(paths=_CGROUP_LIMITS) -> int | None:
+    """A Linux container's memory limit; ``None`` without one.
+
+    Inside a container ``sysconf`` reports the host's memory, so a 4GB
+    container on a 64GB host would look roomy.
+    """
+    for path in paths:
+        try:
+            text = open(path, encoding="ascii").read().strip()
+        except OSError:
+            continue
+        if text.isdigit() and int(text) < 2**60:  # v1 reports "no limit" as ~2^63
+            return int(text)
+    return None
+
+
 def physical_memory_bytes() -> int | None:
-    """Installed memory, or ``None`` where the platform does not say."""
+    """Memory this process can have: installed memory, or a smaller container limit."""
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
@@ -71,9 +93,13 @@ def physical_memory_bytes() -> int | None:
             return None
         return int(status.ullTotalPhys)
     try:
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        installed = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, OSError, ValueError):
-        return None
+        installed = None
+    limit = cgroup_limit_bytes() if sys.platform.startswith("linux") else None
+    if installed and limit:
+        return min(installed, limit)
+    return limit or installed
 
 
 def oversized_limits(config, physical: int) -> list[tuple[str, str]]:
