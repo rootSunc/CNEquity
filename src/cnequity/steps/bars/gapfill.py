@@ -249,7 +249,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
     """
     import httpx
 
-    from cnequity.adapters.exchange.fund_volume import fetch_fund_dayk
+    from cnequity.datasets.daily_bars.exchange_history import fetch_fund_dayk
     from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 
     def is_fund(symbol: str) -> bool:
@@ -273,7 +273,8 @@ def _gapfill_fund_keys_via_exchange_dayk(
                 frame = fetch_fund_dayk(
                     symbol, trade_dates=wanted[symbol], client=client, config=config
                 )
-            except (httpx.HTTPError, OSError, ValueError) as exc:
+            except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+                # RuntimeError: the core fetch's FetchError for a refusal or no answer.
                 logger.warning("exchange dayk %s failed: %s", symbol, exc)
                 failed.append(symbol)
                 continue

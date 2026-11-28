@@ -269,7 +269,7 @@ def repair_daily_bar_turnover(
             tdx_replacement = fresh.head(0)
             if peer_review and counts["rows_replaced"] < target.height:
                 from cnequity.adapters.eastmoney.bars import fetch_daily_bars
-                from cnequity.adapters.exchange.turnover_prices import (
+                from cnequity.datasets.daily_bars.exchange_history import (
                     fetch_exchange_turnover_prices,
                 )
 

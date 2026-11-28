@@ -59,7 +59,7 @@ def test_peer_review_corroborates_whole_bars_and_preserves_conflicts():
 def test_opted_in_peer_review_publishes_matching_source_whole_row(lake, monkeypatch):
     import cnequity.adapters.baostock.delisted_bars as delisted
     import cnequity.adapters.eastmoney.bars as eastmoney
-    import cnequity.adapters.exchange.turnover_prices as exchange
+    import cnequity.datasets.daily_bars.exchange_history as exchange
     import cnequity.datasets.daily_bars.tdx as tdx
 
     monkeypatch.setattr(

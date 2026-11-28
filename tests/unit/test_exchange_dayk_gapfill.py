@@ -7,8 +7,8 @@ from datetime import date
 
 import httpx
 
-from cnequity.adapters.exchange.fund_volume import fetch_fund_dayk
 from cnequity.config import Config
+from cnequity.datasets.daily_bars.exchange_history import fetch_fund_dayk
 from cnequity.steps import bars
 
 PAYLOAD = {
@@ -53,7 +53,7 @@ def test_gapfill_asks_only_exchange_funds_and_stages_their_keys(tmp_path, monkey
         staged.update(source=source, rows=frame.select("symbol", "trade_date", "volume").rows())
         return frame.height
 
-    monkeypatch.setattr("cnequity.adapters.exchange.fund_volume.fetch_fund_dayk", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.exchange_history.fetch_fund_dayk", fake_fetch)
     monkeypatch.setattr(bars.gapfill, "_stage_daily_gap_batch", fake_stage)
     day = date(2026, 10, 26)
 
