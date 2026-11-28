@@ -231,7 +231,7 @@ def incremental_window(config: Config, dataset: str, trade_date: date) -> date:
 
 
 def _load_staged_instruments(config: Config) -> pl.DataFrame | None:
-    """Read all recoverable instrument fragments when curated data is absent."""
+    """Read all recoverable instrument fragments, which curated may not hold yet."""
     root = config.staging_root / "instruments"
     files = sorted(root.rglob("*.parquet")) if root.exists() else []
     if not files:
@@ -633,16 +633,31 @@ def fetch_incremental_daily(
     return dedupe_by_primary_key(combined, dataset), findings
 
 
-def load_symbols(config: Config) -> list[str]:
-    """Universe symbols: curated instruments first, then staging, then source."""
+def _known_instruments(config: Config) -> pl.DataFrame | None:
+    """Curated instruments, plus staged rows for symbols curated does not have yet.
+
+    Curated alone is not the universe while a run's own instruments are still
+    staged. A fresh ``cne init`` publishes the 106 or so delisted symbols its
+    recovery fetched before the parent run publishes the market's ~7,700, and
+    daily bars then saw only those 106 and fetched nothing for listed stocks.
+    A curated row still wins over a staged one for the same symbol.
+    """
     curated_frame = load_curated_instruments(config)
     staged_frame = _load_staged_instruments(config)
-    if curated_frame is not None:
-        curated_frame = _without_subscription_placeholders(curated_frame)
-        return curated_frame["symbol"].drop_nulls().to_list()
-    if staged_frame is not None:
-        staged_frame = _without_subscription_placeholders(staged_frame)
-        return staged_frame["symbol"].drop_nulls().to_list()
+    if curated_frame is None or staged_frame is None or "symbol" not in staged_frame.columns:
+        return curated_frame if curated_frame is not None else staged_frame
+    known = set(curated_frame["symbol"].drop_nulls().to_list())
+    extra = staged_frame.filter(~pl.col("symbol").is_in(list(known)))
+    if extra.is_empty():
+        return curated_frame
+    return pl.concat([curated_frame, extra], how="diagonal_relaxed")
+
+
+def load_symbols(config: Config) -> list[str]:
+    """Universe symbols: curated and staged instruments (see above), else the source."""
+    frame = _known_instruments(config)
+    if frame is not None:
+        return _without_subscription_placeholders(frame)["symbol"].drop_nulls().to_list()
     df = fetch_instruments(
         rate_limit=config.tdx_rate_limit_spec(),
         allow_mock=config.tdx_allow_mock,
@@ -654,8 +669,7 @@ def load_symbols(config: Config) -> list[str]:
 
 def instrument_metadata(config: Config) -> pl.DataFrame:
     """Disk-only symbol/listing spans used for deterministic routing."""
-    curated_frame = load_curated_instruments(config)
-    staged_frame = _load_staged_instruments(config)
+    known = _known_instruments(config)
     empty = pl.DataFrame(
         schema={
             "symbol": pl.Utf8,
@@ -664,12 +678,9 @@ def instrument_metadata(config: Config) -> pl.DataFrame:
             "asset_type": pl.Utf8,
         }
     )
-    if curated_frame is not None:
-        frame = _without_subscription_placeholders(curated_frame)
-    elif staged_frame is not None:
-        frame = _without_subscription_placeholders(staged_frame)
-    else:
+    if known is None:
         return empty
+    frame = _without_subscription_placeholders(known)
     if "symbol" not in frame.columns:
         return empty
     columns = [
