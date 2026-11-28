@@ -19,6 +19,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_PRICE_TOLERANCE_BPS = 10.0
 
 
+#: Volume differences below one board lot are a unit artefact between sources.
+VOLUME_LOT_SHARES = 100
+
+
 def _relative_bps(left: float, right: float) -> float:
     if right == 0:
         return 0.0 if left == 0 else float("inf")
@@ -70,6 +74,11 @@ def _compare_numeric_fields(
             # equality checks just spam findings).
             bps = _relative_bps(float(left), float(right))
             if bps <= tolerance_bps:
+                continue
+            if field == "volume" and abs(float(left) - float(right)) < VOLUME_LOT_SHARES:
+                # TDX quotes and EastMoney count volume in lots and Sina in
+                # shares; a small fund's sub-lot remainder is spelling, not drift
+                # (2026-11-24: 56 funds, all under 100 shares, closes equal).
                 continue
             is_price = field in ("open", "high", "low", "close")
             diffs.append(

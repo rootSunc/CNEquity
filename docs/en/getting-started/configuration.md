@@ -70,7 +70,7 @@ A full config without `extends` still works, with missing keys falling back to b
 
 Each `[sources.<name>]` section controls one source or request channel. `enabled` and `min_interval_seconds` (the cross-process request interval) are common to all of them; EastMoney adds per-host pacing, daily budgets, circuit breakers, and proxy settings, and Baostock adds batch cooldowns. The template comments explain each key. These are conservative client settings, not safe quotas promised by the sources. Write `enabled = false` for sources you do not use instead of deleting their section.
 
-`[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts). `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically. `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
+`[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts). `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically (daily bars compare by default against Sina batch quotes, about 8 requests for the market; `backup = "eastmoney"` uses EastMoney push2 instead). `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
 
 When several lakes or processes share one network egress, give them the same `CNE_RATE_LIMIT_ROOT` so they share pacing, cooldown, and budget ledgers.
 

@@ -109,17 +109,16 @@ def _finish_daily_bars(
             if expected_symbols:
                 from cnequity.quality.failover import (
                     failover_spec,
-                    snapshot_daily_bars_clist,
+                    snapshot_daily_bars_peer,
                 )
 
                 failover = failover_spec(config, "daily_bars")
                 if failover is not None and failover.snapshot_cadence == "daily":
                     try:
-                        backup_snapshot = snapshot_daily_bars_clist(
+                        backup_snapshot = snapshot_daily_bars_peer(
                             config,
                             trade_date=end,
                             run_id=run_id,
-                            batch_id="em-clist-independent-snapshot",
                             symbols=sorted(expected_symbols),
                         )
                         if backup_snapshot is None or backup_snapshot.is_empty():

@@ -87,27 +87,27 @@ def test_write_backup_snapshot_handles_no_path_returned(tmp_path, monkeypatch):
     )
 
 
-def test_snapshot_daily_bars_clist_noop_when_backup_disabled(tmp_path):
+def test_snapshot_daily_bars_peer_noop_when_backup_disabled(tmp_path):
     cfg = _cfg(tmp_path, sources={"eastmoney": False, "tdx_protocol": True})
-    out = fo.snapshot_daily_bars_clist(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
+    out = fo.snapshot_daily_bars_peer(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
     assert out.is_empty()
 
 
-def test_snapshot_daily_bars_clist_returns_given_df_when_spec_missing(tmp_path):
+def test_snapshot_daily_bars_peer_returns_given_df_when_spec_missing(tmp_path):
     cfg = _cfg(tmp_path, failover_enabled=False)
     given = _bars_df()
-    out = fo.snapshot_daily_bars_clist(cfg, trade_date=date(2024, 6, 28), run_id="run-1", df=given)
+    out = fo.snapshot_daily_bars_peer(cfg, trade_date=date(2024, 6, 28), run_id="run-1", df=given)
     assert out is given
 
 
-def test_snapshot_daily_bars_clist_fetches_when_df_not_provided(tmp_path, monkeypatch):
+def test_snapshot_daily_bars_peer_fetches_when_df_not_provided(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     calls: list = []
     monkeypatch.setattr(
         "cnequity.quality.failover.fetch_daily_bars_clist",
         lambda trade_date, symbols=None, config=None: calls.append(1) or _bars_df(),
     )
-    out = fo.snapshot_daily_bars_clist(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
+    out = fo.snapshot_daily_bars_peer(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
     assert calls == [1]
     assert out.height == 1
     assert out["source"].to_list() == ["eastmoney"]
@@ -115,13 +115,13 @@ def test_snapshot_daily_bars_clist_fetches_when_df_not_provided(tmp_path, monkey
     assert snap_dir.exists()
 
 
-def test_snapshot_daily_bars_clist_empty_fetch_returns_empty(tmp_path, monkeypatch):
+def test_snapshot_daily_bars_peer_empty_fetch_returns_empty(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     monkeypatch.setattr(
         "cnequity.quality.failover.fetch_daily_bars_clist",
         lambda trade_date, symbols=None, config=None: pl.DataFrame(),
     )
-    out = fo.snapshot_daily_bars_clist(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
+    out = fo.snapshot_daily_bars_peer(cfg, trade_date=date(2024, 6, 28), run_id="run-1")
     assert out.is_empty()
 
 
@@ -253,3 +253,33 @@ def test_snapshot_corporate_actions_tdx_backup_writes_snapshot(tmp_path, monkeyp
         rate_limit=None,
     )
     assert (cfg.meta_root / "source_snapshots" / "corporate_actions").exists()
+
+
+def test_a_sina_backup_snapshots_sina_quotes_for_the_requested_symbols(tmp_path, monkeypatch):
+    cfg = _cfg(
+        tmp_path,
+        sources={"sina": True, "eastmoney": True, "tdx_protocol": True},
+        failover_datasets=[
+            FailoverDatasetSpec(name="daily_bars", primary="tdx_protocol", backup="sina")
+        ],
+    )
+    asked: list = []
+
+    def sina(trade_date, symbols, *, config=None):
+        asked.append(sorted(symbols))
+        return _bars_df(trade_date=trade_date)
+
+    monkeypatch.setattr("cnequity.adapters.sina.quotes.fetch_daily_bars_sina_quotes", sina)
+    monkeypatch.setattr(
+        "cnequity.quality.failover.fetch_daily_bars_clist",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("push2 clist must not be asked")),
+    )
+    out = fo.snapshot_daily_bars_peer(
+        cfg, trade_date=date(2024, 6, 28), run_id="run-1", symbols={"600519.SH", "000001.SZ"}
+    )
+    assert asked == [["000001.SZ", "600519.SH"]]
+    assert out["source"].to_list() == ["sina"]
+    from cnequity.storage.source_snapshots import SnapshotStore
+
+    stored = SnapshotStore(cfg.meta_root).read_latest("daily_bars", source="sina")
+    assert stored["symbol"].to_list() == ["600519.SH"]

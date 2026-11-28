@@ -587,7 +587,7 @@ def test_clean_primary_tip_still_captures_daily_peer_snapshot(tmp_path, monkeypa
     )
     calls = []
     monkeypatch.setattr(
-        "cnequity.quality.failover.snapshot_daily_bars_clist",
+        "cnequity.quality.failover.snapshot_daily_bars_peer",
         lambda *args, **kwargs: calls.append(kwargs) or pl.DataFrame(),
     )
 
@@ -622,7 +622,7 @@ def test_peer_snapshot_failure_is_observable_but_does_not_invalidate_primary(tmp
         "daily_bars", run_id, "tdx-batch-0", _bar_frame(["600519.SH"], tip)
     )
     monkeypatch.setattr(
-        "cnequity.quality.failover.snapshot_daily_bars_clist",
+        "cnequity.quality.failover.snapshot_daily_bars_peer",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("peer down")),
     )
 

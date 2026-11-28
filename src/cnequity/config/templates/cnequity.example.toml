@@ -449,7 +449,9 @@ backfill_snapshots = false
 [[failover.datasets]]
 name = "daily_bars"
 primary = "tdx_protocol"
-backup = "eastmoney"
+# The independent same-day peer: Sina's batch quotes, about eight requests for
+# the market. "eastmoney" reads EastMoney's push2 clist sweep instead.
+backup = "sina"
 compare_fields = ["close", "volume"]
 price_tolerance_bps = 10
 # Capture the independent peer every clean primary day so the revision gate

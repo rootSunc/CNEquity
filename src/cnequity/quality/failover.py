@@ -56,21 +56,43 @@ def write_backup_snapshot(
         )
 
 
-def snapshot_daily_bars_clist(
+#: ``batch_id`` of each daily_bars peer's snapshot, by backup source.
+PEER_SNAPSHOT_BATCH = {"sina": "sina-quotes-snapshot", "eastmoney": "em-clist-snapshot"}
+
+
+def _fetch_daily_bars_peer(
+    config: Config, backup: str, trade_date: date, symbols: set[str] | list[str] | None
+) -> pl.DataFrame:
+    if backup == "sina":
+        from cnequity.adapters.sina.quotes import fetch_daily_bars_sina_quotes
+
+        return fetch_daily_bars_sina_quotes(trade_date, symbols or [], config=config)
+    if backup == "eastmoney":
+        return fetch_daily_bars_clist(trade_date, symbols=symbols, config=config)
+    raise ValueError(f"daily_bars has no same-day peer fetcher for backup source {backup!r}")
+
+
+def snapshot_daily_bars_peer(
     config: Config,
     *,
     trade_date: date,
     run_id: str,
-    batch_id: str = "em-clist-snapshot",
+    batch_id: str | None = None,
     symbols: set[str] | list[str] | None = None,
     df: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
-    """Write tip clist bars to source_snapshots for audit (not curated)."""
+    """Write the backup source's bars for *trade_date* to source_snapshots (not curated).
+
+    The revision gate compares a session's candidate against this snapshot.
+    ``sina`` reads Sina's batch quotes (about eight requests for the market);
+    ``eastmoney`` reads the push2 clist sweep.
+    """
     spec = failover_spec(config, "daily_bars")
     if spec is None or not config.sources.get(spec.backup, True):
         return pl.DataFrame() if df is None else df
+    batch_id = batch_id or PEER_SNAPSHOT_BATCH.get(spec.backup, f"{spec.backup}-snapshot")
     if df is None:
-        df = fetch_daily_bars_clist(trade_date, symbols=symbols, config=config)
+        df = _fetch_daily_bars_peer(config, spec.backup, trade_date, symbols)
     if df.is_empty():
         return df
     stamped = with_provenance(df, source=spec.backup, data_version=data_version_for("daily_bars"))

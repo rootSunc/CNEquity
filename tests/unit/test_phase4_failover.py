@@ -444,3 +444,31 @@ def test_source_diff_reports_primary_coverage_gap(tmp_path):
     assert finding["backup_unique_keys"] == 2
     assert finding["overlap_unique_keys"] == 1
     assert finding["missing_primary_keys"] == 1
+
+
+def test_sub_lot_volume_differences_are_not_drift():
+    """TDX quotes count lots and Sina shares: a small fund's remainder is not drift."""
+    from cnequity.quality.source_diff import _compare_numeric_fields
+
+    joined = pl.DataFrame(
+        {
+            "symbol": ["160618.SZ", "160806.SZ", "600519.SH"],
+            "trade_date": [date(2026, 11, 24)] * 3,
+            "volume": [1800, 5100, 4_000_000],
+            "volume_backup": [1841, 5175, 4_292_405],
+            "close": [1.628, 1.749, 1460.0],
+            "close_backup": [1.628, 1.749, 1460.0],
+        }
+    )
+    findings = _compare_numeric_fields(
+        joined,
+        ["close", "volume"],
+        pk=["symbol", "trade_date"],
+        tolerance_bps=10,
+        dataset="daily_bars",
+        primary_source="tdx_protocol",
+        backup_source="sina",
+    )
+    # The two funds differ by 41 and 75 shares (over 10 bps, under a lot);
+    # a truncated capture's missing 292,405 shares still counts.
+    assert [(f["symbol"], f["field"]) for f in findings] == [("600519.SH", "volume")]
