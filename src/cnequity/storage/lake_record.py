@@ -21,7 +21,87 @@ FORMAT = 1
 
 
 class LakeMigrationRequired(RuntimeError):
-    """A writer was asked to publish on a lake that has not moved onto its catalog."""
+    """The lake has to be upgraded before this release can use it."""
+
+
+#: The first release that reads only lakes on their catalog. Older lakes are
+#: upgraded by the 0.25.x series, the last one that carries that upgrade.
+BRIDGE_VERSION = "0.25.0"
+
+#: The migrations 0.25.x ran, with the release each one first applied to. A
+#: lake has finished the upgrade when each one it owed is in its record; one
+#: introduced at or before the version that built the lake was never owed.
+BRIDGE_MIGRATIONS: dict[str, str] = {
+    "lake-catalog": "0.25.0",
+    "revision-records": "0.25.0",
+    "legacy-datasets": "0.25.0",
+    "orphan-symbols": "0.18.0",
+    "stale-suspensions": "0.18.0",
+    "status-listing-window": "0.18.0",
+    "missing-values-valuation": "0.18.0",
+    "missing-values-index-weights": "0.18.0",
+    "valuation-basis": "0.18.0",
+    "misdated-valuation": "0.18.0",
+    "financial-announcements": "0.18.0",
+    "fund-factors": "0.18.0",
+    "fund-listing-dates": "0.18.0",
+    "industry-levels": "0.20.0",
+    "sw-delisted": "0.20.0",
+    "offshore-final": "0.20.0",
+    "sw-never-listed": "0.20.0",
+    "financial-comparatives": "0.21.0",
+    "delist-dates": "0.21.0",
+    "bar-listing-window": "0.21.0",
+    "vendor-zero-nulls": "0.23.0",
+    "attempts-ledger": "0.25.0",
+    "explicit-holds": "0.25.0",
+    "drop-generations": "0.25.0",
+    "archive-held-revisions": "0.25.0",
+    "meta-layout": "0.25.0",
+}
+
+
+def bridge_owed(config) -> list[str]:
+    """The 0.25 upgrade steps this lake still owes; empty for a lake this release can use."""
+    record = read_lake(config)
+    created = record.get("created_with")
+    done = record.get("migrations") or {}
+    if not record and not _holds_data(config):
+        return []  # nothing built here yet: it starts on this release
+    return [
+        name
+        for name, introduced in BRIDGE_MIGRATIONS.items()
+        if name not in done and (created is None or _parse(created) < _parse(introduced))
+    ]
+
+
+def require_supported_lake(config) -> None:
+    """Refuse a lake built before 0.25.0 that never finished the 0.25 upgrade."""
+    missing = bridge_owed(config)
+    if missing:
+        raise LakeMigrationRequired(
+            f"this lake was built before {BRIDGE_VERSION} and has not finished the "
+            f"{BRIDGE_VERSION} upgrade (owes {', '.join(missing)}); this release cannot "
+            "upgrade it. Install cnequity 0.25.x, run `cne upgrade --apply`, then install "
+            "this release again"
+        )
+
+
+def require_writable_lake(config) -> None:
+    """Refuse to write a lake this release cannot use; start an empty one on its catalog."""
+    require_supported_lake(config)
+    Path(config.meta_root).mkdir(parents=True, exist_ok=True)
+    start_on_catalog(config)
+
+
+def _holds_data(config) -> bool:
+    """Whether a release before 0.25.0 published here.
+
+    Only those wrote revision pointers (``meta/revisions/<dataset>/current.json``):
+    a lake on its catalog records its revisions there. Folders of Parquet prove
+    nothing, since a lake on its catalog never reads them.
+    """
+    return any((Path(config.meta_root) / "revisions").glob("*/current.json"))
 
 
 def package_version() -> str:

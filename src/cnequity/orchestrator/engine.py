@@ -220,9 +220,9 @@ class JobEngine:
 
         # Before anything is fetched: a lake that has not moved onto its
         # catalog cannot publish what this run would bring in.
-        from cnequity.storage.catalog_migration import require_catalog_lake
+        from cnequity.storage.lake_record import require_writable_lake
 
-        require_catalog_lake(self.config)
+        require_writable_lake(self.config)
         # Nor fetch into a disk below [storage.free_space].stop_gb.
         from cnequity.storage.free_space import require_free_space
 

@@ -2,7 +2,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import polars as pl
-from tests.catalog_seed import record_revisions
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config, FailoverDatasetSpec
@@ -419,13 +418,10 @@ def test_a_warning_without_that_signal_still_blocks(tmp_path):
 def test_source_diff_gate_blocks_a_catalog_publish_and_judges_the_session_from_its_checkout(
     tmp_path, monkeypatch
 ):
-    from dataclasses import replace
 
     import pytest
 
     from cnequity.query import catalog_read, load
-    from cnequity.storage.catalog_bridge import lake_root, sync_all
-    from equitylake_core.catalog import Catalog
     from equitylake_core.extensions import ExtensionUnavailableError
 
     cfg = Config(
@@ -466,14 +462,10 @@ def test_source_diff_gate_blocks_a_catalog_publish_and_judges_the_session_from_i
     june, bad, good = date(2024, 6, 28), date(2024, 7, 1), date(2024, 7, 2)
     stage("first", june, 1800.0)
     backup_day("backup-first", june, 1800.0)
-    step_compact(cfg, june, "first", {})
     try:
-        with Catalog(lake_root(cfg), create=True) as lake:
-            sync_all(cfg, lake)
-        record_revisions(cfg)
+        step_compact(cfg, june, "first", {})
     except ExtensionUnavailableError as exc:
         pytest.skip(str(exc))
-    cfg = replace(cfg, storage_publish="catalog")
     revisions = RevisionStore(cfg.meta_root, cfg.curated_root)
 
     # A session that drifts from the backup source is not published.

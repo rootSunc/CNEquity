@@ -19,8 +19,8 @@ import tempfile
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, time, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -35,7 +35,6 @@ from cnequity.domain.symbols import filter_ingest_universe, is_subscription_plac
 from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.file_lock import lake_mutation_lock
 from cnequity.meta_layout import LAKE_DIR
-from cnequity.quality.freshness import freshness_mark
 from cnequity.query.calendar import list_trading_dates
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.catalog_bridge import lake_root, revision_snapshots
@@ -45,12 +44,11 @@ from cnequity.storage.instrument_catalog import (
     load_curated_instruments,
     load_curated_trading_status,
 )
-from cnequity.storage.state import StateStore
 from equitylake_core import coverage as cov
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_literal
 from equitylake_core.coverage import Coverage
 from equitylake_core.market import Calendar, Universe
-from equitylake_core.plan import Declared, Scope, plan_all, plan_dataset
+from equitylake_core.plan import Declared, Scope, plan_all
 
 _EMPTY_LAKE: Path | None = None
 _EMPTY_LAKE_PARENT: Path | None = None
@@ -325,133 +323,6 @@ DENSE_SHARE = 0.95
 LONG_RUN = {"session": 20, "day": 20, "week": 4}
 
 
-def dense_in_practice(cells: pl.DataFrame) -> bool:
-    """Whether rows fill ``DENSE_SHARE`` of the cells from the first stored one to the last.
-
-    Judge it on a dataset's whole history: over a few weeks a feed that lost
-    a week to an outage looks sparse, and its lost days would read as empty.
-    """
-    covered = cells.filter(pl.col("state") == "covered")["period"]
-    if covered.is_empty():
-        return False
-    span = cells.filter(pl.col("period").is_between(pl.lit(covered.min()), pl.lit(covered.max())))
-    return (span["state"] == "covered").mean() >= DENSE_SHARE
-
-
-def settled_empty(
-    cells: pl.DataFrame,
-    *,
-    mark: str | None,
-    first: str | None,
-    owed: set[str],
-    long_run: int,
-    dense: bool = False,
-) -> list[str]:
-    """The gaps the state files hold done and that read as answers rather than misses.
-
-    From the first covered cell through *mark*, not owed by the missing-date
-    ledger. Left a gap, because a gap costs one more request and a wrong
-    empty hides a hole for good:
-
-    * anything before the first stored row, where the old ledgers never looked;
-    * every gap of a *dense* dataset (see :func:`dense_in_practice`);
-    * a run of *long_run* or more consecutive gaps.
-    """
-    if mark is None or first is None or dense:
-        return []
-    span = cells.filter((pl.col("period") >= first) & (pl.col("period") <= mark))
-    if span.is_empty():
-        return []
-    found, run = [], []
-    for period, state in span.select("period", "state").iter_rows():
-        if state == "gap":
-            run.append(period)
-            continue
-        if len(run) < long_run:
-            found.extend(run)
-        run = []
-    if len(run) < long_run:
-        found.extend(run)
-    return [period for period in found if period not in owed]
-
-
-def _dense(spec: DatasetSpec) -> bool:
-    """Whether the dataset promises a row every session, so a session without one is a hole."""
-    return spec.coverage_mode == "session_dense" or spec.session_rows
-
-
-def _answers(
-    catalog: Catalog,
-    config,
-    name: str,
-    coverage: Coverage,
-    cells: pl.DataFrame,
-    *,
-    state: StateStore,
-    end: date,
-    now: datetime,
-    asked: datetime | None,
-    written: datetime | None,
-    history: pl.DataFrame | None = None,
-) -> list[Seed]:
-    """What the old ledgers say about *name*'s *cells* that ``_attempts`` does not hold yet.
-
-    *history* is the dataset's plan over all its time, when *cells* covers
-    only part of it; density is judged on that.
-    """
-    attempts = cov.attempted(catalog, name)
-    if coverage.by == "write":
-        known = [written] + attempts["at"].to_list()
-        latest = max((moment for moment in known if moment is not None), default=None)
-        if asked is not None and (latest is None or asked > latest):
-            day = asked.astimezone(MARKET_ZONE).date()
-            return [Seed(name, "refresh", (cov.label(coverage.grain, day),), asked)]
-        return []
-    if coverage.grain not in ("session", "day", "week") or cells.is_empty():
-        return []
-    found = []
-    owed = {cov.label(coverage.grain, day) for day in state.get_missing_dates(name)}
-    covered = set(cells.filter(pl.col("state") == "covered")["period"].to_list())
-    short = sorted(owed & covered)
-    if short:
-        found.append(Seed(name, "short", tuple(short), now, "partial"))
-    # Any part-answered cell, not only those in *cells*: a day that left the
-    # sync window while still owed would otherwise stay partial forever.
-    pending = set(cov.partial(attempts)["period"].to_list())
-    if pending:
-        first = cov.span(coverage.grain, min(pending))[0]
-        last = cov.span(coverage.grain, max(pending))[1]
-        rowed = set(
-            cov.stored(
-                catalog,
-                name,
-                coverage,
-                column=DATASETS[name].query_date_col,
-                start=first,
-                end=last,
-            )["period"].to_list()
-        )
-        whole = sorted((pending & rowed) - owed)
-        if whole:
-            found.append(Seed(name, "whole", tuple(whole), now, "complete"))
-    if _dense(DATASETS[name]):
-        return found
-    mark = freshness_mark(config, name, state.get_date(name))
-    snapshot = state.get_date(name, field="last_snapshot_date")
-    mark = max((day for day in (mark, snapshot) if day is not None), default=None)
-    periods = settled_empty(
-        cells,
-        mark=None if mark is None else cov.label(coverage.grain, min(mark, end)),
-        first=min(covered) if covered else None,
-        owed=owed,
-        long_run=LONG_RUN[coverage.grain],
-        dense=dense_in_practice(cells if history is None else history),
-    )
-    if periods:
-        found.append(Seed(name, "state", tuple(periods), now))
-    return found
-
-
 #: Earlier than any market data this lake holds: a scope from here is a dataset's whole history.
 HISTORY_START = date(1990, 1, 1)
 
@@ -473,125 +344,6 @@ def lake_history_start(config, catalog: Catalog, dataset: str, end: date) -> dat
     if first is None:
         return None
     return max(first, coverage.start) if coverage.start is not None else first
-
-
-def seeds(config, end: date, *, start: date = HISTORY_START) -> list[Seed]:
-    """What ``meta/state`` and the run manifest say was asked and how it was answered, to *end*.
-
-    A dataset that promises a row every session gets no empty answers: an
-    empty session there is a hole the old ledgers missed, not an answer. A
-    day the missing-date ledger owes but that holds rows was answered in
-    part: it is recorded so, and stays owed; once the ledger no longer owes
-    it, it is recorded whole. Cells owed per entity are left to the planner:
-    their rows say which entities are missing. Running it again adds only
-    what changed.
-    """
-    return _collect(config, Scope(start, end), DATASETS, refreshes(config.manifest_path))
-
-
-def _range_days(row: dict) -> list[date]:
-    first = date.fromisoformat(str(row["start"]))
-    last = date.fromisoformat(str(row.get("end") or row["start"]))
-    return [first + timedelta(days=n) for n in range((last - first).days + 1)]
-
-
-def entity_seeds(config, end: date) -> dict[str, list[tuple[str, str]]]:
-    """The (period, entity) cells the old ledgers hold answered, per dataset owed per entity.
-
-    ``meta/state`` asks a security's session again only while it is an
-    outstanding key or its day a missing range; every other session without
-    a bar (a halt no board reported, a fund that never prints) it counts as
-    answered. Those are the cells returned here, once past the dataset's
-    settle and never before this lake's history starts, so the planner does
-    not owe them and uncollected early history is not marked empty; running it
-    again finds none.
-    """
-    state = StateStore(config.meta_root)
-    found: dict[str, list[tuple[str, str]]] = {}
-    names = [
-        name for name, spec in DATASETS.items() if coverage_of(spec, end, config).entity is not None
-    ]
-    if not names:
-        return found
-    with ledger(config) as catalog:
-        plans = {}
-        for name in names:
-            floor = lake_history_start(config, catalog, name, end)
-            if floor is None and not state.get_payload(name):
-                continue
-            start = floor if floor is not None else HISTORY_START
-            if start > end:
-                continue
-            plans.update(planned(config, catalog, Scope(start, end), [name]))
-    for name, plan in plans.items():
-        coverage = coverage_of(DATASETS[name], end, config)
-        settled = (end - coverage.settle - timedelta(days=1)).isoformat()
-        owed_days = {
-            day.isoformat()
-            for row in state.get_payload(name).get("missing_ranges", [])
-            for day in _range_days(row)
-        }
-        owed_keys = {
-            (str(row["trade_date"]), str(row["symbol"])) for row in state.get_outstanding_keys(name)
-        }
-        covered = plan.cells.filter(pl.col("state") == "covered")
-        first_covered = covered["period"].min() if not covered.is_empty() else None
-        gap_filter = (pl.col("state") == "gap") & (pl.col("period") <= settled)
-        if first_covered is not None:
-            gap_filter = gap_filter & (pl.col("period") >= first_covered)
-        gaps = plan.cells.filter(gap_filter)
-        cells = [
-            (period, entity)
-            for period, entity in gaps.select("period", "entity").iter_rows()
-            if period not in owed_days and (period, entity) not in owed_keys
-        ]
-        if cells:
-            found[name] = cells
-    return found
-
-
-def _collect(config, scope: Scope, names: Iterable[str], asked: dict[str, datetime]) -> list[Seed]:
-    state = StateStore(config.meta_root)
-    now = datetime.now(UTC)
-    found: list[Seed] = []
-    wanted = [
-        name for name in names if coverage_of(DATASETS[name], scope.end, config).entity is None
-    ]
-    with ledger(config) as catalog:
-        written = last_written(catalog)
-        plans = planned(config, catalog, scope, wanted)
-        whole = scope.start <= HISTORY_START
-        calendar = LakeCalendar(config)
-        for name in wanted:
-            coverage = coverage_of(DATASETS[name], scope.end, config)
-            history = None
-            if not whole and coverage.by == "rows":
-                # Its inputs do not change which cells hold rows: plan it alone.
-                history = plan_dataset(
-                    catalog,
-                    name,
-                    replace(coverage, inputs=()),
-                    Scope(HISTORY_START, scope.end),
-                    calendar=calendar,
-                    column=DATASETS[name].query_date_col,
-                    zone=MARKET_ZONE,
-                ).cells
-            found.extend(
-                _answers(
-                    catalog,
-                    config,
-                    name,
-                    coverage_of(DATASETS[name], scope.end, config),
-                    plans[name].cells,
-                    state=state,
-                    end=scope.end,
-                    now=now,
-                    asked=asked.get(name),
-                    written=written.get(name),
-                    history=history,
-                )
-            )
-    return found
 
 
 #: How far back a run's answers are read off the old ledgers after it publishes.
@@ -878,31 +630,6 @@ def last_recheck(config, dataset: str, depth: str) -> date | None:
     if rows.is_empty():
         return None
     return date.fromisoformat(rows["period"].max())
-
-
-def seed_rechecks(config, datasets: Iterable[str]) -> int:
-    """Carry ``meta/state``'s last deep and tail sweep days into ``_attempts``, once.
-
-    Part of the ``attempts-ledger`` migration: without it the first run would
-    sweep deep (``daily_bars``: half an hour) only because nothing is on
-    record. A dataset already holding a recheck is left alone. Returns the
-    rows recorded.
-    """
-    state = StateStore(config.meta_root)
-    rows = []
-    for name in datasets:
-        for depth in ("deep", "tail"):
-            day = state.get_date(name, field=f"{depth}_reconciled_on")
-            if day is None or last_recheck(config, name, depth) is not None:
-                continue
-            asked = datetime.combine(day, time(12), MARKET_ZONE).astimezone(UTC)
-            rows += _answer_rows("seed", recheck_finding(name, [day], depth, asked))
-    if not rows:
-        return 0
-    with lake_mutation_lock(config.meta_root, blocking=True):
-        with Catalog(lake_root(config), create=True) as catalog:
-            cov.record(catalog, pl.DataFrame(rows), message="seed:rechecks")
-    return len(rows)
 
 
 def _answer_rows(run_id: str, item: dict) -> list[dict]:

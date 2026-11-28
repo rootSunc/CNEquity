@@ -159,10 +159,25 @@ def _check_credentials(config, findings: list[Finding]) -> None:
 
 def _check_migrations(config, findings: list[Finding]) -> None:
     """One-off fixes for rows an older version wrote, not yet run on this lake."""
+    from cnequity.storage.lake_record import BRIDGE_VERSION, bridge_owed
     from cnequity.storage.migrations import owed
 
     meta_root = getattr(config, "meta_root", None)
     if meta_root is None or not Path(meta_root).is_dir():
+        return
+    missing = bridge_owed(config)
+    if missing:
+        findings.append(
+            Finding(
+                severity=Severity.ERROR,
+                title=Message(N_("This lake has not finished the %s upgrade"), BRIDGE_VERSION),
+                detail=N_(
+                    "It was built before 0.25.0, and this release cannot upgrade it: install "
+                    "cnequity 0.25.x, run `cne upgrade --apply`, then install this release again."
+                ),
+                fix="pip install 'cnequity>=0.25,<0.26' && cne upgrade --apply",
+            )
+        )
         return
     pending = owed(config)
     if pending:

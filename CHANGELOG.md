@@ -10,6 +10,7 @@
 - Linux 上 `cne storage usage` 的「删除后至少能释放」能识别 btrfs、XFS 的 reflink 克隆，不再把共享的块算成可释放。
 - Windows 上也能查看卡住的运行停在哪里：按日志提示在临时目录创建 `cne-stack-<pid>` 文件，所有线程的调用栈写到 stderr（Linux 和 macOS 仍用 `kill -USR1`）。
 - `cne run maintain --notify` 和定时维护的桌面通知扩展到 Linux 桌面（`notify-send`）和 Windows（系统通知），此前只有 macOS。
+- **不兼容变更**：不再升级 0.25.0 之前建立、且没有完成 0.25 升级的湖。这样的湖在写入、`cne migrate`、`cne upgrade` 时报错，`cne doctor` 报错误，提示先安装 cnequity 0.25.x 运行 `cne upgrade --apply`，再装回本版本；已完成 0.25 升级的湖不受影响。0.25 的 26 个迁移及只为它们存在的修复代码一并移除，`cne upgrade` 只运行之后版本新增的迁移；0.25.0 之前格式的快照（format 1）也只能用 0.25.x 恢复。
 
 ## [0.25.0] — 2026-11-24 · 数据、修订和抓取台账全部收进湖目录，旧目录布局退役，升级需运行一次 `cne upgrade --apply`
 

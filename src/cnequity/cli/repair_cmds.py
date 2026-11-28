@@ -82,10 +82,18 @@ def migrate(config_path: str, apply: bool, only: str | None, as_json: bool):
     upgrade of an older lake.
 
     """
-    from cnequity.storage.migrations import MIGRATIONS, affected, owed, read_lake, record
+    from cnequity.storage.migrations import (
+        MIGRATIONS,
+        affected,
+        owed,
+        read_lake,
+        record,
+        require_supported_lake,
+    )
 
     cfg = _cfg(config_path)
     attach_log_file(cfg, "migrate")
+    require_supported_lake(cfg)
     by_id = {m.id: m for m in MIGRATIONS}
     only = comma_values(only, "--only")
     if only:
@@ -154,12 +162,7 @@ def migrate(config_path: str, apply: bool, only: str | None, as_json: bool):
         raise SystemExit(1)
 
 
-_UPGRADE_STAGES = {
-    "copy": N_("registering"),
-    "verify": N_("verifying"),
-    "lay_out": N_("laying out"),
-    "repair": N_("repairing"),
-}
+_UPGRADE_STAGES = {"repair": N_("repairing")}
 
 
 @cli.command("upgrade")
@@ -179,13 +182,10 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
     """Upgrade a lake built by an earlier version.
 
     \b
-    Preview the pending migrations and check disk and extension requirements. A missing
-    DuckDB extension may be downloaded during the checks.
-    With --apply, back up the lake's records by default, register existing data in the
-    catalog and run the remaining migrations in order. Registration can copy data files
-    on filesystems without hard-link support. Migrations can remove superseded files.
-    Keep a restorable copy of the data before applying. To resume, rerun the command
-    after addressing the reported problem.
+    Preview the pending migrations. With --apply, back up the lake's records by
+    default and run the migrations in order. To resume, rerun the command after
+    addressing the reported problem. A lake built before 0.25.0 is upgraded by
+    cnequity 0.25.x only.
 
     """
     import time
@@ -197,9 +197,8 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
     attach_log_file(cfg, "upgrade")
     plan = upgrading.plan(cfg)
     titles = {migration.id: migration.title for migration in MIGRATIONS}
-    catalog = plan["catalog"]
     if as_json and not apply:
-        _emit({**plan, "checks": [vars(check) for check in plan["checks"]], "applied": False})
+        _emit({**plan, "applied": False})
         return
     if not plan["needed"]:
         if as_json:
@@ -226,31 +225,6 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
         )
     for index, name in enumerate(plan["migrations"], 1):
         say(f"  {index}. {name}: {_(titles[name])}")
-        if name == "lake-catalog":
-            say(
-                "     "
-                + _(
-                    "{copy} dataset(s) to register in the lake catalog, "
-                    "{layout} table(s) to lay out by partition"
-                ).format(copy=len(catalog["to_copy"]), layout=len(catalog["to_lay_out"]))
-            )
-        elif name == "drop-generations":
-            say(
-                "     "
-                + _(
-                    "Permanently removes retired curated/, derived/, and meta/revisions/data "
-                    "directories; the automatic backup saves only lake records, so copy "
-                    "data_root first if you need a full rollback."
-                )
-            )
-    for check in plan["checks"]:
-        label = _("ok") if check.ok else _("BLOCKED")
-        say(f"  [{label}] {check.detail}")
-    if not plan["ready"]:
-        say(_("Nothing was changed. Fix what is blocked above, then run this again."))
-        if as_json:
-            _emit({**plan, "checks": [vars(check) for check in plan["checks"]], "applied": False})
-        raise SystemExit(1)
     if not apply:
         say(
             _(
@@ -263,20 +237,9 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
         backup = None if no_backup else upgrading.back_up(cfg)
         if backup is not None:
             say(_("Backed up the lake's records to {path}").format(path=backup))
-        totals = {
-            "copy": len(catalog["to_copy"]),
-            "verify": int(catalog.get("datasets") or 0),
-            "lay_out": len(catalog["to_lay_out"]),
-        }
-        seen: dict[tuple[str, str], int] = {}
 
         def progress(migration: str, stage: str, dataset: str) -> None:
-            count = seen[(migration, stage)] = seen.get((migration, stage), 0) + 1
-            total = totals.get(stage) if migration == "lake-catalog" else None
-            position = f" {count}/{total}" if total and count <= total else ""
-            say(
-                f"  [{migration}] {_(_UPGRADE_STAGES.get(stage, stage))}{position} {dataset}".rstrip()
-            )
+            say(f"  [{migration}] {_(_UPGRADE_STAGES.get(stage, stage))} {dataset}".rstrip())
 
         started = time.monotonic()
         result = upgrading.run(cfg, progress)

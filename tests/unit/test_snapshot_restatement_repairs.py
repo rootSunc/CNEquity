@@ -12,7 +12,6 @@ from cnequity.config import Config
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.query import load
 from cnequity.storage.repairs.status_outages import repair_status_outages
-from cnequity.storage.repairs.valuation_snapshots import repair_misdated_valuation
 from cnequity.storage.revisions import RevisionStore
 
 SESSIONS = [date(2026, 9, 23), date(2026, 9, 24), date(2026, 9, 28)]
@@ -187,36 +186,3 @@ def _datacenter(start, end):
             "float_mv_basis": ["vendor_reported"] * 2,
         }
     )
-
-
-def test_valuation_plan_finds_only_the_misdated_snapshot(valuation_lake):
-    plan = repair_misdated_valuation(
-        valuation_lake, fetch=lambda *a: pytest.fail("a plan must not fetch")
-    )
-    assert plan == {"applied": False, "rows": 2, "by_date": {"2026-07-16": 2}}
-
-
-def test_valuation_rows_are_replaced_by_the_dated_report(valuation_lake):
-    report = repair_misdated_valuation(valuation_lake, apply=True, fetch=_datacenter)
-
-    assert report["rows_replaced"] == 1
-    assert report["rows_without_replacement"] == 1
-    stamped = (
-        load(
-            "valuation_metrics",
-            config=valuation_lake,
-            start=date(2026, 7, 16),
-            end=date(2026, 7, 16),
-        )
-        .sort("symbol")
-        .select("symbol", "source", "pe_ttm")
-        .rows()
-    )
-    assert stamped == [
-        ("600000.SH", "baostock", 5.0),
-        ("600519.SH", "eastmoney_datacenter", 19.25),
-    ]
-    live = load(
-        "valuation_metrics", config=valuation_lake, start=date(2026, 7, 24), end=date(2026, 7, 24)
-    )
-    assert live.select("symbol", "source").rows() == [("600519.SH", "eastmoney")]

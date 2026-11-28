@@ -8,7 +8,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import polars as pl
-import pytest
 from click.testing import CliRunner
 from tests.catalog_seed import publish_rows
 
@@ -19,8 +18,6 @@ from cnequity.ops import preflight
 from cnequity.quality import planned_coverage
 from cnequity.storage import revision_records
 from cnequity.storage.catalog_bridge import apply_retention, lake_root
-from cnequity.storage.catalog_migration import require_catalog_lake, upgrade_in_progress
-from cnequity.storage.lake_record import LakeMigrationRequired
 from cnequity.storage.layout import init_data_layout
 from cnequity.storage.lifecycle import LifecycleStore
 from cnequity.storage.revisions import apply_configured_revision_retention
@@ -93,14 +90,13 @@ def test_get_missing_dates_expands_multiday_ranges(tmp_path):
     }
 
 
-def test_entity_seeds_and_owed_cells_respect_lake_history_start(tmp_path):
+def test_owed_cells_respect_lake_history_start(tmp_path):
     cfg = Config(data_root=tmp_path / "lake")
     init_data_layout(cfg)
     publish_rows(cfg, "instruments", _instruments("600519.SH", date(2001, 8, 27)), run_id="seed-1")
     publish_rows(cfg, "daily_bars", _bars(date(2026, 10, 16)), run_id="seed-2")
 
     # Never mark uncollected 2001..2026-10-15 history as settled empty or owed.
-    assert planned_coverage.entity_seeds(cfg, date(2026, 10, 16)) == {}
     assert planned_coverage.owed_cells(cfg, "daily_bars", None, date(2026, 10, 16)) == []
 
     # Explicit [datasets.history_from] overrides the stored floor as requested.
@@ -235,36 +231,6 @@ def test_snapshot_v2_preserves_attempts_ledger_and_does_not_create_meta_state(tm
     assert planned_coverage.answered_cells(restored_cfg, "daily_bars") == {
         ("2024-06-27", "600519.SH")
     }
-
-
-def test_interrupted_upgrade_blocks_writes_and_preview_leaves_no_lake_tmp(tmp_path):
-    from cnequity.ops import upgrade as upgrade_ops
-    from cnequity.storage.lake_record import _write_lake, start_on_catalog
-
-    cfg = Config(data_root=tmp_path / "old-lake")
-    cfg.meta_root.mkdir(parents=True, exist_ok=True)
-    _write_lake(
-        cfg,
-        {
-            "created_with": "0.24.0",
-            "migrations": {
-                "lake-catalog": {"status": "applied", "affected": 1},
-                "revision-records": {"status": "applied", "affected": 1},
-            },
-        },
-    )
-    start_on_catalog(cfg)
-
-    # Preview does not create lake/tmp/.
-    assert not (cfg.data_root / "lake" / "tmp").exists()
-    upgrade_ops.plan(cfg)
-    assert not (cfg.data_root / "lake" / "tmp").exists()
-
-    # Interrupted upgrade refuses writes outside `cne upgrade`, permits them inside.
-    with pytest.raises(LakeMigrationRequired, match="attempts-ledger"):
-        require_catalog_lake(cfg)
-    with upgrade_in_progress():
-        require_catalog_lake(cfg)
 
 
 def test_core_fixes_copy_catalog_plan_all_attempted_source_raw(tmp_path):
@@ -590,36 +556,6 @@ def test_step_compact_folds_whole_dataset_refreshes_into_single_snapshot(tmp_pat
     assert count == 2
     with Catalog(lake_root(cfg), read_only=True) as catalog:
         assert catalog.snapshot() == after_snap + 1
-
-
-def test_upgrade_preview_warns_about_drop_generations_rollback(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from cnequity.config.bootstrap import path_for_toml
-    from cnequity.ops import upgrade as upgrading
-
-    cfg_path = tmp_path / "cnequity.toml"
-    cfg_path.write_text(
-        f'[data]\nroot = "{path_for_toml(tmp_path / "data")}"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(
-        upgrading,
-        "plan",
-        lambda _cfg: {
-            "needed": True,
-            "ready": True,
-            "version": "0.25.0",
-            "created_with": "0.24.0",
-            "migrations": ["drop-generations"],
-            "catalog": {"to_copy": [], "to_lay_out": [], "datasets": 0},
-            "checks": [SimpleNamespace(ok=True, detail="ready")],
-        },
-    )
-    result = CliRunner().invoke(cli, ["upgrade", "--config", str(cfg_path)])
-    assert result.exit_code == 0, result.output
-    assert "drop-generations" in result.output
-    assert "curated/" in result.output and "data_root" in result.output
 
 
 def test_run_clean_previews_and_applies_catalog_retention(tmp_path, monkeypatch):

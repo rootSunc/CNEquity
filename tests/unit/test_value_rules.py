@@ -15,7 +15,6 @@ from cnequity.domain.schemas import (
     validate_dataframe,
 )
 from cnequity.domain.value_rules import apply_value_rules
-from cnequity.storage.repairs.missing_values import repair_missing_values
 from cnequity.storage.revisions import RevisionStore
 
 STAMP = datetime(2026, 11, 6, tzinfo=timezone.utc)
@@ -209,23 +208,6 @@ def _bond_lake(tmp_path) -> tuple[Config, RevisionStore]:
         contract_fingerprint="test",
     )
     return cfg, store
-
-
-def test_the_migration_rewrites_stored_placeholders_once(tmp_path):
-    cfg, store = _bond_lake(tmp_path)
-    preview = repair_missing_values(cfg, "convertible_bond_bars")
-    assert preview["rows"] == 1
-    assert preview["fields"] == {"open": 1, "high": 1, "low": 1, "close": 1}
-
-    result = repair_missing_values(cfg, "convertible_bond_bars", apply=True)
-    assert result["applied"] is True
-    from cnequity.query.parquet_scan import root_parquet_files
-
-    stored = pl.read_parquet(root_parquet_files(store.current_root("convertible_bond_bars")))
-    untraded = stored.filter(pl.col("symbol") == "113001.SH")
-    assert untraded.select("open", "high", "low", "close").row(0) == (None, None, None, None)
-    assert stored.filter(pl.col("symbol") == "110001.SH")["close"].to_list() == [101.5]
-    assert repair_missing_values(cfg, "convertible_bond_bars")["rows"] == 0
 
 
 def test_the_audit_names_stored_placeholders_instead_of_failing(tmp_path):

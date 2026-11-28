@@ -77,36 +77,6 @@ def test_a_failed_fetch_is_unanswered_and_an_empty_answer_is_not(tmp_path, monke
     assert unknown.rows() == [("600001.SH", FAILED)]
 
 
-def test_the_switch_carries_what_the_old_ledger_holds_answered(tmp_path, monkeypatch):
-    import json
-
-    cfg = _lake(tmp_path)
-    # What an older lake's meta/state/daily_bars.json held.
-    legacy = cfg.meta_root / "state" / "daily_bars.json"
-    legacy.parent.mkdir(parents=True, exist_ok=True)
-    legacy.write_text(
-        json.dumps(
-            {
-                "missing_ranges": [{"start": "2025-10-08", "end": "2025-10-08"}],
-                "outstanding_keys": [{"symbol": "600003.SH", "trade_date": "2025-10-09"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(
-        planned_coverage,
-        "planned",
-        _gaps(
-            ("2025-10-08", "600001.SH"),  # its day is still owed
-            ("2025-10-09", "600003.SH"),  # an outstanding key
-            ("2025-10-09", "501005.SH"),  # a fund that never prints: answered
-            ("2025-11-19", "501005.SH"),  # not settled yet
-        ),
-    )
-    found = planned_coverage.entity_seeds(cfg, date(2025, 11, 20))
-    assert found == {"daily_bars": [("2025-10-09", "501005.SH")]}
-
-
 def test_an_index_session_short_of_some_index_is_answered_in_part(tmp_path, monkeypatch):
     from cnequity.steps.bars import index_history
 

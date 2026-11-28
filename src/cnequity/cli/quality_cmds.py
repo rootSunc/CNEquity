@@ -1916,9 +1916,18 @@ def check(ctx: click.Context, config_path: str, full: bool, pack_names: tuple[st
     click.echo(_("\n== Verdict =="))
     # Reads need no upgrade, so the verdict stands; but every write is refused
     # until the lake is upgraded, and the next daily run would be the first to say so.
+    from cnequity.storage.lake_record import bridge_owed
     from cnequity.storage.migrations import owed
 
-    if Path(cfg.meta_root).is_dir() and owed(cfg):
+    if Path(cfg.meta_root).is_dir() and bridge_owed(cfg):
+        click.echo(
+            "! "
+            + _(
+                "This lake was built before 0.25.0 and has not finished that upgrade: install "
+                "cnequity 0.25.x, run `cne upgrade --apply`, then install this release again."
+            )
+        )
+    elif Path(cfg.meta_root).is_dir() and owed(cfg):
         click.echo(
             "! "
             + _(

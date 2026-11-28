@@ -84,9 +84,9 @@ class PartitionRewrite:
 
     def __enter__(self) -> PartitionRewrite:
         if self.apply:
-            from cnequity.storage.catalog_migration import require_catalog_lake
+            from cnequity.storage.lake_record import require_writable_lake
 
-            require_catalog_lake(self.config)
+            require_writable_lake(self.config)
         from cnequity.query import catalog_read
         from cnequity.storage.catalog_bridge import lake_root
         from cnequity.storage.lake_write import Checkout, LakeWrite, _Reader
@@ -248,11 +248,11 @@ def publish_staged(
     from cnequity.domain.contracts import contract_fingerprint, dataset_contract
     from cnequity.quality.publication import check_repair_publication
     from cnequity.query import catalog_read
-    from cnequity.storage.catalog_migration import require_catalog_lake
+    from cnequity.storage.lake_record import require_writable_lake
     from cnequity.storage.lake_write import DatasetPublish, LakeWrite
     from cnequity.storage.parquet import StagingWriter, compact_dataset
 
-    require_catalog_lake(config)
+    require_writable_lake(config)
     contract = dataset_contract(dataset)
     schema_version = int(contract["schema_version"])
     fingerprint = contract_fingerprint(contract)

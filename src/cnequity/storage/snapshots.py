@@ -75,6 +75,18 @@ MAX_TAR_MEMBER_BYTES = MAX_ARCHIVE_MEMBER_BYTES
 MAX_TAR_TOTAL_BYTES = MAX_ARCHIVE_TOTAL_BYTES
 
 
+def _check_manifest_format(manifest: Mapping[str, Any], path: Path) -> None:
+    if manifest.get("format") != "cnequity.lake-snapshot":
+        raise ValueError(f"unsupported snapshot manifest: {path}")
+    if manifest.get("format_version", 1) == 1:
+        raise ValueError(
+            f"{path}: this snapshot was made before 0.25.0; restore it with cnequity 0.25.x, "
+            "which also upgrades the restored lake, then take a new snapshot"
+        )
+    if manifest.get("format_version") != FORMAT_VERSION:
+        raise ValueError(f"unsupported snapshot manifest: {path}")
+
+
 def _archive_name(name: str) -> str:
     """Derive a safe snapshot name from a conventional archive filename."""
 
@@ -503,7 +515,7 @@ def _manifest_contract_issues(manifest: Mapping[str, Any]) -> list[str]:
     global_expected = manifest.get("contract_fingerprint")
     if not isinstance(global_expected, str) or not global_expected:
         issues.append("contract_fingerprint")
-    elif manifest.get("format_version") != 1 and global_expected != contract_fingerprint():
+    elif global_expected != contract_fingerprint():
         issues.append("contract_fingerprint")
 
     contracts = manifest.get("contracts")
@@ -573,11 +585,8 @@ def _manifest_state_issues(snapshot: Path, manifest: Mapping[str, Any]) -> list[
     if not isinstance(raw_datasets, list):
         return ["datasets"]
     datasets = [str(item) for item in raw_datasets]
-    version = manifest.get("format_version", 1)
     revisions = manifest.get("revisions")
-    if version >= 2 and (
-        not isinstance(revisions, Mapping) or set(map(str, revisions)) != set(datasets)
-    ):
+    if not isinstance(revisions, Mapping) or set(map(str, revisions)) != set(datasets):
         issues.append("revisions")
     raw_states = manifest.get("dataset_states", {})
     if not isinstance(raw_states, Mapping):
@@ -626,7 +635,7 @@ def _manifest_state_issues(snapshot: Path, manifest: Mapping[str, Any]) -> list[
             elif relative.parts[0] == "meta":
                 if layer != "meta":
                     issues.append(f"file:{raw_path}:layer")
-                if version >= 2 and relative.parts[1:2] == ("revisions",):
+                if relative.parts[1:2] == ("revisions",):
                     issues.append(f"file:{raw_path}:root")
             else:
                 issues.append(f"file:{raw_path}:root")
@@ -722,200 +731,28 @@ def _manifest_state_issues(snapshot: Path, manifest: Mapping[str, Any]) -> list[
         if revision is not None and revision > 0 and not isinstance(revision_id, str):
             issues.append(f"state:{dataset}:revision_id")
 
-        if version >= 2:
-            # The manifest holds the revision; there is no pointer or receipt.
-            recorded = revisions.get(dataset) if isinstance(revisions, Mapping) else None
-            number = recorded.get("revision") if isinstance(recorded, Mapping) else None
-            if (
-                not isinstance(recorded, Mapping)
-                or isinstance(number, bool)
-                or not isinstance(number, int)
-                or number < 0
-                or not isinstance(recorded.get("revision_id"), str)
-                or not recorded["revision_id"]
-            ):
-                issues.append(f"revision:{dataset}")
-                continue
-            for field in (
-                "revision",
-                "revision_id",
-                "content_digest",
-                "schema_version",
-                "contract_fingerprint",
-            ):
-                if state.get(field) is not None and state[field] != recorded.get(field):
-                    issues.append(f"state:{dataset}:{field}")
-            continue
-
-        state_receipt: dict[str, Any] | None = None
-        receipt_raw = state.get("revision_receipt")
-        if receipt_raw:
-            try:
-                receipt_relative = _safe_relative(str(receipt_raw))
-                if receipt_relative.parts[:2] != ("revisions", dataset):
-                    raise ValueError("state receipt has wrong dataset")
-                receipt_path = _snapshot_meta_path(
-                    snapshot,
-                    Path("meta") / receipt_relative,
-                    label=f"state receipt:{dataset}",
-                )
-                state_receipt = _read_json_object(receipt_path)
-                if state_receipt.get("dataset") not in (None, dataset):
-                    issues.append(f"state:{dataset}:receipt")
-                if revision is not None and state_receipt.get("revision") != revision:
-                    issues.append(f"state:{dataset}:receipt")
-                if revision_id is not None and state_receipt.get("revision_id") != revision_id:
-                    issues.append(f"state:{dataset}:receipt")
-                if state.get("content_digest") and state_receipt.get("content_digest"):
-                    if state["content_digest"] != state_receipt["content_digest"]:
-                        issues.append(f"state:{dataset}:content_digest")
-                for field in ("schema_version", "contract_fingerprint"):
-                    if state.get(field) is not None and state_receipt.get(field) is not None:
-                        if state[field] != state_receipt[field]:
-                            issues.append(f"state:{dataset}:{field}")
-                changed = state.get("changed_partitions")
-                receipt_changed = state_receipt.get("changed_partitions")
-                if changed is not None and receipt_changed is not None:
-                    if changed != receipt_changed:
-                        issues.append(f"state:{dataset}:changed_partitions")
-            except (OSError, TypeError, ValueError, json.JSONDecodeError):
-                issues.append(f"state:{dataset}:receipt")
-
-        pointer_path = snapshot / "meta" / "revisions" / dataset / "current.json"
-        pointer: dict[str, Any] | None = None
-        if _lstat(pointer_path) is not None:
-            try:
-                pointer = _read_json_object(pointer_path)
-            except (OSError, TypeError, ValueError, json.JSONDecodeError):
-                issues.append(f"pointer:{dataset}")
-        elif state.get("revision_pointer"):
-            # A state that explicitly advertises a pointer must not lose it in
-            # a supposedly portable snapshot.  Old state files without this
-            # field remain compatible with pre-COW snapshots.
-            issues.append(f"pointer:{dataset}")
-
-        if pointer is None:
-            continue
-        pointer_revision = pointer.get("revision")
+        # The manifest holds the revision; there is no pointer or receipt.
+        recorded = revisions.get(dataset) if isinstance(revisions, Mapping) else None
+        number = recorded.get("revision") if isinstance(recorded, Mapping) else None
         if (
-            pointer.get("schema_version") != 1
-            or pointer.get("dataset") != dataset
-            or isinstance(pointer_revision, bool)
-            or not isinstance(pointer_revision, int)
-            or pointer_revision < 0
+            not isinstance(recorded, Mapping)
+            or isinstance(number, bool)
+            or not isinstance(number, int)
+            or number < 0
+            or not isinstance(recorded.get("revision_id"), str)
+            or not recorded["revision_id"]
         ):
-            issues.append(f"pointer:{dataset}")
+            issues.append(f"revision:{dataset}")
             continue
-        pointer_id = pointer.get("revision_id")
-        if not isinstance(pointer_id, str) or not pointer_id:
-            issues.append(f"pointer:{dataset}")
-        if revision is not None and pointer_revision != revision:
-            issues.append(f"state:{dataset}:pointer")
-        if revision_id is not None and pointer_id != revision_id:
-            issues.append(f"state:{dataset}:pointer")
-        if pointer_revision > 0:
-            if revision is None:
-                issues.append(f"state:{dataset}:revision")
-            if not isinstance(revision_id, str) or not revision_id:
-                issues.append(f"state:{dataset}:revision_id")
-            if not receipt_raw:
-                issues.append(f"state:{dataset}:receipt")
-        pointer_relative = Path("meta") / "revisions" / dataset / "current.json"
-        # RevisionStore receipts historically store metadata paths relative
-        # to ``meta_root`` (``revisions/...``), while snapshot manifests use
-        # lake-root paths (``meta/revisions/...``).  Accept both spellings but
-        # never accept a different dataset or an escaping path.
-        pointer_relative_meta = Path("revisions") / dataset / "current.json"
-        if state.get("revision_pointer"):
-            try:
-                if _safe_relative(str(state["revision_pointer"])) not in {
-                    pointer_relative,
-                    pointer_relative_meta,
-                }:
-                    issues.append(f"state:{dataset}:revision_pointer")
-            except ValueError:
-                issues.append(f"state:{dataset}:revision_pointer")
-        generation_raw = pointer.get("generation_path") or pointer.get("root")
-        try:
-            generation_relative = _safe_relative(str(generation_raw))
-            if generation_relative.parts[:3] != ("revisions", "data", dataset):
-                raise ValueError("pointer generation has wrong dataset")
-            generation_path = _snapshot_meta_path(
-                snapshot,
-                Path("meta") / generation_relative,
-                label=f"pointer generation:{dataset}",
-            )
-            if not generation_path.is_dir():
-                raise FileNotFoundError(generation_path)
-            _tree_files_no_follow(generation_path, reject_hardlinks=True)
-        except (OSError, TypeError, ValueError, json.JSONDecodeError):
-            issues.append(f"pointer:{dataset}:generation")
-
-        pointer_receipt = pointer.get("receipt")
-        if pointer_revision > 0:
-            if not pointer_receipt:
-                issues.append(f"pointer:{dataset}:receipt")
-            else:
-                try:
-                    pointer_receipt_relative = _safe_relative(str(pointer_receipt))
-                    if pointer_receipt_relative.parts[:2] != ("revisions", dataset):
-                        raise ValueError("pointer receipt has wrong dataset")
-                    pointer_receipt_path = _snapshot_meta_path(
-                        snapshot,
-                        Path("meta") / pointer_receipt_relative,
-                        label=f"pointer receipt:{dataset}",
-                    )
-                    pointer_receipt_payload = _read_json_object(pointer_receipt_path)
-                    if (
-                        pointer_receipt_payload.get("dataset") not in (None, dataset)
-                        or pointer_receipt_payload.get("revision") != pointer_revision
-                        or pointer_receipt_payload.get("revision_id") != pointer_id
-                    ):
-                        issues.append(f"pointer:{dataset}:receipt")
-                    if (
-                        generation_raw
-                        and pointer_receipt_payload.get("generation_path")
-                        and pointer_receipt_payload["generation_path"] != generation_raw
-                    ):
-                        issues.append(f"pointer:{dataset}:generation")
-                    if (
-                        pointer.get("content_digest") is not None
-                        and pointer_receipt_payload.get("content_digest") is not None
-                        and pointer.get("content_digest")
-                        != pointer_receipt_payload.get("content_digest")
-                    ):
-                        issues.append(f"pointer:{dataset}:content_digest")
-                    if state_receipt is not None:
-                        if (
-                            state_receipt.get("generation_path") is not None
-                            and pointer_receipt_payload.get("generation_path") is not None
-                            and state_receipt.get("generation_path")
-                            != pointer_receipt_payload.get("generation_path")
-                        ):
-                            issues.append(f"state:{dataset}:pointer_receipt")
-                        try:
-                            state_receipt_relative = _safe_relative(str(receipt_raw))
-                            pointer_receipt_relative = _safe_relative(str(pointer_receipt))
-                            if state_receipt_relative != pointer_receipt_relative:
-                                issues.append(f"state:{dataset}:pointer_receipt")
-                        except ValueError:
-                            issues.append(f"state:{dataset}:pointer_receipt")
-                    if state_receipt is not None and pointer_receipt_payload != state_receipt:
-                        # Receipts are immutable identities.  A state file may
-                        # be a denormalised copy, but it must reference this
-                        # exact receipt rather than a different revision.
-                        if (
-                            state_receipt.get("revision") != pointer_receipt_payload.get("revision")
-                            or state_receipt.get("revision_id")
-                            != pointer_receipt_payload.get("revision_id")
-                            or state_receipt.get("content_digest")
-                            != pointer_receipt_payload.get("content_digest")
-                        ):
-                            issues.append(f"state:{dataset}:pointer_receipt")
-                except (OSError, TypeError, ValueError, json.JSONDecodeError):
-                    issues.append(f"pointer:{dataset}:receipt")
-        elif pointer.get("receipt") not in (None, ""):
-            issues.append(f"pointer:{dataset}:receipt")
+        for field in (
+            "revision",
+            "revision_id",
+            "content_digest",
+            "schema_version",
+            "contract_fingerprint",
+        ):
+            if state.get(field) is not None and state[field] != recorded.get(field):
+                issues.append(f"state:{dataset}:{field}")
 
     return sorted(set(issues))
 
@@ -1393,10 +1230,7 @@ class SnapshotStore:
             # Name what the operator typed. The bare manifest path reads as a
             # path they never wrote, on a command whose only argument was NAME.
             raise FileNotFoundError(f"no snapshot named {name!r} ({manifest})") from None
-        if payload.get("format") != "cnequity.lake-snapshot" or payload.get(
-            "format_version"
-        ) not in (1, FORMAT_VERSION):
-            raise ValueError(f"unsupported snapshot manifest: {manifest}")
+        _check_manifest_format(payload, manifest)
         return snapshot, payload
 
     def delete(self, name: str) -> dict[str, Any]:
@@ -1787,10 +1621,7 @@ class SnapshotStore:
             if not manifest_path.is_file():
                 raise ValueError("archive does not contain manifest.json")
             manifest = _read_json_object(manifest_path)
-            if manifest.get("format") != "cnequity.lake-snapshot" or manifest.get(
-                "format_version"
-            ) not in (1, FORMAT_VERSION):
-                raise ValueError(f"unsupported snapshot manifest: {manifest_path}")
+            _check_manifest_format(manifest, manifest_path)
             if not explicit_name and manifest.get("name") not in {None, snapshot_name}:
                 raise ValueError(
                     f"archive snapshot name mismatch: {manifest.get('name')!r} != {snapshot_name!r}"
@@ -1832,11 +1663,9 @@ class SnapshotStore:
     def restore(self, name: str, target_data_root: Path) -> Path:
         """Restore into a new or empty explicit target; existing data is never overwritten.
 
-        The target is a lake on its catalog, which every command can write. A
-        snapshot of this format is published into a new catalog, each dataset
-        under the revision number and id it had. A snapshot made before 0.25.0
-        restores the lake it held and then moves it onto its catalog, as
-        ``cne upgrade`` would; the other migrations that lake owes stay owed.
+        The target is a lake on its catalog, which every command can write:
+        the snapshot is published into a new catalog, each dataset under the
+        revision number and id it had.
         """
         verification = self.verify(name)
         if not verification.passed:
@@ -1871,10 +1700,8 @@ class SnapshotStore:
             raise FileExistsError(f"restore target is not empty: {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
         temp = Path(tempfile.mkdtemp(prefix=f".{target.name}-restore-", dir=target.parent))
-        current = manifest.get("format_version") == FORMAT_VERSION
-        # Where the data files land: a pre-0.25 lake's own layout, or a folder
-        # they are published from into the new catalog.
-        landing = Path(_RESTORE_DIR) if current else Path()
+        # The data files land in a folder they are published from into the new catalog.
+        landing = Path(_RESTORE_DIR)
         try:
             records = manifest["files"]
             report = sweep_progress(
@@ -1896,18 +1723,8 @@ class SnapshotStore:
                 report(index)
             meta = temp / "meta"
             meta.mkdir(parents=True, exist_ok=True)
-            if not current:
-                for dataset, state in manifest.get("dataset_states", {}).items():
-                    if state:
-                        write_json_atomic(
-                            meta / "state" / f"{dataset}.json",
-                            state,
-                            indent=2,
-                            ensure_ascii=False,
-                        )
             self._rebuild_runtime_state(temp, manifest, data_root=temp / landing)
-            if current:
-                self._start_restored_lake(temp, manifest)
+            self._start_restored_lake(temp, manifest)
             write_json_atomic(
                 meta / "restored-snapshot.json", manifest, indent=2, ensure_ascii=False
             )
@@ -1919,9 +1736,6 @@ class SnapshotStore:
             shutil.rmtree(temp, ignore_errors=True)
             raise
         # The catalog is built where the lake will live: it records where its files are.
-        if not current:
-            self._upgrade_restored(target)
-            return target
         try:
             self._publish_restored(target, manifest)
         except Exception:
@@ -1941,6 +1755,9 @@ class SnapshotStore:
 
         config = replace(self.config, data_root=root)
         record = dict(manifest.get("lake_record") or {})
+        if not record.get("created_with") and not record.get("migrations"):
+            # Taken from a lake that started on its catalog and was never stamped.
+            record["created_with"] = package_version()
         migrations = dict(record.get("migrations") or {})
         for migration_id in _STORAGE_MIGRATIONS:
             migrations.setdefault(
@@ -2075,40 +1892,6 @@ class SnapshotStore:
                 if wrote:
                     write.commit(message="restore snapshot ledger")
         shutil.rmtree(ledger_dir, ignore_errors=True)
-
-    def _upgrade_restored(self, target: Path) -> None:
-        """Move a restored pre-0.25 lake onto its catalog, as `cne upgrade` would.
-
-        Only the migrations that change how the lake is stored run here; the
-        repairs it may also owe can read sources and stay for ``cne upgrade``.
-        A failure leaves the restored lake in place, as an older release left it.
-        """
-        from dataclasses import replace
-
-        from cnequity.storage.catalog_migration import migrate_to_catalog
-        from cnequity.storage.drop_generations import drop_generations
-        from cnequity.storage.lake_record import record_migration
-        from cnequity.storage.legacy_datasets import adopt_legacy_datasets
-        from cnequity.storage.revision_records import import_receipts
-
-        config = replace(self.config, data_root=target)
-        steps = {
-            "lake-catalog": migrate_to_catalog,
-            "revision-records": import_receipts,
-            "legacy-datasets": adopt_legacy_datasets,
-            "drop-generations": drop_generations,
-        }
-        for migration_id, migrate in steps.items():
-            if migration_id in (read_lake(config).get("migrations") or {}):
-                continue
-            try:
-                report = migrate(config, apply=True)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"restored to {target}, but moving it onto its lake catalog failed "
-                    f"({migration_id}: {exc}); run `cne upgrade --apply` there"
-                ) from exc
-            record_migration(config, migration_id, report)
 
     @staticmethod
     def _rebuild_runtime_state(

@@ -60,10 +60,10 @@ class DerivedOutput:
         return self.checkout
 
     def __enter__(self) -> DerivedOutput:
-        from cnequity.storage.catalog_migration import require_catalog_lake
+        from cnequity.storage.lake_record import require_writable_lake
         from cnequity.storage.lake_write import LakeWrite
 
-        require_catalog_lake(self.config)
+        require_writable_lake(self.config)
         self.lake_write = LakeWrite(self.config, self.run_id)
         self.checkout = self.lake_write.checkout(self.dataset)
         self.layer_root = self.checkout.layer_root

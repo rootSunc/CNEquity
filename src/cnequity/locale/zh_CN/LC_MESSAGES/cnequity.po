@@ -1394,18 +1394,10 @@ msgstr "真正写入。不加它只抓取并报告，不改任何东西。"
 msgid "Actually write. Without it, only report differences and change nothing."
 msgstr "真正写入。不加它只报告差异，不改任何东西。"
 
-#: cnequity/storage/migrations.py
-msgid "Add financial statements rebuilt on their original disclosure dates"
-msgstr "补入按原始披露日重建的财报"
-
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
 msgid "Add schedule group: [{table}]"
 msgstr "补调度组：[{table}]"
-
-#: cnequity/storage/migrations.py
-msgid "Add statement items first seen only as a later filing's comparative on their own date"
-msgstr "为只在后续报告的往期对比数中出现过的财报科目，补一行按原披露日期重建的记录"
 
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
@@ -1431,10 +1423,6 @@ msgstr ""
 #: cnequity/cli/setup_cmds.py
 msgid "Add the schedule steps and groups this version brings, backing the config up first."
 msgstr "把这个版本新增的调度步骤和调度组加进配置，先备份原文件。"
-
-#: cnequity/storage/migrations.py
-msgid "Add the share conversions ETF/LOF factors were missing"
-msgstr "补上 ETF/LOF 因子缺少的份额折算"
 
 #: cnequity/diagnostics/health_page.py
 msgid "Affected datasets"
@@ -1606,10 +1594,6 @@ msgstr "审计：{status}"
 #, python-brace-format
 msgid "Automatic fetching is paused, but the system trigger was not removed: {exc}"
 msgstr "自动取数已暂停，但系统触发未移除：{exc}"
-
-#: cnequity/cli/repair_cmds.py
-msgid "BLOCKED"
-msgstr "被拦下"
 
 #: cnequity/diagnostics/source_health.py
 msgid "BSE official quote board (first page)"
@@ -2329,10 +2313,6 @@ msgstr "删除一个快照；湖的当前数据和保留不受影响。"
 msgid "Delete snapshot %s permanently?"
 msgstr "永久删除快照 %s？"
 
-#: cnequity/storage/migrations.py
-msgid "Delete the curated/ and derived/ directories and the generations, pointers and receipts under meta/revisions that the lake catalog replaced; held revisions stay"
-msgstr "删除已被湖目录取代的 curated/、derived/ 目录，以及 meta/revisions 下的代目录、指针和回执；被持有的修订保留"
-
 #: cnequity/cli/govern_cmds.py
 msgid "Delete without asking for confirmation."
 msgstr "不询问确认，直接删除。"
@@ -2501,33 +2481,9 @@ msgstr "下载并解析完整历史文件；仅显式诊断，日常优先用采
 msgid "Downstream derivation failed: {name}: {exc}"
 msgstr "下游派生失败：{name}: {exc}"
 
-#: cnequity/storage/migrations.py
-msgid "Drop Shenwan industry rows dated on or after the stock's delisting"
-msgstr "删除日期在退市日及之后的申万行业行"
-
-#: cnequity/storage/migrations.py
-msgid "Drop Shenwan industry rows of securities that never listed"
-msgstr "删除从未上市证券的申万行业行"
-
-#: cnequity/storage/migrations.py
-msgid "Drop factor and action rows for securities the lake holds no prices for"
-msgstr "删除湖里没有行情的证券的因子和公司行为行"
-
-#: cnequity/storage/migrations.py
-msgid "Drop inferred suspensions that later evidence contradicts"
-msgstr "删除被后来证据否定的推断停牌"
-
 #: cnequity/cli/storage_cmds.py
 msgid "Drop manual holds on versions; case dependencies stay."
 msgstr "解除版本上的手动保留；案例依赖保留不变。"
-
-#: cnequity/storage/migrations.py
-msgid "Drop trading_status rows outside a security's listing window"
-msgstr "删除落在证券上市窗口之外的 trading_status 行"
-
-#: cnequity/storage/migrations.py
-msgid "Drop zero-volume daily bars dated after a security's delisting"
-msgstr "删除退市日之后的零成交量日线"
 
 #: cnequity/diagnostics/report.py
 #, python-format
@@ -2546,14 +2502,6 @@ msgstr "东财"
 #: cnequity/diagnostics/source_health.py
 msgid "EastMoney datacenter (report API)"
 msgstr "东财 datacenter（报表接口）"
-
-#: cnequity/storage/migrations.py
-msgid "EastMoney datacenter industry boards, when EastMoney rows need levels"
-msgstr "东财数据中心行业板块（东财行需要补层级时）"
-
-#: cnequity/storage/migrations.py
-msgid "EastMoney datacenter, when there are rows to replace"
-msgstr "东财数据中心（有需要替换的行时）"
 
 #: cnequity/diagnostics/source_health.py
 msgid "EastMoney hosts share one risk control; a ban takes them out together."
@@ -2793,10 +2741,6 @@ msgstr ""
 "只在开高低收一致且成交量差小于一手时补成交额；\n"
 "通达信没有的代码保留新浪行。已存的价格和成交量一律不动。"
 
-#: cnequity/storage/migrations.py
-msgid "Fill fund listing dates from the exchanges' official lists"
-msgstr "按交易所官方列表补基金上市日"
-
 #: cnequity/cli/repair_cmds.py
 msgid "Fill historical dividends and ex-rights of delisted symbols from Baostock or THS."
 msgstr "从 Baostock 或同花顺补已退市证券的历史分红除权。"
@@ -2805,10 +2749,6 @@ msgstr "从 Baostock 或同花顺补已退市证券的历史分红除权。"
 #, python-brace-format
 msgid "Fill in {value}."
 msgstr "请填写{value}。"
-
-#: cnequity/storage/migrations.py
-msgid "Fill industry level columns on industry_members rows written before 0.20"
-msgstr "为 0.20 之前写入的 industry_members 行补行业层级列"
 
 #: cnequity/cli/repair_cmds.py
 msgid ""
@@ -3444,6 +3384,10 @@ msgstr "版本编号无效。"
 msgid "It extends the built-in defaults and sets only data.root (an absolute path); add only what you want to change. `cne config show --defaults` lists every setting. Then run: cne init"
 msgstr "它继承内置默认值，只设置了 data.root（绝对路径）；只需加上想改的设置，`cne config show --defaults` 列出全部设置。然后运行：cne init"
 
+#: cnequity/diagnostics/report.py
+msgid "It was built before 0.25.0, and this release cannot upgrade it: install cnequity 0.25.x, run `cne upgrade --apply`, then install this release again."
+msgstr "它建于 0.25.0 之前，本版本无法升级：请先安装 cnequity 0.25.x，运行 `cne upgrade --apply`，再装回本版本。"
+
 #: cnequity/cli/storage_cmds.py
 msgid "Keep each dataset's recent and held revisions in the lake catalog; expire the rest."
 msgstr "在湖目录中保留每个数据集最近的和被保留的修订，其余过期。"
@@ -3673,22 +3617,10 @@ msgstr "缺少的配置段（{count}）—— 当前使用内置默认值："
 msgid "Mode:      {mode}"
 msgstr "模式：    {mode}"
 
-#: cnequity/storage/migrations.py
-msgid "Move delist dates stored as the removal date back to the last listed session"
-msgstr "把存成摘牌日的退市日期改回最后一个上市交易日"
-
 #: cnequity/diagnostics/report.py
 #, python-format
 msgid "Move it to a file and set [%s].%s = <path> (chmod 600), or export %s"
 msgstr "把它移到文件里并设置 [%s].%s = <路径>（chmod 600），或 export %s"
-
-#: cnequity/storage/migrations.py
-msgid "Move the revisions from before 0.25.0 that a hold keeps into the lake catalog, then delete their old directories"
-msgstr "把仍被保留的 0.25.0 之前的修订转进湖目录，再删除它们的旧目录"
-
-#: cnequity/storage/migrations.py
-msgid "Move what is left in meta/state to each record's own directory under meta/, and drop the coverage ledger and revision copies the lake catalog replaced"
-msgstr "把 meta/state 里剩下的记录搬到 meta/ 下各自的目录，并删掉已由湖目录取代的覆盖台账和修订副本"
 
 #: cnequity/diagnostics/source_health.py
 msgid "NBS (PMI release)"
@@ -3904,10 +3836,6 @@ msgstr "本次没有可执行的对象。"
 #: cnequity/ops/job.py
 msgid "Nothing to run, or the day is not a trading day."
 msgstr "没有要跑的内容，或当天不是交易日。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Nothing was changed. Fix what is blocked above, then run this again."
-msgstr "没有做任何改动。先解决上面被拦下的项目，再运行一次。"
 
 #: cnequity/cli/ths_official_cmds.py
 msgid "Number of concurrent requests."
@@ -4218,10 +4146,6 @@ msgstr "逐数据集的新鲜度：覆盖区间、水位，以及相对最后交
 msgid "Per-partition detail for one dataset."
 msgstr "某一个数据集的逐分区明细。"
 
-#: cnequity/cli/repair_cmds.py
-msgid "Permanently removes retired curated/, derived/, and meta/revisions/data directories; the automatic backup saves only lake records, so copy data_root first if you need a full rollback."
-msgstr "会永久删除已退役的 curated/、derived/ 和 meta/revisions/data 目录；自动备份只保存湖记录，如需完整回滚请先自行复制 data_root。"
-
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
 msgid "Pin [data].root: {written} → {absolute} (a relative root is now read against the config's directory)"
@@ -4412,10 +4336,6 @@ msgstr "问题：{names}"
 msgid "Publish a new version after verification; by default only prints the plan."
 msgstr "核验后发布新版本；默认只输出计划。"
 
-#: cnequity/storage/migrations.py
-msgid "Publish into the lake catalog the dataset folders an earlier release wrote without a revision, then delete those folders"
-msgstr "把旧版本未登记版本号直接写下的数据集目录发布进湖目录，再删除这些目录"
-
 #: cnequity/cli/maintain_cmds.py
 msgid "Publish only this run; by default handles all runs pending publication."
 msgstr "只发布这一次 run；默认处理所有待发布的 run。"
@@ -4605,14 +4525,6 @@ msgstr "重算行数、体积和来源分布。不取数。"
 msgid "Recomputed ({value}): {value2} datasets, {rows:,} rows in {elapsed_seconds:.1f}s"
 msgstr "已重算（{value}）：{value2} 个数据集、{rows:,} 行，耗时 {elapsed_seconds:.1f}s"
 
-#: cnequity/storage/migrations.py
-msgid "Record every published revision's receipt in the lake catalog, which revision reads then come from"
-msgstr "把每个已发布修订的回执记进湖目录，此后读取修订都以湖目录为准"
-
-#: cnequity/storage/migrations.py
-msgid "Record in the lake catalog what meta/state and the run manifest say was asked of each source and found empty or incomplete, for the coverage planner"
-msgstr "把 meta/state 和运行清单里记下的“问过、为空或不全”的答复记进湖目录，供覆盖规划器使用"
-
 #: cnequity/cli/repair_cmds.py
 msgid "Recover consolidated statement items from original periodic reports; does not use comparative-period figures, and does not pass off today's collection as a historical observation."
 msgstr "从原始定期报告恢复合并报表科目；不使用比较期数，不把今天采集伪装成历史观测。"
@@ -4633,10 +4545,6 @@ msgstr "只重抓仍然落后于最后交易日的数据集。挂在主 pipeline
 msgid "Refresh the on-demand cache before fetching (requires both --dataset and --symbol)."
 msgstr "抓取前先刷新按需缓存（需要同时给 --dataset 和 --symbol）。"
 
-#: cnequity/storage/migrations.py
-msgid "Register every published dataset in the lake catalog, verify it row for row, and switch the lake to publishing there (one-way)"
-msgstr "把每个已发布的数据集登记进湖目录并逐行核对，然后把湖切换为发布进湖目录（单向）"
-
 #: cnequity/cli/storage_cmds.py
 msgid "Register external payload storage; retains local sidecars and moves/deletes no files."
 msgstr "登记外置原文存储；本地保留来源记录，不移动或删除文件。"
@@ -4644,10 +4552,6 @@ msgstr "登记外置原文存储；本地保留来源记录，不移动或删除
 #: cnequity/ops/records.py
 msgid "Rejected"
 msgstr "已拒绝"
-
-#: cnequity/storage/migrations.py
-msgid "Release the holds an earlier release derived from revision ids found in files under meta/ and the registered notes; manual holds and cases stay"
-msgstr "解除早期版本因 meta/ 和已登记笔记的文件里出现修订号而自动加上的保留；手动保留和案例保留不变"
 
 #: cnequity/serve/guard.py
 msgid "Remote access cannot start operations from the dashboard by default. Start serve with --allow-remote-ops to enable it."
@@ -4707,10 +4611,6 @@ msgstr "修复已存数据：默认只预览，--apply 核验后发布并保留�
 msgid "Reparse existing original reports; unchanged facts retain their original observation times."
 msgstr "重新解析已有原文报告；内容未变的行保留原始观测时间。"
 
-#: cnequity/storage/migrations.py
-msgid "Replace COMEX gold bars stored before their session closed"
-msgstr "替换在交易时段结束前存入的 COMEX 黄金日线"
-
 #: cnequity/cli/repair_cmds.py
 msgid ""
 "Replace Shanghai/Shenzhen daily_bars rows whose turnover is missing, zero or misaligned.\n"
@@ -4730,10 +4630,6 @@ msgstr "仅在归档校验通过之后，才替换已存在的同名快照。"
 #: cnequity/cli/repair_cmds.py
 msgid "Replace complete index snapshots using their actual file dates; retain old revisions."
 msgstr "按文件实际日期替换完整指数快照，保留旧版本。"
-
-#: cnequity/storage/migrations.py
-msgid "Replace push2 valuation snapshots stored under the wrong date"
-msgstr "替换存错日期的 push2 估值快照"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Replace verified whole rows and publish a retained revision."
@@ -5429,10 +5325,6 @@ msgstr "新浪日线"
 #: cnequity/diagnostics/source_health.py
 msgid "Sina futures (continuous / overseas daily bars)"
 msgstr "新浪期货（主连 / 外盘日线）"
-
-#: cnequity/storage/migrations.py
-msgid "Sina's COMEX gold daily bars"
-msgstr "新浪 COMEX 黄金日线"
 
 #: cnequity/serve/lake.py
 msgid "Single-file merge: only the current state, with no notion of fetching by date."
@@ -6313,10 +6205,19 @@ msgstr ""
 "如果这不是你的湖：`data.root` 是相对路径，会相对客户端拉起这个进程时的工作目录解析。请把 `--config` 和 `[data].root` 都写成绝对路径。\n"
 "如果这确实是你的湖、而且它真的是空的：`cne init` 会建一个，`cne init --profile demo` 三十秒内做出一个 5 只票的样例，而 `--live` 不需要湖也能直接从源头提供标的查找和未复权日线。"
 
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "This lake has not finished the %s upgrade"
+msgstr "这个湖没有完成 %s 升级"
+
 #: cnequity/cli/repair_cmds.py
 #, python-brace-format
 msgid "This lake is up to date with cnequity {version}; nothing to upgrade."
 msgstr "这个湖已经是 cnequity {version} 的格式，不需要升级。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "This lake was built before 0.25.0 and has not finished that upgrade: install cnequity 0.25.x, run `cne upgrade --apply`, then install this release again."
+msgstr "这个湖建于 0.25.0 之前，且没有完成那次升级：请先安装 cnequity 0.25.x，运行 `cne upgrade --apply`，再装回本版本。"
 
 #: cnequity/cli/quality_cmds.py cnequity/diagnostics/report.py
 msgid "This lake was built by an earlier version. `cne upgrade` shows what it still needs; `cne upgrade --apply` does all of it in one step."
@@ -6402,18 +6303,6 @@ msgstr "交易日"
 msgid "Trading year it covers."
 msgstr "它覆盖的交易年份。"
 
-#: cnequity/storage/migrations.py
-msgid "Turn missing EastMoney and CNI index weights into nulls"
-msgstr "把东财和国证缺失的指数权重改为空值"
-
-#: cnequity/storage/migrations.py
-msgid "Turn valuation zero placeholders into nulls"
-msgstr "把估值的零占位改为空值"
-
-#: cnequity/storage/migrations.py
-msgid "Turn vendor zero placeholders into nulls, and convertible bond prices on sessions without a trade"
-msgstr "把供应商表示缺失的 0 改为空值，并把可转债无成交日的价格改为空值"
-
 #: cnequity/config/keyed_sources.py cnequity/ops/settings.py
 msgid "Tushare"
 msgstr "Tushare"
@@ -6444,10 +6333,6 @@ msgstr "Tushare 权限：可用 %s 个，共探测 %s 个接口"
 #, python-brace-format
 msgid "Unadjusted daily bars for {count} stocks can already be queried by symbol (`load(\"daily_bars\", symbols=[...])`). Adjustment factors are published when init finishes. This is not the whole market yet."
 msgstr "已有 {count} 只股票的未复权日线可按代码查询（`load(\"daily_bars\", symbols=[...])`）。复权因子要等初始化收尾发布。这还不是全市场。"
-
-#: cnequity/storage/migrations.py
-msgid "Unify the P/E and market-cap bases of valuation rows"
-msgstr "统一估值行的市盈率与市值口径"
 
 #: cnequity/research/packs.py
 msgid "Universe"
@@ -6555,21 +6440,17 @@ msgid ""
 "Upgrade a lake built by an earlier version.\n"
 "\n"
 "\n"
-"Preview the pending migrations and check disk and extension requirements. A missing\n"
-"DuckDB extension may be downloaded during the checks.\n"
-"With --apply, back up the lake's records by default, register existing data in the\n"
-"catalog and run the remaining migrations in order. Registration can copy data files\n"
-"on filesystems without hard-link support. Migrations can remove superseded files.\n"
-"Keep a restorable copy of the data before applying. To resume, rerun the command\n"
-"after addressing the reported problem."
+"Preview the pending migrations. With --apply, back up the lake's records by\n"
+"default and run the migrations in order. To resume, rerun the command after\n"
+"addressing the reported problem. A lake built before 0.25.0 is upgraded by\n"
+"cnequity 0.25.x only."
 msgstr ""
-"升级由旧版创建的数据湖。\n"
+"升级由更早版本建立的湖。\n"
 "\n"
 "\n"
-"预览待执行的迁移，并检查磁盘与扩展要求。检查可能下载缺少的 DuckDB 扩展。\n"
-"加 --apply 后，默认先备份湖的记录，再登记已有数据并按顺序执行其余迁移。\n"
-"文件系统不支持硬链接时，登记可能复制数据文件。迁移可能清理已被取代的文件。\n"
-"执行前请保留可恢复的数据副本。中断后先处理报告的问题，再运行同一条命令。"
+"预览尚未执行的迁移。加 --apply 时默认先备份湖的记录，再按顺序运行迁移。\n"
+"中途停止后，处理报告的问题再重新运行即可继续。0.25.0 之前建立的湖只能由\n"
+"cnequity 0.25.x 升级。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Upgrade preview complete. Review the plan and your backup before running `cne upgrade --apply`."
@@ -7314,10 +7195,6 @@ msgstr "最新 PMI 发布 %s"
 msgid "latest bar %s"
 msgstr "最新 bar %s"
 
-#: cnequity/cli/repair_cmds.py
-msgid "laying out"
-msgstr "按分区重排"
-
 #: cnequity/quality/derivative_checks.py
 msgid "listed contracts"
 msgstr "个在市合约"
@@ -7405,10 +7282,6 @@ msgstr "未启用"
 msgid "not probed"
 msgstr "未探测"
 
-#: cnequity/cli/repair_cmds.py
-msgid "ok"
-msgstr "通过"
-
 #: cnequity/diagnostics/packages.py
 msgid "on-demand stock_news sentiment ([sentiment] use_snownlp)"
 msgstr "on-demand stock_news 情绪（[sentiment] use_snownlp）"
@@ -7465,10 +7338,6 @@ msgstr "被拒"
 #: cnequity/cli/storage_cmds.py
 msgid "registered nowhere"
 msgstr "未登记"
-
-#: cnequity/cli/repair_cmds.py
-msgid "registering"
-msgstr "登记"
 
 #: cnequity/serve/ops/routes.py
 msgid "remote browsing"
@@ -7550,10 +7419,6 @@ msgstr "只证券"
 msgid "the default dataset-coverage mode"
 msgstr "默认的数据集覆盖模式"
 
-#: cnequity/storage/migrations.py
-msgid "the exchanges' official fund lists"
-msgstr "交易所官方基金列表"
-
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "the latest audit has {value} errors"
@@ -7600,10 +7465,6 @@ msgstr "不支持"
 #: cnequity/diagnostics/source_health.py
 msgid "vantage must be 1–64 letters, digits, dots, underscores or hyphens, starting with a letter or digit"
 msgstr "vantage 必须是 1–64 位字母/数字/点/下划线/连字符，且以字母或数字开头"
-
-#: cnequity/cli/repair_cmds.py
-msgid "verifying"
-msgstr "核对"
 
 #: cnequity/progress.py
 #, python-format
@@ -7654,11 +7515,6 @@ msgstr "{config_path} 里没有 [[job.daily.waves]]：没有调度组时 `cne ru
 #, python-brace-format
 msgid "{config} has no [job.daily.groups]; a config written by `cne config create` has these schedule groups."
 msgstr "{config} 里没有 [job.daily.groups] —— `cne config create` 生成的配置带有这些调度组。"
-
-#: cnequity/cli/repair_cmds.py
-#, python-brace-format
-msgid "{copy} dataset(s) to register in the lake catalog, {layout} table(s) to lay out by partition"
-msgstr "{copy} 个数据集要登记进湖目录，{layout} 张表要按分区重排"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

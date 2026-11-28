@@ -73,12 +73,9 @@ def test_snapshot_create_verify_and_restore(tmp_path):
     assert not (restored / "curated").exists() and not (restored / ".restore").exists()
     assert (restored / "meta" / "restored-snapshot.json").exists()
     assert covered_through(restored_cfg, "daily_bars") == covered_through(cfg, "daily_bars")
-    # A lake on its catalog that owes nothing it did not owe before.
+    # A lake on its catalog that owes nothing.
     assert json.loads((restored / "meta" / "storage.json").read_text())["publish"] == "catalog"
-    storage = {"lake-catalog", "revision-records", "drop-generations"}
-    assert [migration.id for migration in owed(restored_cfg)] == [
-        migration.id for migration in owed(cfg) if migration.id not in storage
-    ]
+    assert owed(restored_cfg) == []
 
 
 def test_a_restored_lake_keeps_each_revision_and_reads_it_pinned(tmp_path):
@@ -449,173 +446,13 @@ def test_snapshot_fails_when_a_listed_file_changes_before_it_is_copied(tmp_path,
     assert not list(store.root.glob(".torn-*"))
 
 
-def _legacy_snapshot(store: SnapshotStore, name: str, lake: Config, dataset: str) -> None:
-    """A snapshot as releases before 0.25.0 made it: the tree and any revision files."""
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
-    from cnequity.storage.revisions import sha256_file
-
-    snapshot = store.path(name)
-    files = []
-
-    def add(source: Path, relative: str, layer: str) -> None:
-        stored = snapshot / relative
-        stored.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, stored)
-        files.append(
-            {
-                "dataset": dataset,
-                "layer": layer,
-                "path": relative,
-                "size_bytes": stored.stat().st_size,
-                "sha256": sha256_file(stored),
-            }
-        )
-
-    tree = lake.curated_root / dataset
-    for path in sorted(tree.rglob("*.parquet")):
-        add(path, f"data/curated/{dataset}/{path.relative_to(tree).as_posix()}", "curated")
-    for path in sorted((lake.meta_root / "revisions").rglob("*")):
-        if path.is_file():
-            add(path, f"meta/{path.relative_to(lake.meta_root).as_posix()}", "meta")
-    state_path = lake.meta_root / "state" / f"{dataset}.json"
-    state = json.loads(state_path.read_text()) if state_path.is_file() else {}
-    manifest = {
-        "format": "cnequity.lake-snapshot",
-        "format_version": 1,
-        "name": name,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "datasets": [dataset],
-        "dataset_states": {dataset: state},
-        "contracts": {
-            dataset: {
-                "schema_version": dataset_contract(dataset)["schema_version"],
-                "fingerprint": contract_fingerprint(dataset),
-            }
-        },
-        "contract_fingerprint": contract_fingerprint(),
-        "contract_fingerprints": {dataset: contract_fingerprint(dataset)},
-        "lineage": {},
-        "runtime_state": {},
-        "research_inputs": None,
-        "lifecycle_dependencies": None,
-        "files": files,
-    }
-    (snapshot / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-def test_a_snapshot_made_before_0_25_restores_onto_a_catalog(tmp_path):
-    from tests.legacy_lake import publish_generation
-
-    from cnequity.storage.lake_record import read_lake
-
-    old = Config(data_root=tmp_path / "old-lake")
-    publish_generation(old, "daily_bars", _bars(date(2024, 6, 18), {"600000.SH": 10.0}))
-    store = SnapshotStore(old, tmp_path / "snapshots")
-    _legacy_snapshot(store, "before", old, "daily_bars")
-    assert store.verify("before").passed
-
-    restored = replace(old, data_root=tmp_path / "restored")
-    store.restore("before", restored.data_root)
-
-    assert _load(restored)["close"].to_list() == [10.0]
-    done = read_lake(restored)["migrations"]
-    assert {"lake-catalog", "revision-records", "drop-generations"} <= set(done)
-    # The generation layout is gone: the catalog holds the rows.
-    assert not any((restored.data_root / "curated").rglob("*.parquet"))
-    assert not (restored.meta_root / "revisions" / "data" / "daily_bars").exists()
-    assert _write_bars(restored, 11.0).revision == 2
-
-
-def test_pre_0_25_snapshot_restores_data_without_revision_pointers(tmp_path):
-    from polars.testing import assert_frame_equal
-
-    from cnequity.storage.lake_record import read_lake
-
-    old = Config(data_root=tmp_path / "old-lake")
-    frame = _bars(date(2024, 6, 18), {"600000.SH": 10.0})
-    folder = old.curated_root / "daily_bars" / "trade_date=2024-06"
-    folder.mkdir(parents=True)
-    frame.write_parquet(folder / "part-sample.parquet")
-    store = SnapshotStore(old, tmp_path / "snapshots")
-    _legacy_snapshot(store, "sample-024", old, "daily_bars")
-    assert store.verify("sample-024").passed
-
-    restored = replace(old, data_root=tmp_path / "restored")
-    store.restore("sample-024", restored.data_root)
-
-    assert_frame_equal(_load(restored).select(frame.columns), frame)
-    assert "legacy-datasets" in read_lake(restored)["migrations"]
-    assert not any(restored.curated_root.rglob("*.parquet"))
-    assert _write_bars(restored, 11.0).revision == 2
-
-
-def test_pre_0_25_snapshot_restores_when_unrelated_dataset_contract_changed(tmp_path):
-    """A format_version=1 snapshot verifies and restores if its own datasets' contracts match."""
-    from tests.legacy_lake import publish_generation
-
-    old = Config(data_root=tmp_path / "old-lake")
-    publish_generation(old, "daily_bars", _bars(date(2024, 6, 18), {"600000.SH": 10.0}))
-    store = SnapshotStore(old, tmp_path / "snapshots")
-    _legacy_snapshot(store, "from-024", old, "daily_bars")
-
-    # Simulate an unrelated dataset changing the global registry fingerprint between 0.24 and 0.25.
-    manifest_path = store.path("from-024") / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["contract_fingerprint"] = "0.24.0-global-registry-fingerprint"
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-
-    verification = store.verify("from-024")
-    assert verification.passed, verification.mismatched
-
-    restored = replace(old, data_root=tmp_path / "restored-from-024")
-    store.restore("from-024", restored.data_root)
-    assert _load(restored)["close"].to_list() == [10.0]
-
-
-def test_v2_snapshot_create_and_restore_supports_migrated_revision_zero_dataset(tmp_path):
-    """Upgraded lakes holding a revision=0 legacy dataset can still snapshot and restore."""
-    from cnequity.domain.schemas import DATASET_SCHEMAS
-    from cnequity.storage.catalog_migration import migrate_to_catalog
-
-    lake = Config(data_root=tmp_path / "upgraded")
-    inst_dir = lake.meta_root / "revisions" / "data" / "instruments" / "legacy"
-    inst_dir.mkdir(parents=True)
-    inst_schema = DATASET_SCHEMAS["instruments"]
-    inst_row = {name: None for name in inst_schema}
-    inst_row.update(
-        symbol="600519.SH",
-        name="贵州茅台",
-        exchange="SH",
-        asset_type="stock",
-        list_date=date(2001, 8, 27),
-        status="listed",
-        source="test",
-        data_version="v1",
-        fetched_at=datetime(2024, 6, 18, 8, 0, tzinfo=timezone.utc),
+def test_a_snapshot_made_before_0_25_is_refused_with_the_way_out(tmp_path):
+    cfg = Config(data_root=tmp_path / "lake")
+    store = SnapshotStore(cfg, tmp_path / "snapshots")
+    old = store.path("before")
+    old.mkdir(parents=True)
+    (old / "manifest.json").write_text(
+        json.dumps({"format": "cnequity.lake-snapshot", "format_version": 1}), encoding="utf-8"
     )
-    pl.DataFrame([inst_row], schema=inst_schema).write_parquet(inst_dir / "part-merged.parquet")
-    (lake.meta_root / "revisions" / "instruments").mkdir(parents=True)
-    (lake.meta_root / "revisions" / "instruments" / "current.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "dataset": "instruments",
-                "revision": 0,
-                "revision_id": "legacy",
-                "generation_path": "revisions/data/instruments/legacy",
-                "receipt": None,
-            }
-        ),
-        encoding="utf-8",
-    )
-    migrate_to_catalog(lake, apply=True)
-
-    store = SnapshotStore(lake, tmp_path / "snapshots")
-    store.create("with-legacy", ["instruments"])
-    assert store.verify("with-legacy").passed
-
-    restored = replace(lake, data_root=tmp_path / "restored-legacy")
-    store.restore("with-legacy", restored.data_root)
-    from cnequity.query import load
-
-    assert load("instruments", config=restored)["symbol"].to_list() == ["600519.SH"]
+    with pytest.raises(ValueError, match="restore it with cnequity 0.25.x"):
+        store.verify("before")

@@ -9,7 +9,6 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.quality import planned_coverage
 from cnequity.steps.common import fetch_incremental_daily, incremental_trade_dates
-from cnequity.storage.state import StateStore
 
 DAY = date(2025, 10, 9)
 LATE = date(2025, 9, 26)  # a session the watermark already passed
@@ -132,23 +131,6 @@ def test_a_snapshot_is_covered_through_its_last_capture(tmp_path):
             message="r1",
         )
     assert covered_through(cfg, "market_holidays") == date(2026, 11, 19)
-
-
-def test_the_switch_carries_the_last_sweeps_into_the_ledger_once(tmp_path):
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import coverage as cov
-    from equitylake_core.catalog import Catalog
-
-    cfg = Config(data_root=tmp_path / "data")
-    with Catalog(lake_root(cfg), create=True) as catalog:
-        cov.prepare(catalog)
-    state = StateStore(cfg.meta_root)
-    state.set_date("daily_bars", date(2026, 11, 16), field="deep_reconciled_on")
-    state.set_date("daily_bars", date(2026, 11, 19), field="tail_reconciled_on")
-    assert planned_coverage.seed_rechecks(cfg, ["daily_bars", "margin_trading"]) == 2
-    assert planned_coverage.last_recheck(cfg, "daily_bars", "deep") == date(2026, 11, 16)
-    assert planned_coverage.last_recheck(cfg, "daily_bars", "tail") == date(2026, 11, 19)
-    assert planned_coverage.seed_rechecks(cfg, ["daily_bars"]) == 0
 
 
 def test_a_backfill_skips_settled_days_and_records_its_empty_answers(tmp_path, monkeypatch):
