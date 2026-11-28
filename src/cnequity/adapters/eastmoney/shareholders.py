@@ -1,4 +1,4 @@
-"""EastMoney F10 shareholder structure — 股本结构 / 股东户数 / 前十大股东.
+"""EastMoney F10 shareholder structure — 股东户数 / 前十大股东 (股本结构: ``datasets/share_structure``).
 
 Three datasets the long-format ``financial_statement_items`` cannot hold.
 ``top_holders`` is the clearest case: it is a ranked repeating group of ten per
@@ -61,12 +61,6 @@ class ShareholderProgress:
     failure: str | None = None
     valid_pages: int = 0
 
-
-_EQUITY_REPORT = "RPT_F10_EH_EQUITY"
-_EQUITY_COLUMNS = (
-    "SECUCODE,END_DATE,TOTAL_SHARES,LIMITED_SHARES,UNLIMITED_SHARES,"
-    "LISTED_A_SHARES,FREELIQCI_SHARES,CHANGE_REASON,NOTICE_DATE"
-)
 
 _HOLDERNUM_REPORT = "RPT_F10_EH_HOLDERNUM"
 _HOLDERNUM_COLUMNS = (
@@ -264,80 +258,6 @@ def _fetch_filtered(
     return fetched
 
 
-def fetch_share_structure(
-    start: date,
-    end: date,
-    *,
-    by: str = CHANGE_DATE,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
-    archive_context: ShareholderCapture | None = None,
-    progress: ShareholderProgress | None = None,
-    symbols: list[str] | None = None,
-) -> pl.DataFrame:
-    """股本结构变动 in a date window, optionally for named securities only.
-
-    Unlike the other two reports, ``RPT_F10_EH_EQUITY.END_DATE`` is the date the
-    share count *changed*, not a report period: 600519 has 16 rows in its entire
-    history, dated things like 2015-07-17 (送股上市) and 2025-09-01 (回购).
-    Sweeping quarter-ends therefore collects only the changes that happen to
-    fall on one — 2,446 rows on 2025-06-30 against ~50 a day for ordinary dates,
-    which looks plausible right up until you notice the rest is missing.
-
-    *by* picks which date the window applies to. ``change_date`` (END_DATE)
-    matches the partition column, so a backfill window writes exactly the
-    partitions it names. ``notice_date`` is for daily runs, where the question
-    is "what was newly disclosed", and a change that took effect weeks ago can
-    be announced today.
-    """
-    column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
-    filter_expr = _range_filter(column, start, end)
-    if symbols:
-        # A targeted refresh after the audit names a stale share count.
-        quoted = ",".join(f'"{symbol}"' for symbol in sorted(set(symbols)))
-        filter_expr += f"(SECUCODE in ({quoted}))"
-    owns = client is None
-    if client is None:
-        client = EastMoneyClient(config=config)
-    try:
-        raw = _fetch_filtered(
-            client,
-            _EQUITY_REPORT,
-            _EQUITY_COLUMNS,
-            filter_expr,
-            config=config,
-            archive_context=archive_context,
-            progress=progress,
-        )
-        raw = _rows_in_date_window(raw, column, start, end)
-    finally:
-        if owns:
-            client.close()
-
-    rows: list[dict] = []
-    for item in raw:
-        symbol = symbol_from_secucode(item.get("SECUCODE"))
-        change_date = _em_date(item.get("END_DATE"))
-        if not symbol or change_date is None:
-            continue
-        rows.append(
-            {
-                "symbol": symbol,
-                "change_date": change_date,
-                "total_shares": _num(item.get("TOTAL_SHARES")),
-                "float_shares": _num(item.get("UNLIMITED_SHARES")),
-                "restricted_shares": _num(item.get("LIMITED_SHARES")),
-                "float_a_shares": _num(item.get("LISTED_A_SHARES")),
-                "free_float_shares": _num(item.get("FREELIQCI_SHARES")),
-                "change_reason": str(item.get("CHANGE_REASON") or "") or None,
-                "announce_date": _em_date(item.get("NOTICE_DATE")),
-            }
-        )
-    if not rows:
-        return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "change_date", "announce_date"], keep="last")
-
-
 def fetch_shareholder_counts(
     start: date,
     end: date,
@@ -356,7 +276,7 @@ def fetch_shareholder_counts(
     collects the least timely third of a signal whose value is its timeliness.
 
     *by* windows on ``count_date`` (END_DATE, matching the partition column) or
-    ``notice_date`` (NOTICE_DATE, for daily runs — see fetch_share_structure).
+    ``notice_date`` (NOTICE_DATE, for daily runs — see ``datasets/share_structure``).
     """
     column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
     owns = client is None

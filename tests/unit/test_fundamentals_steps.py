@@ -530,7 +530,7 @@ def test_backfill_valuation_locked_aborts_on_runtime_error(cfg, monkeypatch):
 def test_shareholder_backfill_surfaces_empty_windows(cfg, monkeypatch):
     set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 12, 31))
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.shareholders.fetch_share_structure",
+        "cnequity.datasets.share_structure.source.fetch_share_structure",
         lambda *args, **kwargs: pl.DataFrame(),
     )
 
@@ -544,7 +544,7 @@ def test_shareholder_backfill_surfaces_empty_windows(cfg, monkeypatch):
 def test_shareholder_backfill_rows_are_marked_reconstructed(cfg, monkeypatch):
     set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 12, 31))
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.shareholders.fetch_share_structure",
+        "cnequity.datasets.share_structure.source.fetch_share_structure",
         lambda *args, **kwargs: pl.DataFrame({"symbol": ["600519.SH"]}),
     )
     seen: list[str] = []
@@ -575,7 +575,7 @@ def test_share_structure_later_window_failure_keeps_earlier_valid_year(cfg, monk
         frame.write_parquet(path)
         return {"rows_read": frame.height, "rows_written": frame.height}
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.shareholders.fetch_share_structure", fetch)
+    monkeypatch.setattr("cnequity.datasets.share_structure.source.fetch_share_structure", fetch)
     monkeypatch.setattr(fund, "write_fetched", write)
     result = fund.step_share_structure(cfg, date(2024, 12, 31), "run-years", {})
     assert result["status"] == "degraded"
@@ -821,7 +821,7 @@ def test_share_structure_symbol_refresh_is_one_window_scoped_to_the_names(cfg, m
         calls.append((start, end, kwargs.get("symbols")))
         return pl.DataFrame()
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.shareholders.fetch_share_structure", fetch)
+    monkeypatch.setattr("cnequity.datasets.share_structure.source.fetch_share_structure", fetch)
     fund.step_share_structure(cfg, date(2026, 9, 29), "run-symbols", {})
     assert calls == [(date(1990, 1, 1), date(2026, 9, 29), ["603014.SH"])]
 

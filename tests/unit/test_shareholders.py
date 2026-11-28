@@ -13,7 +13,6 @@ from datetime import date
 
 import httpx
 import polars as pl
-import pytest
 
 from cnequity.adapters.eastmoney import shareholders as sh
 from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
@@ -56,109 +55,6 @@ def _holder(code: str, rank: int, *, name: str, pct_field: str, pct: float, noti
     if notice is not None:
         row["NOTICE_DATE"] = notice
     return row
-
-
-# --- share_structure ---------------------------------------------------------
-
-
-def test_share_structure_maps_the_four_share_counts(monkeypatch):
-    _patch(
-        monkeypatch,
-        {
-            sh._EQUITY_REPORT: [
-                {
-                    "SECUCODE": "000001.SZ",
-                    "END_DATE": "2025-06-30 00:00:00",
-                    "TOTAL_SHARES": 19405918198,
-                    "UNLIMITED_SHARES": 19405600653,
-                    "LIMITED_SHARES": 317545,
-                    "LISTED_A_SHARES": 19405600653,
-                    "FREELIQCI_SHARES": 8160481215,
-                    "CHANGE_REASON": "高管股份变动",
-                    "NOTICE_DATE": NOTICE,
-                }
-            ]
-        },
-    )
-    df = sh.fetch_share_structure(WIN_START, WIN_END, client=_Client())
-    row = df.row(0, named=True)
-    assert row["symbol"] == "000001.SZ"
-    assert row["change_date"] == PERIOD
-    assert row["total_shares"] == 19405918198
-    assert row["float_shares"] == 19405600653
-    assert row["restricted_shares"] == 317545
-    assert row["float_a_shares"] == 19405600653
-    # free float is not the same number as float — an index weights on this one.
-    assert row["free_float_shares"] == 8160481215
-    assert row["change_reason"] == "高管股份变动"
-    assert row["announce_date"] == date(2025, 8, 23)
-
-
-def test_share_structure_returns_valid_pages_as_partial_positive_facts(monkeypatch):
-    def page_then_fail(_client, _report, _columns, **kwargs):
-        kwargs["on_valid_page"](
-            [
-                {
-                    "SECUCODE": "000001.SZ",
-                    "END_DATE": "2025-06-30",
-                    "NOTICE_DATE": NOTICE,
-                    "TOTAL_SHARES": 100,
-                }
-            ]
-        )
-        raise EastMoneyDatacenterError("page 2 timed out")
-
-    monkeypatch.setattr(sh, "fetch_datacenter", page_then_fail)
-    progress = sh.ShareholderProgress()
-    frame = sh.fetch_share_structure(WIN_START, WIN_END, client=_Client(), progress=progress)
-    assert frame.height == 1
-    assert progress.failed_report == sh._EQUITY_REPORT
-    assert progress.valid_pages == 1
-
-
-def test_share_structure_is_swept_by_date_window_never_by_quarter_end(monkeypatch):
-    """END_DATE here is the date the share count changed, not a report period.
-
-    600519 has 16 rows in its whole history (送股上市, 回购, …). A quarter-end
-    filter returns 2,446 rows market-wide — enough to look right — while
-    silently dropping the ~50/day dated to every other date.
-    """
-    seen: dict[str, str] = {}
-    _patch(monkeypatch, {sh._EQUITY_REPORT: []}, seen)
-    sh.fetch_share_structure(WIN_START, WIN_END, client=_Client())
-    expr = seen[sh._EQUITY_REPORT]
-    assert "END_DATE>='2025-01-01'" in expr
-    assert "END_DATE<='2025-12-31'" in expr
-    assert "END_DATE=2025" not in expr, "an equality filter would be the period-sweep bug"
-
-
-def test_share_structure_rejects_rows_outside_requested_window(monkeypatch):
-    row = {
-        "SECUCODE": "000001.SZ",
-        "END_DATE": "2024-12-31 00:00:00",
-        "TOTAL_SHARES": 1,
-        "UNLIMITED_SHARES": 1,
-        "LIMITED_SHARES": 0,
-        "FREELIQCI_SHARES": 1,
-        "CHANGE_REASON": "旧数据",
-        "NOTICE_DATE": NOTICE,
-    }
-    _patch(monkeypatch, {sh._EQUITY_REPORT: [row]})
-
-    with pytest.raises(RuntimeError, match="END_DATE row for 2025-01-01..2025-12-31"):
-        sh.fetch_share_structure(WIN_START, WIN_END, client=_Client())
-
-
-def test_share_structure_can_window_on_the_announcement_date_instead(monkeypatch):
-    """Daily runs ask what was newly *disclosed* — a change effective weeks ago
-    can be announced today, and a change-date window would never see it."""
-    seen: dict[str, str] = {}
-    _patch(monkeypatch, {sh._EQUITY_REPORT: []}, seen)
-    sh.fetch_share_structure(
-        date(2025, 8, 1), date(2025, 8, 31), by=sh.NOTICE_DATE, client=_Client()
-    )
-    assert "NOTICE_DATE>='2025-08-01'" in seen[sh._EQUITY_REPORT]
-    assert "END_DATE" not in seen[sh._EQUITY_REPORT]
 
 
 # --- shareholder_counts ------------------------------------------------------
@@ -502,12 +398,3 @@ def test_filtered_shareholder_page_carries_exact_wire_capture(tmp_path):
         config, "share_structure", "run-1", source="eastmoney", request_scope=scope
     )
     assert evidence.record_keys
-
-
-def test_share_structure_can_be_refreshed_for_named_securities(monkeypatch):
-    seen: dict[str, str] = {}
-    _patch(monkeypatch, {sh._EQUITY_REPORT: []}, seen)
-    sh.fetch_share_structure(
-        WIN_START, WIN_END, client=_Client(), symbols=["603014.SH", "600601.SH"]
-    )
-    assert seen[sh._EQUITY_REPORT].endswith('(SECUCODE in ("600601.SH","603014.SH"))')

@@ -1255,7 +1255,7 @@ def _run_shareholder_step(
 
 @register_step("share_structure", group="core", depends_on=["instruments"])
 def step_share_structure(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.adapters.eastmoney.shareholders import fetch_share_structure
+    from cnequity.datasets.share_structure.source import fetch_share_structure
 
     return _run_shareholder_step(
         config,

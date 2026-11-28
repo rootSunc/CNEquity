@@ -194,11 +194,12 @@ def _throttled(body: bytes) -> bool:
     )
 
 
-def policy(client) -> Policy:
+def policy(client, *, attempts: int = 3) -> Policy:
     """Datacenter requests sent through *client* (an ``EastMoneyClient``).
 
-    Three attempts, as before; the client paces and cools down across
-    processes, so the core does not pace on top of it.
+    Three attempts by default, as before; a long sweep that would lose many
+    pages to one busy answer may ask for more. The client paces and cools
+    down across processes, so the core does not pace on top of it.
     """
     from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
 
@@ -220,7 +221,32 @@ def policy(client) -> Policy:
             raise SourceCoolingDown("EastMoney datacenter 报告请求过于频繁；共享冷却已开启")
         return Response(reply.status_code, body)
 
-    return Policy(SOURCE, attempts=3, transport=transport)
+    return Policy(SOURCE, attempts=attempts, transport=transport)
+
+
+def walk_kept(fetcher, request: Request) -> tuple[list[tuple[Request, bytes]], Exception | None]:
+    """Every page of *request* under :func:`following`, and the failure that ended it early.
+
+    Unlike ``Fetcher.walk`` the pages read before a failure are returned with
+    it: a sweep that publishes the rows it has while its window stays owed
+    needs them. The failure is a ``FetchError``, or the ``RouteDown`` /
+    ``SourceCoolingDown`` the transport raised.
+    """
+    pages: list[tuple[Request, bytes]] = []
+    current: Request | None = request
+    while current is not None:
+        named: dict[str, Request | None] = {}
+
+        def check(body: bytes, page: Request = current, named: dict = named) -> None:
+            named["next"] = following(page, body, [earlier for _, earlier in pages])
+
+        try:
+            body = fetcher.fetch(current, check=check)
+        except (FetchError, RouteDown, SourceCoolingDown) as exc:
+            return pages, exc
+        pages.append((current, body))
+        current = named["next"]
+    return pages, None
 
 
 def settle(client, failed: list[FetchError]) -> None:
