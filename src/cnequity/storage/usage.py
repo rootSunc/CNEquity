@@ -13,11 +13,12 @@ So each part of the lake is reported three ways:
 * ``allocated_bytes``: the blocks they occupy, each inode counted once.
 * ``freeable_bytes``: blocks no other file shares, on files whose every link
   lies in the same part. On macOS this is the file system's own count of a
-  file's unshared bytes (``ATTR_CMNEXT_PRIVATESIZE``); elsewhere clones cannot
-  be seen, and a file's allocated bytes count. Blocks two files of the same
-  part share count in neither, so on macOS this is a lower bound: what
-  deleting the part frees at least. On a reflink file system (btrfs, XFS) it
-  can overstate a part that shares blocks with another.
+  file's unshared bytes (``ATTR_CMNEXT_PRIVATESIZE``); on Linux it is the
+  bytes of extents ``FIEMAP`` does not mark shared, which sees btrfs and XFS
+  reflinks. Elsewhere (Windows) clones cannot be seen, and a file's
+  allocated bytes count. Blocks two files of the same part share count in
+  neither, so where clones are seen this is a lower bound: what deleting the
+  part frees at least.
 
 The lake's data files are also split by what the catalog says of them: in the
 current snapshot, kept only for older revisions, expired and waiting out the
@@ -58,8 +59,70 @@ _FSOPT_NOFOLLOW = 0x1
 _FSOPT_ATTR_CMN_EXTENDED = 0x20
 
 
+#: Linux ``FS_IOC_FIEMAP`` and the extent flags it reports.
+_FS_IOC_FIEMAP = 0xC020660B
+_FIEMAP_FLAG_SYNC = 0x1
+_FIEMAP_EXTENT_LAST = 0x1
+_FIEMAP_EXTENT_SHARED = 0x2000
+_FIEMAP_HEADER = struct.Struct("=QQIIII")  # start, length, flags, mapped, count, reserved
+_FIEMAP_EXTENT = struct.Struct("=QQQQQIIII")  # logical, physical, length, 2 reserved, flags, 3
+_FIEMAP_BATCH = 256
+
+
+def linux_unshared_bytes(fd: int, ioctl=None) -> int | None:
+    """Bytes of the open file *fd* in extents no other file shares (``FIEMAP``).
+
+    ``None`` when the file system does not answer, which leaves the file's
+    allocated size as its estimate.
+    """
+    if ioctl is None:
+        import fcntl
+
+        ioctl = fcntl.ioctl
+    unshared, start = 0, 0
+    flags = _FIEMAP_FLAG_SYNC
+    while True:
+        request = bytearray(_FIEMAP_HEADER.size + _FIEMAP_EXTENT.size * _FIEMAP_BATCH)
+        _FIEMAP_HEADER.pack_into(request, 0, start, 2**64 - 1 - start, flags, 0, _FIEMAP_BATCH, 0)
+        try:
+            ioctl(fd, _FS_IOC_FIEMAP, request, True)
+        except OSError:
+            return None
+        mapped = _FIEMAP_HEADER.unpack_from(request, 0)[3]
+        if mapped == 0:
+            return unshared
+        for index in range(mapped):
+            extent = _FIEMAP_EXTENT.unpack_from(
+                request, _FIEMAP_HEADER.size + index * _FIEMAP_EXTENT.size
+            )
+            logical, length, extent_flags = extent[0], extent[2], extent[5]
+            if not extent_flags & _FIEMAP_EXTENT_SHARED:
+                unshared += length
+            if extent_flags & _FIEMAP_EXTENT_LAST:
+                return unshared
+            start = logical + length
+        flags = 0
+
+
 def _private_size_reader() -> Callable[[str], int | None] | None:
-    """macOS's count of a file's bytes no clone shares; ``None`` where there is none."""
+    """The count of a file's bytes no clone shares; ``None`` where there is none.
+
+    macOS answers with ``ATTR_CMNEXT_PRIVATESIZE``, Linux with ``FIEMAP``'s
+    shared-extent flag (btrfs and XFS set it for reflinked blocks).
+    """
+    if sys.platform.startswith("linux"):
+
+        def read_linux(path: str) -> int | None:
+            try:
+                fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            except OSError:
+                return None
+            try:
+                return linux_unshared_bytes(fd)
+            finally:
+                os.close(fd)
+
+        return read_linux
     if sys.platform != "darwin":
         return None
     try:

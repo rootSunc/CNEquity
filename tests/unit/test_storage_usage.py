@@ -92,3 +92,61 @@ def test_a_lake_without_a_catalog_reports_its_parts_only(tmp_path):
     report = storage_usage(cfg)
     assert "lake_files" not in report
     assert report["total"]["files"] == 1
+
+
+def _fiemap(extents, batches):
+    """A fake FS_IOC_FIEMAP answering *extents* ((length, flags)) *batches* at a time."""
+    from cnequity.storage import usage
+
+    calls = []
+
+    def ioctl(fd, request, buffer, mutate):
+        assert request == usage._FS_IOC_FIEMAP and mutate
+        start = usage._FIEMAP_HEADER.unpack_from(buffer, 0)[0]
+        calls.append(start)
+        offsets, logical = [], 0
+        for length, flags in extents:
+            offsets.append((logical, length, flags))
+            logical += length
+        rest = [e for e in offsets if e[0] >= start][:batches]
+        header = list(usage._FIEMAP_HEADER.unpack_from(buffer, 0))
+        header[3] = len(rest)
+        usage._FIEMAP_HEADER.pack_into(buffer, 0, *header)
+        for index, (at, length, flags) in enumerate(rest):
+            last = usage._FIEMAP_EXTENT_LAST if (at, length, flags) == offsets[-1] else 0
+            usage._FIEMAP_EXTENT.pack_into(
+                buffer,
+                usage._FIEMAP_HEADER.size + index * usage._FIEMAP_EXTENT.size,
+                at,
+                0,
+                length,
+                0,
+                0,
+                flags | last,
+                0,
+                0,
+                0,
+            )
+
+    return ioctl, calls
+
+
+def test_linux_unshared_bytes_skip_shared_extents_across_batches():
+    from cnequity.storage.usage import _FIEMAP_EXTENT_SHARED, linux_unshared_bytes
+
+    extents = [(4096, 0), (8192, _FIEMAP_EXTENT_SHARED), (4096, 0)]
+    ioctl, calls = _fiemap(extents, batches=2)
+    assert linux_unshared_bytes(3, ioctl) == 8192
+    assert calls == [0, 12288]
+
+
+def test_linux_unshared_bytes_of_an_empty_file_and_an_unanswering_file_system():
+    from cnequity.storage.usage import linux_unshared_bytes
+
+    ioctl, _ = _fiemap([], batches=4)
+    assert linux_unshared_bytes(3, ioctl) == 0
+
+    def refuse(*args):
+        raise OSError(95, "Operation not supported")
+
+    assert linux_unshared_bytes(3, refuse) is None
