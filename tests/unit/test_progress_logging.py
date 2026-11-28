@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import sys
 from datetime import date
 
 import polars as pl
@@ -267,6 +268,61 @@ def test_heartbeat_says_how_to_dump_stacks_once(caplog, monkeypatch):
             progress._beat_once(interval_seconds=0.0)
             progress._beat_once(interval_seconds=0.0)
     assert sum("kill -USR1" in r.message for r in caplog.records) == 1
+
+
+def test_trigger_file_dumps_the_stacks_once(tmp_path):
+    """Windows has no SIGUSR1; creating the trigger file asks for the same dump."""
+    from cnequity import progress
+
+    trigger, out = tmp_path / "cne-stack-1", tmp_path / "stderr"
+    with out.open("w") as stream:
+        assert progress.dump_if_triggered(str(trigger), stream) is False
+        trigger.touch()
+        assert progress.dump_if_triggered(str(trigger), stream) is True
+    assert not trigger.exists()
+    assert "test_trigger_file_dumps_the_stacks_once" in out.read_text()
+
+
+def test_windows_heartbeat_names_the_trigger_file(caplog, monkeypatch):
+    from cnequity import progress
+
+    monkeypatch.setattr(progress.sys, "platform", "win32")
+    monkeypatch.setattr(progress, "_stack_dumps", True)
+    monkeypatch.setattr(progress, "_hinted", False)
+    with caplog.at_level(logging.INFO, logger="cnequity.progress"):
+        with progress.step_scope("daily_bars"):
+            progress._beat_once(interval_seconds=0.0)
+    assert any(progress.stack_trigger_path() in r.message for r in caplog.records)
+    assert not any("kill -USR1" in r.message for r in caplog.records)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows trigger watcher")
+def test_windows_trigger_file_dumps_the_stack_of_a_blocked_run(tmp_path):
+    import subprocess
+    import time
+
+    code = (
+        "import threading\n"
+        "from cnequity.progress import enable_stack_dumps\n"
+        "assert enable_stack_dumps()\n"
+        "def stuck_in_this_frame():\n"
+        "    print('ready', flush=True)\n"
+        "    threading.Event().wait(30)\n"
+        "stuck_in_this_frame()\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        from cnequity.progress import stack_trigger_path
+
+        open(stack_trigger_path(proc.pid), "w").close()
+        time.sleep(5)
+    finally:
+        proc.kill()
+    _, stderr = proc.communicate(timeout=10)
+    assert "stuck_in_this_frame" in stderr
 
 
 def test_heartbeat_stays_quiet_when_nothing_is_running(caplog):

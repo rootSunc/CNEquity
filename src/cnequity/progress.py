@@ -191,6 +191,34 @@ _stack_dumps = False
 _hinted = False
 
 
+#: How often the Windows watcher looks for its trigger file.
+_TRIGGER_POLL_SECONDS = 2.0
+_trigger_watch: threading.Thread | None = None
+
+
+def stack_trigger_path(pid: int | None = None) -> str:
+    """The file whose creation makes process *pid* dump its stacks (Windows)."""
+    import tempfile
+
+    return os.path.join(tempfile.gettempdir(), f"cne-stack-{pid or os.getpid()}")
+
+
+def dump_if_triggered(path: str, file=None) -> bool:
+    """Write every thread's stack to *file* (stderr) if *path* exists, and remove it."""
+    try:
+        os.remove(path)
+    except OSError:
+        return False
+    faulthandler.dump_traceback(file=file or sys.stderr, all_threads=True)
+    return True
+
+
+def _watch_stack_trigger(path: str) -> None:
+    while True:
+        time.sleep(_TRIGGER_POLL_SECONDS)
+        dump_if_triggered(path)
+
+
 def enable_stack_dumps() -> bool:
     """Make ``kill -USR1 <pid>`` write every thread's stack to stderr.
 
@@ -198,18 +226,33 @@ def enable_stack_dumps() -> bool:
     to install py-spy on the server first. The interpreter can already do it:
     ``faulthandler`` dumps from a C signal handler, so it answers even while
     the main thread is blocked. Pool workers call this too, so a worker's own
-    stack is one ``kill`` away. Off on Windows (no SIGUSR1) and when stderr has
-    no file descriptor. Returns whether dumps are on.
+    stack is one ``kill`` away.
+
+    Windows has no SIGUSR1: a daemon thread there watches for the file
+    :func:`stack_trigger_path` names and dumps when it appears. It needs the
+    interpreter lock, so a thread stuck inside C code that holds it delays the
+    dump. Off when stderr has no file descriptor. Returns whether dumps are on.
     """
-    global _stack_dumps
-    sig = getattr(signal, "SIGUSR1", None)
-    if sig is None:
-        return False
+    global _stack_dumps, _trigger_watch
     try:
         sys.stderr.fileno()
     except (AttributeError, OSError, ValueError):
         return False
-    faulthandler.register(sig, file=sys.stderr, all_threads=True, chain=False)
+    sig = getattr(signal, "SIGUSR1", None)
+    if sig is not None:
+        faulthandler.register(sig, file=sys.stderr, all_threads=True, chain=False)
+    elif sys.platform == "win32":
+        with _lock:
+            if _trigger_watch is None:
+                _trigger_watch = threading.Thread(
+                    target=_watch_stack_trigger,
+                    args=(stack_trigger_path(),),
+                    name="cne-stack-trigger",
+                    daemon=True,
+                )
+                _trigger_watch.start()
+    else:
+        return False
     _stack_dumps = True
     return True
 
@@ -348,10 +391,20 @@ def _beat_once(interval_seconds: float) -> bool:
     global _hinted
     if _stack_dumps and not _hinted:
         _hinted = True
-        logger.info(
-            N_("To see where it is, run `kill -USR1 %d`: every thread's stack goes to stderr."),
-            os.getpid(),
-        )
+        if sys.platform == "win32":
+            logger.info(
+                N_(
+                    "To see where it is, create the file %s (PowerShell: `New-Item %s`): "
+                    "every thread's stack goes to stderr."
+                ),
+                stack_trigger_path(),
+                stack_trigger_path(),
+            )
+        else:
+            logger.info(
+                N_("To see where it is, run `kill -USR1 %d`: every thread's stack goes to stderr."),
+                os.getpid(),
+            )
     with _lock:
         describers = list(_details.values())
     for describe in describers:

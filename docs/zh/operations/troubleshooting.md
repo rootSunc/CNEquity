@@ -23,7 +23,7 @@
 | `cne status` 显示有卡在 `running` 的运行 | 进程被杀或内存不足退出。下一次 `cne run daily` 或 `cne run retry` 会核对并恢复；要立即清理用 `cne run clean --reconcile-runs`，仍持锁的运行会被跳过 |
 | 日志里 `worker pool broke` | 子进程退出（常见于内存不足），未完成的批次会串行重试 |
 | 日志里 `no batch finished and no worker reported progress` | worker 挂住，超过 `[orchestrator].batch_stall_seconds` 后在当前进程重跑。反复出现时设 `tdx_daily_backend = "thread"` 并提交 Issue |
-| 长时间只有 `still working` | 下一行写着哪个批次多久没进展。Linux 和 macOS 上按日志提示运行 `kill -USR1 <pid>`，所有线程的调用栈写到 stderr |
+| 长时间只有 `still working` | 下一行写着哪个批次多久没进展。Linux 和 macOS 上按日志提示运行 `kill -USR1 <pid>`；Windows 上按日志提示在临时目录创建 `cne-stack-<pid>` 文件。所有线程的调用栈写到 stderr |
 | 初始化中断 | 保留数据和配置，重跑同一条 `cne init`，已成功的批次不会重拉 |
 
 ## 来源与限流 {#sources}

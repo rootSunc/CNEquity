@@ -23,7 +23,7 @@ Find the scope of the failure before acting: `cne status` shows the latest run, 
 | `cne status` shows runs stuck in `running` | The process was killed or ran out of memory. The next `cne run daily` or `cne run retry` reconciles and recovers them; to clean up now, run `cne run clean --reconcile-runs`, which skips runs that still hold their lock |
 | `worker pool broke` in the log | A child process exited (often from running out of memory); unfinished batches are retried serially |
 | `no batch finished and no worker reported progress` in the log | A worker hung; after `[orchestrator].batch_stall_seconds` the batches rerun in the current process. If it keeps happening, set `tdx_daily_backend = "thread"` and open an Issue |
-| Only `still working` for a long time | The next line names the batch and how long it has been silent. On Linux and macOS, run `kill -USR1 <pid>` as the log suggests to write every thread's stack to stderr |
+| Only `still working` for a long time | The next line names the batch and how long it has been silent. On Linux and macOS, run `kill -USR1 <pid>` as the log suggests; on Windows, create the `cne-stack-<pid>` file in the temporary directory the log names. Either writes every thread's stack to stderr |
 | Initialization was interrupted | Keep the data and config and rerun the same `cne init`; successful batches are not fetched again |
 
 ## Sources and rate limits {#sources}

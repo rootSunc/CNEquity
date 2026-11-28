@@ -6359,6 +6359,11 @@ msgstr "当前用户无法使用系统调度器（{backend}）。"
 
 #: cnequity/progress.py
 #, python-format
+msgid "To see where it is, create the file %s (PowerShell: `New-Item %s`): every thread's stack goes to stderr."
+msgstr "要看它卡在哪里，创建文件 %s（PowerShell：`New-Item %s`）：所有线程的调用栈会写到 stderr。"
+
+#: cnequity/progress.py
+#, python-format
 msgid "To see where it is, run `kill -USR1 %d`: every thread's stack goes to stderr."
 msgstr "想知道它停在哪里，可以运行 `kill -USR1 %d`：所有线程的调用栈会写到 stderr。"
 
