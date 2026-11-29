@@ -211,3 +211,28 @@ def test_a_run_whose_beijing_leg_failed_leaves_the_session_owed(tmp_path):
     assert answered_cells(cfg, "daily_bars") == set()
     owed = unanswered_keys(cfg, "daily_bars", DAYS[0], DAYS[0])
     assert set(_roster(20)["symbol"]) <= set(owed["symbol"])
+
+
+def test_a_fresh_lake_judges_beijing_rows_without_committed_bars(tmp_path):
+    # The first run has no committed daily_bars yet; the empty history still
+    # needs the volume column the traded-session filter reads.
+    cfg = Config(data_root=tmp_path)
+    instruments = cfg.curated_root / "instruments"
+    instruments.mkdir(parents=True)
+    pl.DataFrame(
+        {"symbol": ["920001.BJ"], "list_date": [LISTED], "name": ["x"], "exchange": ["BJ"]}
+    ).write_parquet(instruments / "part-0.parquet")
+    staged_dir = cfg.staging_root / "daily_bars" / "run_id=r3" / "trade_date=x"
+    staged_dir.mkdir(parents=True)
+    staged_file = staged_dir / "part-tdx.parquet"
+    _bars("920001.BJ", DAYS[5:], [14.0]).write_parquet(staged_file)
+    findings = enforce_daily_bar_contracts(
+        cfg,
+        "r3",
+        [staged_file],
+        committed_root=None,
+        actions_root=None,
+        instruments_root=instruments,
+    )
+    assert not [f for f in findings if f["check"] == "daily_bars_bj_price_limit_quarantined"]
+    assert pl.read_parquet(staged_file).height == 1

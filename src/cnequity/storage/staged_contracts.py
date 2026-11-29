@@ -376,7 +376,12 @@ def _quarantine_limit_breaches(
     committed = _committed(committed_root, "daily_bars", start=first, end=last, symbols=symbols)
     if committed is None:
         committed = pl.DataFrame(
-            schema={"symbol": pl.Utf8, "trade_date": pl.Date, "close": pl.Float64}
+            schema={
+                "symbol": pl.Utf8,
+                "trade_date": pl.Date,
+                "close": pl.Float64,
+                "volume": pl.Int64,
+            }
         )
     committed = committed.filter(pl.col("volume").fill_null(0) > 0)
     actions = _committed(actions_root, "corporate_actions", symbols=symbols)
