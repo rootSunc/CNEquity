@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ import pytest
 
 from cnequity.adapters.eastmoney import capital as cap
 from cnequity.config import Config
+from cnequity.datasets.fund_flow import eastmoney_datacenter as ff
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
 
@@ -618,21 +620,39 @@ def _dc_row(secucode, trade_date="2025-01-02 00:00:00"):
     }
 
 
-def test_fund_flow_uses_datacenter_when_push2_paused(monkeypatch):
-    calls = []
+class _DcClient:
+    """Answers each datacenter page with *rows*; records the queries."""
 
-    def _fetch(client, report, columns, **kwargs):
-        calls.append(report)
-        return [_dc_row("600000.SH"), _dc_row("000001.SZ")]
+    def __init__(self, rows):
+        self.rows = rows
+        self.queries: list[dict] = []
+        self.config = None
 
-    monkeypatch.setattr(cap, "fetch_datacenter", _fetch)
+    def get(self, url, **kwargs):
+        from urllib.parse import parse_qs, urlparse
+
+        self.queries.append({k: v[0] for k, v in parse_qs(urlparse(url).query).items()})
+        payload = {
+            "success": True,
+            "result": {"pages": 1, "count": len(self.rows), "data": self.rows},
+        }
+        return SimpleNamespace(status_code=200, content=json.dumps(payload).encode())
+
+    def close(self):
+        pass
+
+
+def test_fund_flow_uses_datacenter_when_push2_paused(monkeypatch, tmp_path):
     monkeypatch.setattr(
         cap, "fetch_clist_pages", lambda *a, **k: pytest.fail("push2 must not be called")
     )
-    config = SimpleNamespace(eastmoney_push2_paused=True)
-    client = SimpleNamespace(close=lambda: None)
+    config = Config(data_root=tmp_path / "data")
+    config.eastmoney_push2_paused = True
+    client = _DcClient([_dc_row("000001.SZ"), _dc_row("600000.SH")])
     df = cap.fetch_fund_flow(date(2025, 1, 2), client=client, config=config)
-    assert calls == ["RPT_DMSK_TS_STOCKNEW"]
+    (query,) = client.queries
+    assert query["reportName"] == "RPT_DMSK_TS_STOCKNEW"
+    assert (query["sortColumns"], query["sortTypes"]) == ("SECUCODE", "1")
     row = df.filter(pl.col("symbol") == "600000.SH").row(0, named=True)
     assert row["main_net_inflow"] == 7.0
     assert row["super_large_net_inflow"] == 20.0
@@ -641,22 +661,29 @@ def test_fund_flow_uses_datacenter_when_push2_paused(monkeypatch):
     assert df.schema["medium_net_inflow"] == pl.Float64
 
 
-def test_fund_flow_datacenter_rejects_other_session(monkeypatch):
-    monkeypatch.setattr(
-        cap, "fetch_datacenter", lambda *a, **k: [_dc_row("600000.SH", "2025-01-03 00:00:00")]
-    )
-    client = SimpleNamespace(close=lambda: None)
+def test_fund_flow_datacenter_rejects_other_session():
+    client = _DcClient([_dc_row("600000.SH", "2025-01-03 00:00:00")])
     with pytest.raises(RuntimeError, match="no TRADE_DATE row"):
-        cap.fetch_fund_flow_datacenter(date(2025, 1, 2), client=client)
+        ff.fetch_fund_flow_datacenter(date(2025, 1, 2), client=client)
+
+
+def test_fund_flow_datacenter_keeps_verifiable_wire_evidence(tmp_path):
+    from cnequity.storage.raw_archive import verify_raw_archive
+
+    cfg = Config(data_root=tmp_path / "data")
+    df = ff.fetch_fund_flow_datacenter(
+        date(2025, 1, 2), client=_DcClient([_dc_row("600000.SH")]), config=cfg, run_id="ff-run"
+    )
+    assert df.height == 1
+    assert verify_raw_archive(
+        cfg, "fund_flow", "ff-run", source="eastmoney", request_scope="daily:2025-01-02"
+    )
 
 
 def test_fund_flow_datacenter_refuses_open_session(monkeypatch):
-    monkeypatch.setattr(
-        cap, "fetch_datacenter", lambda *a, **k: pytest.fail("must not fetch intraday")
-    )
+    client = _DcClient([])
     # 2025-01-02 (Thursday) 14:00 Beijing: the session is still open.
     now = datetime(2025, 1, 2, 6, 0, tzinfo=timezone.utc)
     with pytest.raises(RuntimeError, match="not final"):
-        cap.fetch_fund_flow_datacenter(
-            date(2025, 1, 2), client=SimpleNamespace(close=lambda: None), now=now
-        )
+        ff.fetch_fund_flow_datacenter(date(2025, 1, 2), client=client, now=now)
+    assert client.queries == []
