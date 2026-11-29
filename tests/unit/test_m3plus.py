@@ -27,6 +27,8 @@ class FakeDatacenterClient:
 
     def get(self, url, **kwargs):
         class Resp:
+            status_code = 200
+
             def __init__(self, data):
                 self._data = data
 
@@ -35,6 +37,12 @@ class FakeDatacenterClient:
 
             def json(self):
                 return {"success": True, "result": {"data": self._data}}
+
+            @property
+            def content(self):
+                import json
+
+                return json.dumps(self.json()).encode()
 
         for key, rows in self.batches.items():
             if key in url:
@@ -72,19 +80,20 @@ def test_financial_statement_items_drops_non_a_share():
     client = FakeDatacenterClient(
         {
             "RPT_LICO_FN_CPD": [
-                {
-                    "SECURITY_CODE": "834948",
-                    "SECUCODE": "834948.NQ",
-                    "REPORTDATE": "2024-03-31",
-                    "NOTICE_DATE": "2024-04-28",
-                    "TOTAL_OPERATE_INCOME": 100.0,
-                },
+                # Ascending SECUCODE, as the datacenter serves the sorted query.
                 {
                     "SECURITY_CODE": "000001",
                     "SECUCODE": "000001.SZ",
                     "REPORTDATE": "2024-03-31",
                     "NOTICE_DATE": "2024-04-28",
                     "TOTAL_OPERATE_INCOME": 200.0,
+                },
+                {
+                    "SECURITY_CODE": "834948",
+                    "SECUCODE": "834948.NQ",
+                    "REPORTDATE": "2024-03-31",
+                    "NOTICE_DATE": "2024-04-28",
+                    "TOTAL_OPERATE_INCOME": 100.0,
                 },
             ]
         }

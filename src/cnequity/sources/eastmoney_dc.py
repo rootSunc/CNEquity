@@ -138,8 +138,16 @@ def records(request: Request, body: bytes) -> list[dict]:
     return data
 
 
-def following(request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
-    """The page after *request*, judged against what the first page declared."""
+def following(
+    request: Request, body: bytes, earlier: list[bytes], *, allow_count_overrun: bool = False
+) -> Request | None:
+    """The page after *request*, judged against what the first page declared.
+
+    *allow_count_overrun* accepts more distinct rows than the first page
+    declared: a report that grows while it is paged (a peak disclosure day)
+    has published more, and nothing is lost by keeping it; a shrinking one is
+    still refused by the short-page check.
+    """
     payload = _payload(request, body)
     page = page_number(request)
     first = payload if not earlier else _payload(request, earlier[0])
@@ -162,7 +170,7 @@ def following(request: Request, body: bytes, earlier: list[bytes]) -> Request | 
     if count is not None and seen > count:
         distinct = {_signature(row) for b in earlier for row in records(request, b)}
         distinct |= {_signature(row) for row in batch}
-        if len(distinct) > count:
+        if len(distinct) > count and not allow_count_overrun:
             raise FetchError(
                 request,
                 f"returned {seen} rows ({len(distinct)} distinct), more than the declared {count}",
@@ -268,8 +276,9 @@ def walk_kept(
 class _Shard:
     """:func:`following` for one stretch of an anchored walk: page 100 ends it, marked as capped."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, allow_count_overrun: bool = False) -> None:
         self.capped = False
+        self.allow_count_overrun = allow_count_overrun
 
     def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
         if page_number(request) >= MAX_PAGE_NUMBER:
@@ -279,13 +288,15 @@ class _Shard:
             pages = _count(request, declared, "pages") if declared else None
             if payload.get("success") is not False and (pages is None or pages > MAX_PAGE_NUMBER):
                 try:
-                    return following(request, body, earlier)
+                    return following(
+                        request, body, earlier, allow_count_overrun=self.allow_count_overrun
+                    )
                 except FetchError as exc:
                     if f"needs more than {MAX_PAGE_NUMBER} pages" not in str(exc):
                         raise
                 self.capped = True
                 return None
-        return following(request, body, earlier)
+        return following(request, body, earlier, allow_count_overrun=self.allow_count_overrun)
 
 
 def _string_literal(value: str) -> str:
@@ -302,6 +313,7 @@ def walk_anchored(
     base_filter: str,
     keyset_column: str,
     on_page=None,
+    allow_count_overrun: bool = False,
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -316,7 +328,7 @@ def walk_anchored(
     Returns the rows, the pages read, and the failure that ended the walk
     early (``None`` when complete); rows before a failure are kept, as in
     :func:`walk_kept`. *on_page(pages, rows)* hears each page as it arrives,
-    with the totals so far.
+    with the totals so far. *allow_count_overrun* is :func:`following`'s.
     """
     rows: list[dict] = []
     pages_read = 0
@@ -343,7 +355,7 @@ def walk_anchored(
             sort_columns=keyset_column,
             sort_types="1",
         )
-        shard = _Shard()
+        shard = _Shard(allow_count_overrun=allow_count_overrun)
         pages, failure = walk_kept(fetcher, request, shard, heard)
         batch = [item for page, body in pages for item in records(page, body)]
         keys = [str(item.get(keyset_column) or "") for item in batch]
@@ -384,7 +396,9 @@ def walk_anchored(
             sort_columns=keyset_column,
             sort_types="1",
         )
-        group_pages, group_failure = walk_kept(fetcher, group_request, None, heard)
+        group_pages, group_failure = walk_kept(
+            fetcher, group_request, _Shard(allow_count_overrun=allow_count_overrun), heard
+        )
         if group_failure is not None:
             return rows, pages_read, group_failure
         group = [item for page, body in group_pages for item in records(page, body)]

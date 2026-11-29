@@ -718,8 +718,18 @@ _SHORT_READ_RETRIES = 2
 _SHORT_READ_BACKOFF_SECONDS = 30.0
 
 
+_SHORT_READS = (
+    # The old datacenter reader's wording, still used by other datasets.
+    "refusing truncated result",
+    "more than declared",
+    # The core's (sources/eastmoney_dc.following).
+    "rows (expected",
+    "more than the declared",
+)
+
+
 def _is_short_read(exc: EastMoneyDatacenterError) -> bool:
-    return "refusing truncated result" in str(exc) or "more than declared" in str(exc)
+    return any(token in str(exc) for token in _SHORT_READS)
 
 
 def _fetch_daily_financials(
@@ -1258,9 +1268,11 @@ def _financial_statement_items(
             ]
             df = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()
     else:
+        from cnequity.sources.eastmoney_dc import RouteDown
+
         try:
             df = _fetch_daily_financials(config, trade_date, run_id, statements=statements)
-        except (EastMoneyDatacenterError, SourceCoolingDown, httpx.HTTPError) as exc:
+        except (EastMoneyDatacenterError, SourceCoolingDown, RouteDown, httpx.HTTPError) as exc:
             return _financials_from_tdx_fin(config, run_id, trade_date, exc)
         return _daily_with_f10(config, trade_date, run_id, df, authoritative=not statements)
     missing_periods: set[str] = set()

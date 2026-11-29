@@ -30,6 +30,8 @@ class FakeDatacenterClient:
         self.urls.append(url)
 
         class Resp:
+            status_code = 200
+
             def __init__(self, data):
                 self._data = data
 
@@ -38,6 +40,12 @@ class FakeDatacenterClient:
 
             def json(self):
                 return {"success": True, "result": {"data": self._data}}
+
+            @property
+            def content(self):
+                import json
+
+                return json.dumps(self.json()).encode()
 
         for key, rows in self.batches.items():
             if key in url:

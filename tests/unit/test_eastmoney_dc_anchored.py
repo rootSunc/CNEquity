@@ -119,3 +119,30 @@ def test_a_count_that_drifts_with_repeated_rows_is_accepted():
 
     got, _pages, failure = _walk(Drifting(rows))
     assert failure is None and len(got) == 4
+
+
+def test_new_rows_beyond_the_declared_count_need_the_opt_in():
+    # A report that gained a distinct row while it was paged (a peak disclosure day).
+    rows = _rows([f"{i:06d}.SH" for i in range(3)])
+
+    class Growing(Datacenter):
+        def get(self, url):
+            reply = super().get(url)
+            body = json.loads(reply.content)
+            body["result"]["data"] = [*body["result"]["data"], {"SECUCODE": "000009.SH", "N": 9}]
+            return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
+
+    _rows_read, _pages, failure = _walk(Growing(rows))
+    assert failure is not None and "more than the declared 3" in str(failure)
+
+    fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(Growing(rows), attempts=1)})
+    got, _pages, failure = eastmoney_dc.walk_anchored(
+        fetcher,
+        "RPT_X",
+        "SECUCODE,N",
+        key="x",
+        base_filter="(D>='1')",
+        keyset_column="SECUCODE",
+        allow_count_overrun=True,
+    )
+    assert failure is None and len(got) == 4

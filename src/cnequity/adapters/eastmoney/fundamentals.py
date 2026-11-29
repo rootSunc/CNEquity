@@ -31,6 +31,7 @@ same explicitly inexact reconstruction when an original-date item is absent.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -45,9 +46,9 @@ from cnequity.adapters.eastmoney.common import (
 from cnequity.adapters.eastmoney.common import (
     report_period_from_date as _report_period,
 )
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window
 from cnequity.domain.financial_statements import (
     original_disclosures,
     reconstruct_comparatives,
@@ -56,10 +57,12 @@ from cnequity.domain.financial_statements import (
 )
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 from cnequity.run_scope import backfill_of
-from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
+from cnequity.storage.raw_archive import begin_capture
 from cnequity.storage.read_context import ReadContext
 
 logger = logging.getLogger(__name__)
+
+DATASET = "financial_statement_items"
 
 # Align with daily_bars research window; CLI --start/--end can clip further.
 _BACKFILL_START_YEAR = 2001
@@ -302,6 +305,13 @@ def _parse_rows(
     return rows, fallbacks
 
 
+def _request_label(filter_expr: str) -> str:
+    """The filter as a request key: verbatim while short, else its digest."""
+    if len(filter_expr) <= 120:
+        return filter_expr
+    return "sha256=" + hashlib.sha256(filter_expr.encode()).hexdigest()[:16]
+
+
 def _fetch_report(
     client: EastMoneyClient,
     report: _Report,
@@ -313,39 +323,41 @@ def _fetch_report(
     archive_source: str = "eastmoney",
     capture_nonce: str | None = None,
 ) -> list[dict]:
-    rate_limit_if_unconfigured(client, config)
-    archive = None
-    if config is not None and hasattr(config, "meta_root"):
-        archive_dataset = "financial_statement_items"
-        should_archive = getattr(config, "should_archive_raw", None)
-        if should_archive is None or should_archive(archive_dataset):
-            archive = RawPayloadArchive(
-                config.meta_root,
-                enabled=getattr(config, "raw_archive_enabled", False),
-                datasets=[archive_dataset],
-                compression=getattr(config, "raw_archive_compression", "gzip"),
-                max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-                capture_owner=config,
-                capture_run_id=run_id,
-                capture_source=archive_source,
-                capture_scope=request_scope,
-                capture_nonce=capture_nonce,
-            )
-    return fetch_datacenter(
-        client,
+    """Every row of *report* under *filter_expr*, on the core source protocol.
+
+    One query sorted by ``SECUCODE`` and re-anchored on it past 100 pages
+    (``datasets/eastmoney_windows.read_window``). Its answers go into the run
+    capture *capture_nonce* names, when the dataset is archived. Financial
+    announcements can be inserted while a peak day's report is paged, so a
+    count that grows is accepted (``allow_count_overrun``); a short page is
+    still refused.
+    """
+    capture = None
+    if (
+        config is not None
+        and capture_nonce
+        and run_id
+        and request_scope
+        and getattr(config, "raw_archive_enabled", False)
+        and config.should_archive_raw(DATASET)
+    ):
+        capture = ShareholderCapture(
+            dataset=DATASET,
+            run_id=run_id,
+            source=archive_source,
+            request_scope=request_scope,
+            nonce=capture_nonce,
+        )
+    return read_window(
         report.name,
         report.columns,
-        filter_expr=filter_expr,
-        page_size=500,
-        # Financial announcements can be inserted while a paged daily report
-        # is being read. Keep the truncation/short-page guards, but accept a
-        # small upward count drift once all declared pages are read.
+        filter_expr,
+        key=f"{DATASET}:{report.name}:{_request_label(filter_expr)}",
+        client=client,
+        config=config,
+        archive_context=capture,
+        label=report.name,
         allow_count_overrun=True,
-        archive=archive,
-        archive_dataset="financial_statement_items",
-        archive_run_id=run_id,
-        archive_source=archive_source,
-        archive_request_scope=request_scope,
     )
 
 
@@ -501,7 +513,10 @@ def fetch_financial_statement_items(
                     _fetch_report(
                         client,
                         report,
-                        f"(NOTICE_DATE>='{notice_start.isoformat()}') AND (NOTICE_DATE<='{ds}')",
+                        # Adjacent predicates: the datacenter silently drops
+                        # what follows an ``AND``, so the upper bound never
+                        # reached it and later notices were filtered here.
+                        f"(NOTICE_DATE>='{notice_start.isoformat()}')(NOTICE_DATE<='{ds}')",
                         config=config,
                         run_id=run_id,
                         request_scope=request_scope,

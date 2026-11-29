@@ -180,8 +180,13 @@ def read_window(
     archive_context: ShareholderCapture | None = None,
     progress: ShareholderProgress | None = None,
     label: str | None = None,
+    allow_count_overrun: bool = False,
 ) -> list[dict]:
-    """Every row of *report* under *filter_expr* (raw datacenter rows); *label* logs progress."""
+    """Every row of *report* under *filter_expr* (raw datacenter rows); *label* logs progress.
+
+    *allow_count_overrun* keeps a report that grew while it was paged
+    (``eastmoney_dc.following``).
+    """
     from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
     from cnequity.adapters.eastmoney.em_auth import rate_limit_if_unconfigured
 
@@ -205,6 +210,7 @@ def read_window(
         base_filter=filter_expr,
         keyset_column=KEYSET_COLUMN,
         on_page=on_page,
+        allow_count_overrun=allow_count_overrun,
     )
     if label and failure is None and pages % _PAGE_LOG_EVERY not in (0, 1):
         logger.info("%s: %d page(s), %d row(s)", label, pages, len(raw))
