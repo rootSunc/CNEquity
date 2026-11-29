@@ -2173,7 +2173,7 @@ _SPECS = [
         partition_col="trade_date",
         partition_granularity="month",
         fetch_semantics="snapshot",
-        # 同花顺 per-year board-kline files (adapters/ths/boards.sweep_board_bars),
+        # 同花顺 per-year board-kline files (datasets/sector_bars/ths.sweep_board_bars),
         # not EastMoney: the source was migrated to a single 同花顺 base to end the
         # mixed-source basis breaks, and this label had not followed.
         backfill_source="ths",

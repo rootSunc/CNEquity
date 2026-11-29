@@ -191,7 +191,7 @@ def test_sweep_stock_bars_planned_abort_streak(monkeypatch):
         calls["n"] += 1
         raise RuntimeError("down")
 
-    monkeypatch.setattr("cnequity.adapters.ths.stock_bars.fetch_stock_bars", boom)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths.fetch_stock_bars", boom)
     batches = []
     failed = bars.sweep_stock_bars_planned(
         plan,
@@ -231,7 +231,7 @@ def test_sweep_stock_bars_planned_abort_streak(monkeypatch):
 )
 def test_sweep_stock_bars_planned_rejects_out_of_scope_rows(monkeypatch, row):
     monkeypatch.setattr(
-        "cnequity.adapters.ths.stock_bars.fetch_stock_bars",
+        "cnequity.datasets.daily_bars.ths.fetch_stock_bars",
         lambda symbol, start, end, *, config=None: [row],
     )
     batches = []
@@ -247,7 +247,7 @@ def test_sweep_stock_bars_planned_rejects_out_of_scope_rows(monkeypatch, row):
 
 def test_sweep_stock_bars_planned_rejects_empty_symbol_result(monkeypatch):
     monkeypatch.setattr(
-        "cnequity.adapters.ths.stock_bars.fetch_stock_bars",
+        "cnequity.datasets.daily_bars.ths.fetch_stock_bars",
         lambda symbol, start, end, *, config=None: [],
     )
     batches = []

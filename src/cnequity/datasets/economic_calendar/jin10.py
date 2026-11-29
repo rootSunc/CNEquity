@@ -5,9 +5,9 @@ request with the release time, country, indicator, star rating, consensus,
 previous, revised and actual values. Measured 2026-10-29: 20-55 events a day,
 history back to 2008, and future days carry consensus only.
 
-The API wants the web app's ``x-app-id``/``x-version`` headers; without them
-it refuses the request. Every event has a stable ``data_id``, which becomes
-the event identity, so a later actual or revision updates the same row.
+Read on the core protocol (``sources.jin10``), one request per day. Every
+event has a stable ``data_id``, which becomes the event identity, so a later
+actual or revision updates the same row.
 Its ``indicator_id`` names the series across releases and years, where the
 indicator text does not: a central bank's decision keeps one id while its
 wording changes.
@@ -21,19 +21,9 @@ from datetime import date, timedelta
 import httpx
 import polars as pl
 
-from cnequity.adapters.eastmoney.raw import archive_response, configured_archive
-from cnequity.domain.http_policy import record_http_response
-from cnequity.domain.rate_limit import source_request
+from cnequity.sources import jin10
 
-SOURCE = "jin10"
-_URL = "https://e0430d16720e4211b5e072c26205c890.z3c.jin10.com/get/data"
-_HEADERS = {
-    "x-app-id": "rU6QIu7JHe2gOUeR",
-    "x-version": "1.0.0",
-    "Referer": "https://rili.jin10.com/",
-    "User-Agent": "Mozilla/5.0",
-}
-_TIMEOUT_SECONDS = 20.0
+SOURCE = jin10.SOURCE
 
 
 def _parse_float(value: object) -> float | None:
@@ -53,12 +43,10 @@ def _to_int(value: object) -> int | None:
         return None
 
 
-def parse_day(payload: dict, day: date) -> list[dict]:
-    """Rows for one day's response; events dated on another day are dropped."""
-    if payload.get("status") != 200:
-        raise RuntimeError(f"jin10 calendar {day}: status {payload.get('status')!r}")
+def parse_day(items: list[dict], day: date) -> list[dict]:
+    """Rows for one day's answer; events dated on another day are dropped."""
     rows: list[dict] = []
-    for item in payload.get("data") or []:
+    for item in items:
         data_id = item.get("data_id")
         indicator = str(item.get("indicator_name") or "").strip()
         pub_time = str(item.get("pub_time") or "").strip()
@@ -95,6 +83,12 @@ def parse_day(payload: dict, day: date) -> list[dict]:
     return rows
 
 
+def day_request(day: date):
+    return jin10.request(
+        "/get/data", {"date": day.isoformat(), "category": "cj"}, key=f"calendar:{day.isoformat()}"
+    )
+
+
 def fetch_economic_calendar_window(
     start: date,
     end: date,
@@ -104,42 +98,18 @@ def fetch_economic_calendar_window(
     client: httpx.Client | None = None,
 ) -> pl.DataFrame:
     """Events released in [start, end], one request per day."""
-    archive = configured_archive(
+    fetcher = jin10.fetcher(
         config,
         "economic_calendar",
         run_id=run_id,
-        request_scope=f"rolling:{start.isoformat()}:{end.isoformat()}",
-        source=SOURCE,
+        scope=f"rolling:{start.isoformat()}:{end.isoformat()}",
+        client=client,
     )
-    owns = client is None
-    if client is None:
-        client = httpx.Client(headers=_HEADERS, timeout=_TIMEOUT_SECONDS)
     rows: list[dict] = []
-    try:
-        day = start
-        while day <= end:
-            params = {"date": day.isoformat(), "category": "cj"}
-            with source_request(config, SOURCE):
-                response = client.get(_URL, params=params)
-                record_http_response(config, SOURCE, response)
-            response.raise_for_status()
-            if archive is not None:
-                # The EastMoney helper is source-neutral: it stamps the
-                # observation id and capture nonce that publication verifies.
-                archive_response(
-                    archive,
-                    "economic_calendar",
-                    response,
-                    source=SOURCE,
-                    request_params=params,
-                    run_id=run_id,
-                    request_scope=f"rolling:{start.isoformat()}:{end.isoformat()}",
-                )
-            rows.extend(parse_day(response.json(), day))
-            day += timedelta(days=1)
-    finally:
-        if owns:
-            client.close()
+    day = start
+    while day <= end:
+        rows.extend(parse_day(jin10.read(fetcher, day_request(day)), day))
+        day += timedelta(days=1)
     if not rows:
         return pl.DataFrame()
     return pl.DataFrame(rows).unique(subset=["event_id"], keep="last")

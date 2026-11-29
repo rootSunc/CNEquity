@@ -1,11 +1,12 @@
-"""Stage 同花顺 money flow on the days EastMoney's push2 cannot deliver it.
+"""The 同花顺 money-flow steps, and the fallback ``fund_flow`` stages on a missed day.
 
-The ``fund_flow`` and ``sector_fund_flow`` steps call :func:`stage_ths_fallback`
-when their EastMoney fetch raises, then re-raise: the EastMoney table really is
-missing that day, and saying so keeps freshness and the gate honest. The
-同花顺 rows go to their own datasets (``fund_flow_ths`` /
-``sector_fund_flow_ths``, a different measure) and are compacted with the run.
-A fallback that fails is logged and never masks the EastMoney error.
+The ``fund_flow`` step calls :func:`stage_ths_fallback` when its EastMoney
+fetch raises, then re-raises: the EastMoney table really is missing that day,
+and saying so keeps freshness and the gate honest. The 同花顺 rows go to their
+own dataset (``fund_flow_ths``, a different measure) and are compacted with
+the run. A fallback that fails is logged and never masks the EastMoney error.
+``sector_fund_flow_ths`` is scheduled on its own (``sector_fund_flow`` has no
+daily source since push2 was removed); its step is in its own package.
 """
 
 from __future__ import annotations
@@ -64,11 +65,13 @@ def _already_held(config: Config, dataset: str, trade_date: date) -> bool:
 
 
 def _fetch_and_write(config: Config, trade_date: date, run_id: str, dataset: str) -> dict:
-    from cnequity.adapters.ths import fund_flow as ths
+    from cnequity.datasets.fund_flow_ths.ths import fetch_fund_flow_ths
+    from cnequity.datasets.sector_fund_flow_ths.ths import fetch_sector_fund_flow_ths
+    from cnequity.sources import ths
 
     fetch = {
-        "fund_flow_ths": ths.fetch_fund_flow_ths,
-        "sector_fund_flow_ths": ths.fetch_sector_fund_flow_ths,
+        "fund_flow_ths": fetch_fund_flow_ths,
+        "sector_fund_flow_ths": fetch_sector_fund_flow_ths,
     }[dataset]
     df = call_with_run_id(
         fetch, trade_date, pipeline_config=config, dataset=dataset, run_id=run_id, config=config
@@ -89,15 +92,10 @@ def _fetch_and_write(config: Config, trade_date: date, run_id: str, dataset: str
     )
 
 
-# In no schedule group: the EastMoney steps stage these themselves when push2
-# fails, which is the only path that runs them. Registered so each dataset has
-# its producing step (the registry contract), and so a job that plans them
-# directly gets the same fetch — with its errors raised, not logged.
+# In no schedule group by default: the fund_flow step stages it when 千股千评
+# fails. Registered so the dataset has its producing step (the registry
+# contract), and so a job that plans it directly gets the same fetch — with
+# its errors raised, not logged.
 @register_step("fund_flow_ths", group="capital")
 def step_fund_flow_ths(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     return _fetch_and_write(config, trade_date, run_id, "fund_flow_ths")
-
-
-@register_step("sector_fund_flow_ths", group="research")
-def step_sector_fund_flow_ths(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    return _fetch_and_write(config, trade_date, run_id, "sector_fund_flow_ths")

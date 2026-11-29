@@ -26,24 +26,16 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import re
-import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from cnequity.adapters.numeric import finite_int64
-from cnequity.adapters.ths.year_cache import cached_year_rows
-from cnequity.domain.http_policy import (
-    SourceCoolingDown,
-    record_business_refusal,
-    record_http_response,
-)
 from cnequity.domain.market_time import shanghai_today
-from cnequity.domain.rate_limit import source_request
+from cnequity.sources import ths as transport
+from cnequity.sources.ths import ThsError, ThsNotFoundError
+from cnequity.sources.ths_year_cache import cached_year_rows
 from cnequity.storage.atomic import write_json_atomic
 
 if TYPE_CHECKING:
@@ -54,23 +46,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _finite_float(value: str) -> float:
-    parsed = float(value)
-    if not math.isfinite(parsed):
-        raise ValueError(f"non-finite numeric value: {value!r}")
-    return parsed
+_finite_float = transport.finite_float
 
 
 _KLINE_URL = "https://d.10jqka.com.cn/v6/line/bk_{code}/01/{part}.js"
 _INDUSTRY_URL = "https://q.10jqka.com.cn/thshy/"
 _CONCEPT_URL = "https://q.10jqka.com.cn/gn/"
 _CONCEPT_DETAIL_URL = "https://q.10jqka.com.cn/gn/detail/code/{code}/"
-_UA = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
-_HEADERS = {"User-Agent": _UA, "Referer": "https://q.10jqka.com.cn/"}
-
 # `last.js` carries the most recent ~140 sessions; anything shorter than that
 # needs no year files at all, which keeps the daily job to one request a board.
 _LAST_WINDOW_SESSIONS = 140
@@ -79,23 +61,6 @@ _LAST_WINDOW_SESSIONS = 140
 # requested window can actually be present in that payload.
 _LAST_WINDOW_CALENDAR_DAYS = 220
 _CATALOG_FILE = "ths_board_catalog.json"
-_MAX_RETRIES = 3
-_RETRY_BACKOFF_SECONDS = 2.0
-_DEFAULT_MIN_INTERVAL = 1.0
-# The listing host has returned 401 partway through catalog rebuilds, so it
-# has a separate slower lane and a disk cache. These intervals are client
-# protection defaults, not a provider quota or proof that a full rebuild is safe.
-_PAGE_HOST = "q.10jqka.com.cn"
-_PAGE_SOURCE = "ths_pages"
-_DEFAULT_PAGE_MIN_INTERVAL = 3.0
-
-
-class ThsError(RuntimeError):
-    """A 同花顺 fetch failed in a way the caller must not paper over."""
-
-
-class ThsNotFoundError(ThsError):
-    """A historical period file does not exist for this board/security."""
 
 
 class ThsBoardRetiredError(ThsError):
@@ -108,65 +73,12 @@ class ThsBoardRetiredError(ThsError):
     """
 
 
-def _throttle(url: str, config: Config | None) -> None:
-    """Pace requests, per host — see the note on the two limiters above."""
-    is_page = _PAGE_HOST in url
-    if config is not None:
-        if getattr(config, "source_request", None) is not None:
-            # The request context below reserves both the host-specific QPS
-            # lane and the shared THS concurrency lease. Keep this legacy hook
-            # observable for lightweight config doubles only.
-            return
-        config.rate_limit(_PAGE_SOURCE if is_page else "ths")
-        return
-    time.sleep(_DEFAULT_PAGE_MIN_INTERVAL if is_page else _DEFAULT_MIN_INTERVAL)
-
-
 def _get(url: str, *, config: Config | None, timeout: float = 20.0) -> str:
-    last_exc: Exception | None = None
-    for attempt in range(_MAX_RETRIES):
-        _throttle(url, config)
-        try:
-            source = _PAGE_SOURCE if _PAGE_HOST in url else "ths"
-            with source_request(config, source):
-                resp = httpx.get(url, headers=_HEADERS, timeout=timeout, follow_redirects=True)
-                record_http_response(config, source, resp)
-        except SourceCoolingDown:
-            raise
-        except Exception as exc:  # noqa: BLE001 — retried below, raised as ThsError
-            last_exc = exc
-        else:
-            if resp.status_code == 200:
-                return resp.text
-            # 401/403 mean the endpoint wants the JS-derived `hexin-v` token;
-            # retrying cannot produce one, so fail immediately and loudly.
-            if resp.status_code in (401, 403):
-                if resp.status_code == 401:
-                    record_business_refusal(config, source, kind="public_token_gate")
-                raise ThsError(f"{url} -> HTTP {resp.status_code} (token-gated endpoint)")
-            # 404 means the year file itself does not exist — routine for a
-            # board younger than the year being asked for (see
-            # fetch_board_bars, which already treats a per-year miss as
-            # normal and moves on). Retrying cannot make a missing file
-            # appear. Measured cost of not doing this: a deep sweep (2010
-            # onward) against a young thematic board like 芬太尼/华为概念 hits
-            # a decade of guaranteed 404s, each retried 3x with backoff —
-            # ~12s wasted per missing year, compounding into whole boards
-            # that take 15-20 minutes apiece and make a 432-board sweep look
-            # hung.
-            if resp.status_code == 404:
-                raise ThsNotFoundError(f"{url} -> HTTP 404 (no data for this period)")
-            last_exc = ThsError(f"{url} -> HTTP {resp.status_code}")
-        if attempt + 1 < _MAX_RETRIES:
-            time.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
-    raise ThsError(f"{url} failed after {_MAX_RETRIES} attempts") from last_exc
+    """*url* on the core protocol (``sources.ths``): its lane, pacing and retries."""
+    return transport.get_text(url, config=config)
 
 
-def _unwrap_jsonp(text: str) -> dict[str, Any]:
-    start, end = text.find("("), text.rfind(")")
-    if start < 0 or end <= start:
-        raise ThsError("unrecognised JSONP payload")
-    return json.loads(text[start + 1 : end])
+_unwrap_jsonp = transport.unwrap_jsonp
 
 
 def _catalog_path(config: Config) -> Path:

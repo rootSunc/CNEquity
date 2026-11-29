@@ -2,7 +2,7 @@
 
 Without it every ``/funds/...`` page answers HTTP 401; with it, 200 (measured
 2026-09-26). The token is computed by 同花顺's own front-end script; AKShare
-extracted a standalone copy, vendored here as ``js/hexin_v.js`` (MIT), whose
+extracted a standalone copy, vendored here as ``ths_js/hexin_v.js`` (MIT), whose
 ``v()`` returns the token.
 
 That script is obfuscated third-party code, so it runs in a subprocess under
@@ -57,7 +57,7 @@ def find_deno(config=None) -> str:
 def _script() -> str:
     import json
 
-    source = resources.files("cnequity.adapters.ths").joinpath("js/hexin_v.js").read_text("utf-8")
+    source = resources.files("cnequity.sources").joinpath("ths_js/hexin_v.js").read_text("utf-8")
     # Deno reads stdin as a strict-mode module; the script assigns undeclared
     # globals, which only sloppy mode allows — `new Function` provides it.
     return f"console.log(new Function({json.dumps(source + ';return v;')})()());\n"

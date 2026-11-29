@@ -8,8 +8,8 @@ import httpx
 import polars as pl
 
 import cnequity.steps  # noqa: F401
-from cnequity.adapters.ths import corporate_actions as ca
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions import ths as ca
 from cnequity.run_scope import set_backfill, set_run_flags
 from cnequity.steps import events
 
@@ -88,13 +88,13 @@ def test_bonus_page_reused_without_refreshing_raw_observation_time(tmp_path, mon
     )
     calls = []
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         calls.append(url)
         return httpx.Response(
             200, content=_PAGE.encode("gb18030"), request=httpx.Request("GET", url)
         )
 
-    monkeypatch.setattr(ca.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx.Client, "get", fake_get)
     windows = [(date(2022, 1, 1), date(2022, 12, 31))] * 2
     for run_id, window in zip(("run-1", "run-2"), windows, strict=True):
         frame, failed = ca.fetch_corporate_actions_ths(
@@ -128,13 +128,13 @@ def test_bonus_page_single_flight_and_bad_or_expired_cache_refetches(tmp_path, m
     )
     calls = []
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         calls.append(url)
         return httpx.Response(
             200, content=_PAGE.encode("gb18030"), request=httpx.Request("GET", url)
         )
 
-    monkeypatch.setattr(ca.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx.Client, "get", fake_get)
 
     def read(_):
         return ca.fetch_corporate_actions_ths(
@@ -171,13 +171,13 @@ def test_bonus_page_does_not_cache_empty_or_challenge_html(tmp_path, monkeypatch
     pages = [_PAGE.replace("实施方案", "董事会预案"), "<html>challenge</html>", _PAGE]
     calls = []
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         calls.append(url)
         return httpx.Response(
             200, content=pages.pop(0).encode("gb18030"), request=httpx.Request("GET", url)
         )
 
-    monkeypatch.setattr(ca.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx.Client, "get", fake_get)
     args = (["430090.BJ"], date(2022, 1, 1), date(2022, 12, 31))
     frame, failed = ca.fetch_corporate_actions_ths(*args, config=cfg)
     assert frame.is_empty() and failed == []
@@ -197,7 +197,7 @@ def test_bonus_cache_write_failure_keeps_valid_actions(tmp_path, monkeypatch):
     )
     calls = []
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         calls.append(url)
         return httpx.Response(
             200, content=_PAGE.encode("gb18030"), request=httpx.Request("GET", url)
@@ -206,7 +206,7 @@ def test_bonus_cache_write_failure_keeps_valid_actions(tmp_path, monkeypatch):
     def fail_cache(*args, **kwargs):
         raise OSError("cache read-only")
 
-    monkeypatch.setattr(ca.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx.Client, "get", fake_get)
     monkeypatch.setattr(ca, "write_json_atomic", fail_cache)
     frame, failed = ca.fetch_corporate_actions_ths(
         ["430090.BJ"], date(2022, 1, 1), date(2022, 12, 31), config=cfg

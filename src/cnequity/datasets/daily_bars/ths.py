@@ -32,8 +32,18 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from cnequity.adapters.numeric import finite_int64
-from cnequity.adapters.ths.boards import ThsNotFoundError, _finite_float, _get, _unwrap_jsonp
-from cnequity.adapters.ths.year_cache import cached_year_rows
+from cnequity.sources import ths as transport
+from cnequity.sources.ths import ThsNotFoundError
+from cnequity.sources.ths_year_cache import cached_year_rows
+
+_finite_float = transport.finite_float
+_unwrap_jsonp = transport.unwrap_jsonp
+
+
+def _get(url: str, *, config) -> str:
+    """*url* on the core protocol (``sources.ths``)."""
+    return transport.get_text(url, config=config)
+
 
 if TYPE_CHECKING:
     from cnequity.config import Config

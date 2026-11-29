@@ -253,7 +253,7 @@ def sweep_stock_bars_planned(
     batch_size: int = 50,
 ) -> list[str]:
     """Sweep a per-symbol plan, batching writes. Returns failed symbols."""
-    from cnequity.adapters.ths.stock_bars import fetch_stock_bars
+    from cnequity.datasets.daily_bars.ths import fetch_stock_bars
 
     rows: list[dict] = []
     batch: list[str] = []

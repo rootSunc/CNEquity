@@ -395,7 +395,7 @@ def ths_resource_sectors(config_path: str, start: str, end: str | None, apply: b
     Writes to staging are compacted and published automatically.
 
     """
-    from cnequity.steps.rotation import resource_sector_bars_ths_official
+    from cnequity.steps.sector_bars import resource_sector_bars_ths_official
 
     cfg = _cfg(config_path)
     problem = _require_key(cfg)

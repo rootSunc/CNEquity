@@ -424,7 +424,7 @@ class Config:
     eastmoney_datacenter_daily_budget: int = 0
     # Optional egress-wide cap on every guarded EastMoney request; 0 = observe only.
     eastmoney_daily_budget: int = 0
-    # Deno binary for the 同花顺 hexin-v token (adapters/ths/hexin.py); None
+    # Deno binary for the 同花顺 hexin-v token (sources/ths_hexin.py); None
     # finds it on PATH or in the usual install locations.
     ths_js_runtime: str | None = None
     # Generations kept after ``cne backfill`` and ``cne run daily``. Matches

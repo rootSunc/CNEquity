@@ -10,8 +10,8 @@ import pytest
 from cnequity.config import Config
 from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.run_scope import set_backfill, set_run_flags
-from cnequity.steps import rotation as rot
-from cnequity.steps.rotation import (
+from cnequity.steps import sector_bars as rot
+from cnequity.steps.sector_bars import (
     _backfill_sector_bars,
     _sector_bars_completed,
     clear_sector_bars_backfill_state,
@@ -43,7 +43,7 @@ def _patch_history(monkeypatch, *, returns):
         written.append(df)
         return {"rows_read": df.height, "rows_written": df.height}
 
-    monkeypatch.setattr("cnequity.adapters.ths.boards.sweep_board_bars", fake_sweep)
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     monkeypatch.setattr(rot, "write_fetched", fake_write)
     return written
 
@@ -82,7 +82,7 @@ def test_marks_succeeded_boards_and_resumes(tmp_path, monkeypatch):
         captured["skip"] = skip_sectors
         return [], [], [], []
 
-    monkeypatch.setattr("cnequity.adapters.ths.boards.sweep_board_bars", fake_sweep)
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     again = _backfill_sector_bars(cfg, date(2026, 7, 14), "run2")
     assert "already swept" in again["note"]
     assert captured["skip"] == {"885611"}
@@ -184,7 +184,7 @@ def test_narrow_gap_fill_does_not_satisfy_the_full_window(tmp_path, monkeypatch)
         captured["skip"] = skip_sectors
         return [], [], [], []
 
-    monkeypatch.setattr("cnequity.adapters.ths.boards.sweep_board_bars", fake_sweep)
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     set_backfill(cfg, start=None, end=None)
     _backfill_sector_bars(cfg, date(2026, 7, 21), "run2")
     assert captured["skip"] == set()
@@ -201,7 +201,7 @@ def test_step_sector_bars_applies_finality_guard_before_sweep(config, monkeypatc
         "cnequity.steps.bars.bar_scope._reject_unfinished_daily_bar_window", stop_before_sweep
     )
     monkeypatch.setattr(
-        "cnequity.steps.rotation._sweep_sector_bars",
+        "cnequity.steps.sector_bars._sweep_sector_bars",
         lambda *args, **kwargs: events.append("sweep"),
     )
 
@@ -221,7 +221,7 @@ def test_a_retired_board_is_checkpointed_and_reported_as_info(tmp_path, monkeypa
             on_batch([], ["886109"])
         return [], [], [], ["886109"]
 
-    monkeypatch.setattr("cnequity.adapters.ths.boards.sweep_board_bars", fake_sweep)
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     result = _backfill_sector_bars(cfg, date(2026, 10, 26), "run1")
 
     assert _sector_bars_completed(cfg) == {"886109"}
@@ -266,7 +266,7 @@ def _patch_sweep(monkeypatch, codes, *, die_after=None):
             done += 1
         return [], [], [c for c in codes if c not in skip], []
 
-    monkeypatch.setattr("cnequity.adapters.ths.boards.sweep_board_bars", fake_sweep)
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     return seen
 
 

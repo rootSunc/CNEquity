@@ -167,14 +167,16 @@ def test_auth_refusal_does_not_block_other_credentials(tmp_path, status, headers
 
 
 def test_public_ths_401_cools_other_public_ths_lanes(tmp_path, monkeypatch):
-    from cnequity.adapters.ths import boards, corporate_actions, fund_flow
+    from cnequity.datasets.corporate_actions import ths as corporate_actions
+    from cnequity.datasets.sector_bars import ths as boards
+    from cnequity.sources import ths, ths_funds
 
     cfg = Config(data_root=tmp_path, source_intervals={"ths": 0, "ths_pages": 0})
     calls = []
     monkeypatch.setattr(
-        boards.httpx,
+        httpx.Client,
         "get",
-        lambda *args, **kwargs: calls.append(1) or httpx.Response(401),
+        lambda self, url, **kwargs: calls.append(url) or httpx.Response(401),
     )
     with pytest.raises(boards.ThsError, match="401"):
         boards._get("https://q.10jqka.com.cn/thshy/", config=cfg)
@@ -183,10 +185,9 @@ def test_public_ths_401_cools_other_public_ths_lanes(tmp_path, monkeypatch):
         boards._get("https://d.10jqka.com.cn/v6/line/bk_881121/01/last.js", config=cfg)
     with pytest.raises(SourceCoolingDown):
         corporate_actions._fetch_page("920001", config=cfg)
-    monkeypatch.setattr(fund_flow, "hexin_v", lambda _cfg: "token")
-    with httpx.Client(transport=httpx.MockTransport(lambda _req: pytest.fail("network"))) as client:
-        with pytest.raises(SourceCoolingDown):
-            fund_flow._get_page(client, "stock", 1, cfg)
+    monkeypatch.setattr("cnequity.sources.ths_hexin.hexin_v", lambda _cfg: "token")
+    with pytest.raises(SourceCoolingDown):
+        ths_funds._get_page(ths.fetcher(cfg), "stock", 1, cfg)
     assert len(calls) == 1
 
 

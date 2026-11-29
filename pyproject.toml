@@ -162,10 +162,10 @@ cnequity = [
     "adapters/exchange/seeds/*.json",
     # Required by BSE symbol migration and full-lake audits on installed wheels.
     "domain/seeds/*.json",
-    "adapters/ths/seeds/*.json",
+    "datasets/sector_bars/seeds/*.json",
     # hexin-v token generator for 同花顺 data pages (vendored from AKShare, MIT);
     # run under Deno with no permissions — see adapters/ths/hexin.py.
-    "adapters/ths/js/*.js",
+    "sources/ths_js/*.js",
     # Public DigiCert intermediate that swsresearch.com fails to send. Without
     # it in the wheel every Shenwan fetch fails TLS verification on a fresh
     # install — see adapters/sw/industry_history.py.

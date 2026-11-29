@@ -382,8 +382,8 @@ def _probe_cninfo(config: Config) -> str:
 
 
 def _probe_ths_kline(config: Config) -> str:
-    from cnequity.adapters.ths.boards import _get
-    from cnequity.adapters.ths.stock_bars import _STOCK_KLINE_URL
+    from cnequity.datasets.daily_bars.ths import _STOCK_KLINE_URL
+    from cnequity.datasets.sector_bars.ths import _get
 
     text = _get(
         _STOCK_KLINE_URL.format(code="600519", part="last"),
@@ -396,7 +396,7 @@ def _probe_ths_kline(config: Config) -> str:
 
 
 def _probe_ths_pages(config: Config) -> str:
-    from cnequity.adapters.ths.boards import _INDUSTRY_URL, _get
+    from cnequity.datasets.sector_bars.ths import _INDUSTRY_URL, _get
 
     text = _get(_INDUSTRY_URL, config=config, timeout=TIMEOUT_SECONDS)
     if "thshy" not in text:

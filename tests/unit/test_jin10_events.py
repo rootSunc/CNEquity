@@ -1,4 +1,4 @@
-"""Economic events and market holidays from 金十数据 (adapters/jin10/events.py)."""
+"""Economic events and market holidays from 金十数据 (datasets/economic_events, market_holidays)."""
 
 from __future__ import annotations
 
@@ -8,16 +8,16 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.jin10.events import (
+from cnequity.config import Config
+from cnequity.datasets.economic_events.jin10 import (
     fetch_economic_events,
     fetch_economic_events_window,
-    fetch_market_holidays,
     parse_events,
-    parse_holidays,
 )
-from cnequity.config import Config
+from cnequity.datasets.market_holidays.jin10 import fetch_market_holidays, parse_holidays
 from cnequity.run_scope import set_backfill
-from cnequity.steps import newsboard
+from cnequity.steps import economic_events as events_step
+from cnequity.steps import market_holidays as holidays_step
 from cnequity.steps.common import SnapshotBackfillError
 
 
@@ -50,7 +50,7 @@ def _holiday(**overrides) -> dict:
 
 
 def test_parse_events_maps_the_fields():
-    (row,) = parse_events({"status": 200, "data": [_event()]}, date(2026, 10, 29))
+    (row,) = parse_events([_event()], date(2026, 10, 29))
     assert row == {
         "event_id": "jin10:1189650",
         "event_date": date(2026, 10, 29),
@@ -65,7 +65,7 @@ def test_parse_events_maps_the_fields():
 
 def test_an_unfixed_event_time_is_not_midnight():
     (row,) = parse_events(
-        {"status": 200, "data": [_event(event_time="2026-10-29 00:00", time_status="待定")]},
+        [_event(event_time="2026-10-29 00:00", time_status="待定")],
         date(2026, 10, 29),
     )
     assert row["event_time"] is None
@@ -74,26 +74,19 @@ def test_an_unfixed_event_time_is_not_midnight():
 
 def test_parse_events_drops_rows_without_identity_or_from_another_day():
     rows = parse_events(
-        {
-            "status": 200,
-            "data": [
-                _event(id=None),
-                _event(event_content=""),
-                _event(event_time="2026-10-30 08:00"),
-                _event(event_time="bad"),
-            ],
-        },
+        [
+            _event(id=None),
+            _event(event_content=""),
+            _event(event_time="2026-10-30 08:00"),
+            _event(event_time="bad"),
+        ],
         date(2026, 10, 29),
     )
     assert rows == []
-    with pytest.raises(RuntimeError, match="status"):
-        parse_events({"status": 400, "data": None}, date(2026, 10, 29))
 
 
 def test_parse_holidays_maps_the_fields_and_skips_bad_rows():
-    rows = parse_holidays(
-        {"status": 200, "data": [_holiday(), _holiday(id=None), _holiday(date="")]}
-    )
+    rows = parse_holidays([_holiday(), _holiday(id=None), _holiday(date="")])
     assert rows == [
         {
             "holiday_id": "jin10:1145989",
@@ -131,7 +124,7 @@ def test_events_window_requests_each_day_and_holidays_one_page():
 
 
 def test_daily_events_window_matches_the_calendar(monkeypatch):
-    from cnequity.adapters.jin10 import events as module
+    from cnequity.datasets.economic_events import jin10 as module
 
     calls = {}
     monkeypatch.setattr(
@@ -150,25 +143,23 @@ def cfg(tmp_path):
 
 def test_steps_write_and_refuse_backfill_or_a_disabled_source(cfg, monkeypatch):
     monkeypatch.setattr(
-        newsboard,
+        events_step,
         "fetch_economic_events",
-        lambda d, config=None: pl.DataFrame(
-            parse_events({"status": 200, "data": [_event(event_time=f"{d} 10:00")]}, d)
-        ),
+        lambda d, config=None: pl.DataFrame(parse_events([_event(event_time=f"{d} 10:00")], d)),
     )
     monkeypatch.setattr(
-        newsboard,
+        holidays_step,
         "fetch_market_holidays",
-        lambda d, config=None: pl.DataFrame(parse_holidays({"status": 200, "data": [_holiday()]})),
+        lambda d, config=None: pl.DataFrame(parse_holidays([_holiday()])),
     )
     day = date(2026, 10, 29)
-    assert newsboard.step_economic_events(cfg, day, "r-events", {})["rows_written"] == 1
-    assert newsboard.step_market_holidays(cfg, day, "r-holidays", {})["rows_written"] == 1
+    assert events_step.step_economic_events(cfg, day, "r-events", {})["rows_written"] == 1
+    assert holidays_step.step_market_holidays(cfg, day, "r-holidays", {})["rows_written"] == 1
 
     set_backfill(cfg, active=True)
     with pytest.raises(SnapshotBackfillError, match="market_holidays"):
-        newsboard.step_market_holidays(cfg, day, "r", {})
+        holidays_step.step_market_holidays(cfg, day, "r", {})
     set_backfill(cfg, active=False)
     cfg.sources["jin10"] = False
     with pytest.raises(RuntimeError, match="economic_events: jin10 source disabled"):
-        newsboard.step_economic_events(cfg, day, "r", {})
+        events_step.step_economic_events(cfg, day, "r", {})

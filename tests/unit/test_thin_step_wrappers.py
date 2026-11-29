@@ -11,7 +11,9 @@ from tests.coverage_fakes import covered
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
 from cnequity.run_scope import set_backfill
+from cnequity.steps import economic_calendar as calendar_step
 from cnequity.steps import macro_risk, newsboard, research, rotation
+from cnequity.steps import market_holidays as holidays_step
 from cnequity.steps.common import SnapshotBackfillError
 
 
@@ -120,7 +122,7 @@ def test_snapshot_steps_reject_backfill(cfg, monkeypatch):
     with pytest.raises(SnapshotBackfillError, match="analyst_consensus"):
         research.step_analyst_consensus(cfg, date(2024, 6, 28), "r-consensus", {})
     with pytest.raises(SnapshotBackfillError, match="market_holidays"):
-        newsboard.step_market_holidays(cfg, date(2024, 6, 28), "r-holidays", {})
+        holidays_step.step_market_holidays(cfg, date(2024, 6, 28), "r-holidays", {})
     assert calls == {"consensus": 0}
 
 
@@ -216,7 +218,7 @@ def test_newsboard_and_commodity(cfg, monkeypatch):
         newsboard.step_flash_news_wire(cfg, date(2024, 6, 28), "r", {})
     cfg.sources["jin10"] = False
     with pytest.raises(RuntimeError, match="disabled"):
-        newsboard.step_economic_calendar(cfg, date(2024, 6, 28), "r", {})
+        calendar_step.step_economic_calendar(cfg, date(2024, 6, 28), "r", {})
 
 
 def test_flash_news_wire_uses_the_shared_news_fetch(cfg, monkeypatch):

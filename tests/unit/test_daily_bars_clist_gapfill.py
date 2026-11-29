@@ -74,7 +74,7 @@ def _kline_via_ths(monkeypatch, cfg: Config, kline) -> None:
             return []
         return frame.drop("source", strict=False).to_dicts()
 
-    monkeypatch.setattr("cnequity.adapters.ths.stock_bars.fetch_stock_bars", fetch_stock_bars)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths.fetch_stock_bars", fetch_stock_bars)
 
 
 def _open_ledger(cfg: Config) -> None:
@@ -182,7 +182,7 @@ def test_ths_final_fallback_writes_only_requested_missing_keys(tmp_path, monkeyp
     second = date(2026, 7, 21)
 
     monkeypatch.setattr(
-        "cnequity.adapters.ths.stock_bars.fetch_stock_bars",
+        "cnequity.datasets.daily_bars.ths.fetch_stock_bars",
         lambda *args, **kwargs: [
             {
                 "symbol": "000001.SZ",
@@ -955,7 +955,7 @@ def test_multiday_requires_two_independent_source_empty_observations(tmp_path, m
         },
     )
     monkeypatch.setattr(
-        "cnequity.adapters.ths.stock_bars.fetch_stock_bars",
+        "cnequity.datasets.daily_bars.ths.fetch_stock_bars",
         lambda *args, **kwargs: [],
     )
 
@@ -1238,7 +1238,7 @@ def test_baostock_empty_is_the_second_opinion_that_certifies_no_data(tmp_path, m
         return pl.DataFrame()
 
     _kline_via_ths(monkeypatch, cfg, disconnected)
-    monkeypatch.setattr("cnequity.adapters.ths.stock_bars.fetch_stock_bars", lambda *a, **k: [])
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths.fetch_stock_bars", lambda *a, **k: [])
     # Baostock reports a suspended session as no row, not as an error — which
     # is what makes it usable as the second empty.
     monkeypatch.setattr(
@@ -1264,7 +1264,7 @@ def test_a_failed_baostock_symbol_is_not_evidence_of_anything(tmp_path, monkeypa
     day = date(2026, 9, 15)
     symbol = "000016.SZ"
 
-    monkeypatch.setattr("cnequity.adapters.ths.stock_bars.fetch_stock_bars", lambda *a, **k: [])
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths.fetch_stock_bars", lambda *a, **k: [])
     monkeypatch.setattr(
         "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
         lambda symbols, start, end, **kwargs: ([], [symbol]),

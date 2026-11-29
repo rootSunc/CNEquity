@@ -663,7 +663,7 @@ def test_fetching_commands_persist_job_logs(tmp_path, monkeypatch, command):
         ),
         "ths-official resource-sectors": (
             [],
-            "cnequity.steps.rotation.resource_sector_bars_ths_official",
+            "cnequity.steps.sector_bars.resource_sector_bars_ths_official",
         ),
     }
     argv, target = scenarios[command]

@@ -1,4 +1,4 @@
-"""Economic calendar from 金十数据 (adapters/jin10/economic_calendar.py)."""
+"""Economic calendar from 金十数据 (datasets/economic_calendar)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import date
 import httpx
 import pytest
 
-from cnequity.adapters.jin10.economic_calendar import (
+from cnequity.datasets.economic_calendar.jin10 import (
     fetch_economic_calendar,
     fetch_economic_calendar_window,
     parse_day,
@@ -35,7 +35,7 @@ def _item(**overrides) -> dict:
 
 
 def test_parse_day_maps_the_fields():
-    (row,) = parse_day({"status": 200, "data": [_item()]}, date(2026, 10, 29))
+    (row,) = parse_day([_item()], date(2026, 10, 29))
     assert row == {
         "event_id": "jin10:1145437",
         "indicator_code": "jin10:21",
@@ -53,7 +53,7 @@ def test_parse_day_maps_the_fields():
 
 def test_parse_day_prefers_the_revised_previous_and_blanks():
     (row,) = parse_day(
-        {"status": 200, "data": [_item(revised="4.25", actual="", consensus="--")]},
+        [_item(revised="4.25", actual="", consensus="--")],
         date(2026, 10, 29),
     )
     assert row["previous"] == 4.25
@@ -63,23 +63,24 @@ def test_parse_day_prefers_the_revised_previous_and_blanks():
 
 def test_parse_day_drops_rows_without_identity_or_from_another_day():
     rows = parse_day(
-        {
-            "status": 200,
-            "data": [
-                _item(data_id=None),
-                _item(indicator_name=""),
-                _item(pub_time="2026-10-30 08:00"),
-                _item(pub_time="bad"),
-            ],
-        },
+        [
+            _item(data_id=None),
+            _item(indicator_name=""),
+            _item(pub_time="2026-10-30 08:00"),
+            _item(pub_time="bad"),
+        ],
         date(2026, 10, 29),
     )
     assert rows == []
 
 
-def test_parse_day_rejects_a_refused_request():
-    with pytest.raises(RuntimeError, match="status"):
-        parse_day({"status": 401, "data": []}, date(2026, 10, 29))
+def test_a_refused_request_is_not_an_empty_day():
+    from cnequity.datasets.economic_calendar.jin10 import day_request
+    from cnequity.sources import jin10
+    from equitylake_core.source import FetchError
+
+    with pytest.raises(FetchError, match="status 401"):
+        jin10.payload(day_request(date(2026, 10, 29)), b'{"status": 401, "data": []}')
 
 
 def test_window_requests_each_day_and_keeps_the_latest_reading():
@@ -106,7 +107,7 @@ def test_window_requests_each_day_and_keeps_the_latest_reading():
 
 
 def test_daily_window_is_two_days_back_and_two_weeks_ahead(monkeypatch):
-    from cnequity.adapters.jin10 import economic_calendar as module
+    from cnequity.datasets.economic_calendar import jin10 as module
 
     calls = {}
 
@@ -123,7 +124,7 @@ def test_backfill_walks_by_month_and_fetches_only_missing_days(tmp_path, monkeyp
     import polars as pl
 
     from cnequity.config import Config
-    from cnequity.steps import newsboard
+    from cnequity.steps import economic_calendar as newsboard
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     set_backfill(cfg, active=True, start=date(2008, 1, 30), end=date(2008, 3, 2))
@@ -133,9 +134,7 @@ def test_backfill_walks_by_month_and_fetches_only_missing_days(tmp_path, monkeyp
 
     def window(start, end, **_kwargs):
         windows.append((start, end))
-        return pl.DataFrame(
-            parse_day({"status": 200, "data": [_item(pub_time=f"{start} 02:00")]}, start)
-        )
+        return pl.DataFrame(parse_day([_item(pub_time=f"{start} 02:00")], start))
 
     monkeypatch.setattr(newsboard, "fetch_economic_calendar_window", window)
     result = newsboard.step_economic_calendar(cfg, date(2026, 10, 29), "r-bf", {})
@@ -150,27 +149,24 @@ def test_an_event_dropped_from_a_later_capture_is_marked_withdrawn(tmp_path):
     import polars as pl
 
     from cnequity.config import Config
-    from cnequity.steps.newsboard import _with_withdrawn
+    from cnequity.steps.jin10_snapshot import with_withdrawn as _with_withdrawn
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     part = cfg.curated_root / "economic_calendar" / "event_date=2026"
     part.mkdir(parents=True)
     old = pl.DataFrame(
         parse_day(
-            {
-                "status": 200,
-                "data": [
-                    _item(data_id=1178833, pub_time="2026-11-05 07:30"),
-                    _item(data_id=1, pub_time="2026-12-30 07:30"),
-                ],
-            },
+            [
+                _item(data_id=1178833, pub_time="2026-11-05 07:30"),
+                _item(data_id=1, pub_time="2026-12-30 07:30"),
+            ],
             date(2026, 11, 5),
         )
     )
     old.write_parquet(part / "part.parquet")
     fresh = pl.DataFrame(
         parse_day(
-            {"status": 200, "data": [_item(data_id=1189668, pub_time="2026-11-02 07:30")]},
+            [_item(data_id=1189668, pub_time="2026-11-02 07:30")],
             date(2026, 11, 2),
         )
     )
@@ -186,15 +182,14 @@ def test_withdrawn_marking_reads_past_an_earlier_year_without_the_column(tmp_pat
     import polars as pl
 
     from cnequity.config import Config
-    from cnequity.steps.newsboard import _calendar_days_present, _with_withdrawn
+    from cnequity.steps.economic_calendar import _calendar_days_present
+    from cnequity.steps.jin10_snapshot import with_withdrawn as _with_withdrawn
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     root = cfg.curated_root / "economic_calendar"
 
     def day(data_id, pub_time, on):
-        return pl.DataFrame(
-            parse_day({"status": 200, "data": [_item(data_id=data_id, pub_time=pub_time)]}, on)
-        )
+        return pl.DataFrame(parse_day([_item(data_id=data_id, pub_time=pub_time)], on))
 
     # A backfilled year sorts first and has no `withdrawn`; this year has it.
     (root / "event_date=2025").mkdir(parents=True)
@@ -219,3 +214,32 @@ def test_withdrawn_marking_reads_past_an_earlier_year_without_the_column(tmp_pat
         "jin10:1178833": True,
     }
     assert date(2025, 3, 3) in _calendar_days_present(cfg)
+
+
+def test_the_daily_step_publishes_under_its_verified_wire_capture(tmp_path, monkeypatch):
+    """Every answer goes into the run capture the publish seals (verify_raw_archive)."""
+    from cnequity.config import Config
+    from cnequity.sources import jin10
+    from cnequity.steps import economic_calendar as step
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        day = request.url.params["date"]
+        return httpx.Response(
+            200,
+            json={"status": 200, "data": [_item(data_id=day, pub_time=f"{day} 02:00")]},
+        )
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        jin10.httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    cfg = Config(data_root=tmp_path / "data")
+    assert cfg.should_archive_raw("economic_calendar")
+    result = step.step_economic_calendar(cfg, date(2026, 10, 29), "r-wire", {})
+    assert result["rows_written"] == 17
+    records = RawPayloadArchive(cfg.meta_root).records("economic_calendar")
+    assert len(records) == 17
+    assert all(record.http_metadata["wire_exact"] for record in records)

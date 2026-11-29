@@ -197,7 +197,7 @@ def test_a_failed_sweep_closes_its_run_rather_than_leaving_it_running(tmp_path, 
 
 def test_a_dry_run_records_nothing(tmp_path, monkeypatch):
     """It stages no rows, so there is nothing for a run to account for."""
-    import cnequity.steps.rotation as rotation
+    import cnequity.steps.sector_bars as rotation
     from cnequity.config import load_config
     from cnequity.orchestrator.manifest import Manifest
 

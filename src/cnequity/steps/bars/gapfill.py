@@ -332,7 +332,7 @@ def _gapfill_missing_keys_via_ths(
     end: date,
 ) -> dict:
     """Use THS only for exact keys still absent after cheaper batch routes."""
-    from cnequity.adapters.ths.stock_bars import fetch_stock_bars
+    from cnequity.datasets.daily_bars.ths import fetch_stock_bars
     from cnequity.domain.market_profile import serves
 
     # A key THS is not trusted for stays missing for a source that is.

@@ -1285,7 +1285,7 @@ SECTOR_BARS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
-# 同花顺 money flow (adapters/ths/fund_flow.py): a different measure from
+# 同花顺 money flow (sources/ths_funds.py): a different measure from
 # EastMoney's — total inflow / outflow / net, no main-force split — so its own
 # tables. Fetched only on days push2 cannot deliver `fund_flow`.
 FUND_FLOW_THS_SCHEMA = {

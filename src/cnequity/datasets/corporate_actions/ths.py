@@ -14,24 +14,18 @@ import json
 import logging
 import math
 import re
-import time
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from inspect import signature
 
-import httpx
 import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.http_policy import (
-    SourceCoolingDown,
-    record_business_refusal,
     record_cache_reuse,
-    record_http_response,
 )
 from cnequity.domain.market_profile import serves
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import parse_symbol
 from cnequity.file_lock import exclusive_lock
 from cnequity.storage.atomic import write_json_atomic
@@ -54,14 +48,6 @@ _OUTPUT_SCHEMA = {
 }
 
 _URL = "https://basic.10jqka.com.cn/{code}/bonus.html"
-_UA = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
-_HEADERS = {"User-Agent": _UA, "Referer": "https://basic.10jqka.com.cn/"}
-_DEFAULT_TIMEOUT = 30.0
-_DEFAULT_MIN_INTERVAL = 3.0
-_MAX_RETRIES = 3
 _PAGE_CACHE_SECONDS = 86400
 _PAGE_CACHE_VERSION = 1
 
@@ -289,46 +275,22 @@ def _cacheable_bonus_page(code: str, html: str) -> bool:
 
 
 def _download_page_wire(code: str, *, config: Config | None) -> tuple[bytes, datetime]:
-    """Return the exact GB18030 wire bytes and their actual capture time."""
-    retries = config.max_retries if config is not None else _MAX_RETRIES
-    backoff = float(config.retry_backoff_seconds if config is not None else 2.0)
-    timeout = _DEFAULT_TIMEOUT
-    last_exc: Exception | None = None
+    """Return the exact GB18030 wire bytes and their actual capture time.
+
+    Sent on the core protocol (``sources.ths``, the ``ths_bonus`` lane).
+    """
+    from cnequity.sources import ths as transport
+
     url = _URL.format(code=code)
-    for attempt in range(max(1, retries)):
-        if config is None:
-            time.sleep(_DEFAULT_MIN_INTERVAL)
-        try:
-            with source_request(config, "ths_bonus"):
-                response = httpx.get(
-                    url,
-                    headers=_HEADERS,
-                    timeout=timeout,
-                    follow_redirects=True,
-                )
-                record_http_response(config, "ths_bonus", response)
-        except SourceCoolingDown:
-            raise
-        except Exception as exc:  # noqa: BLE001 — retry and report symbol failure
-            last_exc = exc
-        else:
-            if response.status_code == 200:
-                wire = _page_wire(response)
-                if wire is None:
-                    raise ThsCorporateActionsError(f"{url} -> HTTP 200 without response content")
-                return wire, datetime.now(timezone.utc)
-            if response.status_code in (401, 403):
-                if response.status_code == 401:
-                    record_business_refusal(config, "ths_bonus", kind="public_token_gate")
-                raise ThsCorporateActionsError(
-                    f"{url} -> HTTP {response.status_code} (token-gated endpoint)"
-                )
-            if response.status_code == 404:
-                raise ThsCorporateActionsError(f"{url} -> HTTP 404 (page not found)")
-            last_exc = ThsCorporateActionsError(f"{url} -> HTTP {response.status_code}")
-        if attempt + 1 < max(1, retries):
-            time.sleep(backoff * (attempt + 1))
-    raise ThsCorporateActionsError(f"{url} failed after {max(1, retries)} attempts") from last_exc
+    try:
+        wire = transport.get_bytes(url, config=config)
+    except transport.ThsNotFoundError as exc:
+        raise ThsCorporateActionsError(f"{url} -> HTTP 404 (page not found)") from exc
+    except transport.ThsError as exc:
+        raise ThsCorporateActionsError(str(exc)) from exc
+    if not wire:
+        raise ThsCorporateActionsError(f"{url} -> HTTP 200 without response content")
+    return wire, datetime.now(timezone.utc)
 
 
 def _archive_page_wire(

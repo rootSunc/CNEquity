@@ -100,7 +100,7 @@ def test_change_pct_is_left_for_the_lake_to_derive():
 def test_the_resource_step_defaults_to_a_dry_run():
     import inspect
 
-    from cnequity.steps.rotation import resource_sector_bars_ths_official
+    from cnequity.steps.sector_bars import resource_sector_bars_ths_official
 
     signature = inspect.signature(resource_sector_bars_ths_official)
     assert signature.parameters["dry_run"].default is True
@@ -108,7 +108,7 @@ def test_the_resource_step_defaults_to_a_dry_run():
 
 def test_the_resource_step_is_inert_without_a_key(tmp_path):
     from cnequity.config import Config
-    from cnequity.steps.rotation import resource_sector_bars_ths_official
+    from cnequity.steps.sector_bars import resource_sector_bars_ths_official
 
     out = resource_sector_bars_ths_official(Config(data_root=tmp_path), "run-1")
     assert out["status"] == "skipped"

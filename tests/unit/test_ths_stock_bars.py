@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from cnequity.adapters.ths.stock_bars import (
+from cnequity.datasets.daily_bars.ths import (
     _STOCK_KLINE_URL,
     _parse_stock_kline,
     fetch_stock_bars,
@@ -64,7 +64,7 @@ def test_empty_payload_is_not_an_error():
 def test_missing_year_is_skipped_not_fatal(monkeypatch):
     """A year file absent means the symbol had not listed — normal for a window
     that starts before the IPO, and it must not abort the fetch."""
-    from cnequity.adapters.ths import stock_bars as mod
+    from cnequity.datasets.daily_bars import ths as mod
 
     def fake_get(url, *, config=None, timeout=20.0):
         if "2014" in url:
@@ -77,7 +77,7 @@ def test_missing_year_is_skipped_not_fatal(monkeypatch):
 
 
 def test_transport_error_is_not_treated_as_a_missing_year(monkeypatch):
-    from cnequity.adapters.ths import stock_bars as mod
+    from cnequity.datasets.daily_bars import ths as mod
 
     monkeypatch.setattr(mod, "_get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("500")))
     with pytest.raises(RuntimeError, match="500"):
@@ -87,8 +87,8 @@ def test_transport_error_is_not_treated_as_a_missing_year(monkeypatch):
 def test_stock_year_reused_across_windows_and_damaged_or_expired_cache_refetched(
     tmp_path, monkeypatch
 ):
-    from cnequity.adapters.ths import stock_bars as mod
     from cnequity.config import Config
+    from cnequity.datasets.daily_bars import ths as mod
 
     cfg = Config(data_root=tmp_path / "lake")
     calls = []
@@ -121,8 +121,8 @@ def test_stock_year_reused_across_windows_and_damaged_or_expired_cache_refetched
 
 
 def test_wrong_year_and_empty_kline_are_not_cached(tmp_path, monkeypatch):
-    from cnequity.adapters.ths import stock_bars as mod
     from cnequity.config import Config
+    from cnequity.datasets.daily_bars import ths as mod
 
     cfg = Config(data_root=tmp_path / "lake")
     payloads = [
@@ -144,8 +144,9 @@ def test_wrong_year_and_empty_kline_are_not_cached(tmp_path, monkeypatch):
 
 
 def test_cache_write_failure_keeps_valid_stock_rows_and_bad_text_refetches(tmp_path, monkeypatch):
-    from cnequity.adapters.ths import stock_bars, year_cache
     from cnequity.config import Config
+    from cnequity.datasets.daily_bars import ths as stock_bars
+    from cnequity.sources import ths_year_cache as year_cache
 
     cfg = Config(data_root=tmp_path / "lake")
     calls = []

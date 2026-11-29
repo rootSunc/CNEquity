@@ -265,7 +265,7 @@ def _settle_published_datasets(
     # Coverage is the planner's, read off the published rows and the ledger:
     # a quarantined day has no published row, so it is simply a gap.
     if "sector_bars" in datasets and "sector_bars" in fully_selected:
-        from cnequity.steps.rotation import commit_sector_bars_staged
+        from cnequity.steps.sector_bars import commit_sector_bars_staged
 
         commit_sector_bars_staged(config, run_id)
 

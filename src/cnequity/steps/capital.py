@@ -121,7 +121,7 @@ def step_fund_flow(config: Config, trade_date: date, run_id: str, context: dict)
     except Exception:
         # 千股千评 did not answer; keep 同花顺's (different) measure of the
         # day in its own table.
-        from cnequity.steps.ths_fallback import stage_ths_fallback
+        from cnequity.steps.fund_flow_ths import stage_ths_fallback
 
         stage_ths_fallback(config, trade_date, run_id, "fund_flow_ths")
         raise

@@ -1,7 +1,7 @@
 // hexin-v token generator for data.10jqka.com.cn (同花顺数据中心).
 // Vendored from AKShare (akshare/data/ths.js), MIT License, Copyright (c) 2019-2026 Albert King,
 // https://github.com/akfamily/akshare. Fetched 2026-09-26; unmodified below this header.
-// Runs under Deno with no permissions (see adapters/ths/hexin.py); it only computes a string.
+// Runs under Deno with no permissions (see sources/ths_hexin.py); it only computes a string.
 
 var TOKEN_SERVER_TIME = 1572845499.629;
 function v_cookie (r, n, t, e, a) {

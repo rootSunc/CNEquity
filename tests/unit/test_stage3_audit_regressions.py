@@ -393,7 +393,8 @@ def test_redo_all_overrides_existing_dates_fn_in_walk_day_backfill(tmp_path):
 
 def test_redo_modes_respected_by_daily_bars_sector_bars_and_trading_status(tmp_path, monkeypatch):
     from cnequity.run_scope import set_backfill
-    from cnequity.steps import reference, rotation
+    from cnequity.steps import reference
+    from cnequity.steps import sector_bars as rotation
 
     cfg = Config(data_root=tmp_path / "redo-steps")
     init_data_layout(cfg)

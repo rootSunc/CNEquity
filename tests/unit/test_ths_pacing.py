@@ -8,46 +8,29 @@ gets the source to block us, so the choice is worth pinning down.
 
 from __future__ import annotations
 
-from cnequity.adapters.ths import boards
+from cnequity.datasets.sector_bars import ths as boards
+from cnequity.sources import ths as transport
 
 
-def _record_sources(monkeypatch) -> list[str]:
-    seen: list[str] = []
-
-    class Cfg:
-        def rate_limit(self, source: str) -> None:
-            seen.append(source)
-
-    monkeypatch.setattr(boards, "_DEFAULT_MIN_INTERVAL", 0.0)
-    monkeypatch.setattr(boards, "_DEFAULT_PAGE_MIN_INTERVAL", 0.0)
-    return seen, Cfg()
+def test_kline_host_uses_the_fast_lane():
+    assert transport.lane_of("https://d.10jqka.com.cn/v6/line/bk_881121/01/last.js") == "ths"
 
 
-def test_kline_host_uses_the_fast_limiter(monkeypatch):
-    seen, cfg = _record_sources(monkeypatch)
-    boards._throttle("https://d.10jqka.com.cn/v6/line/bk_881121/01/last.js", cfg)
-    assert seen == ["ths"]
-
-
-def test_listing_hosts_use_the_slow_limiter(monkeypatch):
-    seen, cfg = _record_sources(monkeypatch)
+def test_listing_hosts_use_the_slow_lane():
     for url in (
         "https://q.10jqka.com.cn/thshy/",
         "https://q.10jqka.com.cn/gn/",
         "https://q.10jqka.com.cn/gn/detail/code/301558/",
     ):
-        boards._throttle(url, cfg)
-    assert seen == ["ths_pages"] * 3
+        assert transport.lane_of(url) == "ths_pages"
 
 
-def test_without_config_the_two_hosts_still_differ(monkeypatch):
-    slept: list[float] = []
-    monkeypatch.setattr(boards.time, "sleep", lambda s: slept.append(s))
-    boards._throttle("https://d.10jqka.com.cn/v6/line/bk_881121/01/last.js", None)
-    boards._throttle("https://q.10jqka.com.cn/thshy/", None)
-    assert slept[0] == boards._DEFAULT_MIN_INTERVAL
-    assert slept[1] == boards._DEFAULT_PAGE_MIN_INTERVAL
-    assert slept[1] > slept[0]
+def test_without_config_the_two_hosts_still_differ():
+    kline = transport.policy(None, transport.SOURCE)
+    pages = transport.policy(None, transport.PAGES)
+    assert (kline.min_interval, pages.min_interval) == (1.0, 3.0)
+    # Under a config the shared lease paces instead.
+    assert transport.policy(object(), transport.PAGES).min_interval == 0.0
 
 
 def test_seed_catalog_covers_the_boards_bars_need(tmp_path):
