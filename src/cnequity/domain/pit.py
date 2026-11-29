@@ -89,6 +89,10 @@ def _json_default(value: object) -> str:
     return str(value)
 
 
+#: Columns added to a PIT schema after rows were written (financial_statement_items v2).
+_LATER_NULLABLE = frozenset({"consolidation", "vintage_kind", "evidence"})
+
+
 def revision_id_for_row(row: Mapping[str, object]) -> str:
     """Return a stable identity for one observed fact/vintage.
 
@@ -109,6 +113,9 @@ def revision_id_for_row(row: Mapping[str, object]) -> str:
             "source_published_at",
             "revision_id",
         }
+        # A column added later and left null must not change an old row's
+        # identity, or re-reading it would look like a new revision.
+        and not (key in _LATER_NULLABLE and value is None)
     }
     payload = json.dumps(
         semantic,
@@ -270,16 +277,27 @@ def classify_pit_rows(
         else pl.lit(None, dtype=pl.Date).alias("__pit_fetched_date"),
     )
     if "source" in out.columns:
-        out = out.with_columns(
+        reconstructed = (
             pl.col("source")
             .cast(pl.Utf8, strict=False)
             .fill_null("")
             .str.to_lowercase()
             .str.contains("backfill|reconstruct|snapshot")
-            .alias("__pit_is_reconstructed_source")
         )
     else:
-        out = out.with_columns(pl.lit(False).alias("__pit_is_reconstructed_source"))
+        reconstructed = pl.lit(False)
+    if "evidence" in out.columns:
+        # financial_statement_items schema v2 states its evidence; a vendor
+        # backfill or a derived figure is never an exact vintage.
+        from cnequity.domain.financial_statements import INEXACT_EVIDENCE
+
+        evidence = pl.col("evidence").cast(pl.Int8, strict=False)
+        reconstructed = (
+            pl.when(evidence.is_not_null())
+            .then(evidence <= INEXACT_EVIDENCE)
+            .otherwise(reconstructed)
+        )
+    out = out.with_columns(reconstructed.alias("__pit_is_reconstructed_source"))
 
     cutoff = pl.lit(as_of)
     visible = (

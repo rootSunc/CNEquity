@@ -48,6 +48,10 @@ OPTIONAL_COLUMNS = frozenset(
         "l3_code",
         "l3_name",
         "float_a_shares",
+        # financial_statement_items schema v2; rows written before it.
+        "consolidation",
+        "vintage_kind",
+        "evidence",
         # economic_calendar rows written before 2026-10-30 carry no Jin10 id.
         "indicator_code",
         # Jin10 calendar and events rows written before 2026-10-31.
@@ -449,9 +453,15 @@ FINANCIAL_STATEMENT_ITEMS_SCHEMA = {
     "symbol": pl.Utf8,
     "report_period": pl.Utf8,
     "statement_type": pl.Utf8,
+    # One of domain/financial_items.ITEMS.
     "item_code": pl.Utf8,
     "item_value": pl.Float64,
     "announce_date": pl.Date,
+    # Schema v2 (domain/financial_statements): null on rows written before it,
+    # which are consolidated figures whose evidence follows from `source`.
+    "consolidation": pl.Utf8,
+    "vintage_kind": pl.Utf8,
+    "evidence": pl.Int8,
     "source": pl.Utf8,
     "data_version": pl.Utf8,
     "fetched_at": FETCHED_AT_DTYPE,
@@ -1948,6 +1958,11 @@ def validate_dataframe(
         ):
             raise SchemaValidationError("unit_split cannot carry stock distribution terms")
         df = df.with_columns(factor.fill_null(1.0).alias("split_factor"))
+
+    if dataset == "financial_statement_items":
+        from cnequity.domain.financial_statements import validate_items
+
+        validate_items(df)
 
     if dataset == "valuation_metrics":
         from cnequity.domain.valuation import MV_BASES

@@ -117,6 +117,16 @@ def test_unranked_sources_tie_break_by_name(tmp_path):
     )
 
 
+# Rows written before financial_statement_items schema v2: evidence follows the source.
+_PRE_V2_FSI = {
+    "statement_type": "income",
+    "item_code": "revenue",
+    "consolidation": None,
+    "vintage_kind": None,
+    "evidence": None,
+}
+
+
 def test_issuer_original_outranks_a_later_backfill(tmp_path):
     _assert_same(
         tmp_path,
@@ -124,13 +134,38 @@ def test_issuer_original_outranks_a_later_backfill(tmp_path):
         [
             {
                 "symbol": "600519.SH",
+                **_PRE_V2_FSI,
                 "item_value": 1.0,
                 "source": "cninfo_original",
                 "fetched_at": T1,
             },
-            {"symbol": "600519.SH", "item_value": 2.0, "source": "em_backfill", "fetched_at": T2},
+            {
+                "symbol": "600519.SH",
+                **_PRE_V2_FSI,
+                "item_value": 2.0,
+                "source": "em_backfill",
+                "fetched_at": T2,
+            },
         ],
         source=["cninfo_original"],
+    )
+
+
+def test_stated_evidence_outranks_the_source_name(tmp_path):
+    _assert_same(
+        tmp_path,
+        "financial_statement_items",
+        [
+            {**_PRE_V2_FSI, "item_value": 1.0, "source": "eastmoney", "fetched_at": T2},
+            {
+                **_PRE_V2_FSI,
+                "item_value": 2.0,
+                "source": "eastmoney",
+                "evidence": 3,
+                "fetched_at": T1,
+            },
+        ],
+        item_value=[2.0],
     )
 
 

@@ -120,6 +120,10 @@ def lake(config, monkeypatch):
                 symbol="600519.SH",
                 report_period="2026Q1",
                 announce_date=date(2026, 4, 20),
+                # Written before schema v2: evidence follows the source.
+                consolidation=None,
+                vintage_kind=None,
+                evidence=None,
             )
         ],
     )

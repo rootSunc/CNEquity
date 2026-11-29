@@ -581,6 +581,9 @@
 | item_code | string | 见下表 |
 | item_value | float64 | 金额单位人民币元；比率类为百分数；每股类为元/股 |
 | announce_date | date | **PIT 轴** — 首次披露日（取自业绩报表 `RPT_LICO_FN_CPD`） |
+| consolidation | string | `consolidated`（合并报表）或 `parent`（母公司报表）；目前只采合并报表。空值是 schema v2 之前写入的行，都是合并报表 |
+| vintage_kind | string | 版本类型：`original` 首次披露、`correction` 更正公告、`restated_comparative` 后一期报告追溯调整的上期数、`observed_change` 观测到数值变化但没有对应公告、`reconstructed` 厂商回补；空值是 schema v2 之前写入的行 |
+| evidence | int8 | 证据等级：3 原始公告解析，2 日常采集（观测时间精确），1 厂商回补（日期取首次披露，数值可能已重述），0 推算值。`pit_mode="strict"` 不接受 1 和 0；空值时按 `source` 判断，与 v2 之前相同 |
 | source | string |  |
 | data_version | string |  |
 | fetched_at | timestamp |  |

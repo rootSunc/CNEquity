@@ -148,8 +148,15 @@ def _observed_day(frame: pl.DataFrame) -> pl.Expr:
     return stamp.dt.date().alias("_observed")
 
 
-def _first_hand() -> pl.Expr:
-    return ~pl.col("source").fill_null("").str.to_lowercase().str.contains(_RECONSTRUCTED)
+def _first_hand(frame: pl.DataFrame) -> pl.Expr:
+    by_source = ~pl.col("source").fill_null("").str.to_lowercase().str.contains(_RECONSTRUCTED)
+    if "evidence" not in frame.columns:
+        return by_source
+    # financial_statement_items schema v2 states its own evidence.
+    from cnequity.domain.financial_statements import INEXACT_EVIDENCE
+
+    evidence = pl.col("evidence").cast(pl.Int8, strict=False)
+    return pl.when(evidence.is_not_null()).then(evidence > INEXACT_EVIDENCE).otherwise(by_source)
 
 
 def _day(column: str) -> pl.Expr:
@@ -225,7 +232,7 @@ def _candidates(
             return
         frame = frame.with_columns(
             pl.col("source").fill_null(""),
-            _first_hand().alias("_first_hand"),
+            _first_hand(frame).alias("_first_hand"),
             pl.col("source")
             .fill_null("")
             .replace_strict(_SOURCE_RANK, default=9, return_dtype=pl.Int8)
@@ -309,6 +316,7 @@ def _candidates(
                     pl.col("report_period").alias("value_str"),
                     pl.lit(None, dtype=pl.Utf8).alias("label"),
                     "source",
+                    *(["evidence"] if "evidence" in fsi.columns else []),
                     _observed_day(fsi),
                     "_published",
                 ).filter(pl.col("value_num").is_not_null())

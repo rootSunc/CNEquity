@@ -31,6 +31,10 @@ CHOICES = {
     # Official and vendor books, primary and backup sources, an unranked one.
     "source": ["eastmoney", "exchange", "tdx_protocol", "sina"],
     "action_type": ["dividend"],
+    # financial_statement_items v2: stated evidence beside rows that predate it.
+    "evidence": [None, 1, 2, 3],
+    "consolidation": [None, "consolidated"],
+    "vintage_kind": [None, "original", "reconstructed"],
 }
 PRICES = {"open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5}
 # A non-split corporate action carries the neutral unit factor.

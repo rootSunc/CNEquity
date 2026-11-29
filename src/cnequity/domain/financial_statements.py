@@ -1,13 +1,75 @@
-"""Original-disclosure reconstructions, kept separate from observed vintages."""
+"""Financial statement vintages: the schema v2 columns and the original-disclosure reconstructions.
+
+Schema v2 adds three nullable columns to ``financial_statement_items``:
+
+* ``consolidation`` — ``consolidated`` or ``parent``. Only consolidated
+  statements are collected; a row written before v2 is consolidated.
+* ``vintage_kind`` — what made this a vintage (:data:`VINTAGE_KINDS`).
+* ``evidence`` — how far the row can be trusted as of its ``announce_date``
+  (:data:`EVIDENCE_LEVELS`), so choosing a row and strict PIT no longer have
+  to read it off the ``source`` name.
+
+A row written before v2 has all three null. Its evidence still follows from
+its source exactly as it always did (``domain/canonical._fsi_polars``:
+``cninfo_original`` 3, a backfill/reconstruct/snapshot source 1, else 2), so
+the lake reads the same before and after the change.
+"""
 
 import polars as pl
 
 from cnequity.domain.pit import normalize_pit_storage_columns
-from cnequity.domain.schemas import PRIMARY_KEYS
+from cnequity.domain.schemas import PRIMARY_KEYS, SchemaValidationError
 
 DATASET = "financial_statement_items"
 PERIOD_KEYS = ["symbol", "report_period"]
 FACT_KEYS = [*PERIOD_KEYS, "statement_type", "item_code"]
+
+CONSOLIDATIONS = frozenset({"consolidated", "parent"})
+VINTAGE_KINDS = frozenset(
+    {
+        # The figure as first disclosed.
+        "original",
+        # A correction announcement (更正公告) replaced it.
+        "correction",
+        # A later report restated it as a prior-period comparative.
+        "restated_comparative",
+        # Our own observation found the figure changed, with no announcement to date it.
+        "observed_change",
+        # A vendor's current value, dated by the first disclosure.
+        "reconstructed",
+    }
+)
+#: Parsed from the original filing (CNINFO).
+EVIDENCE_ORIGINAL_FILING = 3
+#: Collected by the daily run, so the observation time is exact.
+EVIDENCE_OBSERVED = 2
+#: A vendor backfill: the date is the first disclosure, the value may be restated.
+EVIDENCE_VENDOR_BACKFILL = 1
+#: Computed from other figures.
+EVIDENCE_DERIVED = 0
+EVIDENCE_LEVELS = frozenset(
+    {EVIDENCE_ORIGINAL_FILING, EVIDENCE_OBSERVED, EVIDENCE_VENDOR_BACKFILL, EVIDENCE_DERIVED}
+)
+#: The highest evidence strict PIT does not accept.
+INEXACT_EVIDENCE = EVIDENCE_VENDOR_BACKFILL
+
+
+def validate_items(frame: pl.DataFrame) -> None:
+    """Refuse a v2 column value outside its domain.
+
+    Items are held to the dictionary by the writers' own tests
+    (``tests/unit/test_financial_items.py``), not here: validation also runs on
+    reads, and one stray item must not make the dataset unreadable.
+    """
+    for column, allowed in (
+        ("consolidation", CONSOLIDATIONS),
+        ("vintage_kind", VINTAGE_KINDS),
+        ("evidence", EVIDENCE_LEVELS),
+    ):
+        if column in frame.columns:
+            bad = set(frame.get_column(column).drop_nulls().unique().to_list()) - allowed
+            if bad:
+                raise SchemaValidationError(f"dataset '{DATASET}': unknown {column} {sorted(bad)}")
 
 
 def original_disclosures(frame: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:

@@ -38,6 +38,7 @@ SURFACES = (
 # sentiment lexicon, announcement-title patterns.
 DATA_MODULES = {
     PACKAGE / "domain" / "announced_halts.py",
+    PACKAGE / "domain" / "financial_items.py",
     PACKAGE / "domain" / "futures_products.py",
     PACKAGE / "domain" / "sentiment.py",
 }

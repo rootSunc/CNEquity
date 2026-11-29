@@ -1729,6 +1729,9 @@ _SPECS = [
         "financial_statement_items",
         support="core",
         unit_contract={"item_value": "source_native"},
+        # v2: `consolidation`, `vintage_kind`, `evidence` (null on older rows);
+        # items are those of domain/financial_items.
+        schema_version=2,
         backfill_source_overrides=("tdx_fin",),
         backfill_refetch="scope",
         backfill_symbols_in_window=True,

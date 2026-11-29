@@ -86,25 +86,40 @@ class EvidenceRule:
 
 
 def _fsi_polars(schema: pl.Schema) -> pl.Expr | None:
-    if "source" not in schema:
-        return None
-    return (
-        pl.when(pl.col("source") == "cninfo_original")
-        .then(2)
-        .when(pl.col("source").fill_null("").str.contains("backfill|reconstruct|snapshot"))
-        .then(0)
-        .otherwise(1)
-    )
+    # The original filing (3) beats a daily observation (2), which beats a
+    # vendor backfill (1): a row's stated `evidence`, or for a row written
+    # before schema v2 the level its source implies, as it always did. The
+    # levels are domain/financial_statements.EVIDENCE_*.
+    names = set(schema.names())
+    from_source = None
+    if "source" in names:
+        source = pl.col("source").fill_null("")
+        from_source = (
+            pl.when(source == "cninfo_original")
+            .then(pl.lit(3, dtype=pl.Int8))
+            .when(source.str.contains("backfill|reconstruct|snapshot"))
+            .then(pl.lit(1, dtype=pl.Int8))
+            .otherwise(pl.lit(2, dtype=pl.Int8))
+        )
+    if "evidence" not in names:
+        return from_source
+    stated = pl.col("evidence").cast(pl.Int8, strict=False)
+    return stated if from_source is None else pl.coalesce(stated, from_source)
 
 
 def _fsi_sql(columns) -> str | None:
-    if "source" not in set(columns):
-        return None
-    return (
-        "CASE WHEN source = 'cninfo_original' THEN 2 "
-        "WHEN regexp_matches(coalesce(source, ''), 'backfill|reconstruct|snapshot') "
-        "THEN 0 ELSE 1 END"
-    )
+    names = set(columns)
+    from_source = None
+    if "source" in names:
+        from_source = (
+            "CASE WHEN source = 'cninfo_original' THEN 3 "
+            "WHEN regexp_matches(coalesce(source, ''), 'backfill|reconstruct|snapshot') "
+            "THEN 1 ELSE 2 END"
+        )
+    if "evidence" not in names:
+        return from_source
+    stated = "CAST(evidence AS TINYINT)"
+    return stated if from_source is None else f"coalesce({stated}, {from_source})"
 
 
 def _index_weight_polars(schema: pl.Schema) -> pl.Expr | None:
