@@ -11,24 +11,27 @@ import pytest
 
 from cnequity.adapters.eastmoney import capital as cap
 from cnequity.config import Config
+from cnequity.datasets.block_trades import eastmoney as bt
 from cnequity.datasets.dragon_tiger import eastmoney as dt
 from cnequity.datasets.fund_flow import eastmoney_datacenter as ff
+from cnequity.datasets.northbound_flows import eastmoney as nf
+from cnequity.datasets.northbound_holdings import eastmoney as nh
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
 
 def test_channel_and_margin_symbol():
-    assert cap._channel("001") == "SH"
-    assert cap._channel(1) == "SH"
-    assert cap._channel("沪股通") == "SH"
-    assert cap._channel("SH") == "SH"
-    assert cap._channel("003") == "SZ"
-    assert cap._channel("深股通") == "SZ"
-    assert cap._channel("002") is None
-    assert cap._channel(None) is None
+    assert nh.channel("001") == "SH"
+    assert nh.channel(1) == "SH"
+    assert nh.channel("沪股通") == "SH"
+    assert nh.channel("SH") == "SH"
+    assert nh.channel("003") == "SZ"
+    assert nh.channel("深股通") == "SZ"
+    assert nh.channel("002") is None
+    assert nh.channel(None) is None
 
 
 def test_quarter_end_dates_order_and_cutoff():
-    periods = cap._quarter_end_dates(date(2016, 7, 1))
+    periods = nh.quarter_end_dates(date(2016, 7, 1))
     assert periods[0] == "2016-06-30"
     assert "2016-03-31" in periods
     assert "2016-09-30" not in periods
@@ -36,9 +39,7 @@ def test_quarter_end_dates_order_and_cutoff():
 
 
 def test_quarter_end_dates_honor_explicit_backfill_window():
-    periods = cap._quarter_end_dates(
-        date(2026, 7, 1), start=date(2024, 1, 1), end=date(2024, 6, 30)
-    )
+    periods = nh.quarter_end_dates(date(2026, 7, 1), start=date(2024, 1, 1), end=date(2024, 6, 30))
     assert periods == ["2024-06-30", "2024-03-31"]
 
 
@@ -113,6 +114,7 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
 
     monkeypatch.setattr(cap, "EastMoneyClient", _factory)
     monkeypatch.setattr(dt, "EastMoneyClient", _factory)
+    monkeypatch.setattr(bt, "EastMoneyClient", _factory)
     monkeypatch.setattr(cap, "fetch_clist_pages", lambda *args, **kwargs: [{}])
     monkeypatch.setattr(
         cap,
@@ -122,12 +124,11 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
     with pytest.raises(RuntimeError, match="bad clist row"):
         cap.fetch_fund_flow(date(2025, 1, 2))
 
-    monkeypatch.setattr(cap, "fetch_datacenter", lambda *args, **kwargs: [{}])
-    monkeypatch.setattr(dt, "read_window", lambda *args, **kwargs: [{}])
     bad_row = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad report row"))  # noqa: E731
-    monkeypatch.setattr(cap, "_rows_for_report_date", bad_row)
-    monkeypatch.setattr(dt, "_rows_for_report_date", bad_row)
-    for fetcher in (dt.fetch_dragon_tiger, cap.fetch_block_trades):
+    for module in (dt, bt):
+        monkeypatch.setattr(module, "read_window", lambda *args, **kwargs: [{}])
+        monkeypatch.setattr(module, "_rows_for_report_date", bad_row)
+    for fetcher in (dt.fetch_dragon_tiger, bt.fetch_block_trades):
         with pytest.raises(RuntimeError, match="bad report row"):
             fetcher(date(2025, 1, 2))
 
@@ -157,108 +158,70 @@ def test_capital_missing_numeric_fields_remain_null():
 
 
 def test_capital_holdings_and_block_missing_numeric_fields_remain_null(monkeypatch):
-    client = SimpleNamespace(close=lambda: None)
-    monkeypatch.setattr(cap, "_quarter_end_dates", lambda *args, **kwargs: ["2025-03-31"])
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: (
-            [
-                {
-                    "SECUCODE": "600519.SH",
-                    "TRADE_DATE": "2025-03-31 00:00:00",
-                    "MUTUAL_TYPE": "001",
-                    "HOLD_SHARES": "",
-                    "HOLD_MARKET_CAP": None,
-                    "HOLD_SHARES_RATIO": "bad",
-                }
-            ]
-            if "RPT_MUTUAL_HOLDSTOCKNORTH_STA" in a[1]
-            else [
-                {
-                    "SECURITY_CODE": "000001",
-                    "TRADE_DATE": "2025-01-02 00:00:00",
-                    "AVERAGE_PRICE": "",
-                    "VOLUME": None,
-                    "DEAL_AMT": "bad",
-                    "PREMIUM_RATIO": "0",
-                }
-            ]
-        ),
-    )
-
-    holdings = cap.fetch_northbound_holdings(date(2025, 3, 31), client=client)
+    monkeypatch.setattr(nh, "quarter_end_dates", lambda *args, **kwargs: ["2025-03-31"])
+    hold = {
+        "SECUCODE": "600519.SH",
+        "TRADE_DATE": "2025-03-31 00:00:00",
+        "MUTUAL_TYPE": "001",
+        "HOLD_SHARES": "",
+        "HOLD_MARKET_CAP": None,
+        "HOLD_SHARES_RATIO": "bad",
+    }
+    holdings = nh.fetch_northbound_holdings(date(2025, 3, 31), client=_DcClient([hold]))
     assert holdings.row(0, named=True)["holding_shares"] is None
     assert holdings.row(0, named=True)["holding_mv"] is None
     assert holdings.row(0, named=True)["holding_ratio"] is None
 
-    block = cap.fetch_block_trades(date(2025, 1, 2), client=client)
+    trade = {
+        "SECUCODE": "000001.SZ",
+        "SECURITY_CODE": "000001",
+        "TRADE_DATE": "2025-01-02 00:00:00",
+        "AVERAGE_PRICE": "",
+        "VOLUME": None,
+        "DEAL_AMT": "bad",
+        "PREMIUM_RATIO": "0",
+    }
+    block = bt.fetch_block_trades(date(2025, 1, 2), client=_DcClient([trade]))
     assert block.row(0, named=True)["price"] is None
     assert block.row(0, named=True)["volume"] is None
     assert block.row(0, named=True)["amount"] is None
     assert block.row(0, named=True)["premium_ratio"] == 0.0
 
 
-def test_fetch_northbound_holdings_and_flows(monkeypatch):
-    client = SimpleNamespace(
-        close=lambda: None,
-        get=lambda url, **k: (_ for _ in ()).throw(RuntimeError("offline")),
-    )
-    monkeypatch.setattr(cap, "_quarter_end_dates", lambda _: ["2025-03-31"])
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: [
-            {
-                "SECUCODE": "600519.SH",
-                "TRADE_DATE": "2025-03-31 00:00:00",
-                "MUTUAL_TYPE": "001",
-                "HOLD_SHARES": 100,
-                "HOLD_MARKET_CAP": 200,
-                "HOLD_SHARES_RATIO": 0.1,
-            },
-            {
-                "SECUCODE": "600519.SH",
-                "TRADE_DATE": "2025-03-31 00:00:00",
-                "MUTUAL_TYPE": "001",
-                "HOLD_SHARES": 100,
-                "HOLD_MARKET_CAP": 200,
-                "HOLD_SHARES_RATIO": 0.1,
-            },
-        ],
-    )
-    hdf = cap.fetch_northbound_holdings(date(2025, 3, 31), client=client)
+def _hold_row(mutual_type: str = "001", secucode: str = "600519.SH") -> dict:
+    return {
+        "SECUCODE": secucode,
+        "TRADE_DATE": "2025-03-31 00:00:00",
+        "MUTUAL_TYPE": mutual_type,
+        "HOLD_SHARES": 100,
+        "HOLD_MARKET_CAP": 200,
+        "HOLD_SHARES_RATIO": 0.1,
+    }
+
+
+def test_fetch_northbound_holdings(monkeypatch):
+    monkeypatch.setattr(nh, "quarter_end_dates", lambda _: ["2025-03-31"])
+    client = _DcClient([_hold_row(), _hold_row()])
+    hdf = nh.fetch_northbound_holdings(date(2025, 3, 31), client=client)
+    (query,) = client.queries
+    assert query["filter"] == "(TRADE_DATE='2025-03-31')"
+    assert (query["sortColumns"], query["sortTypes"]) == ("SECUCODE", "1")
     assert hdf.height == 1
     assert set(hdf["channel"].to_list()) == {"SH"}
 
 
-def test_northbound_holdings_skips_unknown_mutual_channels(monkeypatch):
-    client = SimpleNamespace(close=lambda: None)
-    monkeypatch.setattr(cap, "_quarter_end_dates", lambda _: ["2025-03-31"])
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: [
-            {
-                "SECUCODE": "600519.SH",
-                "TRADE_DATE": "2025-03-31 00:00:00",
-                "MUTUAL_TYPE": "005",  # 北向合计，不是一个 exchange leg
-                "HOLD_SHARES": 100,
-                "HOLD_MARKET_CAP": 200,
-                "HOLD_SHARES_RATIO": 0.1,
-            },
-            {
-                "SECUCODE": "600519.SH",
-                "TRADE_DATE": "2025-03-31 00:00:00",
-                "MUTUAL_TYPE": "003",
-                "HOLD_SHARES": 100,
-                "HOLD_MARKET_CAP": 200,
-                "HOLD_SHARES_RATIO": 0.1,
-            },
-        ],
-    )
+def test_northbound_holdings_daily_reads_the_latest_two_quarters():
+    client = _DcClient([])
+    nh.fetch_northbound_holdings(date(2026, 11, 28), client=client)
+    filters = [query["filter"] for query in client.queries]
+    assert filters == ["(TRADE_DATE='2026-09-30')", "(TRADE_DATE='2026-06-30')"]
 
-    holdings = cap.fetch_northbound_holdings(date(2025, 3, 31), client=client)
+
+def test_northbound_holdings_skips_unknown_mutual_channels(monkeypatch):
+    monkeypatch.setattr(nh, "quarter_end_dates", lambda _: ["2025-03-31"])
+    # 005 is 北向合计, not one exchange leg.
+    client = _DcClient([_hold_row("005"), _hold_row("003", "600520.SH")])
+    holdings = nh.fetch_northbound_holdings(date(2025, 3, 31), client=client)
 
     assert holdings.height == 1
     assert holdings["channel"].to_list() == ["SZ"]
@@ -275,7 +238,16 @@ def _mutual_row(mutual_type: str, day: str, net, buy=None, sell=None) -> dict:
 
 
 def _patch_mutual_report(monkeypatch, rows: list[dict]) -> None:
-    monkeypatch.setattr(cap, "fetch_datacenter", lambda *a, **k: rows)
+    monkeypatch.setattr(nf, "read_series", lambda client, config=None: rows)
+
+
+def test_northbound_flows_read_the_series_sorted_by_date_and_leg():
+    client = _DcClient([_mutual_row("001", "2024-08-16", 1.0, 2.0, 1.0)])
+    df = nf.fetch_northbound_flows_range(date(2024, 8, 16), date(2024, 8, 16), client=client)
+    (query,) = client.queries
+    assert query["filter"] == '(MUTUAL_TYPE in ("001","003"))'
+    assert (query["sortColumns"], query["sortTypes"]) == ("TRADE_DATE,MUTUAL_TYPE", "1,1")
+    assert df.height == 1
 
 
 def _offline_client() -> SimpleNamespace:
@@ -297,7 +269,7 @@ def test_northbound_flows_keeps_only_northbound_legs_and_scales_to_yuan(monkeypa
             _mutual_row("002", "2024-08-16", 2820.59, 9200.12, 6379.53),
         ],
     )
-    df = cap.fetch_northbound_flows_range(
+    df = nf.fetch_northbound_flows_range(
         date(2024, 8, 16), date(2024, 8, 16), client=_offline_client()
     )
     assert df.height == 2
@@ -319,7 +291,7 @@ def test_northbound_flows_drops_unpublished_days_instead_of_zero_filling(monkeyp
             _mutual_row("003", "2024-08-19", None, None, None),
         ],
     )
-    df = cap.fetch_northbound_flows_range(
+    df = nf.fetch_northbound_flows_range(
         date(2024, 8, 16), date(2024, 8, 19), client=_offline_client()
     )
     assert df["trade_date"].to_list() == [date(2024, 8, 16)]
@@ -337,7 +309,7 @@ def test_northbound_flows_windows_client_side(monkeypatch):
             _mutual_row("001", "2024-08-15", 8865.01, 31345.92, 22480.91),
         ],
     )
-    df = cap.fetch_northbound_flows_range(
+    df = nf.fetch_northbound_flows_range(
         date(2024, 8, 14), date(2024, 8, 14), client=_offline_client()
     )
     assert df["trade_date"].to_list() == [date(2024, 8, 14)]
@@ -352,7 +324,7 @@ def test_northbound_flows_tolerates_unparseable_trade_date(monkeypatch):
             _mutual_row("001", "2024-08-16", 1.0, 2.0, 1.0),
         ],
     )
-    df = cap.fetch_northbound_flows_range(
+    df = nf.fetch_northbound_flows_range(
         date(2024, 8, 16), date(2024, 8, 16), client=_offline_client()
     )
     assert df.height == 1
@@ -366,7 +338,7 @@ def test_northbound_flows_drops_scaled_overflow_rows(monkeypatch):
             _mutual_row("001", "2024-08-16", 1.0, 2.0, 1.0),
         ],
     )
-    df = cap.fetch_northbound_flows_range(
+    df = nf.fetch_northbound_flows_range(
         date(2024, 8, 16), date(2024, 8, 16), client=_offline_client()
     )
     assert df.height == 1
@@ -381,52 +353,7 @@ def test_em_datetime_to_date():
     assert cap._em_datetime_to_date(None) is None
 
 
-def test_fetch_dragon_tiger_and_block_trades(monkeypatch):
-    client = SimpleNamespace(close=lambda: None)
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda client, report, columns, filter_expr=None: (
-            [
-                {
-                    "SECURITY_CODE": "600519",
-                    "TRADE_DATE": "2025-01-02 00:00:00",
-                    "EXPLANATION": "涨幅偏离值达7%",
-                    "BILLBOARD_BUY_AMT": 1,
-                    "BILLBOARD_SELL_AMT": 2,
-                    "BILLBOARD_NET_AMT": -1,
-                },
-                {
-                    "SECURITY_CODE": "600519",
-                    "TRADE_DATE": "2025-01-02 00:00:00",
-                    "EXPLANATION": "涨幅偏离值达7%",
-                    "BILLBOARD_BUY_AMT": 1,
-                    "BILLBOARD_SELL_AMT": 2,
-                    "BILLBOARD_NET_AMT": -1,
-                },
-            ]
-            if "BILLBOARD" in columns
-            else [
-                {
-                    "SECURITY_CODE": "000001",
-                    "TRADE_DATE": "2025-01-02 00:00:00",
-                    "AVERAGE_PRICE": 10,
-                    "VOLUME": 100,
-                    "DEAL_AMT": 1000,
-                    "PREMIUM_RATIO": 0.01,
-                },
-                {
-                    "SECURITY_CODE": "000001",
-                    "TRADE_DATE": "2025-01-02 00:00:00",
-                    "AVERAGE_PRICE": 10,
-                    "VOLUME": 100,
-                    "DEAL_AMT": 1000,
-                    "PREMIUM_RATIO": 0.01,
-                },
-            ]
-        ),
-    )
-
+def test_fetch_dragon_tiger_and_block_trades():
     board = {
         "SECUCODE": "600519.SH",
         "SECURITY_CODE": "600519",
@@ -444,24 +371,26 @@ def test_fetch_dragon_tiger_and_block_trades(monkeypatch):
     assert ddf.height == 1
     assert ddf["symbol"][0] == "600519.SH"
 
-    bdf = cap.fetch_block_trades(date(2025, 1, 2), client=client)
+    trade = {
+        "SECUCODE": "000001.SZ",
+        "SECURITY_CODE": "000001",
+        "TRADE_DATE": "2025-01-02 00:00:00",
+        "AVERAGE_PRICE": 10,
+        "VOLUME": 100,
+        "DEAL_AMT": 1000,
+        "PREMIUM_RATIO": 0.01,
+    }
+    block_client = _DcClient([trade, dict(trade)])
+    bdf = bt.fetch_block_trades(date(2025, 1, 2), client=block_client)
+    (query,) = block_client.queries
+    assert query["filter"] == "(TRADE_DATE='2025-01-02')"
+    # One row per code and session: the code alone orders the report.
+    assert (query["sortColumns"], query["sortTypes"]) == ("SECUCODE", "1")
     assert bdf.height == 1
     assert bdf["symbol"][0] == "000001.SZ"
 
 
-def test_capital_adapters_drop_rows_from_a_different_trade_date(monkeypatch):
-    client = SimpleNamespace(close=lambda: None)
-
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda *a, **k: [
-            {
-                "SECURITY_CODE": "600519",
-                "TRADE_DATE": "2025-01-01 00:00:00",
-            }
-        ],
-    )
+def test_capital_adapters_drop_rows_from_a_different_trade_date():
     with pytest.raises(RuntimeError, match="no TRADE_DATE row"):
         dt.fetch_dragon_tiger(
             date(2025, 1, 2),
@@ -470,7 +399,12 @@ def test_capital_adapters_drop_rows_from_a_different_trade_date(monkeypatch):
             ),
         )
     with pytest.raises(RuntimeError, match="no TRADE_DATE row"):
-        cap.fetch_block_trades(date(2025, 1, 2), client=client)
+        bt.fetch_block_trades(
+            date(2025, 1, 2),
+            client=_DcClient(
+                [{"SECUCODE": "600519.SH", "SECURITY_CODE": "600519", "TRADE_DATE": "2025-01-01"}]
+            ),
+        )
 
 
 def test_fetch_fund_flow_and_margin_pass_config_to_client(monkeypatch, tmp_path):
@@ -489,7 +423,6 @@ def test_fetch_fund_flow_and_margin_pass_config_to_client(monkeypatch, tmp_path)
 
     monkeypatch.setattr(cap, "EastMoneyClient", FakeClient)
     monkeypatch.setattr(cap, "fetch_clist_pages", lambda client, fields: [])
-    monkeypatch.setattr(cap, "fetch_datacenter", lambda *a, **k: [])
 
     cap.fetch_fund_flow(date(2025, 1, 2), config=cfg)
 

@@ -207,7 +207,7 @@ class DatasetSpec:
         Set it to the last session with real values, not the first without.
         ``northbound_flows`` is 2024-08-16: the exchanges stopped publishing
         daily northbound net flow after that, and every row from 2024-08-19 on
-        carries a null amount (see adapters/eastmoney/capital.py).
+        carries a null amount (see datasets/northbound_flows/eastmoney.py).
     """
 
     name: str

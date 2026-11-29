@@ -583,12 +583,12 @@ def test_northbound_reads_the_hsgt_report_not_an_index_fund_flow_kline():
     two legs of a zero-sum decomposition, not two geographic channels — so the
     column carried plausible-looking numbers that were never northbound at all.
     """
-    from cnequity.adapters.eastmoney import capital
+    from cnequity.datasets.northbound_flows import eastmoney as flows
 
-    assert capital._NORTH_FLOW_REPORT == "RPT_MUTUAL_DEAL_HISTORY"
-    assert capital._NORTHBOUND_CHANNELS == {"001": "SH", "003": "SZ"}
-    assert not hasattr(capital, "_FFLOW_KLINE_URL")
-    assert not hasattr(capital, "_KAMT_URL")
+    assert flows.REPORT == "RPT_MUTUAL_DEAL_HISTORY"
+    assert flows.NORTHBOUND_CHANNELS == {"001": "SH", "003": "SZ"}
+    assert not hasattr(flows, "_FFLOW_KLINE_URL")
+    assert not hasattr(flows, "_KAMT_URL")
 
 
 def test_backup_snapshot_failure_does_not_abort_the_ca_backfill(tmp_path, monkeypatch):
