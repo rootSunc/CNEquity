@@ -144,12 +144,9 @@ def test_dedupes_events_in_overlapping_stride_windows(tmp_path, monkeypatch):
 def test_uses_the_patient_sweep_retry_budget_not_the_daily_default(tmp_path, monkeypatch):
     """Measured: three backfill runs each failed once, on three different
     pages (8, 27, 28) of the 63-page market-wide report every stride re-walks
-    from page 1 — a transient-load pattern the daily call's 3/5s budget isn't
+    from page 1 — a transient-load pattern the daily call's three attempts isn't
     sized for. The backfill must ask for the more patient one."""
-    from cnequity.steps.macro_risk import (
-        _UNLOCK_SWEEP_BACKOFF_SECONDS,
-        _UNLOCK_SWEEP_RETRIES,
-    )
+    from cnequity.steps.macro_risk import _UNLOCK_SWEEP_ATTEMPTS
 
     cfg = Config(data_root=tmp_path / "data")
     set_backfill(cfg, start=date(2026, 1, 1))
@@ -165,8 +162,7 @@ def test_uses_the_patient_sweep_retry_budget_not_the_daily_default(tmp_path, mon
 
     _backfill_share_unlock_schedule(cfg, date(2026, 7, 1), "run-1")
 
-    assert seen["max_retries"] == _UNLOCK_SWEEP_RETRIES
-    assert seen["retry_backoff_seconds"] == _UNLOCK_SWEEP_BACKOFF_SECONDS
+    assert seen["attempts"] == _UNLOCK_SWEEP_ATTEMPTS > 3
 
 
 def test_empty_range_writes_nothing(tmp_path, monkeypatch):

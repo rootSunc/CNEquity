@@ -1,6 +1,6 @@
-"""share_unlock_schedule paging.
+"""share_unlock_schedule on the core source protocol.
 
-EastMoney's datacenter rejects range comparisons on date columns
+EastMoney's datacenter rejected range comparisons on date columns once
 ("参数预处理错误: org.antlr.v4.runtime.InputMismatchException", code=9501), which
 broke this step every run with no change on our side. Re-measured 2026-09-17 the
 predicate is honoured again, so the window is asked for and the walk is kept as
@@ -10,13 +10,42 @@ the slow path.
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
-from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-import cnequity.adapters.eastmoney.share_unlock as su
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
+from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+from cnequity.datasets.share_unlock_schedule import source as su
+
+
+class _Reply:
+    def __init__(self, payload: dict):
+        self.status_code = 200
+        self.content = json.dumps(payload).encode()
+
+
+class _Client:
+    """Answers each request with ``answer(query)``; records the queries."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.queries: list[dict] = []
+        self.config = None
+
+    def get(self, url, **kwargs):
+        query = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+        self.queries.append(query)
+        return _Reply(self.answer(query))
+
+    def close(self):
+        pass
+
+
+def _page(rows, *, pages=1, count=None):
+    count = len(rows) if count is None else count
+    return {"success": True, "result": {"pages": pages, "count": count, "data": rows}}
 
 
 def _row(code: str, day: date, exch_suffix: str = "SH") -> dict:
@@ -32,65 +61,50 @@ def _row(code: str, day: date, exch_suffix: str = "SH") -> dict:
     }
 
 
-def test_the_window_is_asked_for_rather_than_walked(monkeypatch):
-    """Re-measured 2026-09-17: EastMoney honours the FREE_DATE range exactly.
+def test_the_window_is_asked_for_rather_than_walked():
+    """A year comes back in three pages when asked for; the walk reads 2010..2035."""
+    client = _Client(lambda q: _page([]))
+    su.fetch_share_unlock_schedule(date(2026, 8, 7), client=client)
 
-    It refused it once — code=9501, which is why this adapter was rewritten to
-    page the whole report — and the walk is kept as a fallback below. Asking is
-    not a micro-optimisation: the walk reads all of 2010..2035 on *every* call,
-    so a backfill's strides each restart it and one page timing out fails the
-    run. A year comes back in three pages when asked for.
-    """
-    seen: dict = {}
-
-    def _fake(client, report, columns, **kwargs):
-        seen.update(kwargs)
-        return []
-
-    monkeypatch.setattr(su, "fetch_datacenter", _fake)
-    su.fetch_share_unlock_schedule(date(2026, 8, 7), client=MagicMock())
-
-    assert "FREE_DATE>=" in seen["filter_expr"]
-    assert "FREE_DATE<=" in seen["filter_expr"]
-    assert "stop_after" not in seen, "a windowed request has nothing to stop early"
+    (query,) = client.queries
+    assert query["filter"] == "(FREE_DATE>='2026-08-07')(FREE_DATE<='2027-02-03')"
+    # The code breaks ties inside a day, so a page boundary cannot drop rows.
+    assert query["sortColumns"] == "FREE_DATE,SECURITY_CODE"
+    assert query["sortTypes"] == "-1,1"
 
 
-def test_a_refused_range_falls_back_to_walking_the_report(monkeypatch):
+def test_a_refused_range_falls_back_to_walking_the_report():
     """This upstream has broken this way before; a slow answer beats none."""
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+    start = date(2026, 8, 7)
+    full = [_row("600001", start + timedelta(days=10))] * 500
+    past = [_row("600002", start + timedelta(days=1)), _row("600003", start - timedelta(days=1))]
+    past += [_row("600004", start - timedelta(days=30))] * 498
 
-    calls: list[dict] = []
+    def answer(q):
+        if "filter" in q:
+            return {"success": False, "message": "参数预处理错误", "code": 9501}
+        return _page(full if q["pageNumber"] == "1" else past, pages=60, count=30000)
 
-    def _fake(client, report, columns, **kwargs):
-        calls.append(kwargs)
-        if "filter_expr" in kwargs and kwargs["filter_expr"]:
-            raise EastMoneyDatacenterError("rejected schema: 参数预处理错误 (code=9501)")
-        return []
+    client = _Client(answer)
+    df = su.fetch_share_unlock_schedule(start, client=client)
 
-    monkeypatch.setattr(su, "fetch_datacenter", _fake)
-    su.fetch_share_unlock_schedule(date(2026, 8, 7), client=MagicMock())
-
-    assert len(calls) == 2, "the refusal must be retried as a walk"
-    walk = calls[1]
-    assert not walk.get("filter_expr")
-    assert walk["sort_columns"] == "FREE_DATE"
-    assert walk["sort_types"] == "-1"
-    assert callable(walk["stop_after"])
+    walked = client.queries[1:]
+    assert [q["pageNumber"] for q in walked] == ["1", "2"], "stops at the page that ends early"
+    assert all("filter" not in q for q in walked)
+    assert sorted(df["symbol"].to_list()) == ["600001.SH", "600002.SH"]
 
 
-def test_an_unrelated_datacenter_error_is_not_swallowed(monkeypatch):
+def test_an_unrelated_rejection_is_not_swallowed():
     """Only the documented refusal earns the slow path."""
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-
-    def _fake(client, report, columns, **kwargs):
-        raise EastMoneyDatacenterError("rejected schema: FREE_RATIO返回字段不存在 (code=9999)")
-
-    monkeypatch.setattr(su, "fetch_datacenter", _fake)
-    with pytest.raises(EastMoneyDatacenterError):
-        su.fetch_share_unlock_schedule(date(2026, 8, 7), client=MagicMock())
+    client = _Client(
+        lambda q: {"success": False, "message": "FREE_RATIO返回字段不存在", "code": 9999}
+    )
+    with pytest.raises(EastMoneyDatacenterError, match="9999"):
+        su.fetch_share_unlock_schedule(date(2026, 8, 7), client=client)
+    assert len(client.queries) == 1
 
 
-def test_window_is_applied_client_side(monkeypatch):
+def test_window_is_applied_client_side():
     d = date(2026, 8, 7)
     rows = [
         _row("600001", d - timedelta(days=1)),  # before the window
@@ -99,58 +113,21 @@ def test_window_is_applied_client_side(monkeypatch):
         _row("600004", d + timedelta(days=180)),  # last day, inclusive
         _row("600005", d + timedelta(days=181)),  # past the horizon
     ]
-    monkeypatch.setattr(su, "fetch_datacenter", lambda *a, **k: rows)
-    df = su.fetch_share_unlock_schedule(d, horizon_days=180, client=MagicMock())
+    df = su.fetch_share_unlock_schedule(d, horizon_days=180, client=_Client(lambda q: _page(rows)))
     assert sorted(df["symbol"].to_list()) == ["600002.SH", "600003.SH", "600004.SH"]
 
 
-def test_source_ten_thousand_shares_are_normalized_to_shares(monkeypatch):
+def test_source_ten_thousand_shares_are_normalized_to_shares():
     """Issuer notices give shares; the EastMoney report gives 万股."""
     row = _row("300338", date(2018, 5, 9), "SZ")
     row["ABLE_FREE_SHARES"] = 1050.6138
-    monkeypatch.setattr(su, "fetch_datacenter", lambda *a, **k: [row])
-    df = su.fetch_share_unlock_schedule(date(2018, 5, 1), client=MagicMock())
+    df = su.fetch_share_unlock_schedule(date(2018, 5, 1), client=_Client(lambda q: _page([row])))
     assert df["unlock_shares"][0] == 10_506_138
 
 
-def test_stop_after_halts_paging_and_skips_the_count_guard():
-    """A short read is the point here, so the completeness guard must not fire."""
-    pages = [
-        {"result": {"pages": 60, "count": 30000, "data": [{"FREE_DATE": "2030-01-01"}] * 500}},
-        {"result": {"pages": 60, "count": 30000, "data": [{"FREE_DATE": "2020-01-01"}] * 500}},
-    ]
-    calls = {"n": 0}
-
-    class _Client:
-        def get(self, url):
-            resp = MagicMock()
-            resp.json.return_value = pages[min(calls["n"], len(pages) - 1)]
-            resp.raise_for_status.return_value = None
-            calls["n"] += 1
-            return resp
-
-    rows = fetch_datacenter(
-        _Client(),
-        "RPT_LIFT_STAGE",
-        "FREE_DATE",
-        stop_after=lambda batch: batch[-1]["FREE_DATE"] < "2025",
-    )
-    assert calls["n"] == 2, "must stop at the first page that ends before the window"
-    assert len(rows) == 1000
-
-
-def test_without_stop_after_the_count_guard_still_fires():
-    """The early-stop escape hatch must not weaken the truncation guard."""
-    import pytest
-
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-
-    class _Client:
-        def get(self, url):
-            resp = MagicMock()
-            resp.json.return_value = {"result": {"pages": 1, "count": 9999, "data": [{"a": 1}]}}
-            resp.raise_for_status.return_value = None
-            return resp
-
-    with pytest.raises(EastMoneyDatacenterError, match="declared count"):
-        fetch_datacenter(_Client(), "RPT_X", "a")
+def test_a_short_page_inside_the_window_is_refused():
+    """Truncation is still refused when the read is not meant to stop early."""
+    rows = [_row("600001", date(2026, 9, 1))]
+    client = _Client(lambda q: _page(rows, pages=3, count=1001))
+    with pytest.raises(EastMoneyDatacenterError, match="expected 500"):
+        su.fetch_share_unlock_schedule(date(2026, 8, 7), client=client)

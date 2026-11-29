@@ -191,7 +191,6 @@ def fetch_datacenter(
     sort_types: str | None = None,
     max_retries: int = 3,
     retry_backoff_seconds: float = 5.0,
-    stop_after: Callable[[list[dict]], bool] | None = None,
     on_valid_page: Callable[[list[dict]], None] | None = None,
     keyset_column: str | None = None,
     trust_page_size: bool = False,
@@ -202,12 +201,7 @@ def fetch_datacenter(
     archive_source: str = "eastmoney",
     archive_request_scope: str | None = None,
 ) -> list[dict]:
-    """Page a datacenter report to exhaustion, or until *stop_after* says stop.
-
-    ``stop_after`` receives each page's rows and returns True when no later page
-    can contain anything the caller wants. It only makes sense on a sorted
-    report, and it deliberately suppresses the completeness guards below — a
-    short read is the point, so the declared ``count`` will not match.
+    """Page a datacenter report to exhaustion.
 
     ``keyset_column`` is what makes reports longer than ``_MAX_PAGE_NUMBER``
     pages reachable at all. On reaching the cap the sweep re-anchors with a
@@ -236,7 +230,6 @@ def fetch_datacenter(
             sort_columns = keyset_column
         if not sort_types:
             sort_types = "1"
-    stopped_early = False
     rows: list[dict] = []
     # First page's result.pages/count; a transient "返回数据为空" on a later
     # page looks exactly like end-of-data and silently truncates at a 500×k
@@ -470,9 +463,6 @@ def fetch_datacenter(
             # preserve it even if a later page fails. It is not a receipt for
             # the completeness of the enclosing dynamic report.
             on_valid_page(batch)
-        if stop_after is not None and stop_after(batch):
-            stopped_early = True
-            break
         if expected_pages is not None:
             if page >= expected_pages:
                 break
@@ -559,7 +549,7 @@ def fetch_datacenter(
         page += 1
     # count is the current shard's, so compare against that shard's rows —
     # earlier shards were cut off at the page cap deliberately.
-    if not stopped_early and expected_count is not None and shard_rows < expected_count:
+    if expected_count is not None and shard_rows < expected_count:
         raise EastMoneyDatacenterError(
             f"EastMoney datacenter {report} returned {shard_rows} rows but page 1 "
             f"declared count={expected_count}; refusing truncated result"

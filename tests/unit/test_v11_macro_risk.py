@@ -6,10 +6,10 @@ from tests.coverage_fakes import covered
 from tests.macro_fakes import DatacenterReply, fake_sina
 
 import cnequity.steps  # noqa: F401
-from cnequity.adapters.eastmoney.share_unlock import fetch_share_unlock_schedule
 from cnequity.config import Config
 from cnequity.datasets.macro_indicators import source as indicators
 from cnequity.datasets.macro_indicators.source import fetch_macro_indicators
+from cnequity.datasets.share_unlock_schedule.source import fetch_share_unlock_schedule
 from cnequity.derive.market_breadth import compute_market_breadth
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.query import load
