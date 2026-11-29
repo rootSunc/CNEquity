@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import sys
 import tempfile
@@ -17,6 +18,17 @@ from cnequity.config.bootstrap import path_for_toml
 from cnequity.orchestrator.registry import STEP_REGISTRY as _LIVE_STEP_REGISTRY  # noqa: E402
 
 PRISTINE_STEP_NAMES = frozenset(_LIVE_STEP_REGISTRY)
+
+# Before any test opens DuckDB. An xdist worker otherwise inherits the engine
+# default, about 80% of RAM and one thread per core, and several of those
+# running together are what the OS kills during pre-push.
+_bounds_path = Path(__file__).parent / "_subprocess_guard" / "duckdb_bounds.py"
+_bounds_spec = importlib.util.spec_from_file_location("_cne_duckdb_bounds", _bounds_path)
+if _bounds_spec is None or _bounds_spec.loader is None:
+    raise RuntimeError(f"cannot load {_bounds_path}")
+_bounds = importlib.util.module_from_spec(_bounds_spec)
+_bounds_spec.loader.exec_module(_bounds)
+_bounds.install()
 
 
 def _arm_subprocess_network_guard() -> None:

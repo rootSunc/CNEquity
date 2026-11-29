@@ -20,38 +20,61 @@ fi
 floor="3.11"
 local_mm="$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || exit 1
 
-# Both runs use pytest-xdist; when the floor run happens too, each gets half the cores.
-cores="$("$py" -c 'import os; print(os.cpu_count() or 2)')" || cores=2
+# A test connection is capped at 2GB (tests/_subprocess_guard/duckdb_bounds.py).
+# Split that budget across the suites instead of giving each half the cores:
+# on a 15-core 24GB machine half the cores was seven workers per suite, and
+# the OS killed them.
 run_floor=""
 if [ "$local_mm" != "$floor" ] && command -v uv >/dev/null 2>&1; then
   run_floor=1
 elif [ "$local_mm" != "$floor" ]; then
   echo "pre-push: uv not found, skipping the Python ${floor} run" >&2
 fi
-workers="auto"
+suites=1
 if [ -n "$run_floor" ]; then
-  workers=$(( cores / 2 > 1 ? cores / 2 : 1 ))
+  suites=2
 fi
+plan="$("$py" scripts/dev/pre_push_workers.py "$suites")" || exit 1
+workers="${plan%% *}"
+mode="${plan#* }"
+case "$workers" in
+  ''|*[!0-9]*)
+    echo "pre-push: bad worker plan: $plan" >&2
+    exit 1
+    ;;
+esac
 
-"$py" -m pytest tests/unit -q -x -n "$workers" -p no:cacheprovider >"$logs/main.txt" 2>&1 &
-main_pid=$!
+run_suite() {
+  local label=$1
+  local log=$2
+  shift 2
+  if ! "$@" >"$log" 2>&1; then
+    echo "pre-push: unit tests failed on $label" >&2
+    tail -n 40 "$log" >&2
+    return 1
+  fi
+}
 
-floor_pid=""
-if [ -n "$run_floor" ]; then
-  UV_PROJECT_ENVIRONMENT=.venv-py311 uv run --frozen --quiet --python "$floor" --group dev \
-    python -m pytest tests/unit -q -x -n "$workers" -p no:cacheprovider >"$logs/floor.txt" 2>&1 &
-  floor_pid=$!
-fi
+main_cmd=("$py" -m pytest tests/unit -q -x -n "$workers" -p no:cacheprovider)
+floor_cmd=(
+  env UV_PROJECT_ENVIRONMENT=.venv-py311 uv run --frozen --quiet --python "$floor" --group dev
+  python -m pytest tests/unit -q -x -n "$workers" -p no:cacheprovider
+)
 
 status=0
-if ! wait "$main_pid"; then
-  echo "pre-push: unit tests failed on $("$py" -V 2>&1)" >&2
-  tail -n 40 "$logs/main.txt" >&2
-  status=1
-fi
-if [ -n "$floor_pid" ] && ! wait "$floor_pid"; then
-  echo "pre-push: unit tests failed on Python ${floor}" >&2
-  tail -n 40 "$logs/floor.txt" >&2
-  status=1
+if [ "$mode" = "parallel" ]; then
+  echo "pre-push: $workers workers on each of 2 interpreters" >&2
+  run_suite "$("$py" -V 2>&1)" "$logs/main.txt" "${main_cmd[@]}" &
+  main_pid=$!
+  run_suite "Python ${floor}" "$logs/floor.txt" "${floor_cmd[@]}" &
+  floor_pid=$!
+  wait "$main_pid" || status=1
+  wait "$floor_pid" || status=1
+else
+  echo "pre-push: $workers workers" >&2
+  run_suite "$("$py" -V 2>&1)" "$logs/main.txt" "${main_cmd[@]}" || status=1
+  if [ -n "$run_floor" ]; then
+    run_suite "Python ${floor}" "$logs/floor.txt" "${floor_cmd[@]}" || status=1
+  fi
 fi
 exit "$status"

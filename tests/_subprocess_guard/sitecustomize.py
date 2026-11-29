@@ -20,6 +20,14 @@ from __future__ import annotations
 import os
 
 if os.environ.get("CNE_TEST_NO_NETWORK") == "1":
+    # Pool workers are fresh interpreters and do not load tests/conftest.py.
+    try:
+        import duckdb_bounds
+    except ImportError:
+        pass
+    else:
+        duckdb_bounds.install()
+
     import socket
 
     _connect = socket.socket.connect
