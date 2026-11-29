@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 from tests.eastmoney_fakes import Datacenter
 
-from cnequity.adapters.eastmoney import shareholders as sh
+from cnequity.datasets import eastmoney_windows as sh
 from cnequity.datasets.shareholder_counts import source
 
 WIN_START, WIN_END = date(2025, 1, 1), date(2025, 12, 31)

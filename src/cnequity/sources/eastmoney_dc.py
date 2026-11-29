@@ -237,7 +237,7 @@ def policy(client, *, attempts: int = 3) -> Policy:
 
 
 def walk_kept(
-    fetcher, request: Request, judge=None
+    fetcher, request: Request, judge=None, on_page=None
 ) -> tuple[list[tuple[Request, bytes]], Exception | None]:
     """Every page of *request* under :func:`following`, and the failure that ended it early.
 
@@ -259,6 +259,8 @@ def walk_kept(
         except (FetchError, RouteDown, SourceCoolingDown) as exc:
             return pages, exc
         pages.append((current, body))
+        if on_page is not None:
+            on_page(current, body)
         current = named["next"]
     return pages, None
 
@@ -299,6 +301,7 @@ def walk_anchored(
     key: str,
     base_filter: str,
     keyset_column: str,
+    on_page=None,
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -312,10 +315,20 @@ def walk_anchored(
 
     Returns the rows, the pages read, and the failure that ended the walk
     early (``None`` when complete); rows before a failure are kept, as in
-    :func:`walk_kept`.
+    :func:`walk_kept`. *on_page(pages, rows)* hears each page as it arrives,
+    with the totals so far.
     """
     rows: list[dict] = []
     pages_read = 0
+    seen_rows = 0
+
+    def heard(page: Request, body: bytes) -> None:
+        nonlocal pages_read, seen_rows
+        pages_read += 1
+        seen_rows += len(records(page, body))
+        if on_page is not None:
+            on_page(pages_read, seen_rows)
+
     bound: str | None = None
     while True:
         filter_expr = base_filter + (
@@ -331,8 +344,7 @@ def walk_anchored(
             sort_types="1",
         )
         shard = _Shard()
-        pages, failure = walk_kept(fetcher, request, shard)
-        pages_read += len(pages)
+        pages, failure = walk_kept(fetcher, request, shard, heard)
         batch = [item for page, body in pages for item in records(page, body)]
         keys = [str(item.get(keyset_column) or "") for item in batch]
         problem = None
@@ -372,8 +384,7 @@ def walk_anchored(
             sort_columns=keyset_column,
             sort_types="1",
         )
-        group_pages, group_failure = walk_kept(fetcher, group_request)
-        pages_read += len(group_pages)
+        group_pages, group_failure = walk_kept(fetcher, group_request, None, heard)
         if group_failure is not None:
             return rows, pages_read, group_failure
         group = [item for page, body in group_pages for item in records(page, body)]

@@ -20,7 +20,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import symbol_from_secucode
-from cnequity.adapters.eastmoney.shareholders import (
+from cnequity.datasets.eastmoney_windows import (
     CHANGE_DATE,
     ShareholderCapture,
     ShareholderProgress,
@@ -28,8 +28,8 @@ from cnequity.adapters.eastmoney.shareholders import (
     _num,
     _range_filter,
     _rows_in_date_window,
+    read_window,
 )
-from cnequity.datasets.eastmoney_windows import read_window
 
 logger = logging.getLogger(__name__)
 

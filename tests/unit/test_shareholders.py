@@ -11,14 +11,10 @@ from __future__ import annotations
 
 from datetime import date
 
-import httpx
 import polars as pl
 
-from cnequity.adapters.eastmoney import shareholders as sh
 from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-from cnequity.config import Config
-from cnequity.steps.http_common import verify_raw_archive
-from cnequity.storage.raw_archive import begin_capture
+from cnequity.datasets.top_holders import source as sh
 
 PERIOD = date(2025, 6, 30)
 WIN_START = date(2025, 1, 1)
@@ -31,15 +27,36 @@ class _Client:
         return None
 
 
+def _install(monkeypatch, fake):
+    """Answer each window read with *fake(client, report, columns, filter_expr=, on_valid_page=)*.
+
+    *fake* may hand rows to ``on_valid_page`` and then raise, like a sweep that
+    fails part way; the read then behaves as ``read_window`` does.
+    """
+
+    def read_window(report, columns, filter_expr, *, client, progress=None, **_kwargs):
+        kept: list[dict] = []
+        try:
+            return fake(client, report, columns, filter_expr=filter_expr, on_valid_page=kept.extend)
+        except EastMoneyDatacenterError as exc:
+            if progress is None or not kept:
+                raise
+            progress.failed_report = report
+            progress.failure = str(exc)
+            return kept
+
+    monkeypatch.setattr(sh, "read_window", read_window)
+
+
 def _patch(monkeypatch, by_report: dict[str, list[dict]], seen: dict | None = None):
-    """Route fetch_datacenter by report name so both holder reports differ."""
+    """Route window reads by report name so both holder reports differ."""
 
     def _fake(client, report, columns, **kwargs):
         if seen is not None:
             seen[report] = kwargs.get("filter_expr", "")
         return by_report.get(report, [])
 
-    monkeypatch.setattr(sh, "fetch_datacenter", _fake)
+    _install(monkeypatch, _fake)
 
 
 def _holder(code: str, rank: int, *, name: str, pct_field: str, pct: float, notice=None):
@@ -137,7 +154,7 @@ def test_noticed_holders_read_the_total_report_once_per_record_date(monkeypatch)
             return []
         raise AssertionError(expr)
 
-    monkeypatch.setattr(sh, "fetch_datacenter", _fake)
+    _install(monkeypatch, _fake)
     df = sh.fetch_noticed_top_holders(WIN_START, WIN_END, client=_Client())
 
     assert calls[0] == (
@@ -168,7 +185,7 @@ def test_incomplete_notice_sweep_does_not_read_record_dates(monkeypatch):
         )
         raise EastMoneyDatacenterError("later page timed out")
 
-    monkeypatch.setattr(sh, "fetch_datacenter", page_then_fail)
+    _install(monkeypatch, page_then_fail)
     progress = sh.ShareholderProgress()
     frame = sh.fetch_noticed_top_holders(WIN_START, WIN_END, client=_Client(), progress=progress)
     assert calls == [sh._FREEHOLDERS_REPORT]
@@ -193,7 +210,7 @@ def test_a_failed_record_date_keeps_dates_already_read(monkeypatch):
             return [total_june]
         raise EastMoneyDatacenterError("2025-09-30 timed out")
 
-    monkeypatch.setattr(sh, "fetch_datacenter", _fake)
+    _install(monkeypatch, _fake)
     progress = sh.ShareholderProgress()
     frame = sh.fetch_noticed_top_holders(WIN_START, WIN_END, client=_Client(), progress=progress)
     assert calls == [sh._FREEHOLDERS_REPORT, sh._HOLDERS_REPORT, sh._HOLDERS_REPORT]
@@ -214,7 +231,7 @@ def test_partial_float_holder_pages_do_not_start_a_second_report(monkeypatch):
         )
         raise EastMoneyDatacenterError("later page timed out")
 
-    monkeypatch.setattr(sh, "fetch_datacenter", page_then_fail)
+    _install(monkeypatch, page_then_fail)
     progress = sh.ShareholderProgress()
     frame = sh.fetch_top_holders(WIN_START, WIN_END, client=_Client(), progress=progress)
     assert frame.height == 1
@@ -318,37 +335,3 @@ def test_registered_with_pit_and_the_rank_in_the_key():
     assert "holder_rank" in PRIMARY_KEYS["top_holders"]
     assert "holder_name" in PRIMARY_KEYS["top_holders"]
     assert "holder_scope" in PRIMARY_KEYS["top_holders"]
-
-
-def test_filtered_shareholder_page_carries_exact_wire_capture(tmp_path):
-    config = Config(data_root=tmp_path / "lake", raw_archive_datasets=["share_structure"])
-    scope = "change_date:2025-01-01:2025-12-31"
-    nonce = begin_capture(
-        config, "share_structure", "run-1", source="eastmoney", request_scope=scope
-    )
-    capture = sh.ShareholderCapture("share_structure", "run-1", "eastmoney", scope, nonce)
-
-    class Client:
-        def get(self, url):
-            return httpx.Response(
-                200,
-                request=httpx.Request("GET", url),
-                json={
-                    "success": True,
-                    "result": {"pages": 1, "count": 1, "data": [{"SECUCODE": "600519.SH"}]},
-                },
-            )
-
-    rows = sh._fetch_filtered(
-        Client(),
-        "RPT_F10_EH_EQUITY",
-        "SECUCODE",
-        "(END_DATE='2025-01-01')",
-        config=config,
-        archive_context=capture,
-    )
-    assert rows == [{"SECUCODE": "600519.SH"}]
-    evidence = verify_raw_archive(
-        config, "share_structure", "run-1", source="eastmoney", request_scope=scope
-    )
-    assert evidence.record_keys

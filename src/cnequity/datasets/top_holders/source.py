@@ -1,24 +1,15 @@
-"""EastMoney F10 前十大股东 (股本结构 and 股东户数 are ``datasets/share_structure`` and ``datasets/shareholder_counts``).
+"""前十大股东 and 前十大流通股东 from the EastMoney datacenter, on the core source protocol.
 
-Three datasets the long-format ``financial_statement_items`` cannot hold.
-``top_holders`` is the clearest case: it is a ranked repeating group of ten per
-period, and no number of ``item_code`` rows expresses a rank. The other two are
-wide fixed records that would only be item codes by accident of shape.
-
-Everything here is swept **market-wide with a filter**, never per symbol. One
-period of 前十大流通股东 is ~55k rows, so a per-symbol sweep would be ~5,500
-requests where one filtered sweep is ~110 pages. These are the heaviest
-datacenter consumers in the project.
-
-What the filter is on differs, and the difference matters. 股东户数 and the two
-holder reports are keyed by report period, so they are swept per period. 股本结构
-is **not**: ``RPT_F10_EH_EQUITY.END_DATE`` is the date the share count changed,
-an arbitrary date, so it is swept by date window instead. Filtering it on
-quarter-ends returns plenty of rows and quietly omits most of the report.
+``top_holders`` is a ranked repeating group of ten per period, which no number
+of long-format ``item_code`` rows expresses. It is swept **market-wide with a
+filter**, never per symbol: one period of 前十大流通股东 is ~55k rows, so a
+per-symbol sweep would be ~5,500 requests where one filtered sweep is ~110
+pages, read past the datacenter's 100-page cap by re-anchoring on ``SECUCODE``
+(``datasets/eastmoney_windows``).
 
 PIT. A 半年报 shareholder list is dated 06-30 and disclosed in late August, so
-keying it by period alone lets a July backtest read August's filing. Three of
-the four reports carry ``NOTICE_DATE``; ``RPT_F10_EH_HOLDERS`` does not, so its
+keying it by period alone lets a July backtest read August's filing. The float
+report carries ``NOTICE_DATE``; ``RPT_F10_EH_HOLDERS`` does not, so its
 announce date is joined from ``RPT_F10_EH_FREEHOLDERS`` on (symbol, period) —
 the two are halves of the same filing and share a disclosure date by
 construction. Rows that find no match are dropped rather than dated with a
@@ -28,38 +19,30 @@ guess, and the count is logged.
 from __future__ import annotations
 
 import logging
-import math
-from dataclasses import dataclass
 from datetime import date
 
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import symbol_from_secucode
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError, fetch_datacenter
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
-from cnequity.config import Config
+from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+from cnequity.datasets.eastmoney_windows import (
+    CHANGE_DATE,
+    NOTICE_DATE,
+    SCOPE_FLOAT,
+    SCOPE_TOTAL,
+    ShareholderCapture,
+    ShareholderProgress,
+    _em_date,
+    _holder_rank,
+    _is_org,
+    _num,
+    _range_filter,
+    _rows_in_date_window,
+    read_window,
+)
 from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.storage.raw_archive import RawPayloadArchive
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class ShareholderCapture:
-    dataset: str
-    run_id: str
-    source: str
-    request_scope: str
-    nonce: str
-
-
-@dataclass
-class ShareholderProgress:
-    """Report a failed dynamic sweep separately from its valid observed rows."""
-
-    failed_report: str | None = None
-    failure: str | None = None
-    valid_pages: int = 0
 
 
 # 前十大股东 (all shares). No NOTICE_DATE on this report — see module docstring.
@@ -72,185 +55,7 @@ _FREEHOLDERS_COLUMNS = (
     "SECUCODE,END_DATE,HOLDER_NAME,HOLD_NUM,FREE_HOLDNUM_RATIO,HOLDER_RANK,"
     "IS_HOLDORG,HOLDER_TYPE,NOTICE_DATE"
 )
-
-CHANGE_DATE = "change_date"
-NOTICE_DATE = "notice_date"
-
-SCOPE_TOTAL = "total"
-SCOPE_FLOAT = "float"
-
-# One period of 前十大流通股东 is ~55k rows = ~110 pages, and pageNumber is
-# capped at 100 — see _MAX_PAGE_NUMBER in datacenter.py, which reports the cap
-# as 服务器繁忙 and so looks exactly like throttling that patience would clear.
-# It is not; waiting does nothing. Sorting by SECUCODE and handing the same
-# column to keyset_column is what actually gets past page 100.
-_KEYSET_COLUMN = "SECUCODE"
-
-# Do not replace the date windows with guessed SECUCODE prefix ranges. A
-# bounded live page-1 check on 2026-09-27 answered success with 000001.SZ for
-# a requested SECUCODE >= '5' range; another full-code bound returned 9501.
-# Keyset continuation uses a full observed key, but that does not establish
-# that arbitrary prefix ranges are a valid partition contract for this report.
-
-# Genuine busy answers do also happen on a sweep this long. A little more
-# patience than the default 3/5s is cheap here because failing at page 90 throws
-# away the 89 pages before it.
-_SWEEP_RETRIES = 5
-_SWEEP_BACKOFF_SECONDS = 15.0
-
-
-def _num(value: object) -> float | None:
-    if value is None or value == "":
-        return None
-    try:
-        parsed = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return parsed if math.isfinite(parsed) else None
-
-
-def _holder_rank(value: object) -> int | None:
-    """Parse a ranked-holder key without letting one malformed row abort F10."""
-    parsed = _num(value)
-    if parsed is None or not parsed.is_integer():
-        return None
-    rank = int(parsed)
-    if not 0 < rank <= 2**63 - 1:
-        return None
-    return rank
-
-
-def _em_date(value: object) -> date | None:
-    text = str(value or "").strip()
-    if len(text) < 10:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
-def _is_org(value: object) -> bool | None:
-    """IS_HOLDORG is "1"/"0" as a string; anything else is unknown, not False."""
-    text = str(value or "").strip()
-    if text == "1":
-        return True
-    if text == "0":
-        return False
-    return None
-
-
-def _range_filter(column: str, start: date, end: date) -> str:
-    """Inclusive at both ends.
-
-    Date literals MUST be single-quoted. Unquoted the datacenter answers 9501
-    (``参数预处理错误``) — it does not return fewer rows, it refuses the query,
-    which at least fails loudly rather than looking like an empty window.
-    """
-    return f"({column}>='{start.isoformat()}')({column}<='{end.isoformat()}')"
-
-
-def _rows_in_date_window(raw: list[dict], field: str, start: date, end: date) -> list[dict]:
-    rows = [
-        item
-        for item in raw
-        if (value := _em_date(item.get(field))) is not None and start <= value <= end
-    ]
-    dropped = len(raw) - len(rows)
-    label = f"{start.isoformat()}..{end.isoformat()}"
-    if dropped:
-        logger.warning(
-            "EastMoney shareholders dropped %d row(s) with invalid or unexpected %s for %s",
-            dropped,
-            field,
-            label,
-        )
-    if raw and not rows:
-        raise RuntimeError(f"EastMoney shareholders response contains no {field} row for {label}")
-    return rows
-
-
-_PAGE_LOG_EVERY = 20
-
-
-def _fetch_filtered(
-    client: EastMoneyClient,
-    report: str,
-    columns: str,
-    filter_expr: str,
-    *,
-    config: Config | None,
-    archive_context: ShareholderCapture | None = None,
-    progress: ShareholderProgress | None = None,
-    label: str | None = None,
-) -> list[dict]:
-    rate_limit_if_unconfigured(client, config)
-    archive = None
-    if archive_context is not None:
-        if config is None:
-            raise ValueError("shareholder archive capture requires config")
-        archive = RawPayloadArchive(
-            config.meta_root,
-            enabled=True,
-            datasets=[archive_context.dataset],
-            compression=config.raw_archive_compression,
-            max_payload_bytes=config.raw_archive_max_payload_bytes,
-            capture_owner=config,
-            capture_run_id=archive_context.run_id,
-            capture_source=archive_context.source,
-            capture_scope=archive_context.request_scope,
-            capture_nonce=archive_context.nonce,
-        )
-    valid_rows: list[dict] = []
-    pages = 0
-    if label:
-        logger.info("%s: requesting", label)
-
-    def _page(batch: list[dict]) -> None:
-        nonlocal pages
-        valid_rows.extend(batch)
-        pages += 1
-        if progress is not None:
-            progress.valid_pages += 1
-        if label and (pages == 1 or pages % _PAGE_LOG_EVERY == 0):
-            logger.info("%s: page %d, %d row(s)", label, pages, len(valid_rows))
-
-    try:
-        fetched = fetch_datacenter(
-            client,
-            report,
-            columns,
-            filter_expr=filter_expr,
-            # Ascending by the keyset column is a precondition of re-anchoring.
-            sort_columns=_KEYSET_COLUMN,
-            sort_types="1",
-            keyset_column=_KEYSET_COLUMN,
-            max_retries=_SWEEP_RETRIES,
-            retry_backoff_seconds=_SWEEP_BACKOFF_SECONDS,
-            on_valid_page=_page if progress is not None or label else None,
-            archive=archive,
-            archive_dataset=archive_context.dataset if archive_context else None,
-            archive_run_id=archive_context.run_id if archive_context else None,
-            archive_source=archive_context.source if archive_context else "eastmoney",
-            archive_request_scope=archive_context.request_scope if archive_context else None,
-        )
-    except (EastMoneyDatacenterError, SourceCoolingDown) as exc:
-        if progress is None or not valid_rows:
-            raise
-        progress.failed_report = report
-        progress.failure = str(exc)
-        logger.warning(
-            "EastMoney %s incomplete after %d valid page(s); keeping positive rows: %s",
-            report,
-            progress.valid_pages,
-            exc,
-        )
-        return valid_rows
-    if label and pages % _PAGE_LOG_EVERY != 0 and pages != 1:
-        logger.info("%s: %d page(s), %d row(s)", label, pages, len(fetched))
-    elif label and pages == 0:
-        logger.info("%s: no rows", label)
-    return fetched
+DATASET = "top_holders"
 
 
 def _holder_rows(
@@ -382,8 +187,8 @@ def fetch_top_holders(
     end: date,
     *,
     by: str = CHANGE_DATE,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
+    client=None,
+    config=None,
     archive_context: ShareholderCapture | None = None,
     progress: ShareholderProgress | None = None,
 ) -> pl.DataFrame:
@@ -408,26 +213,30 @@ def fetch_top_holders(
             "would have nothing to match against"
         )
     label = f"{start.isoformat()}..{end.isoformat()}"
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+
     owns = client is None
     if client is None:
         client = EastMoneyClient(config=config)
     try:
-        free_raw = _fetch_filtered(
-            client,
+        free_raw = read_window(
             _FREEHOLDERS_REPORT,
             _FREEHOLDERS_COLUMNS,
             _range_filter("END_DATE", start, end),
+            key=f"{DATASET}:float:end_date:{label}",
+            client=client,
             config=config,
             archive_context=archive_context,
             progress=progress,
             label=f"top_holders float {label}",
         )
         total_raw = (
-            _fetch_filtered(
-                client,
+            read_window(
                 _HOLDERS_REPORT,
                 _HOLDERS_COLUMNS,
                 _range_filter("END_DATE", start, end),
+                key=f"{DATASET}:total:end_date:{label}",
+                client=client,
                 config=config,
                 archive_context=archive_context,
                 progress=progress,
@@ -456,8 +265,8 @@ def fetch_noticed_top_holders(
     end: date,
     *,
     by: str = NOTICE_DATE,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
+    client=None,
+    config=None,
     archive_context: ShareholderCapture | None = None,
     progress: ShareholderProgress | None = None,
 ) -> pl.DataFrame:
@@ -482,16 +291,19 @@ def fetch_noticed_top_holders(
             "record-date ranges belong to fetch_top_holders"
         )
     notice_label = f"{start.isoformat()}..{end.isoformat()}"
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+
     owns = client is None
     if client is None:
         client = EastMoneyClient(config=config)
     total_rows: list[dict] = []
     try:
-        free_raw = _fetch_filtered(
-            client,
+        free_raw = read_window(
             _FREEHOLDERS_REPORT,
             _FREEHOLDERS_COLUMNS,
             _range_filter("NOTICE_DATE", start, end),
+            key=f"{DATASET}:float:notice_date:{notice_label}",
+            client=client,
             config=config,
             archive_context=archive_context,
             progress=progress,
@@ -532,11 +344,12 @@ def fetch_noticed_top_holders(
                 date_label = record_date.isoformat()
                 part: list[dict] = []
                 try:
-                    part = _fetch_filtered(
-                        client,
+                    part = read_window(
                         _HOLDERS_REPORT,
                         _HOLDERS_COLUMNS,
                         _range_filter("END_DATE", record_date, record_date),
+                        key=f"{DATASET}:total:end_date:{date_label}..{date_label}",
+                        client=client,
                         config=config,
                         archive_context=archive_context,
                         progress=child,

@@ -7,9 +7,9 @@ from datetime import date
 import pytest
 from tests.eastmoney_fakes import Datacenter as _Client
 
-from cnequity.adapters.eastmoney import shareholders as sh
 from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.config import Config
+from cnequity.datasets import eastmoney_windows as sh
 from cnequity.datasets.share_structure import source
 from cnequity.steps.http_common import verify_raw_archive
 from cnequity.storage.raw_archive import begin_capture
@@ -103,7 +103,7 @@ def test_keeps_valid_pages_as_partial_positive_facts():
     assert progress.failed_report == source.REPORT
     assert progress.valid_pages == 1
     # A busy page is asked again under the sweep's patience before it fails.
-    assert len(client.urls) == 1 + source.ATTEMPTS
+    assert len(client.urls) == 1 + sh.ATTEMPTS
 
 
 def test_a_failure_without_progress_or_rows_raises():

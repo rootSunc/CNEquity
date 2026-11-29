@@ -611,7 +611,7 @@ def test_daily_top_holders_follows_notices_from_the_last_30_days(cfg, monkeypatc
         calls.append((start, end, kwargs.get("by")))
         return pl.DataFrame()
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.shareholders.fetch_noticed_top_holders", fetch)
+    monkeypatch.setattr("cnequity.datasets.top_holders.source.fetch_noticed_top_holders", fetch)
     fund.step_top_holders(cfg, date(2026, 11, 13), "run-daily", {})
     assert calls == [(date(2026, 10, 14), date(2026, 11, 13), "notice_date")]
 
@@ -732,7 +732,6 @@ def test_top_holders_partial_page_rows_publish_without_claiming_window_complete(
 
 
 def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney import shareholders as sh
     from cnequity.query.reader import load
     from cnequity.steps.finalize import step_compact
     from cnequity.storage import resume_units
@@ -768,8 +767,8 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
         def close(self):
             return None
 
-    monkeypatch.setattr(sh, "EastMoneyClient", PageThenTimeout)
-    monkeypatch.setattr(sh, "_SWEEP_RETRIES", 1)
+    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", PageThenTimeout)
+    monkeypatch.setattr("cnequity.datasets.eastmoney_windows.ATTEMPTS", 1)
     result = fund.step_top_holders(config, date(2024, 3, 31), "partial-wire", {})
     assert result["status"] == "degraded"
     assert result["batch_settled"] is True
@@ -800,7 +799,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
         def close(self):
             return None
 
-    monkeypatch.setattr(sh, "EastMoneyClient", CompleteWindow)
+    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", CompleteWindow)
     repaired = fund.step_top_holders(config, date(2024, 3, 31), "partial-wire", {})
     assert repaired["rows_written"] == 2
     assert not _findings(repaired, "shareholder_missing_windows")

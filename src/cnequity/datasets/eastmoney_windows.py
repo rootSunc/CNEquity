@@ -14,12 +14,124 @@ while the window stays owed.
 from __future__ import annotations
 
 import logging
+import math
+from dataclasses import dataclass
+from datetime import date
 
-from cnequity.adapters.eastmoney.shareholders import ShareholderCapture, ShareholderProgress
 from cnequity.sources import eastmoney_dc
 from equitylake_core.source import Fetcher, FetchError
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ShareholderCapture:
+    dataset: str
+    run_id: str
+    source: str
+    request_scope: str
+    nonce: str
+
+
+@dataclass
+class ShareholderProgress:
+    """Report a failed dynamic sweep separately from its valid observed rows."""
+
+    failed_report: str | None = None
+    failure: str | None = None
+    valid_pages: int = 0
+
+
+CHANGE_DATE = "change_date"
+NOTICE_DATE = "notice_date"
+
+SCOPE_TOTAL = "total"
+SCOPE_FLOAT = "float"
+
+# One period of 前十大流通股东 is ~55k rows = ~110 pages, and pageNumber is
+# capped at 100; the datacenter reports the cap as 服务器繁忙, so it looks
+# exactly like throttling that patience would clear. It is not; waiting does
+# nothing. Sorting by SECUCODE and re-anchoring on it is what gets past page 100.
+
+# Do not replace the date windows with guessed SECUCODE prefix ranges. A
+# bounded live page-1 check on 2026-09-27 answered success with 000001.SZ for
+# a requested SECUCODE >= '5' range; another full-code bound returned 9501.
+# Keyset continuation uses a full observed key, but that does not establish
+# that arbitrary prefix ranges are a valid partition contract for this report.
+
+
+def _num(value: object) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _holder_rank(value: object) -> int | None:
+    """Parse a ranked-holder key without letting one malformed row abort F10."""
+    parsed = _num(value)
+    if parsed is None or not parsed.is_integer():
+        return None
+    rank = int(parsed)
+    if not 0 < rank <= 2**63 - 1:
+        return None
+    return rank
+
+
+def _em_date(value: object) -> date | None:
+    text = str(value or "").strip()
+    if len(text) < 10:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def _is_org(value: object) -> bool | None:
+    """IS_HOLDORG is "1"/"0" as a string; anything else is unknown, not False."""
+    text = str(value or "").strip()
+    if text == "1":
+        return True
+    if text == "0":
+        return False
+    return None
+
+
+def _range_filter(column: str, start: date, end: date) -> str:
+    """Inclusive at both ends.
+
+    Date literals MUST be single-quoted. Unquoted the datacenter answers 9501
+    (``参数预处理错误``) — it does not return fewer rows, it refuses the query,
+    which at least fails loudly rather than looking like an empty window.
+    """
+    return f"({column}>='{start.isoformat()}')({column}<='{end.isoformat()}')"
+
+
+def _rows_in_date_window(raw: list[dict], field: str, start: date, end: date) -> list[dict]:
+    rows = [
+        item
+        for item in raw
+        if (value := _em_date(item.get(field))) is not None and start <= value <= end
+    ]
+    dropped = len(raw) - len(rows)
+    label = f"{start.isoformat()}..{end.isoformat()}"
+    if dropped:
+        logger.warning(
+            "EastMoney shareholders dropped %d row(s) with invalid or unexpected %s for %s",
+            dropped,
+            field,
+            label,
+        )
+    if raw and not rows:
+        raise RuntimeError(f"EastMoney shareholders response contains no {field} row for {label}")
+    return rows
+
+
+_PAGE_LOG_EVERY = 20
 
 #: A busy answer costs the pages before it; a little more patience than the
 #: default three attempts is cheap on a sweep this long.
@@ -67,8 +179,9 @@ def read_window(
     config=None,
     archive_context: ShareholderCapture | None = None,
     progress: ShareholderProgress | None = None,
+    label: str | None = None,
 ) -> list[dict]:
-    """Every row of *report* under *filter_expr* (raw datacenter rows)."""
+    """Every row of *report* under *filter_expr* (raw datacenter rows); *label* logs progress."""
     from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
     from cnequity.adapters.eastmoney.em_auth import rate_limit_if_unconfigured
 
@@ -77,9 +190,26 @@ def read_window(
         {eastmoney_dc.SOURCE: eastmoney_dc.policy(client, attempts=ATTEMPTS)},
         archive=capture_archive(config, archive_context),
     )
+    if label:
+        logger.info("%s: requesting", label)
+
+    def on_page(pages: int, rows: int) -> None:
+        if label and (pages == 1 or pages % _PAGE_LOG_EVERY == 0):
+            logger.info("%s: page %d, %d row(s)", label, pages, rows)
+
     raw, pages, failure = eastmoney_dc.walk_anchored(
-        fetcher, report, columns, key=key, base_filter=filter_expr, keyset_column=KEYSET_COLUMN
+        fetcher,
+        report,
+        columns,
+        key=key,
+        base_filter=filter_expr,
+        keyset_column=KEYSET_COLUMN,
+        on_page=on_page,
     )
+    if label and failure is None and pages % _PAGE_LOG_EVERY not in (0, 1):
+        logger.info("%s: %d page(s), %d row(s)", label, pages, len(raw))
+    elif label and failure is None and not raw:
+        logger.info("%s: no rows", label)
     if isinstance(failure, FetchError):
         eastmoney_dc.settle(client, [failure])
     if failure is None:

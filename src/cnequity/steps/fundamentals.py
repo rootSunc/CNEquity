@@ -16,9 +16,9 @@ from cnequity.adapters.eastmoney.fundamentals import (
     fetch_financial_statement_items,
     valid_backfill_unit,
 )
-from cnequity.adapters.eastmoney.shareholders import CHANGE_DATE, NOTICE_DATE
 from cnequity.adapters.eastmoney.valuation import fetch_valuation_metrics
 from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import CHANGE_DATE, NOTICE_DATE
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.symbols import is_all_a_symbol, parse_symbol
@@ -1141,7 +1141,7 @@ def _run_shareholder_step(
         source = "eastmoney_backfill" if backfill_of(config).active else "eastmoney"
         capture = None
         if config.should_archive_raw(dataset):
-            from cnequity.adapters.eastmoney.shareholders import ShareholderCapture
+            from cnequity.datasets.eastmoney_windows import ShareholderCapture
             from cnequity.storage.raw_archive import begin_capture
 
             capture = ShareholderCapture(
@@ -1151,7 +1151,7 @@ def _run_shareholder_step(
                 request_scope=unit,
                 nonce=begin_capture(config, dataset, run_id, source=source, request_scope=unit),
             )
-        from cnequity.adapters.eastmoney.shareholders import ShareholderProgress
+        from cnequity.datasets.eastmoney_windows import ShareholderProgress
 
         progress = ShareholderProgress()
         kwargs = {"archive_context": capture} if capture is not None else {}
@@ -1285,7 +1285,7 @@ def step_shareholder_counts(config: Config, trade_date: date, run_id: str, conte
 
 @register_step("top_holders", group="fundamentals", depends_on=["instruments"])
 def step_top_holders(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.adapters.eastmoney.shareholders import (
+    from cnequity.datasets.top_holders.source import (
         fetch_noticed_top_holders,
         fetch_top_holders,
     )
