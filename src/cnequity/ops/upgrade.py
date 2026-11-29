@@ -15,14 +15,11 @@ here as everywhere else: only cnequity 0.25.x can still upgrade it.
 from __future__ import annotations
 
 import shutil
-import sqlite3
 from collections.abc import Callable
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 from cnequity.meta_layout import LAKE_DIR, LAKE_RECORD, META_DIR, STORAGE_RECORD
-from cnequity.sqlite_readonly import connect_readonly
 
 
 def plan(config) -> dict:
@@ -45,7 +42,7 @@ def back_up(config) -> Path:
     whatever the lake's size. The data files are not copied.
     """
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core.catalog import CATALOG_FILE
+    from equitylake_core.catalog import CATALOG_FILE, backup_sqlite
 
     stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     target = Path(config.data_root) / "backups" / f"upgrade-{stamp}"
@@ -58,11 +55,8 @@ def back_up(config) -> Path:
     catalog = lake_root(config) / CATALOG_FILE
     if catalog.is_file():
         (target / LAKE_DIR).mkdir(parents=True, exist_ok=True)
-        with (
-            closing(connect_readonly(catalog)) as original,
-            closing(sqlite3.connect(target / LAKE_DIR / CATALOG_FILE)) as copied,
-        ):
-            original.backup(copied)
+        # In a child process: this process may have the catalog open through DuckDB.
+        backup_sqlite(catalog, target / LAKE_DIR / CATALOG_FILE)
     target.mkdir(parents=True, exist_ok=True)
     return target
 

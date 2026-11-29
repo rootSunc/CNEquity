@@ -14,19 +14,16 @@ database is archived as ``lake/catalog.sqlite``; its data files are not.
 
 from __future__ import annotations
 
-import sqlite3
 import tarfile
 import tempfile
 import time
-from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from cnequity.meta_layout import LAKE_DIR, MANIFEST_FILE, METADATA_BACKUP_PATHS, REVISION_DATA
-from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.atomic import replace_with_retry
-from equitylake_core.catalog import CATALOG_FILE
+from equitylake_core.catalog import CATALOG_FILE, backup_sqlite
 
 #: Where the lake catalog's database goes in the archive.
 CATALOG_ARCNAME = (Path(LAKE_DIR) / CATALOG_FILE).as_posix()
@@ -50,8 +47,8 @@ def _add_database(tar: tarfile.TarFile, source: Path, arcname: str, scratch: Pat
     """
     copy = scratch / arcname
     copy.parent.mkdir(parents=True, exist_ok=True)
-    with closing(connect_readonly(source)) as src, closing(sqlite3.connect(copy)) as dst:
-        src.backup(dst)
+    # In a child process: this process may have the catalog open through DuckDB.
+    backup_sqlite(source, copy)
     tar.add(copy, arcname=arcname)
 
 

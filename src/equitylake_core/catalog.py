@@ -19,9 +19,8 @@ catalog cannot be read by another process while a writer has it attached.
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,20 +75,71 @@ def copy_catalog(source: str | Path, target: str | Path) -> None:
     the caller removes it when the copy is done with. Never expire snapshots
     or clean up files through the copy: the files are not its own.
     """
-    import sqlite3
-    from urllib.parse import quote
-
     source, target = Path(source), Path(target)
     target.mkdir(parents=True, exist_ok=True)
     (target / CATALOG_FILE).unlink(missing_ok=True)
-    source_uri = f"file:{quote((source / CATALOG_FILE).as_posix(), safe='/:')}?mode=ro"
-    with (
-        closing(sqlite3.connect(source_uri, uri=True)) as original,
-        closing(sqlite3.connect(target / CATALOG_FILE)) as copied,
-    ):
-        original.backup(copied)
-        copied.execute("PRAGMA journal_mode=WAL")
+    backup_sqlite(source / CATALOG_FILE, target / CATALOG_FILE, wal=True)
     (target / DATA_LINK).write_text(lake_data_root(source).as_posix(), encoding="utf-8")
+
+
+#: Run by :func:`_sqlite_in_child`. ``backup SRC DST WAL`` copies a consistent
+#: snapshot of SRC (opened read-only) to DST; ``wal PATH`` switches PATH to WAL.
+_SQLITE_CHILD = r"""
+import sqlite3, sys
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import quote
+
+op = sys.argv[1]
+if op == "backup":
+    uri = "file:" + quote(Path(sys.argv[2]).as_posix(), safe="/:") + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as src, closing(sqlite3.connect(sys.argv[3])) as dst:
+        src.backup(dst)
+        if sys.argv[4] == "1":
+            dst.execute("PRAGMA journal_mode=WAL")
+elif op == "wal":
+    with closing(sqlite3.connect(sys.argv[2])) as con:
+        print(con.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+"""
+
+
+def _sqlite_in_child(*args: str) -> str:
+    """Run an operation on a catalog database with Python's SQLite, in a child process.
+
+    DuckDB reads the catalog through its own bundled SQLite. POSIX record locks
+    belong to the process, and a second SQLite library in the same process
+    does not know the first one holds them: closing its connection releases
+    every lock this process has on the file, DuckDB's too. Another process then
+    opens the catalog believing it is the only user, resets the shared-memory
+    file DuckDB has mapped, and this process dies with SIGBUS on its next read
+    (the daily runs of 2026-11-24 to 11-27 died this way after compact). The
+    child's locks are its own.
+    """
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", _SQLITE_CHILD, *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        raise CatalogError(f"catalog database {args[0]} of {args[1]} failed: {detail}")
+    return done.stdout.strip()
+
+
+def backup_sqlite(source: str | Path, target: str | Path, *, wal: bool = False) -> None:
+    """Copy a consistent snapshot of the SQLite database *source* to *target*.
+
+    The backup API copies a consistent snapshot even while a writer commits;
+    a file copy can catch a torn page or miss what is still in the WAL. It
+    runs in a child process, so a catalog this process has open through DuckDB
+    keeps its locks (:func:`_sqlite_in_child`). *wal* leaves the copy in WAL
+    mode, as a catalog must be.
+    """
+    _sqlite_in_child("backup", str(Path(source)), str(Path(target)), "1" if wal else "0")
 
 
 #: Where a lake's catalog connection spills, under the lake (not the working directory).
@@ -152,25 +202,34 @@ def files_literal(paths: Sequence[str | Path]) -> str:
 
 def catalog_needs_initialization(path: Path) -> bool:
     """A missing database or an empty SQLite file from an interrupted first open."""
+    # Read from the file, never opened with Python's SQLite: a process that
+    # has the catalog open through DuckDB would lose its locks on it
+    # (:func:`_sqlite_in_child`). A writer opens the lake this way on every
+    # publish.
     if not path.exists():
         return True
-    uri = f"{path.resolve().as_uri()}?mode=ro"
     try:
-        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as con:
-            return con.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is None
-    except sqlite3.Error:
-        # Only a known empty database can be initialized. Attach will report
-        # any problem opening an existing catalog.
+        with path.open("rb") as handle:
+            head = handle.read(108)
+        wal = path.with_name(path.name + "-wal")
+        wal_size = wal.stat().st_size if wal.exists() else 0
+    except OSError:
         return False
+    if not head:
+        return True
+    # Only a known empty database can be initialized; attach reports any
+    # problem opening an existing catalog. Pages still in a WAL may hold the
+    # schema, so a database with one is not known to be empty.
+    if len(head) < 108 or not head.startswith(b"SQLite format 3\x00") or wal_size:
+        return False
+    pages = int.from_bytes(head[28:32], "big")
+    # Page 1 holds the schema table: a leaf table page (13) with no cells.
+    return pages <= 1 and head[100] == 13 and int.from_bytes(head[103:105], "big") == 0
 
 
 def _enable_wal(path: Path) -> None:
     """Journal mode is stored in the database file; set it before the first table exists."""
-    con = sqlite3.connect(path)
-    try:
-        mode = con.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-    finally:
-        con.close()
+    mode = _sqlite_in_child("wal", str(path))
     if str(mode).lower() != "wal":
         raise CatalogError(f"could not switch {path} to WAL journal mode (got {mode})")
 
