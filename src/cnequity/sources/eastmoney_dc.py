@@ -18,6 +18,8 @@ only says which report it wants and how a row becomes its own:
 * A count that drifts up while a report is paged (rows republished between
   pages) is accepted while the distinct rows still fit it; more distinct rows
   than declared is refused.
+* A timeout is a dead route, except right after a request that succeeded: then
+  it is asked once more after a short pause (:func:`policy`).
 
 Requests go through :class:`~cnequity.adapters.eastmoney.em_auth.EastMoneyClient`,
 which keeps what the core fetcher does not: the proxy route, the shared
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -53,11 +56,16 @@ _PAGE = re.compile(r"pageNumber=(\d+)")
 _SIZE = re.compile(r"pageSize=(\d+)")
 
 
+#: The pause before asking a timed-out page again.
+TIMEOUT_RETRY_PAUSE_SECONDS = 5.0
+
+
 class RouteDown(RuntimeError):
     """The route to EastMoney is down (refused, timed out, proxy dead, edge 5xx).
 
     Asking again spends the backoff and fails the same way, so it is not
-    retried; see ``em_auth.is_transport_fail_fast``.
+    retried; see ``em_auth.is_transport_fail_fast``. The one exception is a
+    timeout right after a success (:func:`policy`).
     """
 
     reason_code = "source_unavailable"
@@ -226,12 +234,39 @@ def policy(client, *, attempts: int = 3) -> Policy:
     Three attempts by default, as before; a long sweep that would lose many
     pages to one busy answer may ask for more. The client paces and cools
     down across processes, so the core does not pace on top of it.
+
+    A timeout right after a request through *client* succeeded is asked once
+    more after :data:`TIMEOUT_RETRY_PAUSE_SECONDS`; any other timeout, and a
+    second one in a row, is :class:`RouteDown` at once. A blocked egress times
+    out from its first request, so it still fails fast (``commodity_bars``
+    once spent 151 s a run retrying one). A live route drops a page now and
+    then: one in 9,847 requests over six hours (``top_holders`` backfill,
+    2026-11-28), and with a 1 s timeout, 7 of 80 pages, every one answered
+    when asked again (1.5-4.4 s). The state lives on *client*, so it holds
+    across the windows of one sweep.
     """
     from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
 
+    def send(url: str, **kwargs):
+        try:
+            reply = client.get(url, **kwargs)
+        except httpx.HTTPError:
+            client.datacenter_answered = False
+            raise
+        # Only a plain 200 shows the route working; a refusal does not.
+        client.datacenter_answered = reply.status_code == 200
+        return reply
+
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         try:
-            reply = client.get(url)
+            try:
+                answered = getattr(client, "datacenter_answered", False)
+                reply = send(url)
+            except httpx.TimeoutException:
+                if not answered:
+                    raise
+                time.sleep(TIMEOUT_RETRY_PAUSE_SECONDS)
+                reply = send(url, _request_event="retry")
         except SourceCoolingDown:
             raise
         except httpx.HTTPError as exc:

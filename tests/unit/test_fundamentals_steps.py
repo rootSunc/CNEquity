@@ -765,9 +765,10 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
             self.calls = 0
             self.config = kwargs.get("config")
 
-        def get(self, url):
+        def get(self, url, **kwargs):
             self.calls += 1
             if self.calls > 1:
+                # Page 2 and its one retry (page 1 answered) both time out.
                 raise httpx.ReadTimeout("page 2 timed out")
             return httpx.Response(
                 200,
@@ -780,6 +781,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
 
     monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", PageThenTimeout)
     monkeypatch.setattr("cnequity.datasets.eastmoney_windows.ATTEMPTS", 1)
+    monkeypatch.setattr("cnequity.sources.eastmoney_dc.TIMEOUT_RETRY_PAUSE_SECONDS", 0.0)
     result = fund.step_top_holders(config, date(2024, 3, 31), "partial-wire", {})
     assert result["status"] == "degraded"
     assert result["batch_settled"] is True
