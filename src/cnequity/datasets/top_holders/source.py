@@ -56,6 +56,11 @@ _FREEHOLDERS_COLUMNS = (
     "IS_HOLDORG,HOLDER_TYPE,NOTICE_DATE"
 )
 DATASET = "top_holders"
+#: Ten holders per security and period: sorted by ``SECUCODE`` alone, their
+#: order is the server's, and a page boundary inside a security can repeat
+#: one holder and drop another. ``RPT_F10_EH_FREEHOLDERS`` lost 108 of 54,644
+#: rows that way for notices of 2025-10-20..31 (2026-11-28, live).
+TIEBREAK = "END_DATE,HOLDER_RANK,HOLDER_NAME"
 
 
 def _holder_rows(
@@ -226,6 +231,7 @@ def fetch_top_holders(
             key=f"{DATASET}:float:end_date:{label}",
             client=client,
             config=config,
+            tiebreak=TIEBREAK,
             archive_context=archive_context,
             progress=progress,
             label=f"top_holders float {label}",
@@ -238,6 +244,7 @@ def fetch_top_holders(
                 key=f"{DATASET}:total:end_date:{label}",
                 client=client,
                 config=config,
+                tiebreak=TIEBREAK,
                 archive_context=archive_context,
                 progress=progress,
                 label=f"top_holders total {label}",
@@ -305,6 +312,7 @@ def fetch_noticed_top_holders(
             key=f"{DATASET}:float:notice_date:{notice_label}",
             client=client,
             config=config,
+            tiebreak=TIEBREAK,
             archive_context=archive_context,
             progress=progress,
             label=f"top_holders float notices {notice_label}",
@@ -351,6 +359,7 @@ def fetch_noticed_top_holders(
                         key=f"{DATASET}:total:end_date:{date_label}..{date_label}",
                         client=client,
                         config=config,
+                        tiebreak=TIEBREAK,
                         archive_context=archive_context,
                         progress=child,
                         label=f"top_holders total {date_label} ({index}/{len(dates)})",
