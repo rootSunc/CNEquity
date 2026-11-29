@@ -441,9 +441,9 @@ def fetch_financial_statement_items(
 ) -> pl.DataFrame:
     """Fetch financial statement items with PIT ``announce_date``.
 
-    ``statements=False`` (a daily run with ``[financial_statement_items]
-    statements = "f10"``) reads only the results report's per-share and ratio
-    indicators; the statement items come from the F10 statements.
+    ``statements=False`` (``[financial_statement_items] statements = "f10"``)
+    reads only the results report's per-share and ratio indicators, daily or
+    backfill; the statement items come from the F10 statements.
 
     ``backfill=False``: observed NOTICE_DATE vintages in the reconciliation
     window, plus explicitly reconstructed original-disclosure rows. A current
@@ -622,8 +622,10 @@ def fetch_financial_statement_items(
                 if scope
                 else ""
             )
+            announce_report = _ANNOUNCE_SOURCE if statements else _INDICATORS_ONLY
+            period_reports = _REPORTS if statements else (_ANNOUNCE_SOURCE,)
             for period in _report_period_dates(trade_date, start=range_start, end=range_end):
-                period_units = {f"{period}|{report.name}" for report in _REPORTS}
+                period_units = {f"{period}|{report.name}" for report in period_reports}
                 if on_unit is not None and period_units <= (skip_units or set()):
                     continue
                 announce_unit = f"{period}|{_ANNOUNCE_SOURCE.name}"
@@ -660,7 +662,7 @@ def fetch_financial_statement_items(
                     for key, day in known_dates.items():
                         if key[1] == quarter:
                             announce_dates[key] = min(announce_dates.get(key, day), day)
-                    parsed, _ = _parse_rows(announce_raw, _ANNOUNCE_SOURCE, default_notice=ds)
+                    parsed, _ = _parse_rows(announce_raw, announce_report, default_notice=ds)
                 except Exception as exc:
                     if failures is None:
                         raise
@@ -670,7 +672,7 @@ def fetch_financial_statement_items(
                     on_unit(announce_unit, unit_scope, parsed)
                 rows.extend(parsed)
 
-                for report in _REPORTS:
+                for report in period_reports:
                     if report is _ANNOUNCE_SOURCE:
                         continue
                     unit = f"{period}|{report.name}"

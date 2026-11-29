@@ -317,3 +317,137 @@ def test_the_switch_refuses_an_unknown_collection(tmp_path):
         f'data_root = "{tmp_path / "d"}"\n[financial_statement_items]\nstatements = "f10"\n'
     )
     assert load_config(path).financial_statements_source == "f10"
+
+
+def test_discover_never_dates_a_fact_before_listing_and_a_backfill_skips_changes():
+    facts = _facts(
+        # 300314.SZ: FY2010 dated 2011-12-29 by F10, listed 2012-05-08.
+        ("300314.SZ", "2010Q4", "operate_income", 1.0, date(2011, 12, 29)),
+        ("600519.SH", "2010Q4", "operate_income", 2.0, date(2011, 3, 28)),
+        ("000002.SZ", "2010Q4", "operate_income", 6.0, date(2011, 3, 30)),
+    )
+    held = _held(("000002.SZ", "2010Q4", "operate_income", 4.0, date(2011, 3, 30)))
+    listed = pl.DataFrame(
+        {
+            "symbol": ["300314.SZ", "600519.SH"],
+            "list_date": [date(2012, 5, 8), date(2001, 8, 27)],
+        }
+    )
+    out = f10.discover(
+        facts, held, observed_on=DAY, fresh_from=None, listed=listed, changes=False
+    ).sort("symbol")
+    assert out.select("symbol", "announce_date", "vintage_kind", "evidence").rows() == [
+        ("300314.SZ", date(2012, 5, 8), "reconstructed", 1),
+        ("600519.SH", date(2011, 3, 28), "reconstructed", 1),
+    ]
+    assert f10.changed(facts, held) == 1
+
+
+def test_read_period_names_one_report_period(monkeypatch):
+    seen = []
+
+    def fake_read(report, columns, filter_expr, *, key, **kwargs):
+        seen.append((filter_expr, key))
+        return []
+
+    monkeypatch.setattr(f10, "read_window", fake_read)
+    f10.read_period(date(2010, 12, 31), ["600519.SH"], client=None)
+    flt, key = seen[0]
+    assert flt.startswith("(REPORT_DATE='2010-12-31')(SECUCODE in (\"600519.SH\"))")
+    assert key.endswith("report_date:2010-12-31:symbols=600519.SH")
+
+
+def _backfill_cfg(cfg, **kwargs):
+    from cnequity.run_scope import set_backfill
+
+    set_backfill(cfg, active=True, start=date(2010, 10, 1), end=date(2010, 12, 31), **kwargs)
+    return cfg
+
+
+def test_backfill_fills_each_period_once_and_leaves_changes(cfg, monkeypatch):
+    read = []
+
+    def by_period(period_end, symbols=None, **kwargs):
+        read.append(period_end)
+        return _facts(
+            ("600519.SH", "2010Q4", "revenue", 10.0, date(2011, 3, 28)),
+            ("600519.SH", "2010Q4", "operate_income", 9.0, date(2011, 3, 28)),
+            ("600519.SH", "2010Q4", "basic_eps", 1.0, date(2011, 3, 28)),
+        )
+
+    monkeypatch.setattr(f10, "read_period", by_period)
+    monkeypatch.setattr(
+        fund,
+        "_held_financials",
+        lambda config, touched: _held(("600519.SH", "2010Q4", "basic_eps", 1.5, date(2011, 3, 28))),
+    )
+    monkeypatch.setattr(fund, "_listing_dates", lambda config: pl.DataFrame())
+    _backfill_cfg(cfg)
+    result = fund._f10_backfill(cfg, DAY, "run-bf", authoritative=False)
+
+    assert read == [date(2010, 12, 31)]
+    staged = _staged(cfg)
+    # The legacy revenue waits for the switch; basic_eps differs and is left.
+    assert staged.select("item_code", "vintage_kind", "evidence", "data_version").rows() == [
+        ("operate_income", "reconstructed", 1, "v2")
+    ]
+    checks = {f["check"] for f in result["context_updates"]["audit_findings"]}
+    assert "f10_backfill_left_differences" in checks
+    assert "backfill_units_staged" in checks
+
+    # The same run asked again reuses the period staged above.
+    read.clear()
+    again = fund._f10_backfill(cfg, DAY, "run-bf", authoritative=False)
+    assert read == [] and again["f10_periods_reused"] == 1
+
+
+def test_backfill_writes_every_item_once_f10_writes_the_statements(cfg, monkeypatch):
+    monkeypatch.setattr(
+        f10,
+        "read_period",
+        lambda *a, **k: _facts(("600519.SH", "2010Q4", "revenue", 10.0, date(2011, 3, 28))),
+    )
+    monkeypatch.setattr(fund, "_held_financials", lambda config, touched: pl.DataFrame())
+    monkeypatch.setattr(fund, "_listing_dates", lambda config: pl.DataFrame())
+    _backfill_cfg(cfg)
+    fund._f10_backfill(cfg, DAY, "run-bf", authoritative=True)
+    assert _staged(cfg)["item_code"].to_list() == ["revenue"]
+
+
+def test_a_dead_route_stops_the_backfill_and_leaves_the_period_owed(cfg, monkeypatch):
+    from cnequity.sources.eastmoney_dc import RouteDown
+
+    def down(*a, **k):
+        raise RouteDown("proxy refused")
+
+    monkeypatch.setattr(f10, "read_period", down)
+    monkeypatch.setattr(fund, "_listing_dates", lambda config: pl.DataFrame())
+    _backfill_cfg(cfg)
+    result = fund._f10_backfill(cfg, DAY, "run-bf", authoritative=False)
+    assert result["status"] == "degraded"
+    (finding,) = [
+        f
+        for f in result["context_updates"]["audit_findings"]
+        if f["check"] == "f10_backfill_periods_failed"
+    ]
+    assert finding["units"] == ["f10:2010-12-31"]
+
+
+def test_a_backfill_step_runs_the_old_path_then_the_f10_periods(cfg, monkeypatch):
+    calls = []
+
+    def old(*a, statements=True, **k):
+        calls.append(("old", statements))
+        return pl.DataFrame()
+
+    def f10_backfill(config, trade_date, run_id, *, authoritative):
+        calls.append(("f10", authoritative))
+        return {"rows_read": 1, "rows_written": 1, "status": "degraded"}
+
+    monkeypatch.setattr(fund, "fetch_financial_statement_items", old)
+    monkeypatch.setattr(fund, "_f10_backfill", f10_backfill)
+    cfg.financial_statements_source = "f10"
+    _backfill_cfg(cfg)
+    result = fund.step_financial_statement_items(cfg, DAY, "run-bf", {})
+    assert calls == [("old", False), ("f10", True)]
+    assert result["status"] == "degraded" and result["rows_written"] == 1

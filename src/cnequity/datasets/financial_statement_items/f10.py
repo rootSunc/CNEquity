@@ -82,11 +82,6 @@ def columns(family: str, statement_type: str) -> str:
     return ",".join([*_META, *fi.f10_fields(family, statement_type)])
 
 
-def window_key(family: str, statement_type: str, column: str, start: date, end: date) -> str:
-    report = fi.f10_report(family, statement_type)
-    return f"{DATASET}:f10:{report}:{column.lower()}:{start.isoformat()}..{end.isoformat()}"
-
-
 def parse(family: str, statement_type: str, raw: list[dict]) -> pl.DataFrame:
     """One fact per filled dictionary field, from the rows of *family*'s own report."""
     fields = fi.f10_fields(family, statement_type)
@@ -127,20 +122,20 @@ def parse(family: str, statement_type: str, raw: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(out, schema=FACT_SCHEMA)
 
 
-def read_updated(
-    start: date,
-    end: date,
+def read_reports(
+    filter_expr: str,
+    label: str,
     *,
     client,
     config=None,
     capture: ShareholderCapture | None = None,
     progress: ShareholderProgress | None = None,
-    column: str = UPDATE_DATE,
 ) -> pl.DataFrame:
-    """Every fact of a row whose *column* falls in [*start*, *end*], over the twelve reports.
+    """Every fact of the A-share rows under *filter_expr*, over the twelve reports.
 
-    A report that fails ends the read: without *progress* it raises; with it,
-    the facts read so far are returned and the failure is on *progress*.
+    *label* names the query in each request key. A report that fails ends the
+    read: without *progress* it raises; with it, the facts read so far are
+    returned and the failure is on *progress*.
     """
     frames: list[pl.DataFrame] = []
     for family, statement_type in reports():
@@ -148,8 +143,8 @@ def read_updated(
         raw = read_window(
             report,
             columns(family, statement_type),
-            _range_filter(column, start, end) + A_SHARES,
-            key=window_key(family, statement_type, column, start, end),
+            filter_expr + A_SHARES,
+            key=f"{DATASET}:f10:{report}:{label}",
             client=client,
             config=config,
             archive_context=capture,
@@ -160,6 +155,23 @@ def read_updated(
         if progress is not None and progress.failed_report is not None:
             break
     return pl.concat(frames) if frames else pl.DataFrame(schema=FACT_SCHEMA)
+
+
+def read_updated(start: date, end: date, **kwargs) -> pl.DataFrame:
+    """Every fact of a row EastMoney updated in [*start*, *end*]: the daily window."""
+    label = f"{UPDATE_DATE.lower()}:{start.isoformat()}..{end.isoformat()}"
+    return read_reports(_range_filter(UPDATE_DATE, start, end), label, **kwargs)
+
+
+def read_period(period_end: date, symbols: list[str] | None = None, **kwargs) -> pl.DataFrame:
+    """Every fact of one report period, market-wide or for *symbols*: a backfill unit."""
+    filter_expr = f"({REPORT_DATE}='{period_end.isoformat()}')"
+    label = f"{REPORT_DATE.lower()}:{period_end.isoformat()}"
+    if symbols:
+        named = sorted(set(symbols))
+        filter_expr += "(SECUCODE in (" + ",".join(f'"{s}"' for s in named) + "))"
+        label += ":symbols=" + ",".join(named)
+    return read_reports(filter_expr, label, **kwargs)
 
 
 def _close(a: pl.Expr, b: pl.Expr) -> pl.Expr:
@@ -197,24 +209,43 @@ def _matching(joined: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def changed(facts: pl.DataFrame, held: pl.DataFrame) -> int:
+    """How many of *facts* differ from the value the lake holds on its latest date."""
+    if facts.is_empty() or held.is_empty():
+        return 0
+    joined = facts.unique(subset=FACT_KEYS, keep="first").join(_held_latest(held), on=FACT_KEYS)
+    return joined.height - _matching(joined).height
+
+
 def discover(
     facts: pl.DataFrame,
     held: pl.DataFrame,
     *,
     observed_on: date,
-    fresh_from: date,
+    fresh_from: date | None,
+    listed: pl.DataFrame | None = None,
+    changes: bool = True,
 ) -> pl.DataFrame:
     """The lake rows *facts* add, given the lake's rows *held* for the same facts.
 
-    * A fact the lake does not hold is dated by its first disclosure. Noticed
-      on or after *fresh_from* (inside the daily window) it is an ``original``
-      observed close to publication; noticed before, it is EastMoney's
-      current value for an old period, ``reconstructed``.
+    * A fact the lake does not hold is dated by its first disclosure, but never
+      before the security's ``list_date`` (*listed*: ``symbol, list_date``).
+      F10's ``NOTICE_DATE`` for a period before listing can precede every
+      public document: 300314.SZ's FY2010 figures are dated 2011-12-29, its
+      prospectus appeared 2012-04-13 and it listed 2012-05-08; 601825.SH
+      carries FY2010 figures dated 2011, nine years before it listed. For an
+      ordinary report the date is the filing's (15 of 15 sampled FY2005
+      interims matched CNINFO). Noticed on or after *fresh_from* (inside the
+      daily window) the fact is an ``original`` observed close to publication;
+      otherwise (and always when *fresh_from* is ``None``, a backfill) it is
+      EastMoney's current value for an old period, ``reconstructed``.
     * A fact whose value equals one the lake holds on its latest date adds
       nothing.
     * A changed fact is an ``observed_change`` dated *observed_on*: F10 says
       neither when nor why it changed, and dating it any earlier would let a
-      backtest see it before anyone could.
+      backtest see it before anyone could. ``changes=False`` (a backfill)
+      writes none: a backfill fills what the lake lacks and leaves the
+      changes to the daily runs, which see them as they happen.
     """
     if facts.is_empty():
         return pl.DataFrame()
@@ -224,9 +255,17 @@ def discover(
     joined = joined.join(same, on=FACT_KEYS, how="anti")
     new = joined.filter(pl.col("held_date").is_null())
     changed = joined.filter(pl.col("held_date").is_not_null())
-    fresh = pl.col("notice_date") >= pl.lit(fresh_from)
+    if not changes:
+        changed = changed.clear()
+    visible = pl.col("notice_date")
+    if listed is not None and not listed.is_empty():
+        new = new.join(
+            listed.select("symbol", pl.col("list_date").cast(pl.Date)), on="symbol", how="left"
+        )
+        visible = pl.max_horizontal("notice_date", "list_date")
+    fresh = pl.col("notice_date") >= pl.lit(fresh_from) if fresh_from is not None else pl.lit(False)
     new_rows = new.with_columns(
-        pl.col("notice_date").alias("announce_date"),
+        visible.alias("announce_date"),
         pl.when(fresh)
         .then(pl.lit("original"))
         .otherwise(pl.lit("reconstructed"))

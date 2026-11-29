@@ -31,6 +31,12 @@ items: `"dmsk"` (default) keeps the results and DMSK reports, and F10 only
 reports how it agrees with them; `"f10"` moves them to F10, and the results
 report keeps only the eight indicators.
 
+A backfill (`cne backfill financial_statement_items`) also reads the F10
+statements one report period at a time and writes only the facts the lake
+lacks, as `reconstructed` (evidence 1); a value that differs from the lake's
+is left to the daily runs. No new row, daily or backfill, is dated before the
+security's listing date.
+
 ## Migration
 
 None required. Rows already in the lake read the three columns as null and

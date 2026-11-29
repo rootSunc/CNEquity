@@ -24,6 +24,12 @@ def cfg(tmp_path):
     return c
 
 
+@pytest.fixture(autouse=True)
+def _no_f10_backfill(monkeypatch):
+    """These test the old path; the F10 periods a backfill adds are tested in test_fsi_f10."""
+    monkeypatch.setattr(fund, "_f10_backfill", lambda *a, **k: {"rows_read": 0, "rows_written": 0})
+
+
 def _findings(result: dict, check: str) -> list[dict]:
     return [
         item

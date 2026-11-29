@@ -754,14 +754,188 @@ def _held_financials(config: Config, touched: pl.DataFrame) -> pl.DataFrame:
     root = context.roots["financial_statement_items"]
     if touched.is_empty() or not dataset_has_parquet(root, committed=False):
         return pl.DataFrame()
+    periods = touched.get_column("report_period").unique().to_list()
     return (
         scan_parquet_root(root, committed=False)
+        .filter(pl.col("report_period").is_in(periods))
         .join(touched.lazy(), on=["symbol", "report_period"])
         .select(
             "symbol", "report_period", "statement_type", "item_code", "item_value", "announce_date"
         )
         .collect()
     )
+
+
+def _listing_dates(config: Config) -> pl.DataFrame:
+    """``symbol, list_date`` from the instruments on disk: no fact is visible before listing."""
+    from cnequity.steps.common import instrument_metadata
+
+    return instrument_metadata(config).select("symbol", "list_date").drop_nulls()
+
+
+def _f10_backfill(config: Config, trade_date: date, run_id: str, *, authoritative: bool) -> dict:
+    """Fill each report period from the F10 statements, one resumable unit a period.
+
+    Only facts the lake lacks are written, all ``reconstructed`` (evidence 1)
+    and never dated before listing; a value that differs from the lake's is
+    counted and left to the daily runs. *authoritative* writes every item,
+    otherwise only those the old path never had. A period that fails stays
+    owed; a dead route or the shared cooldown stops the sweep.
+    """
+    from cnequity.datasets.eastmoney_windows import ShareholderCapture, ShareholderProgress
+    from cnequity.datasets.financial_statement_items import f10
+    from cnequity.domain.financial_items import LEGACY_KEYS
+    from cnequity.sources.eastmoney_dc import RouteDown
+    from cnequity.storage.raw_archive import begin_capture
+
+    dataset = "financial_statement_items"
+    symbols = list(backfill_of(config).symbol_list() or [])
+    scope = "symbols=" + ",".join(sorted(symbols)) if symbols else "market"
+    resume_scope = f"{f10.DATA_VERSION}:f10-{'all' if authoritative else 'new'}:{scope}"
+    published = (
+        set()
+        if backfill_of(config).redo == "all"
+        else _reusable_units(config, dataset, resume_scope)
+    )
+    marks = _StagedUnits(config, dataset, run_id, resume_scope)
+    staged = {
+        path.name for path in StagingWriter(config.staging_root).list_run_files(dataset, run_id)
+    }
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+
+    periods = _report_period_dates(
+        trade_date, start=backfill_of(config).start, end=backfill_of(config).end
+    )
+    legacy = pl.DataFrame(sorted(LEGACY_KEYS), schema=["statement_type", "item_code"], orient="row")
+    listed = _listing_dates(config)
+    rows_read = rows_written = differing = reused = 0
+    failures: list[tuple[str, str]] = []
+    report = sweep_progress(
+        logger, "financial_statement_items F10 periods", len(periods), every=1, unit="periods"
+    )
+    client = EastMoneyClient(config=config)
+    try:
+        for index, period in enumerate(periods, start=1):
+            unit = f"f10:{period}"
+            prefix = f"part-fsi10-{period}-"
+            if unit in published or any(name.startswith(prefix) for name in staged):
+                reused += 1
+                report(index)
+                continue
+            capture = (
+                ShareholderCapture(
+                    dataset=dataset,
+                    run_id=run_id,
+                    source=f10.SOURCE,
+                    request_scope=f"backfill-f10:{period}",
+                    nonce=begin_capture(
+                        config,
+                        dataset,
+                        run_id,
+                        source=f10.SOURCE,
+                        request_scope=f"backfill-f10:{period}",
+                    ),
+                )
+                if config.should_archive_raw(dataset)
+                else None
+            )
+            progress = ShareholderProgress()
+            try:
+                facts = f10.read_period(
+                    date.fromisoformat(period),
+                    symbols or None,
+                    client=client,
+                    config=config,
+                    capture=capture,
+                    progress=progress,
+                )
+            except (RouteDown, SourceCoolingDown) as exc:
+                failures.append((unit, str(exc)))
+                logger.warning(
+                    "financial_statement_items F10 backfill stopped at %s: %s", period, exc
+                )
+                report(index)
+                break
+            except EastMoneyDatacenterError as exc:
+                failures.append((unit, str(exc)))
+                report(index)
+                continue
+            report(index)
+            if not authoritative:
+                facts = facts.join(legacy, on=["statement_type", "item_code"], how="anti")
+            touched = facts.select("symbol", "report_period").unique()
+            held = _held_financials(config, touched)
+            rows = f10.discover(
+                facts, held, observed_on=trade_date, fresh_from=None, listed=listed, changes=False
+            )
+            differing += f10.changed(facts, held)
+            rows_read += facts.height
+            incomplete = progress.failed_report is not None
+            if incomplete:
+                failures.append((unit, progress.failure or f"{progress.failed_report} incomplete"))
+            if not rows.is_empty():
+                chunk = write_fetched(
+                    config,
+                    run_id,
+                    dataset,
+                    rows,
+                    source=f10.SOURCE,
+                    batch_id=f"fsi10-{period}-{uuid.uuid4().hex}",
+                    data_version=f10.DATA_VERSION,
+                    raw_archive_evidence=(
+                        verify_raw_archive(
+                            config,
+                            dataset,
+                            run_id,
+                            source=f10.SOURCE,
+                            request_scope=capture.request_scope,
+                        )
+                        if capture is not None
+                        else None
+                    ),
+                )
+                rows_written += int(chunk.get("rows_written", 0))
+            if not incomplete:
+                marks.mark([unit])
+    finally:
+        client.close()
+    result: dict = {
+        "rows_read": rows_read,
+        "rows_written": rows_written,
+        "f10_periods": len(periods),
+        "f10_periods_reused": reused,
+    }
+    findings = marks.findings()
+    if failures:
+        result["status"] = "degraded"
+        result["batch_settled"] = True
+        findings.append(
+            {
+                "dataset": dataset,
+                "severity": "warning",
+                "check": "f10_backfill_periods_failed",
+                "message": (
+                    f"F10 backfill left {len(failures)} period(s) owed: "
+                    + "; ".join(f"{u}: {e[:120]}" for u, e in failures[:5])
+                ),
+                "units": [u for u, _ in failures],
+            }
+        )
+    if differing:
+        findings.append(
+            {
+                "dataset": dataset,
+                "severity": "info",
+                "check": "f10_backfill_left_differences",
+                "message": (
+                    f"{differing} F10 value(s) differ from the lake's and were left to the daily runs"
+                ),
+            }
+        )
+    if findings:
+        result["context_updates"] = {"audit_findings": findings}
+    return result
 
 
 def _f10_daily(
@@ -845,7 +1019,9 @@ def _f10_daily(
             }
         )
         facts = facts.join(legacy, on=["statement_type", "item_code"], how="anti")
-    rows = f10.discover(facts, held, observed_on=trade_date, fresh_from=start)
+    rows = f10.discover(
+        facts, held, observed_on=trade_date, fresh_from=start, listed=_listing_dates(config)
+    )
     result: dict = {"rows_read": facts.height, "rows_written": 0}
     if not rows.is_empty():
         result = write_fetched(
@@ -931,9 +1107,45 @@ def _daily_with_f10(
     return result
 
 
+def _merged(first: dict, second: dict) -> dict:
+    """Two step results as one: rows summed, the worse status, every finding."""
+    out = {**second, **first}
+    for key in ("rows_read", "rows_written"):
+        out[key] = int(first.get(key, 0)) + int(second.get(key, 0))
+    rank = {None: 0, "warning": 1, "degraded": 2}
+    status = max(first.get("status"), second.get("status"), key=lambda s: rank.get(s, 0))
+    if status is None:
+        out.pop("status", None)
+    else:
+        out["status"] = status
+    if first.get("batch_settled") or second.get("batch_settled"):
+        out["batch_settled"] = True
+    findings = [
+        *first.get("context_updates", {}).get("audit_findings", []),
+        *second.get("context_updates", {}).get("audit_findings", []),
+    ]
+    updates = {**second.get("context_updates", {}), **first.get("context_updates", {})}
+    if findings:
+        updates["audit_findings"] = findings
+    if updates:
+        out["context_updates"] = updates
+    return out
+
+
 @register_step("financial_statement_items", group="fundamentals", depends_on=["instruments"])
 def step_financial_statement_items(
     config: Config, trade_date: date, run_id: str, context: dict
+) -> dict:
+    """The old path (daily with F10 alongside), and in a backfill the F10 periods after it."""
+    f10_statements = config.financial_statements_source == "f10"
+    result = _financial_statement_items(config, trade_date, run_id, statements=not f10_statements)
+    if not backfill_of(config).active:
+        return result
+    return _merged(result, _f10_backfill(config, trade_date, run_id, authoritative=f10_statements))
+
+
+def _financial_statement_items(
+    config: Config, trade_date: date, run_id: str, *, statements: bool = True
 ) -> dict:
     # Quarterly data: daily runs pick up same-day announcements; backfill walks
     # every report period from 2001 (CLI --start/--end clips the walk;
@@ -1035,6 +1247,7 @@ def step_financial_statement_items(
             on_unit=_stage_unit,
             skip_units=recoverable_units | published_units,
             failures=failures,
+            **({} if statements else {"statements": False}),
         )
         if unit_stage_used:
             frames = [
@@ -1045,12 +1258,11 @@ def step_financial_statement_items(
             ]
             df = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()
     else:
-        f10_statements = config.financial_statements_source == "f10"
         try:
-            df = _fetch_daily_financials(config, trade_date, run_id, statements=not f10_statements)
+            df = _fetch_daily_financials(config, trade_date, run_id, statements=statements)
         except (EastMoneyDatacenterError, SourceCoolingDown, httpx.HTTPError) as exc:
             return _financials_from_tdx_fin(config, run_id, trade_date, exc)
-        return _daily_with_f10(config, trade_date, run_id, df, authoritative=f10_statements)
+        return _daily_with_f10(config, trade_date, run_id, df, authoritative=not statements)
     missing_periods: set[str] = set()
     missing_statement_types: dict[str, list[str]] = {}
     # Completeness is a whole-market claim: "every period the market reported
@@ -1091,7 +1303,7 @@ def step_financial_statement_items(
                 # Every statement type the adapter's reports produce; checking
                 # only a subset let a missing income statement pass as a
                 # complete period.
-                missing = sorted(STATEMENT_TYPES - present)
+                missing = sorted((STATEMENT_TYPES if statements else {"indicator"}) - present)
                 if missing:
                     missing_statement_types[str(period)] = missing
 
