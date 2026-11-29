@@ -48,11 +48,17 @@ def test_catalog_tier_tables_match_the_registry(catalog):
 
 
 def test_failover_sources_match_the_registry():
-    """Configured failover precedence must match canonical query precedence."""
+    """Configured failover precedence must match canonical query precedence.
+
+    daily_bars is the exception for its backup: that is the same-day peer the
+    revision gate compares against, written to source_snapshots only, never
+    curated, so any source with a peer fetcher will do.
+    """
     import sys
     from unittest.mock import patch
 
     from cnequity.config import load_config
+    from cnequity.quality.failover import PEER_SNAPSHOT_BATCH
 
     example = Path(__file__).resolve().parents[2] / "configs" / "cnequity.example.toml"
     with patch.object(sys, "platform", "linux"):
@@ -64,7 +70,8 @@ def test_failover_sources_match_the_registry():
         if spec is None:
             mismatches.append(f"{failover.name}: missing from registry")
             continue
-        if (spec.primary_source, spec.backup_source) != (failover.primary, failover.backup):
+        peers = PEER_SNAPSHOT_BATCH if failover.name == "daily_bars" else {spec.backup_source}
+        if spec.primary_source != failover.primary or failover.backup not in peers:
             mismatches.append(
                 f"{failover.name}: registry={spec.primary_source}/{spec.backup_source} "
                 f"config={failover.primary}/{failover.backup}"

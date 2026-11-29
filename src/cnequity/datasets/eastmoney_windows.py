@@ -4,11 +4,12 @@
 reports market-wide by date window. A window is one query sorted by
 ``SECUCODE`` and re-anchored on it past the 100-page cap
 (``sources.eastmoney_dc.walk_anchored``); its answers go into the step's run
-capture. A page that gets no usable answer ends the window: without
-*progress* that raises ``EastMoneyDatacenterError`` (or the ``RouteDown`` /
-``SourceCoolingDown`` that ended it); with it, the rows of the pages before are
-returned and the failure is recorded on *progress*, so the step publishes them
-while the window stays owed.
+capture. A page that gets no usable answer (after the walk's own resumes
+from a timeout) ends the window: without *progress* that raises
+``EastMoneyDatacenterError`` (or the ``RouteDown`` / ``SourceCoolingDown``
+that ended it); with it, the rows of the pages before are returned and the
+failure is recorded on *progress*, so the step publishes them while the window
+stays owed.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 
+from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.sources import eastmoney_dc
 from equitylake_core.source import Fetcher, FetchError
 
@@ -40,6 +42,8 @@ class ShareholderProgress:
     failed_report: str | None = None
     failure: str | None = None
     valid_pages: int = 0
+    #: The failure was the shared cooldown: the sweep stops rather than ask on.
+    cooling: bool = False
 
 
 CHANGE_DATE = "change_date"
@@ -237,6 +241,7 @@ def read_window(
         ) from failure
     progress.failed_report = report
     progress.failure = str(failure)
+    progress.cooling = isinstance(failure, SourceCoolingDown)
     progress.valid_pages += pages
     logger.warning(
         "EastMoney %s incomplete after %d valid page(s); keeping positive rows: %s",

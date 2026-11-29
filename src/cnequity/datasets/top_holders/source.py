@@ -367,11 +367,13 @@ def fetch_noticed_top_holders(
                 except (EastMoneyDatacenterError, SourceCoolingDown) as exc:
                     child.failed_report = child.failed_report or _HOLDERS_REPORT
                     child.failure = child.failure or str(exc)
+                    child.cooling = child.cooling or isinstance(exc, SourceCoolingDown)
                 if child.failed_report is not None:
                     if progress is None:
                         raise EastMoneyDatacenterError(child.failure or "record date failed")
                     progress.failed_report = child.failed_report
                     progress.failure = child.failure
+                    progress.cooling = child.cooling
                     logger.warning(
                         "top_holders: stopped at record date %s (%d/%d); "
                         "later record dates are read on the next run",

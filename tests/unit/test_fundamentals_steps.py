@@ -694,16 +694,78 @@ def test_top_holders_failure_keeps_complete_windows_and_retries_only_missing(cfg
     first = fund._run_shareholder_step(*args, **kwargs)
     assert first["status"] == "degraded"
     assert first["batch_settled"] is True
-    assert first["rows_written"] == 2
-    assert first["missing_units"] == 2
-    assert [start.month for start, _ in calls] == [1, 4, 7]
+    # One failed window is owed; the windows after it are still read.
+    assert first["rows_written"] == 3
+    assert first["missing_units"] == 1
+    assert [start.month for start, _ in calls] == [1, 4, 7, 10]
 
     second = fund._run_shareholder_step(*args, **kwargs)
     assert second["rows_written"] == 4
     assert "missing_units" not in second
-    assert [start.month for start, _ in calls[3:]] == [7, 10]
+    assert [start.month for start, _ in calls[4:]] == [7]
     assert len(_staged_units(second)) == 4
     assert not _findings(second, "shareholder_missing_windows")
+
+
+def _sweep_failing(cfg, monkeypatch, failing_months, error):
+    set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 12, 31))
+    calls = []
+
+    def fetch(start, end, **_kwargs):
+        calls.append(start.month)
+        if start.month in failing_months:
+            raise error
+        return pl.DataFrame({"record_date": [start], "symbol": ["600519.SH"]})
+
+    def write(config, run_id, dataset, frame, *, batch_id, **_kwargs):
+        return {"rows_read": frame.height, "rows_written": frame.height}
+
+    monkeypatch.setattr(fund, "write_fetched", write)
+    result = fund._run_shareholder_step(
+        cfg,
+        date(2024, 12, 31),
+        "run-stop",
+        "top_holders",
+        fetch,
+        daily_by="record_date",
+        daily_lookback_days=240,
+    )
+    return result, calls
+
+
+def test_two_failed_windows_in_a_row_stop_the_sweep(cfg, monkeypatch):
+    from cnequity.sources.eastmoney_dc import RouteDown
+
+    result, calls = _sweep_failing(cfg, monkeypatch, {4, 7}, RouteDown("timed out"))
+    assert calls == [1, 4, 7]
+    assert result["rows_written"] == 1
+    assert result["missing_units"] == 3
+
+
+def test_the_shared_cooldown_stops_the_sweep_at_once(cfg, monkeypatch):
+    from cnequity.domain.http_policy import SourceCoolingDown
+
+    result, calls = _sweep_failing(cfg, monkeypatch, {4}, SourceCoolingDown("cooling"))
+    assert calls == [1, 4]
+    assert result["missing_units"] == 3
+
+
+def test_a_dead_route_on_the_daily_window_is_the_step_outcome(cfg, monkeypatch):
+    from cnequity.sources.eastmoney_dc import RouteDown
+
+    def fetch(start, end, **_kwargs):
+        raise RouteDown("unreachable")
+
+    with pytest.raises(RouteDown):
+        fund._run_shareholder_step(
+            cfg,
+            date(2024, 12, 31),
+            "run-daily",
+            "top_holders",
+            fetch,
+            daily_by="record_date",
+            daily_lookback_days=30,
+        )
 
 
 def test_top_holders_partial_page_rows_publish_without_claiming_window_complete(cfg, monkeypatch):
@@ -768,7 +830,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
         def get(self, url, **kwargs):
             self.calls += 1
             if self.calls > 1:
-                # Page 2 and its one retry (page 1 answered) both time out.
+                # Page 2, its one retry and every resume time out.
                 raise httpx.ReadTimeout("page 2 timed out")
             return httpx.Response(
                 200,
@@ -782,6 +844,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
     monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", PageThenTimeout)
     monkeypatch.setattr("cnequity.datasets.eastmoney_windows.ATTEMPTS", 1)
     monkeypatch.setattr("cnequity.sources.eastmoney_dc.TIMEOUT_RETRY_PAUSE_SECONDS", 0.0)
+    monkeypatch.setattr("cnequity.sources.eastmoney_dc.RESUME_PAUSE_SECONDS", 0.0)
     result = fund.step_top_holders(config, date(2024, 3, 31), "partial-wire", {})
     assert result["status"] == "degraded"
     assert result["batch_settled"] is True
@@ -932,8 +995,8 @@ def test_shareholder_backfill_resumes_after_windows_an_interrupted_run_published
     resumed = fund._run_shareholder_step(
         cfg, date(2024, 12, 31), "run-b", "top_holders", fetch, **kwargs
     )
-    assert calls == [1, 4, 7, 7, 10]
-    assert resumed["windows_reused"] == 2
+    assert calls == [1, 4, 7, 10, 7]
+    assert resumed["windows_reused"] == 3
     assert "missing_units" not in resumed
 
     set_backfill(cfg, refetch=True)

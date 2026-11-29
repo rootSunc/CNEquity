@@ -19,7 +19,9 @@ only says which report it wants and how a row becomes its own:
   pages) is accepted while the distinct rows still fit it; more distinct rows
   than declared is refused.
 * A timeout is a dead route, except right after a request that succeeded: then
-  it is asked once more after a short pause (:func:`policy`).
+  it is asked once more after a short pause (:func:`policy`), and an anchored
+  walk that has read a page resumes from its last whole key
+  (:func:`walk_anchored`).
 
 Requests go through :class:`~cnequity.adapters.eastmoney.em_auth.EastMoneyClient`,
 which keeps what the core fetcher does not: the proxy route, the shared
@@ -30,6 +32,7 @@ therefore paces nothing itself.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from collections.abc import Mapping
@@ -42,6 +45,8 @@ import httpx
 from cnequity.adapters.eastmoney.common import DATACENTER_BASE
 from cnequity.domain.http_policy import SourceCoolingDown, record_business_refusal
 from equitylake_core.source import FetchError, Policy, Request, Response, Retry
+
+logger = logging.getLogger(__name__)
 
 #: The core policy name of datacenter requests.
 SOURCE = "eastmoney_dc"
@@ -58,6 +63,9 @@ _SIZE = re.compile(r"pageSize=(\d+)")
 
 #: The pause before asking a timed-out page again.
 TIMEOUT_RETRY_PAUSE_SECONDS = 5.0
+#: How often an anchored walk resumes after a timeout, and the pause before it.
+RESUMES = 3
+RESUME_PAUSE_SECONDS = 30.0
 
 
 class RouteDown(RuntimeError):
@@ -242,8 +250,8 @@ def policy(client, *, attempts: int = 3) -> Policy:
     once spent 151 s a run retrying one). A live route drops a page now and
     then: one in 9,847 requests over six hours (``top_holders`` backfill,
     2026-11-28), and with a 1 s timeout, 7 of 80 pages, every one answered
-    when asked again (1.5-4.4 s). The state lives on *client*, so it holds
-    across the windows of one sweep.
+    when asked again (1.5-4.4 s). The state lives on *client*, so it lasts
+    as long as the client does (one window, for the shareholder sweeps).
     """
     from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
 
@@ -357,6 +365,7 @@ def walk_anchored(
     on_page=None,
     allow_count_overrun: bool = False,
     page_size: int | None = None,
+    resumes: int = RESUMES,
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -381,6 +390,12 @@ def walk_anchored(
 
     *page_size* asks for pages past :data:`MAX_PAGE_SIZE`, for a report
     measured to honour them (``report_request``'s *trust_page_size*).
+
+    A timeout after the walk has read a page is resumed up to *resumes* times,
+    after :data:`RESUME_PAUSE_SECONDS`: the rows of the last key read may be
+    cut, so they are dropped and the walk re-anchors after the key before it.
+    One lost page then costs one stretch, not the window. A walk that has read
+    nothing still fails at once (a blocked egress).
     """
     sizing = {} if page_size is None else {"page_size": page_size, "trust_page_size": True}
     sort_columns = keyset_column if tiebreak is None else f"{keyset_column},{tiebreak}"
@@ -397,11 +412,33 @@ def walk_anchored(
             on_page(pages_read, seen_rows)
 
     bound: str | None = None
+    resumed = 0
+    # The rows a resume set aside to read again: kept if it never gets them.
+    held: list[dict] = []
+
+    def resume(failure: Exception) -> bool:
+        nonlocal resumed
+        if resumed >= resumes or not pages_read or not _timed_out(failure):
+            return False
+        resumed += 1
+        logger.warning(
+            "%s: resuming after %s (%d/%d): %s",
+            key,
+            bound or "the start",
+            resumed,
+            resumes,
+            failure,
+        )
+        time.sleep(RESUME_PAUSE_SECONDS)
+        return True
+
     while True:
         filter_expr = base_filter + (
             f"({keyset_column}>{_string_literal(bound)})" if bound is not None else ""
         )
         stretch_key = key if bound is None else f"{key}:after={bound}"
+        if resumed:
+            stretch_key += f":resume={resumed}"
         request = report_request(
             report,
             columns,
@@ -425,17 +462,24 @@ def walk_anchored(
         if problem is not None:
             rows.extend(batch)
             return rows, pages_read, FetchError(request, f"anchored walk: {problem}")
-        rows.extend(batch)
         if failure is not None:
-            return rows, pages_read, failure
+            if not resume(failure):
+                rows.extend(batch or held)
+                return rows, pages_read, failure
+            if batch:
+                # Keep the keys read whole; the last one may have been cut.
+                kept = len(batch) - _tail(keys)
+                rows.extend(batch[:kept])
+                held = batch[kept:]
+                if kept:
+                    bound = keys[kept - 1]
+            continue
+        rows.extend(batch)
+        held = []
         if not shard.capped:
             return rows, pages_read, None
         anchor = keys[-1]
-        tail = 0
-        for value in reversed(keys):
-            if value != anchor:
-                break
-            tail += 1
+        tail = _tail(keys)
         if tail == len(keys):
             return (
                 rows,
@@ -457,7 +501,13 @@ def walk_anchored(
             fetcher, group_request, _Shard(allow_count_overrun=allow_count_overrun), heard
         )
         if group_failure is not None:
-            return rows, pages_read, group_failure
+            if not resume(group_failure):
+                return rows, pages_read, group_failure
+            # Re-read the group as the head of the next stretch instead.
+            held = rows[-tail:]
+            del rows[-tail:]
+            bound = keys[-tail - 1]
+            continue
         group = [item for page, body in group_pages for item in records(page, body)]
         if not group or any(str(item.get(keyset_column) or "") != anchor for item in group):
             return (
@@ -471,6 +521,20 @@ def walk_anchored(
         del rows[-tail:]
         rows.extend(group)
         bound = anchor
+
+
+def _tail(keys: list[str]) -> int:
+    """How many of *keys* at the end share the last one."""
+    tail = 0
+    for value in reversed(keys):
+        if value != keys[-1]:
+            break
+        tail += 1
+    return tail
+
+
+def _timed_out(failure: Exception) -> bool:
+    return isinstance(failure, RouteDown) and isinstance(failure.__cause__, httpx.TimeoutException)
 
 
 def settle(client, failed: list[FetchError]) -> None:

@@ -1494,6 +1494,9 @@ def _run_shareholder_step(
     empty_windows: list[tuple[date, date]] = []
     failures: list[tuple[str, str]] = []
     stopped = False
+    # One failed window is owed and the sweep goes on; two in a row, or the
+    # shared cooldown, mean the source is off and the rest are not asked.
+    failed_in_row = 0
     report = sweep_progress(logger, f"{dataset} windows", len(windows), every=1, unit="windows")
     staged = StagingWriter(config.staging_root).list_run_files(dataset, run_id)
     # Windows a recent backfill already published are in the lake: an
@@ -1572,11 +1575,16 @@ def _run_shareholder_step(
         kwargs["progress"] = progress
         if symbols:
             kwargs["symbols"] = symbols
+        from cnequity.sources.eastmoney_dc import RouteDown
+
         try:
             part = fetch_fn(win_start, win_end, by=by, config=config, **kwargs)
-        except (EastMoneyDatacenterError, SourceCoolingDown) as exc:
+        except (EastMoneyDatacenterError, SourceCoolingDown, RouteDown) as exc:
+            if isinstance(exc, RouteDown) and len(windows) == 1:
+                raise  # the daily window: a dead route is the step's outcome
             failures.append((unit, str(exc)))
-            stopped = True
+            failed_in_row += 1
+            stopped = isinstance(exc, SourceCoolingDown) or failed_in_row >= 2
             logger.warning(
                 "%s window %s failed; completed windows remain staged: %s", dataset, unit, exc
             )
@@ -1586,7 +1594,10 @@ def _run_shareholder_step(
         incomplete = progress.failed_report is not None
         if incomplete:
             failures.append((unit, progress.failure or f"{progress.failed_report} incomplete"))
-            stopped = True
+            failed_in_row += 1
+            stopped = progress.cooling or failed_in_row >= 2
+        else:
+            failed_in_row = 0
         if part.is_empty():
             if not incomplete and backfill_of(config).active:
                 empty_windows.append((win_start, win_end))
