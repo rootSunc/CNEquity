@@ -1732,7 +1732,8 @@ _SPECS = [
         # v2: `consolidation`, `vintage_kind`, `evidence` (null on older rows);
         # items are those of domain/financial_items.
         schema_version=2,
-        backfill_source_overrides=("tdx_fin",),
+        # `--source eastmoney_f10` runs only the F10 periods (fill what the lake lacks).
+        backfill_source_overrides=("tdx_fin", "eastmoney_f10"),
         backfill_refetch="scope",
         backfill_symbols_in_window=True,
         primary_source="eastmoney",

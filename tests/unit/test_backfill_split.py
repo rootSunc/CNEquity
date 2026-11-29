@@ -169,6 +169,46 @@ def test_tdx_fin_plan_does_not_fetch(config, monkeypatch):
     assert '"periods"' in result.output and "2024Q4" in result.output
 
 
+def test_f10_backfill_runs_only_the_f10_periods_and_hands_compact_its_units(config, monkeypatch):
+    import cnequity.steps.fundamentals as fundamentals
+    from cnequity.orchestrator.engine import JobEngine
+
+    units = {
+        "dataset": "financial_statement_items",
+        "check": "backfill_units_staged",
+        "units": ["f10:2024-12-31"],
+        "scope": "v2:f10-new:market",
+    }
+    seen = {}
+
+    def f10_backfill(cfg, today, run_id, *, authoritative):
+        seen["window"] = (cfg.backfill_window.start, cfg.backfill_window.end, authoritative)
+        return {"rows_read": 5, "rows_written": 5, "context_updates": {"audit_findings": [units]}}
+
+    def compact(self, name, trade_date, run_id, context=None):
+        seen["compact"] = (name, context)
+        return {"status": "success"}
+
+    monkeypatch.setattr(fundamentals, "_f10_backfill", f10_backfill)
+    monkeypatch.setattr(
+        fundamentals,
+        "fetch_financial_statement_items",
+        lambda *a, **k: pytest.fail("the old reports must not run"),
+    )
+    monkeypatch.setattr(JobEngine, "run_step", compact)
+    args = ["backfill", "financial_statement_items", "--source", "eastmoney_f10"]
+    args += ["--start", "2024-01-01", "--end", "2024-12-31", "--config", str(config.config_path)]
+
+    plan = CliRunner().invoke(cli, [*args, "--plan"])
+    assert plan.exit_code == 0, plan.output
+    assert '"periods": 4' in plan.output and "window" not in seen
+
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert seen["window"] == (date(2024, 1, 1), date(2024, 12, 31), False)
+    assert seen["compact"] == ("compact", {"audit_findings": [units]})
+
+
 def test_backfill_help_lists_only_generic_options():
     page = CliRunner().invoke(cli, ["backfill", "--help"]).output
     assert "--refetch" in page and "--source" in page

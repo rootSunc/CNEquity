@@ -80,7 +80,7 @@ from cnequity.run_scope import backfill_of, run_flags_of, set_backfill, set_run_
     help=N_(
         "Source to use for this backfill instead of the configured one, without editing the config. "
         "Supported for margin_trading (exchange or eastmoney), financial_statement_items "
-        "(tdx_fin: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF "
+        "(tdx_fin or eastmoney_f10: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF "
         "options)."
     ),
 )
@@ -209,6 +209,9 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         return
     if request.source == "tdx_fin":
         _backfill_financials_tdx_fin(config_path, request)
+        return
+    if request.source == "eastmoney_f10":
+        _backfill_financials_f10(config_path, request)
         return
     symbols = None if request.symbols is None else list(request.symbols)
     spec = get_dataset(dataset)
@@ -1819,6 +1822,65 @@ def import_shfe_archive(
                 "The annual package has unverified members or rows; the valid slices and the gaps were saved"
             )
         )
+
+
+def _backfill_financials_f10(config_path: str, request: BackfillRequest):
+    """Fill the report periods from EastMoney's F10 statements, without the old reports.
+
+    Only the facts the lake lacks are written (``steps.fundamentals._f10_backfill``);
+    a plain backfill runs the results and DMSK reports first.
+    """
+    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+    from cnequity.cli.ths_official_cmds import _staged_run
+    from cnequity.orchestrator.engine import JobEngine
+    from cnequity.steps.fundamentals import _f10_backfill
+
+    today = shanghai_today()
+    end = request.end or today
+    start = request.start or date(2001, 1, 1)
+    if start > end:
+        raise click.BadParameter(_("--start is after --end"), param_hint="--start")
+    symbols = list(request.symbols) if request.symbols else None
+    cfg = _cfg(config_path)
+    authoritative = cfg.financial_statements_source == "f10"
+    periods = _report_period_dates(end, start=start, end=end)
+    if request.plan:
+        emit_json(
+            {
+                "dataset": request.dataset,
+                "source": "eastmoney_f10",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "periods": len(periods),
+                "items": "all" if authoritative else "items the old path lacks",
+                "mode": "fill_missing_items",
+            },
+            indent=2,
+        )
+        return
+    from cnequity.storage.free_space import require_free_space
+
+    require_free_space(cfg)
+    set_backfill(cfg, active=True, start=start, end=end, symbols=symbols, refetch=request.refetch)
+    attach_log_file(cfg, "backfill-financial_statement_items-f10")
+    with _staged_run(
+        cfg,
+        "eastmoney_f10_backfill",
+        "f10-backfill",
+        {"start": start.isoformat(), "end": end.isoformat()},
+    ) as (run_id, outcome):
+        result = _f10_backfill(cfg, today, run_id, authoritative=authoritative)
+        outcome["result"] = result
+    compact = None
+    if int(result.get("rows_written", 0)) > 0 or result.get("context_updates"):
+        compact = JobEngine(cfg).run_step(
+            "compact", today, run_id, {"audit_findings": _findings_of(result)}
+        )
+    emit_json({"run_id": run_id, **result, "compact": compact}, indent=2, default=str)
+
+
+def _findings_of(result: dict) -> list[dict]:
+    return list((result.get("context_updates") or {}).get("audit_findings") or ())
 
 
 def _backfill_financials_tdx_fin(config_path: str, request: BackfillRequest):
