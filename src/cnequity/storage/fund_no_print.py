@@ -6,7 +6,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.exchange.fund_quotes import report_no_print_symbols
+from cnequity.datasets.daily_bars.fund_quotes import report_no_print_symbols
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive

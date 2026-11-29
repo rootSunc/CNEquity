@@ -19,9 +19,9 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.exchange.st_lists import is_st_name
 from cnequity.config import Config
 from cnequity.datasets.corporate_actions.eastmoney import EASTMONEY_BACKFILL_FLOOR
+from cnequity.datasets.trading_status.exchange_names import is_st_name
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
 from cnequity.domain.holidays_cn import session_expr
@@ -223,7 +223,7 @@ def trading_calendar_horizon_findings(config: Config, trade_date: date) -> list[
     The table's end is the seed's last covered date, not its last closure: the
     final holiday of a year is followed by weekdays that are real sessions.
     """
-    from cnequity.adapters.calendar.exchange_calendar import calendar_coverage_end
+    from cnequity.datasets.trading_calendar.exchange_calendar import calendar_coverage_end
     from cnequity.domain.holidays_cn import CLOSED_DATES
 
     cal_root = config.curated_root / "trading_calendar"
@@ -270,7 +270,7 @@ def trading_calendar_official_findings(config: Config) -> list[dict]:
     an orphan. SZSE's published months are the independent answer; any day
     they disagree on needs a person to check the official notice.
     """
-    from cnequity.adapters.calendar.exchange_calendar import load_official_calendar
+    from cnequity.datasets.trading_calendar.exchange_calendar import load_official_calendar
     from cnequity.domain.holidays_cn import (
         HOLIDAY_TABLE_END,
         HOLIDAY_TABLE_START,

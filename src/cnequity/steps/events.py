@@ -13,14 +13,14 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.adapters.baostock.corporate_actions import fetch_corporate_actions_baostock
-from cnequity.adapters.tdx_protocol.client import (
-    CORPORATE_ACTIONS_BACKFILL_START,
-    fetch_corporate_actions,
-)
 from cnequity.config import Config
 from cnequity.datasets.announcement_index.source import archive_for as announcement_archive
 from cnequity.datasets.announcement_index.source import fetch_days as fetch_announcement_days
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
+from cnequity.datasets.corporate_actions.source import (
+    CORPORATE_ACTIONS_BACKFILL_START,
+    fetch_corporate_actions,
+)
 from cnequity.datasets.corporate_actions.ths import fetch_corporate_actions_ths
 from cnequity.datasets.earnings_disclosure_schedule.source import (
     _backfill_report_dates,
@@ -586,9 +586,9 @@ def detect_ex_symbols(
     dividend under half a tick; the EastMoney window and the weekly sweep
     catch those. Only meaningful while *trade_date* is the current session.
     """
-    from cnequity.adapters.tdx_protocol._wire.helper import get_security_coefficient
     from cnequity.domain.symbols import parse_symbol
     from cnequity.sources import tdx_quotes
+    from cnequity.sources.tdx_protocol._wire.helper import get_security_coefficient
 
     previous = _previous_closes(config, trade_date, symbols)
     by_code: dict[tuple[int, str], str] = {}

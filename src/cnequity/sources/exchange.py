@@ -22,23 +22,34 @@ SOURCE = "exchange"
 ATTEMPTS = 3
 
 
-def policy(config, client: httpx.Client, *, referer: str | None = None) -> Policy:
-    """Exchange GETs on *client* under *config*'s shared lease, with *referer* when given."""
+def policy(
+    config,
+    client: httpx.Client,
+    *,
+    referer: str | None = None,
+    source: str = SOURCE,
+    headers: Mapping[str, str] | None = None,
+) -> Policy:
+    """Exchange GETs on *client* under *config*'s shared lease, with *referer* when given.
+
+    *source* names the pacing lane: ``exchange``, or another official
+    publisher's (``cni``, ``sw``), which share this transport.
+    """
     from cnequity.domain.http_policy import record_http_response
     from cnequity.domain.rate_limit import source_request
 
-    headers = {"Referer": referer} if referer else None
+    sent = {**(headers or {}), **({"Referer": referer} if referer else {})} or None
 
     def transport(url: str, _headers: Mapping[str, str], timeout: float) -> Response:
-        with source_request(config, SOURCE):
+        with source_request(config, source):
             try:
-                reply = client.get(url, headers=headers)
+                reply = client.get(url, headers=sent)
             except httpx.TransportError as exc:
                 raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, SOURCE, reply)
+            record_http_response(config, source, reply)
         return Response(int(reply.status_code), bytes(reply.content))
 
-    return Policy(SOURCE, attempts=ATTEMPTS, timeout=60.0, transport=transport)
+    return Policy(source, attempts=ATTEMPTS, timeout=60.0, transport=transport)
 
 
 def full_url(url: str, params: Mapping[str, str] | None = None) -> str:
@@ -53,6 +64,8 @@ def get(
     params: Mapping[str, str] | None = None,
     referer: str | None = None,
     client: httpx.Client | None = None,
+    source: str = SOURCE,
+    headers: Mapping[str, str] | None = None,
 ) -> bytes:
     """The body of one exchange GET on the core protocol; ``FetchError`` on a refusal."""
     from equitylake_core.source import Fetcher, Request
@@ -61,8 +74,10 @@ def get(
     http = client or httpx.Client(timeout=60.0, headers={"User-Agent": "Mozilla/5.0"})
     try:
         target = full_url(url, params)
-        fetcher = Fetcher({SOURCE: policy(config, http, referer=referer)})
-        return fetcher.fetch(Request(SOURCE, target, target))
+        fetcher = Fetcher(
+            {source: policy(config, http, referer=referer, source=source, headers=headers)}
+        )
+        return fetcher.fetch(Request(source, target, target))
     finally:
         if own:
             http.close()
@@ -77,6 +92,7 @@ def impersonated_get(
     session=None,
     attempts: int = 1,
     timeout: float = 30.0,
+    source: str = SOURCE,
 ) -> bytes:
     """One exchange GET as Chrome (curl_cffi), on the core protocol.
 
@@ -93,21 +109,21 @@ def impersonated_get(
         from curl_cffi import requests as session
 
     def transport(target: str, _headers: Mapping[str, str], _timeout: float) -> Response:
-        with source_request(config, SOURCE):
+        with source_request(config, source):
             try:
                 reply = session.get(
                     target, headers=dict(headers), impersonate="chrome", timeout=timeout
                 )
             except Exception as exc:  # noqa: BLE001 — no answer: the policy decides on retrying
                 raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, SOURCE, reply)
+            record_http_response(config, source, reply)
         return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content or b""))
 
     target = full_url(url, params)
     fetcher = Fetcher(
-        {SOURCE: Policy(SOURCE, attempts=attempts, timeout=timeout, transport=transport)}
+        {source: Policy(source, attempts=attempts, timeout=timeout, transport=transport)}
     )
-    return fetcher.fetch(Request(SOURCE, target, target))
+    return fetcher.fetch(Request(source, target, target))
 
 
 class Body:

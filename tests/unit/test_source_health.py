@@ -163,7 +163,7 @@ def test_manual_only_source_is_not_probed_by_default(config, monkeypatch):
 
 
 def test_futures_probe_reads_only_futures_and_at_most_two_sessions(config):
-    from cnequity.adapters.futures_exchange.common import FuturesDayUnavailable
+    from cnequity.sources.futures_exchange import FuturesDayUnavailable
 
     calls = []
 

@@ -490,7 +490,7 @@ def test_symbol_universe_ignores_padded_subscription_placeholders(tmp_path):
 
 
 def test_tdx_instrument_frame_marks_cdr_asset_type():
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     pdf = pl.DataFrame({"code": ["600519", "689009"], "name": ["Moutai", "Ninebot"]})
     out = _filter_instrument_frame(pdf, "SH")
@@ -499,7 +499,7 @@ def test_tdx_instrument_frame_marks_cdr_asset_type():
 
 
 def test_tdx_instrument_frame_rejects_malformed_codes():
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     out = _filter_instrument_frame(
         pl.DataFrame(
@@ -517,7 +517,7 @@ def test_tdx_instrument_frame_rejects_non_numeric_code_with_valid_prefix():
     # "60abcd" starts with the SH "60" prefix but is not a clean 6-digit code —
     # regression test for a mask that ANDed the digit-validity check with a
     # literal False, silently disabling it while still passing prefix-only cases.
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     out = _filter_instrument_frame(
         pl.DataFrame({"code": ["60abcd", "600519"], "name": ["bad", "Moutai"]}),
@@ -527,7 +527,7 @@ def test_tdx_instrument_frame_rejects_non_numeric_code_with_valid_prefix():
 
 
 def test_tdx_instrument_frame_marks_etf_asset_type():
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     sh_out = _filter_instrument_frame(
         pl.DataFrame(
@@ -550,7 +550,7 @@ def test_tdx_instrument_frame_marks_etf_asset_type():
 
 
 def test_tdx_instrument_frame_rejects_unlisted_pre_close_sentinel():
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     sentinel = 5.877471754111438e-39
     out = _filter_instrument_frame(
@@ -568,7 +568,7 @@ def test_tdx_instrument_frame_rejects_unlisted_pre_close_sentinel():
 
 
 def test_enrich_instrument_list_dates_fills_nulls(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney import instruments as em_inst
+    from cnequity.datasets.instruments import list_dates as em_inst
 
     cfg = Config(data_root=tmp_path / "data", sources={"eastmoney": True})
     df = pl.DataFrame([_instrument("600519.SH")])
@@ -585,7 +585,7 @@ def test_tdx_instrument_frame_strips_fixed_width_name_padding():
     # TDX serves names in a fixed-width field padded with NULs. Left in, they
     # reach curated ("C格林\x00\x00\x00") and silently break every equality,
     # join and display on the column — 1,718 stored rows carried them.
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     out = _filter_instrument_frame(
         pl.DataFrame(
@@ -725,7 +725,7 @@ def test_a_relisted_symbol_drops_the_inferred_delist_date_that_predates_it(tmp_p
 
 
 def test_tdx_fund_codes_distinguish_trade_codes_from_normal_named_subscription_codes():
-    from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+    from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 
     frame = pl.DataFrame(
         {

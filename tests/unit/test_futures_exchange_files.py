@@ -9,13 +9,13 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from cnequity.adapters.futures_exchange import czce, gfex, shfe
-from cnequity.adapters.futures_exchange.common import (
+from cnequity.datasets.derivatives import czce, gfex, shfe
+from cnequity.domain.schemas import validate_dataframe, with_provenance
+from cnequity.sources.futures_exchange import (
     FuturesDayUnavailable,
     FuturesPayloadError,
     looks_like_challenge,
 )
-from cnequity.domain.schemas import validate_dataframe, with_provenance
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "futures"
 

@@ -91,7 +91,7 @@ def test_pit_normalization_does_not_invent_a_row():
 
 def test_mock_bars_for_an_empty_symbol_set_stay_empty():
     """The mock path is the one that can legitimately be handed no symbols."""
-    from cnequity.adapters.tdx_protocol import client
+    from cnequity.sources.tdx_protocol import client
 
     out = client._mock_bars([], date(2024, 6, 24), date(2024, 6, 28))
     assert out.height == 0

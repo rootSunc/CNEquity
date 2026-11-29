@@ -1,13 +1,13 @@
 # importer -> imported pairs that point up the layer stack; see test_import_layers.py
-cnequity.adapters.calendar.exchange_calendar -> cnequity.query.parquet_scan
+cnequity.datasets.trading_calendar.exchange_calendar -> cnequity.query.parquet_scan
 cnequity.adapters.eastmoney.bse_stock_terms -> cnequity.query.reader
 cnequity.adapters.eastmoney.fundamentals -> cnequity.query.parquet_scan
 cnequity.adapters.eastmoney.fundamentals -> cnequity.storage.read_context
-cnequity.adapters.exchange.margin_trading -> cnequity.orchestrator.source_gaps
-cnequity.adapters.futures_exchange.common -> cnequity.storage.derivative_evidence
-cnequity.adapters.sina.dce_futures -> cnequity.query.calendar
+cnequity.datasets.margin_trading.exchange -> cnequity.orchestrator.source_gaps
+cnequity.sources.futures_exchange -> cnequity.storage.derivative_evidence
+cnequity.datasets.derivatives.dce_sina -> cnequity.query.calendar
 cnequity.adapters.tushare.st_history -> cnequity.query.parquet_scan
-cnequity.config.loader -> cnequity.adapters.futures_exchange
+cnequity.config.loader -> cnequity.datasets.derivatives
 cnequity.config.loader -> cnequity.adapters.throttle
 cnequity.config.loader -> cnequity.diagnostics.source_health
 cnequity.config.loader -> cnequity.orchestrator.registry

@@ -7,12 +7,12 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from cnequity.adapters.exchange.fund_volume import parse_sse_dayk
 from cnequity.config import Config
 from cnequity.datasets.daily_bars.exchange_history import (
     fetch_exchange_turnover_prices,
     parse_szse_history_prices,
 )
+from cnequity.datasets.daily_bars.fund_volume import parse_sse_dayk
 from cnequity.storage.raw_archive import RawPayloadArchive
 
 DAY = date(2001, 4, 4)

@@ -8,7 +8,7 @@ from uuid import uuid4
 import httpx
 import polars as pl
 
-from cnequity.adapters.exchange.index_snapshots import (
+from cnequity.datasets.index_constituents.index_snapshots import (
     INDEX_COUNTS,
     parse_index_snapshot,
     snapshot_requests,

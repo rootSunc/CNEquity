@@ -9,25 +9,22 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.calendar.exchange_calendar import (
+from cnequity.config import Config
+from cnequity.datasets.instruments.list_dates import enrich_instrument_list_dates
+from cnequity.datasets.instruments.tdx import fetch_instruments
+from cnequity.datasets.trading_calendar.exchange_calendar import (
     calendar_seed_end,
     confirmed_calendar_end,
     curated_bar_dates,
     load_official_calendar,
     szse_calendar_month_path,
 )
-from cnequity.adapters.eastmoney.instruments import enrich_instrument_list_dates
-from cnequity.adapters.tdx_protocol.client import (
-    fetch_instruments,
-    fetch_trading_calendar,
-    fetch_trading_status,
-    normalize_with_source,
-)
-from cnequity.config import Config
+from cnequity.datasets.trading_calendar.source import fetch_trading_calendar
+from cnequity.datasets.trading_status.source import fetch_trading_status
 from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.market_profile import BSE_FIRST_SESSION, served
-from cnequity.domain.schemas import with_provenance
+from cnequity.domain.schemas import normalize_with_source, with_provenance
 from cnequity.domain.symbols import (
     is_all_a_symbol,
     is_cdr_symbol,
@@ -217,8 +214,8 @@ def _classify_new_delistings(config: Config) -> list[dict]:
 def _enrich_fund_list_dates_from_exchange(
     config: Config, instruments: pl.DataFrame, on: date, run_id: str
 ) -> tuple[pl.DataFrame, list[dict]]:
-    from cnequity.adapters.eastmoney.instruments import _fill_list_dates
-    from cnequity.adapters.exchange.fund_listings import fetch_exchange_fund_listings
+    from cnequity.datasets.instruments.exchange_funds import fetch_exchange_fund_listings
+    from cnequity.datasets.instruments.list_dates import _fill_list_dates
     from cnequity.storage.raw_archive import RawPayloadArchive
 
     missing = instruments.filter((pl.col("asset_type") == "etf") & pl.col("list_date").is_null())
@@ -448,7 +445,7 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
     """
     if not config.sources.get("bse", True):
         return df
-    from cnequity.adapters.bse.instruments import fetch_bse_instruments
+    from cnequity.datasets.instruments.bse import fetch_bse_instruments
 
     try:
         board = fetch_bse_instruments(trade_date, config=config)
@@ -723,7 +720,7 @@ def _refresh_szse_calendar(config: Config, start: date, end: date) -> None:
     cached copy. An unpublished month is not cached, so it stays unknown
     rather than becoming closed.
     """
-    from cnequity.adapters.exchange.szse_calendar import fetch_month, months_between, parse_month
+    from cnequity.datasets.trading_calendar.szse import fetch_month, months_between, parse_month
 
     if not config.sources.get("exchange", False):
         return
@@ -825,7 +822,7 @@ def _delisted_instruments(config: Config) -> pl.DataFrame:
     them was published as not-under-risk-warning on every session since it
     delisted.
     """
-    from cnequity.adapters.exchange.st_lists import is_st_name
+    from cnequity.datasets.trading_status.exchange_names import is_st_name
 
     frame = load_curated_instruments(config)
     if frame is None or frame.is_empty():
@@ -880,7 +877,7 @@ def _beijing_status(
     bj = served("bse_boards", day_symbols)
     if not bj or frame.is_empty():
         return frame
-    from cnequity.adapters.bse.trading_status import fetch_trading_status_bse
+    from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
 
     try:
         result = fetch_trading_status_bse(bj, day, config=config)
@@ -943,7 +940,7 @@ def _drop_unlisted_codes(
     sh_sz_board = None
     sh_sz = set(served("exchange_boards", candidates))
     if sh_sz and config.sources.get("exchange", True):
-        from cnequity.adapters.exchange.trading_status import fetch_trading_status_exchange
+        from cnequity.datasets.trading_status.exchange import fetch_trading_status_exchange
 
         try:
             sh_sz_board = fetch_trading_status_exchange(None, trade_date, config=config)
@@ -958,7 +955,7 @@ def _drop_unlisted_codes(
             unlisted |= {s for s in sh_sz if s.rsplit(".", 1)[-1] in answered and s not in on_board}
     bj = candidates - sh_sz
     if bj and config.sources.get("bse", True):
-        from cnequity.adapters.bse.trading_status import board_names
+        from cnequity.datasets.trading_status.bse import board_names
 
         try:
             listed, complete = board_names(trade_date, config=config)
@@ -1237,7 +1234,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
         bj = served("bse_boards", day_symbols)
 
         if sh_sz and config.sources.get("exchange", True):
-            from cnequity.adapters.exchange.trading_status import fetch_trading_status_exchange
+            from cnequity.datasets.trading_status.exchange import fetch_trading_status_exchange
 
             try:
                 result = fetch_trading_status_exchange(sh_sz, day, config=config)
@@ -1256,7 +1253,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
             sym for sym in sh_sz if is_etf_symbol(sym.rsplit(".", 1)[0], sym.rsplit(".", 1)[-1])
         ]
         if funds and config.sources.get("exchange", True):
-            from cnequity.adapters.exchange.trading_status import (
+            from cnequity.datasets.trading_status.exchange import (
                 fetch_fund_trading_status_exchange,
             )
 
@@ -1272,7 +1269,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
                 board_failures.append(f"{day.isoformat()}: fund boards: {exc}")
 
         if bj and config.sources.get("bse", True):
-            from cnequity.adapters.bse.trading_status import fetch_trading_status_bse
+            from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
 
             try:
                 result = fetch_trading_status_bse(bj, day, config=config)

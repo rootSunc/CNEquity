@@ -48,10 +48,10 @@ from datetime import date, datetime, time
 import polars as pl
 
 from cnequity.adapters.numeric import finite_int64
-from cnequity.adapters.tdx_protocol._decode import decoded_quantity_or_none
 from cnequity.domain.market_profile import EXCHANGES, serves
 from cnequity.domain.market_time import CONTINUOUS_SESSION_MINUTES
 from cnequity.sources import tdx
+from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ def pages_for_window(frequency: str, trading_days: int) -> int:
 
 def page_request(dataset: str, symbol: str, frequency: str, offset: int) -> Request:
     """The page of *symbol*'s *frequency* bars that starts *offset* bars back from the newest."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_bars import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
         GetSecurityBarsCmd,
     )
 
@@ -152,7 +152,7 @@ def _param(request: Request, name: str) -> str:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_bars import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
         GetSecurityBarsCmd,
     )
 
@@ -291,7 +291,7 @@ class MinuteBars:
         return [page_request(self.dataset, s, self.frequency, 0) for s in self.symbols]
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
-        from cnequity.adapters.tdx_protocol.history_window import window_pages
+        from cnequity.sources.tdx_protocol.history_window import window_pages
 
         symbol, frequency = _param(request, "symbol"), self.frequency
         exch = symbol.partition(".")[2]
@@ -417,7 +417,7 @@ def fetch_minute_bars(
     fabricated intraday series would buy nothing and could be mistaken for a
     real 240-bar session.
     """
-    from cnequity.adapters.tdx_protocol.client import TdxSourceError, reset_tdx_server_cache
+    from cnequity.sources.tdx_protocol.client import TdxSourceError, reset_tdx_server_cache
 
     if not symbols:
         return pl.DataFrame(schema=EMPTY_SCHEMA), []

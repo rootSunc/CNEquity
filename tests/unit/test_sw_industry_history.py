@@ -12,8 +12,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from cnequity.adapters.sw import industry_history as sw
 from cnequity.config import Config
+from cnequity.datasets.industry_members import sw
 
 
 def test_exchange_and_code_to_symbol():
@@ -56,6 +56,7 @@ def test_fetch_sw_industry_intervals(monkeypatch):
     )
 
     class Resp:
+        status_code = 200
         content = b"xls-bytes"
 
         def raise_for_status(self):

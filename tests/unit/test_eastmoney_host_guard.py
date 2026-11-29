@@ -176,7 +176,7 @@ def _basics(rows: dict[str, date]) -> pl.DataFrame:
 
 def test_list_dates_come_from_baostock(tmp_path, monkeypatch):
     from cnequity.adapters.baostock import instruments as bs_inst
-    from cnequity.adapters.eastmoney import instruments as em_inst
+    from cnequity.datasets.instruments import list_dates as em_inst
 
     cfg = _cfg(tmp_path, sources={"eastmoney": True, "baostock": True})
     monkeypatch.setattr(
@@ -192,7 +192,7 @@ def test_list_dates_come_from_baostock(tmp_path, monkeypatch):
 
 def test_a_future_baostock_ipo_date_is_not_a_listing(tmp_path, monkeypatch):
     from cnequity.adapters.baostock import instruments as bs_inst
-    from cnequity.adapters.eastmoney import instruments as em_inst
+    from cnequity.datasets.instruments import list_dates as em_inst
 
     cfg = _cfg(tmp_path, sources={"baostock": True, "eastmoney": False})
     monkeypatch.setattr(

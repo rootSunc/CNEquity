@@ -62,12 +62,10 @@ def install(monkeypatch, answers: dict | None = None) -> Server:
     server = Server(answers)
     monkeypatch.setattr(tdx, "send", server.send)
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry",
+        "cnequity.sources.tdx_protocol.client._connect_with_retry",
         lambda config=None: server.connect(),
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
-    )
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     return server
 
 
@@ -174,12 +172,10 @@ def install_bars_client(monkeypatch, factory) -> None:
     from cnequity.datasets.minute_bars import source
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry",
+        "cnequity.sources.tdx_protocol.client._connect_with_retry",
         lambda config=None: factory(config),
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
-    )
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     monkeypatch.setattr(
         tdx, "send", lambda quotes, body: pickle.dumps(_rows_of(quotes.bars(**bars_args(body))))
     )
@@ -214,11 +210,9 @@ def install_quote_client(monkeypatch, client) -> None:
     from cnequity.sources import tdx_quotes
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry", lambda config=None: client
+        "cnequity.sources.tdx_protocol.client._connect_with_retry", lambda config=None: client
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
-    )
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     monkeypatch.setattr(
         tdx,
         "send",

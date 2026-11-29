@@ -110,7 +110,7 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
         "cninfo_network_responses": 0,
     }
     from cnequity.adapters.cninfo.fund_payment_notices import repair_fund_payment_notices
-    from cnequity.adapters.exchange.fund_payment_notices import repair_sse_fund_payment_notices
+    from cnequity.datasets.corporate_actions.exchange_funds import repair_sse_fund_payment_notices
 
     sse_fund_keys, sse_fund_diagnostics = repair_sse_fund_payment_notices(
         config, run_id, fund_pending, stage=write_fetched, metrics=metrics

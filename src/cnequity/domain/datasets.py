@@ -1758,7 +1758,7 @@ _SPECS = [
         reconstructed_sources=(
             ("eastmoney", "daily:", "eastmoney_backfill"),
             # A package's older periods may hold restated values (see
-            # adapters/tdx_fin/packages.py); one capture yields both labels.
+            # datasets/financial_statement_items/tdx_fin.py); one capture yields both labels.
             ("tdx_fin", "tdx_fin:", "tdx_fin_backfill"),
         ),
         # Daily ingestion is keyed by NOTICE_DATE while storage is keyed by

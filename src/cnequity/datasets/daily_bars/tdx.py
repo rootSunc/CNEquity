@@ -37,9 +37,9 @@ from datetime import date, datetime
 import polars as pl
 
 from cnequity.adapters.numeric import finite_int64
-from cnequity.adapters.tdx_protocol._decode import decoded_quantity_or_none
 from cnequity.domain.units import lots_to_shares
 from cnequity.sources import tdx
+from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request
 
 logger = logging.getLogger(__name__)
@@ -148,7 +148,7 @@ def page_request(symbol: str, offset: int) -> Request:
     The market comes from the exchange suffix; anything but SH and SZ is asked
     as Beijing (market 2), which the protocol serves daily bars under.
     """
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_bars import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
         GetSecurityBarsCmd,
     )
 
@@ -171,7 +171,7 @@ def symbol_of(request: Request) -> str:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_bars import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
         GetSecurityBarsCmd,
     )
 
@@ -204,7 +204,7 @@ class DailyBars:
         self.on_page, self.metrics = on_page, metrics
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
-        from cnequity.adapters.tdx_protocol.history_window import window_pages
+        from cnequity.sources.tdx_protocol.history_window import window_pages
 
         symbol = symbol_of(request)
 
@@ -293,7 +293,7 @@ def fetch_daily_bars(
     the retry and failover scope to it; one that runs past its time leaves it
     and every later symbol out. Only no rows at all raises (``TdxSourceError``).
     """
-    from cnequity.adapters.tdx_protocol.client import (
+    from cnequity.sources.tdx_protocol.client import (
         _MOCK_SHORT_CIRCUIT,
         _fail_or_mock,
         _mock_bars,

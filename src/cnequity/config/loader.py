@@ -1790,7 +1790,7 @@ def validate_config(cfg: Config) -> list[str]:
     if cfg.trade_ticks_fetch_workers < 1:
         errors.append("[trade_ticks].fetch_workers must be >= 1")
 
-    from cnequity.adapters.futures_exchange import SUPPORTED_EXCHANGES
+    from cnequity.datasets.derivatives import SUPPORTED_EXCHANGES
 
     for exchange in cfg.futures_exchanges:
         if exchange not in SUPPORTED_EXCHANGES:

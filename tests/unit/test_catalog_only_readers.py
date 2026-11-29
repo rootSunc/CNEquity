@@ -107,7 +107,7 @@ def test_latest_sector_boards_come_from_the_newest_published_period(cfg):
 
 
 def test_bar_dates_and_stats_groups_see_catalog_files(cfg):
-    from cnequity.adapters.calendar.exchange_calendar import curated_bar_dates
+    from cnequity.datasets.trading_calendar.exchange_calendar import curated_bar_dates
     from cnequity.domain.datasets import DATASETS
     from cnequity.storage import stats
 

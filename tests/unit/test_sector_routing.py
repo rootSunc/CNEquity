@@ -283,7 +283,7 @@ def test_fetch_tdx_indices_live_filters_88xxxx(monkeypatch):
     client = _Client()
     # Imported inside the function from client — patch the source module.
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._quotes_client",
+        "cnequity.sources.tdx_protocol.client._quotes_client",
         lambda _config=None: client,
     )
     rows = sr._fetch_tdx_indices_live()

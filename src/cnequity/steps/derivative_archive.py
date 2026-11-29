@@ -16,7 +16,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.adapters.futures_exchange.shfe_archive import iter_archive
+from cnequity.datasets.derivatives.shfe_archive import iter_archive
 from cnequity.query.parquet_scan import root_parquet_files, scan_parquet_files
 from cnequity.steps.common import write_simple
 from cnequity.storage.atomic import replace_with_retry, write_json_atomic

@@ -2,9 +2,7 @@ from datetime import date, datetime, time
 
 import pytest
 
-from cnequity.adapters.tdx_protocol._wire import MAX_TICK_PAGE
-from cnequity.adapters.tdx_protocol._wire.helper import get_security_coefficient
-from cnequity.adapters.tdx_protocol.trade_ticks import (
+from cnequity.datasets.trade_ticks.tdx_records import (
     AFTER_HOURS,
     DIRECTIONS,
     MAX_SESSION_PAGES,
@@ -13,6 +11,8 @@ from cnequity.adapters.tdx_protocol.trade_ticks import (
     in_session,
     price_divisor,
 )
+from cnequity.sources.tdx_protocol._wire import MAX_TICK_PAGE
+from cnequity.sources.tdx_protocol._wire.helper import get_security_coefficient
 
 DAY = date(2026, 7, 31)
 

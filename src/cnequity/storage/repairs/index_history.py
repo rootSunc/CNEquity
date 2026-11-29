@@ -13,14 +13,14 @@ import httpx
 import polars as pl
 
 from cnequity._lazy import lazy_module
-from cnequity.adapters.cni.index_announcements import (
+from cnequity.datasets.index_constituents.cni_announcements import (
     parse_announcement,
     parse_change_workbook,
     parse_named_merger,
     parse_reviewed_legacy_table,
     reconstruct_membership,
 )
-from cnequity.adapters.exchange.index_notices import (
+from cnequity.datasets.index_constituents.index_notices import (
     parse_star50_adjustment,
     parse_star50_attachment,
     parse_star50_effective_date,
@@ -44,14 +44,15 @@ DATASET = "index_constituents"
 
 
 def _catalog(index_symbol="399001.SZ"):
-    supported = {"399001.SZ": ("cni", 500), "000688.SH": ("exchange", 50)}
+    supported = {
+        "399001.SZ": ("cnequity.datasets.index_constituents", 500),
+        "000688.SH": ("cnequity.datasets.index_constituents", 50),
+    }
     if index_symbol not in supported:
         raise ValueError("unsupported reviewed index")
     package, size = supported[index_symbol]
     catalog = json.loads(
-        resources.files(f"cnequity.adapters.{package}")
-        .joinpath(f"seeds/{index_symbol[:6]}-history.json")
-        .read_text()
+        resources.files(package).joinpath(f"seeds/{index_symbol[:6]}-history.json").read_text()
     )
     if (
         catalog.get("schema_version") != 1

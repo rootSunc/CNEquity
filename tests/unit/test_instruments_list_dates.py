@@ -125,7 +125,7 @@ def test_exchange_fund_lists_date_funds_in_any_scope(lake, monkeypatch):
     monkeypatch.setattr(reference, "_merge_untdxable_instruments", lambda _c, df: df)
     monkeypatch.setattr(reference, "_require_beijing_instrument_scope", lambda *_a: None)
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.fund_listings.fetch_exchange_fund_listings",
+        "cnequity.datasets.instruments.exchange_funds.fetch_exchange_fund_listings",
         lambda *_a, **_k: ({"159999.SZ": date(2020, 3, 2)}, []),
     )
     _run(cfg)

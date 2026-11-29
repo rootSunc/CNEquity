@@ -5,14 +5,14 @@ import polars as pl
 import pytest
 from tests.catalog_seed import commit_tree, derive_into_lake, publish_folders
 
-from cnequity.adapters.sina.adj_factors import (
+from cnequity.config import Config, load_config
+from cnequity.config.bootstrap import path_for_toml
+from cnequity.datasets.adj_factors.sina import (
     SinaAdjFactorUnavailableError,
     _parse_sina_factor_payload,
     fetch_adj_factor_series,
     to_sina_symbol,
 )
-from cnequity.config import Config, load_config
-from cnequity.config.bootstrap import path_for_toml
 from cnequity.derive.adj_factors import (
     _align_factors_to_bars,
     _cache_path,
@@ -1623,8 +1623,8 @@ def test_sina_outage_falls_back_to_baostock_and_says_so(tmp_path, monkeypatch):
     the same factor, from a different failure domain."""
     import polars as pl
 
-    from cnequity.adapters.sina.adj_factors import SinaAdjFactorUnavailableError
     from cnequity.config import Config
+    from cnequity.datasets.adj_factors.sina import SinaAdjFactorUnavailableError
     from cnequity.derive import adj_factors as mod
 
     cfg = Config(data_root=tmp_path / "data")
@@ -1657,8 +1657,8 @@ def test_the_backup_stays_off_until_its_source_is_enabled(tmp_path, monkeypatch)
     from a unit test."""
     import polars as pl
 
-    from cnequity.adapters.sina.adj_factors import SinaAdjFactorUnavailableError
     from cnequity.config import Config
+    from cnequity.datasets.adj_factors.sina import SinaAdjFactorUnavailableError
     from cnequity.derive import adj_factors as mod
 
     cfg = Config(data_root=tmp_path / "data")

@@ -708,8 +708,8 @@ def test_fund_gap_retained_without_stock_endpoint_or_archive_claim(tmp_path, mon
 
 def test_sse_fund_correction_does_not_fall_through_to_cninfo(tmp_path, monkeypatch):
     from cnequity.adapters.cninfo import fund_payment_notices
-    from cnequity.adapters.exchange import fund_payment_notices as sse_fund_payment_notices
     from cnequity.config import Config
+    from cnequity.datasets.corporate_actions import exchange_funds as sse_fund_payment_notices
     from cnequity.steps import payment_dates
 
     cfg = Config(

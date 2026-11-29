@@ -16,7 +16,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.exchange import trading_status as mod
+from cnequity.datasets.trading_status import exchange as mod
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
 
 DAY = date(2026, 9, 15)
@@ -301,7 +301,7 @@ def test_a_mixed_fallback_day_keeps_each_row_its_own_owner(tmp_path, monkeypatch
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("outage")),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.trading_status.fetch_trading_status_exchange",
+        "cnequity.datasets.trading_status.exchange.fetch_trading_status_exchange",
         lambda symbols, day, config=None: mod.ExchangeStatusResult(
             rows=pl.DataFrame(
                 [mod._row("600519.SH", "贵州茅台", day, (1.0, 1.1, 0.9), 1.0)],
@@ -372,7 +372,7 @@ def test_the_board_reading_is_snapshotted_every_session(tmp_path, monkeypatch):
         return _Result()
 
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.trading_status.fetch_trading_status_exchange", fake_fetch
+        "cnequity.datasets.trading_status.exchange.fetch_trading_status_exchange", fake_fetch
     )
 
     written = failover.snapshot_trading_status_exchange(
@@ -561,7 +561,7 @@ def test_an_outage_day_gives_traded_funds_a_first_hand_row(tmp_path, monkeypatch
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("outage")),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.trading_status.fetch_trading_status_exchange",
+        "cnequity.datasets.trading_status.exchange.fetch_trading_status_exchange",
         lambda symbols, day, config=None: mod.ExchangeStatusResult(
             rows=pl.DataFrame(
                 [mod._row("600519.SH", "贵州茅台", day, (1.0, 1.1, 0.9), 1.0)],
@@ -585,7 +585,7 @@ def test_an_outage_day_gives_traded_funds_a_first_hand_row(tmp_path, monkeypatch
         )
 
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.trading_status.fetch_fund_trading_status_exchange", funds
+        "cnequity.datasets.trading_status.exchange.fetch_fund_trading_status_exchange", funds
     )
 
     run_id = Manifest(cfg.manifest_path).start_run("test")
@@ -609,7 +609,7 @@ def test_an_outage_day_gives_traded_funds_a_first_hand_row(tmp_path, monkeypatch
 
 
 def _status_result(*symbols, day):
-    from cnequity.adapters.exchange.trading_status import ExchangeStatusResult
+    from cnequity.datasets.trading_status.exchange import ExchangeStatusResult
 
     rows = pl.DataFrame(
         {
@@ -649,7 +649,7 @@ def test_the_daily_exchange_snapshot_records_traded_funds_too(tmp_path, monkeypa
         return _status_result("510300.SH", day=day)
 
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.trading_status.fetch_fund_trading_status_exchange", fake_funds
+        "cnequity.datasets.trading_status.exchange.fetch_fund_trading_status_exchange", fake_funds
     )
 
     written = failover.snapshot_trading_status_exchange(

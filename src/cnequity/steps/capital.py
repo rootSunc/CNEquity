@@ -399,7 +399,7 @@ def _margin_source(config: Config) -> str:
 
 def _fetch_margin_via_exchange(day: date, *, config: Config) -> pl.DataFrame:
     """Official margin detail, retaining available rows and tracking missing publishers."""
-    from cnequity.adapters.exchange.margin_trading import fetch_exchange_margin_trading
+    from cnequity.datasets.margin_trading.exchange import fetch_exchange_margin_trading
 
     result = fetch_exchange_margin_trading(day, config=config)
     if result.missing and not result.rows.is_empty():
@@ -800,7 +800,7 @@ def step_dragon_tiger(config: Config, trade_date: date, run_id: str, context: di
         return _backfill_daily_report(
             config, trade_date, run_id, "dragon_tiger", fetch_dragon_tiger, date(2007, 1, 1)
         )
-    from cnequity.adapters.exchange.dragon_tiger import fetch_dragon_tiger_exchange
+    from cnequity.datasets.dragon_tiger.exchange import fetch_dragon_tiger_exchange
 
     return _run_capital_step(
         config,
@@ -868,7 +868,7 @@ def step_block_trades(config: Config, trade_date: date, run_id: str, context: di
         return _backfill_daily_report(
             config, trade_date, run_id, "block_trades", fetch_block_trades, date(2010, 1, 1)
         )
-    from cnequity.adapters.exchange.block_trades import fetch_block_trades_exchange
+    from cnequity.datasets.block_trades.exchange import fetch_block_trades_exchange
 
     return _run_capital_step(
         config,

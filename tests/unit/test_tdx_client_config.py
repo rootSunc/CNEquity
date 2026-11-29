@@ -1,7 +1,7 @@
 import pytest
 
-from cnequity.adapters.tdx_protocol import client as tdx
 from cnequity.config import Config
+from cnequity.sources.tdx_protocol import client as tdx
 
 
 def _install_fake_quotes(monkeypatch, *, factory=None, hosts=None):
@@ -16,8 +16,8 @@ def _install_fake_quotes(monkeypatch, *, factory=None, hosts=None):
         def factory(**kwargs):
             return object()
 
-    from cnequity.adapters.tdx_protocol import hosts as hosts_mod
-    from cnequity.adapters.tdx_protocol import quotes as quotes_mod
+    from cnequity.sources.tdx_protocol import hosts as hosts_mod
+    from cnequity.sources.tdx_protocol import quotes as quotes_mod
 
     monkeypatch.setattr(hosts_mod, "HQ_HOSTS", tuple(hosts))
     monkeypatch.setattr(quotes_mod.Quotes, "factory", staticmethod(factory))
@@ -121,7 +121,7 @@ def test_serves_data_true_when_bars_return(monkeypatch):
             self.closed = True
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.quotes.Quotes.factory",
+        "cnequity.sources.tdx_protocol.quotes.Quotes.factory",
         staticmethod(lambda **kwargs: _Client()),
     )
     assert tdx._serves_data("1.2.3.4", 7709, timeout=5) is True
@@ -136,7 +136,7 @@ def test_serves_data_false_on_empty_or_error(monkeypatch):
             pass
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.quotes.Quotes.factory",
+        "cnequity.sources.tdx_protocol.quotes.Quotes.factory",
         staticmethod(lambda **kwargs: _Empty()),
     )
     assert tdx._serves_data("1.2.3.4", 7709, timeout=5) is False
@@ -145,14 +145,14 @@ def test_serves_data_false_on_empty_or_error(monkeypatch):
         raise OSError("down")
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.quotes.Quotes.factory",
+        "cnequity.sources.tdx_protocol.quotes.Quotes.factory",
         staticmethod(_boom),
     )
     assert tdx._serves_data("1.2.3.4", 7709, timeout=5) is False
 
 
 def test_bundled_hosts_start_with_verified_live_set():
-    from cnequity.adapters.tdx_protocol.hosts import HQ_HOSTS, VERIFIED_HOSTS
+    from cnequity.sources.tdx_protocol.hosts import HQ_HOSTS, VERIFIED_HOSTS
 
     assert HQ_HOSTS[: len(VERIFIED_HOSTS)] == VERIFIED_HOSTS
     assert len(HQ_HOSTS) > len(VERIFIED_HOSTS)
@@ -166,7 +166,7 @@ def test_verified_hosts_are_always_within_the_probed_window():
     ``cne init --profile demo`` writes — filled every probed slot by random draw, so the
     verified hosts were missed outright on a fifth of runs.
     """
-    from cnequity.adapters.tdx_protocol.hosts import VERIFIED_HOSTS
+    from cnequity.sources.tdx_protocol.hosts import VERIFIED_HOSTS
 
     verified = {(host, int(port)) for host, port in VERIFIED_HOSTS}
     for _ in range(50):

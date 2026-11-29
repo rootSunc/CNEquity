@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 from tests.catalog_seed import commit_tree
 
-from cnequity.adapters.exchange.index_snapshots import CSI_ROOT, parse_index_snapshot
 from cnequity.config import Config
+from cnequity.datasets.index_constituents.index_snapshots import CSI_ROOT, parse_index_snapshot
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive

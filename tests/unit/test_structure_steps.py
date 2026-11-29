@@ -166,7 +166,7 @@ def test_sector_members_rejects_a_single_board_with_enough_rows(cfg, monkeypatch
 
 def _publishers_unreachable(monkeypatch):
     """The publisher books fail, so EastMoney serves as the per-index backup."""
-    from cnequity.adapters.exchange import index_snapshots
+    from cnequity.datasets.index_constituents import index_snapshots
 
     def unreachable(*args, **kwargs):
         raise ValueError("publisher unreachable in tests")

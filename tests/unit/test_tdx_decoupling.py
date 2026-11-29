@@ -1,6 +1,6 @@
 """Guards that keep the TDX client free of its former upstreams.
 
-The wire protocol is vendored under ``adapters/tdx_protocol/_wire`` precisely so
+The wire protocol is vendored under ``sources/tdx_protocol/_wire`` precisely so
 that mootdx and tdxpy — both last released in 2024, both unmaintained — are no
 longer installed. A stray ``import mootdx`` would still pass on a developer
 machine that happens to have it left over, and only fail once a user installs
@@ -29,7 +29,7 @@ import pytest
 RETIRED_PACKAGES = ("mootdx", "tdxpy", "py_mini_racer", "mini_racer", "akshare")
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "cnequity"
-VENDORED = SRC_ROOT / "adapters" / "tdx_protocol" / "_wire"
+VENDORED = SRC_ROOT / "sources" / "tdx_protocol" / "_wire"
 
 
 def _project_sources() -> list[Path]:
@@ -102,9 +102,9 @@ def test_importing_the_lake_does_not_load_a_retired_package():
     code = (
         "import sys;"
         "import cnequity.steps;"
-        "import cnequity.adapters.tdx_protocol.client;"
+        "import cnequity.sources.tdx_protocol.client;"
         "import cnequity.derive.sector_routing;"
-        "import cnequity.adapters.tdx_protocol.quotes;"
+        "import cnequity.sources.tdx_protocol.quotes;"
         f"bad=[m for m in sys.modules if m.split('.')[0] in {RETIRED_PACKAGES!r}];"
         "print(','.join(sorted(bad)))"
     )
@@ -145,7 +145,7 @@ def test_vendored_client_satisfies_every_callback_the_wire_expects():
     """
     import ast
 
-    from cnequity.adapters.tdx_protocol._wire import TdxWireClient
+    from cnequity.sources.tdx_protocol._wire import TdxWireClient
 
     expected: set[str] = set()
     for path in VENDORED.rglob("*.py"):
@@ -178,7 +178,7 @@ def test_the_kept_wire_calls_are_exactly_the_documented_set():
     surface, and everything in it is code this project now owns and must audit —
     so it should cost an edit here rather than happening by accident.
     """
-    from cnequity.adapters.tdx_protocol._wire import TdxWireClient
+    from cnequity.sources.tdx_protocol._wire import TdxWireClient
 
     kept = {
         "get_history_transaction_data",

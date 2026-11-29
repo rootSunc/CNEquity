@@ -7,13 +7,13 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.calendar.exchange_calendar import (
+from cnequity.config import Config
+from cnequity.config.resources import resources_for
+from cnequity.datasets.trading_calendar.exchange_calendar import (
     CALENDAR_FORWARD_COVERAGE_WARN_DAYS,
     calendar_coverage_end,
     calendar_forward_coverage_days,
 )
-from cnequity.config import Config
-from cnequity.config.resources import resources_for
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.datasets import PARTITION_COLS, curated_dataset_names, is_dataset_enabled
 from cnequity.domain.findings import checked_findings

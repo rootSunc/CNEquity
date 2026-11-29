@@ -4,8 +4,8 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.futures_exchange import members
-from cnequity.adapters.futures_exchange.registry import enabled_exchanges, reader
+from cnequity.datasets.derivatives import members
+from cnequity.datasets.derivatives.registry import enabled_exchanges, reader
 from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
 from cnequity.quality.derivative_checks import (
     DERIVATIVE_BAR_CONTRACTS,

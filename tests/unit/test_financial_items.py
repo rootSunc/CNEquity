@@ -11,8 +11,8 @@ import pytest
 
 from cnequity.adapters.cninfo.financial_originals import _SECTIONS
 from cnequity.adapters.eastmoney.fundamentals import _REPORTS
-from cnequity.adapters.tdx_fin.packages import FIELD_MAP
 from cnequity.adapters.ths_official.financials import _ENDPOINTS
+from cnequity.datasets.financial_statement_items.tdx_fin import FIELD_MAP
 from cnequity.domain import financial_items as fi
 from cnequity.domain.canonical import EVIDENCE_RULES, evidence_rank_sql
 from cnequity.domain.pit import classify_pit_rows, revision_id_for_row

@@ -166,7 +166,7 @@ def snapshot_trading_status_exchange(
     sh_sz = served("exchange_boards", symbols)
     if not sh_sz or not config.sources.get("exchange", True):
         return 0
-    from cnequity.adapters.exchange.trading_status import (
+    from cnequity.datasets.trading_status.exchange import (
         fetch_fund_trading_status_exchange,
         fetch_trading_status_exchange,
     )

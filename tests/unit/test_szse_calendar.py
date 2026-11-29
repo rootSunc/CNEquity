@@ -9,15 +9,15 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.calendar.exchange_calendar import (
+from cnequity.config import Config
+from cnequity.datasets.trading_calendar import szse as szse_calendar
+from cnequity.datasets.trading_calendar.exchange_calendar import (
     calendar_coverage_end,
     confirmed_calendar_end,
     load_official_calendar,
     szse_calendar_month_path,
 )
-from cnequity.adapters.exchange import szse_calendar
-from cnequity.adapters.exchange.szse_calendar import month_days, months_between, parse_month
-from cnequity.config import Config
+from cnequity.datasets.trading_calendar.szse import month_days, months_between, parse_month
 from cnequity.domain.holidays_cn import HOLIDAY_TABLE_END, exchange_may_open
 from cnequity.quality.cross_checks import (
     trading_calendar_horizon_findings,

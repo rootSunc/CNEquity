@@ -188,8 +188,8 @@ def _demo_config(
 
 
 def _probe_tdx(cfg: Config) -> None:
-    from cnequity.adapters.tdx_protocol.client import _quotes_client
-    from cnequity.adapters.tdx_protocol.session import close_quotes_client
+    from cnequity.sources.tdx_protocol.client import _quotes_client
+    from cnequity.sources.tdx_protocol.session import close_quotes_client
 
     t0 = time.perf_counter()
     click.echo(_("Probing TDX hosts (the first server to connect wins)…"))
@@ -244,7 +244,8 @@ def _holds_sample_lake(data_root: Path) -> bool:
 
 
 def _write_demo_instruments(cfg: Config, symbols: list[str]) -> list[str]:
-    from cnequity.adapters.tdx_protocol.client import fetch_instruments, normalize_with_source
+    from cnequity.datasets.instruments.tdx import fetch_instruments
+    from cnequity.domain.schemas import normalize_with_source
 
     click.echo(
         _("Fetching the full symbol list, then keeping only the {value} demo symbols…").format(

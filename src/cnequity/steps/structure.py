@@ -8,18 +8,18 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.cni.index_constituents_history import (
+from cnequity.config import Config
+from cnequity.datasets.index_constituents.cni_history import (
     CNI_BACKFILL_INDICES,
     expand_cni_constituents_as_of,
     fetch_cni_index_adjustments,
 )
-from cnequity.adapters.sw.industry_history import (
+from cnequity.datasets.index_constituents.eastmoney import fetch_index_constituents
+from cnequity.datasets.industry_members.eastmoney import fetch_industry_members
+from cnequity.datasets.industry_members.sw import (
     expand_sw_industry_as_of,
     fetch_sw_industry_intervals,
 )
-from cnequity.config import Config
-from cnequity.datasets.index_constituents.eastmoney import fetch_index_constituents
-from cnequity.datasets.industry_members.eastmoney import fetch_industry_members
 from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_time import last_closed_session
@@ -189,7 +189,7 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
 
     CSI's constituent and close-weight files for the CSI indices, CNI's
     adjustment spells and weight book for the CNI ones
-    (``adapters/exchange/index_snapshots.fetch_official_books``). Measured
+    (``datasets/index_constituents/index_snapshots.fetch_official_books``). Measured
     2026-10-27: the official books matched EastMoney exactly for four of the
     five indices; for the SSE Composite, EastMoney omitted the 40 B shares and
     two year-old listings and still carried three ST stocks the index had
@@ -203,7 +203,10 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
 
     import httpx
 
-    from cnequity.adapters.exchange.index_snapshots import INDEX_COUNTS, fetch_official_books
+    from cnequity.datasets.index_constituents.index_snapshots import (
+        INDEX_COUNTS,
+        fetch_official_books,
+    )
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage.source_snapshots import SnapshotStore
 

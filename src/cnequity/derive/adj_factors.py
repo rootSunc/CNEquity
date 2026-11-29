@@ -10,11 +10,11 @@ from pathlib import Path
 import httpx
 import polars as pl
 
-from cnequity.adapters.sina.adj_factors import (
+from cnequity.config import Config
+from cnequity.datasets.adj_factors.sina import (
     SinaAdjFactorUnavailableError,
     fetch_adj_factor_series,
 )
-from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.findings import finding

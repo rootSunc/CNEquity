@@ -372,7 +372,7 @@ def test_beijing_rows_come_from_the_beijing_exchange_not_eastmoney(tmp_path, mon
     The replacement is row-for-row: same symbols, so the step's own
     completeness check still sees the scope it asked for.
     """
-    from cnequity.adapters.bse.trading_status import BseStatusResult
+    from cnequity.datasets.trading_status.bse import BseStatusResult
     from cnequity.steps import reference
 
     vendor = pl.DataFrame(
@@ -401,7 +401,7 @@ def test_beijing_rows_come_from_the_beijing_exchange_not_eastmoney(tmp_path, mon
         listed=frozenset({"920023.BJ"}),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.bse.trading_status.fetch_trading_status_bse",
+        "cnequity.datasets.trading_status.bse.fetch_trading_status_bse",
         lambda *a, **k: board,
     )
 
@@ -465,8 +465,7 @@ def _all_normal(symbols, day, **_kw):
 
 
 def _boards(monkeypatch, *, sh_sz: list[str] | None, bj: dict[str, str] | None = None):
-    from cnequity.adapters.bse import trading_status as bse
-    from cnequity.adapters.exchange import trading_status as exchange
+    from cnequity.datasets.trading_status import bse, exchange
 
     def _exchange(symbols, day, *, config=None):
         if sh_sz is None:

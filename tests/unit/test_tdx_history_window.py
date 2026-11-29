@@ -176,7 +176,7 @@ def test_seek_rejects_out_of_order_history(monkeypatch):
 
 
 def test_history_depth_cannot_wrap_the_wire_offset():
-    from cnequity.adapters.tdx_protocol.history_window import window_pages
+    from cnequity.sources.tdx_protocol.history_window import window_pages
 
     calls = []
 

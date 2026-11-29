@@ -59,7 +59,7 @@ def _lake(tmp_path, *, pmi: float | None = None, status: dict[str, str] | None =
 
 def _publish(monkeypatch, value: float, obs: date = OBS):
     """Stand in for the NBS release; the check imports the adapter lazily."""
-    import cnequity.adapters.nbs.pmi_release as nbs
+    import cnequity.datasets.macro_indicators.nbs_pmi as nbs
 
     monkeypatch.setattr(
         nbs,
@@ -101,7 +101,7 @@ def test_missing_curated_month_is_left_to_the_staleness_check(monkeypatch, tmp_p
 
 
 def test_unreachable_publisher_is_silent(monkeypatch, tmp_path):
-    import cnequity.adapters.nbs.pmi_release as nbs
+    import cnequity.datasets.macro_indicators.nbs_pmi as nbs
 
     monkeypatch.setattr(nbs, "fetch_latest_pmi", lambda **_kw: None)
     assert ac.macro_pmi_vs_nbs(_lake(tmp_path, pmi=49.2), TD) == []
@@ -111,7 +111,7 @@ def test_pmi_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
     def _boom(**_kw):
         raise AssertionError("must not reach the network when [sources.nbs] is absent")
 
-    import cnequity.adapters.nbs.pmi_release as nbs
+    import cnequity.datasets.macro_indicators.nbs_pmi as nbs
 
     monkeypatch.setattr(nbs, "fetch_latest_pmi", _boom)
     cfg = _lake(tmp_path, pmi=49.2)
@@ -123,7 +123,7 @@ def test_pmi_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
 
 
 def _exchange(monkeypatch, names: dict[str, str]):
-    import cnequity.adapters.exchange.st_lists as ex
+    import cnequity.datasets.trading_status.exchange_names as ex
 
     monkeypatch.setattr(
         ex,
@@ -215,7 +215,7 @@ def test_small_disagreement_is_tolerated_as_naming_lag(monkeypatch, tmp_path):
 
 
 def test_unreachable_exchanges_are_silent(monkeypatch, tmp_path):
-    import cnequity.adapters.exchange.st_lists as ex
+    import cnequity.datasets.trading_status.exchange_names as ex
 
     monkeypatch.setattr(
         ex,
@@ -229,7 +229,7 @@ def test_unreachable_exchanges_are_silent(monkeypatch, tmp_path):
 
 def test_partial_exchange_snapshot_is_not_reported_as_agreed(monkeypatch, tmp_path):
     syms, names = _universe(50, st_designated=10)
-    import cnequity.adapters.exchange.st_lists as ex
+    import cnequity.datasets.trading_status.exchange_names as ex
 
     monkeypatch.setattr(
         ex,
@@ -241,7 +241,7 @@ def test_partial_exchange_snapshot_is_not_reported_as_agreed(monkeypatch, tmp_pa
 
 
 def test_st_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
-    import cnequity.adapters.exchange.st_lists as ex
+    import cnequity.datasets.trading_status.exchange_names as ex
 
     def _boom(**_kw):
         raise AssertionError("must not reach the network when [sources.exchange] is absent")
@@ -278,7 +278,7 @@ def test_a_clean_run_still_leaves_evidence(monkeypatch, tmp_path):
 
 
 def test_a_failing_publisher_does_not_break_the_run(monkeypatch, tmp_path):
-    import cnequity.adapters.nbs.pmi_release as nbs
+    import cnequity.datasets.macro_indicators.nbs_pmi as nbs
 
     def _boom(**_kw):
         raise RuntimeError("site down")

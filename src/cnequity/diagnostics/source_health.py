@@ -305,7 +305,7 @@ def _probe_futures_exchange(exchange: str, reader=None) -> Callable[[Config], st
     def probe(config: Config) -> str:
         from datetime import timedelta
 
-        from cnequity.adapters.futures_exchange.common import (
+        from cnequity.sources.futures_exchange import (
             FuturesDayUnavailable,
             FuturesSourceBlocked,
         )
@@ -488,7 +488,7 @@ def _probe_bse(config: Config) -> str:
 
 
 def _probe_sse(config: Config) -> str:
-    from cnequity.adapters.exchange.st_lists import _SSE_HEADERS, SSE_URL, _client
+    from cnequity.datasets.trading_status.exchange_names import _SSE_HEADERS, SSE_URL, _client
 
     # Chrome impersonation, exactly as the adapter does it: the exchange serves
     # a plain httpx request an interstitial, so a probe without it would report
@@ -507,7 +507,7 @@ def _probe_sse(config: Config) -> str:
 
 
 def _probe_szse(config: Config) -> str:
-    from cnequity.adapters.exchange.st_lists import _SZSE_HEADERS, SZSE_URL, _client
+    from cnequity.datasets.trading_status.exchange_names import _SZSE_HEADERS, SZSE_URL, _client
 
     with source_request(config, "exchange"):
         resp = _client().get(
@@ -542,7 +542,7 @@ def _probe_pboc(config: Config) -> str:
 
 
 def _probe_nbs(config: Config) -> str:
-    from cnequity.adapters.nbs.pmi_release import find_latest_release
+    from cnequity.datasets.macro_indicators.nbs_pmi import find_latest_release
 
     found = find_latest_release(config=config)
     if not found:
@@ -555,7 +555,7 @@ def _probe_sw(config: Config) -> str:
     # Same client as the adapter, so the probe carries the intermediate cert
     # swsresearch.com omits. Building a bare httpx.Client here reported the
     # source down while the backfill would have worked.
-    from cnequity.adapters.sw.industry_history import (
+    from cnequity.datasets.industry_members.sw import (
         _HEADERS,
         SW_INDUSTRY_XLS_URL,
         sw_client,
@@ -574,7 +574,7 @@ def _probe_sw(config: Config) -> str:
 
 
 def _probe_cni(config: Config) -> str:
-    from cnequity.adapters.cni.index_constituents_history import fetch_cni_index_adjustments
+    from cnequity.datasets.index_constituents.cni_history import fetch_cni_index_adjustments
 
     rows = fetch_cni_index_adjustments("399001.SZ", config=config)
     if rows.is_empty():

@@ -794,9 +794,9 @@ def _derivatives_followup(dataset: str) -> list[str]:
 
 
 def _derivatives_plan(cfg, dataset, start_str, end_str, symbols_str) -> dict:
-    from cnequity.adapters.futures_exchange import shfe
-    from cnequity.adapters.futures_exchange.registry import capabilities, enabled_exchanges, reader
-    from cnequity.adapters.sina.dce_futures import candidate_codes
+    from cnequity.datasets.derivatives import shfe
+    from cnequity.datasets.derivatives.dce_sina import candidate_codes
+    from cnequity.datasets.derivatives.registry import capabilities, enabled_exchanges, reader
     from cnequity.query.calendar import list_trading_dates
     from cnequity.steps.derivatives import minute_scope
 
@@ -1885,8 +1885,8 @@ def _findings_of(result: dict) -> list[dict]:
 
 def _backfill_financials_tdx_fin(config_path: str, request: BackfillRequest):
     """Fill the statement items the lake lacks from 通达信's quarterly packages."""
-    from cnequity.adapters.tdx_fin.packages import latest_periods
     from cnequity.cli.ths_official_cmds import _publish_staged, _staged_run
+    from cnequity.datasets.financial_statement_items.tdx_fin import latest_periods
     from cnequity.steps.fundamentals import stage_financials_tdx_fin
 
     today = shanghai_today()

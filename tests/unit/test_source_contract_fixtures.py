@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cnequity.adapters.tdx_protocol._decode import decoded_quantity_or_none
+from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 
 ROOT = Path(__file__).parents[1] / "fixtures" / "source_contracts"
 

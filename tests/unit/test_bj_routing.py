@@ -477,7 +477,7 @@ def _board(symbols_to_names: dict[str, str]):
 
 
 def _patch_board(monkeypatch, result):
-    import cnequity.adapters.bse.instruments as bse_instruments
+    import cnequity.datasets.instruments.bse as bse_instruments
 
     def _fetch(trade_date, *, client=None, config=None):
         if isinstance(result, Exception):
@@ -590,7 +590,7 @@ def test_recovered_beijing_names_are_enriched_not_stranded(tmp_path, monkeypatch
     placeholder. Enriching before the merge therefore discovered sixteen names
     and then guaranteed none of them would ever be fetched.
     """
-    import cnequity.adapters.eastmoney.instruments as em_instruments
+    import cnequity.datasets.instruments.list_dates as em_instruments
     import cnequity.steps.reference as reference
 
     cfg = Config(data_root=tmp_path / "data", sources={"bse": True, "eastmoney": True})

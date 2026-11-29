@@ -65,13 +65,13 @@ def parser_identity() -> str:
     package = Path(__file__).parents[1]
     files = sorted(
         path
-        for path in (package / "adapters" / "futures_exchange").glob("*.py")
+        for path in (package / "datasets" / "derivatives").glob("*.py")
         # This reader never parses daily bars. Its independent changes must
         # not invalidate daily receipts and trigger a historical redownload.
         if path.name != "shfe_archive.py"
     )
     files += [
-        package / "adapters" / "sina" / "dce_futures.py",
+        package / "sources" / "futures_exchange.py",
         package / "domain" / "schemas.py",
         package / "domain" / "derivatives.py",
     ]
@@ -205,7 +205,7 @@ def _committed_frames(config, dataset: str, dates: list[date]) -> dict:
 
 
 def owed_sessions(config, dataset: str, through: date) -> list[date]:
-    from cnequity.adapters.futures_exchange.shfe import INE_DIRECT_LAST_SESSION
+    from cnequity.datasets.derivatives.shfe import INE_DIRECT_LAST_SESSION
     from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
 
     # A day the exchange never published is not a debt any fetch can pay, and

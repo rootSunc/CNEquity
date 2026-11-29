@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import httpx
 
-from cnequity.adapters.exchange.fund_quotes import (
+from cnequity.datasets.daily_bars.fund_quotes import (
     REFERER,
     SSE_REFERER,
     SSE_URL,

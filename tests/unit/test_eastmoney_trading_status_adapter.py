@@ -6,12 +6,20 @@ from datetime import date
 
 import pytest
 
-import cnequity.adapters.eastmoney.trading_status as ts
+import cnequity.datasets.trading_status.eastmoney as ts
 
 
 class _FakeResponse:
+    status_code = 200
+
     def __init__(self, payload: dict):
         self._payload = payload
+
+    @property
+    def content(self) -> bytes:
+        import json
+
+        return json.dumps(self._payload).encode()
 
     def raise_for_status(self):
         return None
@@ -95,13 +103,7 @@ def test_fetch_suspended_symbols_uses_public_market_date_feed():
 
     client = _CapturingClient()
     assert ts._fetch_suspended_symbols(client, date(2024, 6, 28)) == {"600519.SH"}
-    assert client.url == ts._SUSPEND_LIST_URL
-    assert client.params == {
-        "mkt": 1,
-        "st": "SUSPEND_START_DATE",
-        "sr": -1,
-        "fd": "2024-06-28",
-    }
+    assert client.url == f"{ts._SUSPEND_LIST_URL}?mkt=1&st=SUSPEND_START_DATE&sr=-1&fd=2024-06-28"
 
 
 def test_fetch_suspended_symbols_raises_on_transport_failure(monkeypatch):

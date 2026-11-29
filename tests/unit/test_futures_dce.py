@@ -9,8 +9,8 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.adapters.sina import dce_futures
 from cnequity.config import Config
+from cnequity.datasets.derivatives import dce_sina as dce_futures
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.steps import derivatives
 
@@ -86,8 +86,8 @@ def test_a_quote_is_only_an_answer_for_its_latest_session():
 def test_experimental_official_mapping_requires_numeric_fields_and_published_totals():
     import pytest
 
-    from cnequity.adapters.futures_exchange.common import FuturesPayloadError
-    from cnequity.adapters.futures_exchange.dce import parse_futures
+    from cnequity.datasets.derivatives.dce import parse_futures
+    from cnequity.sources.futures_exchange import FuturesPayloadError
 
     # Synthetic contract fixture: validates fail-closed behavior, not the live
     # endpoint's undocumented field mapping or coverage.

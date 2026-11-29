@@ -42,7 +42,7 @@ class Session:
         connect: Callable[[], object] | None = None,
         metrics: dict | None = None,
     ):
-        from cnequity.adapters.tdx_protocol.client import _connect_with_retry
+        from cnequity.sources.tdx_protocol.client import _connect_with_retry
 
         self.rate_limit = rate_limit
         #: Request timings and failures (``source_request_slot_spec``), when given.
@@ -64,7 +64,7 @@ class Session:
         return quotes
 
     def _drop(self) -> None:
-        from cnequity.adapters.tdx_protocol.session import close_quotes_client
+        from cnequity.sources.tdx_protocol.session import close_quotes_client
 
         quotes = getattr(self._local, "quotes", None)
         self._local.quotes = None
@@ -104,7 +104,7 @@ class Session:
         )
 
     def close(self) -> None:
-        from cnequity.adapters.tdx_protocol.session import close_quotes_client
+        from cnequity.sources.tdx_protocol.session import close_quotes_client
 
         with self._lock:
             open_, self._open = self._open, []
@@ -120,7 +120,7 @@ class Session:
 
 def send(quotes, packet: bytes) -> bytes:
     """Send *packet* on *quotes*' connection; the exact frame that answers it."""
-    from cnequity.adapters.tdx_protocol._wire.parser.raw_parser import RawParser
+    from cnequity.sources.tdx_protocol._wire.parser.raw_parser import RawParser
 
     wire_client = getattr(quotes, "_client", quotes)
     command = RawParser(wire_client.client, lock=wire_client.lock)

@@ -9,7 +9,7 @@ import httpx
 import polars as pl
 
 from cnequity.adapters.cninfo.listings import IPO_CALENDAR_URL, parse_listing_calendar
-from cnequity.adapters.eastmoney.instruments import _fill_list_dates
+from cnequity.datasets.instruments.list_dates import _fill_list_dates
 from cnequity.domain.http_policy import record_http_response
 from cnequity.domain.rate_limit import source_request
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root

@@ -1916,7 +1916,7 @@ def backfill_statement_gap_ths_official(
 
 def _tdx_fin_archive(config: Config, run_id: str, scope: str):
     """A raw archive bound to one package capture, or None when not archived."""
-    from cnequity.adapters.tdx_fin import SOURCE as TDX_FIN
+    from cnequity.datasets.financial_statement_items.tdx_fin import SOURCE as TDX_FIN
     from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
 
     dataset = "financial_statement_items"
@@ -1972,8 +1972,12 @@ def stage_financials_tdx_fin(
     age gives it. Neither overwrites a key the lake already has from
     EastMoney: the backup routes around a failure, it does not switch sources.
     """
-    from cnequity.adapters.tdx_fin import SOURCE as TDX_FIN
-    from cnequity.adapters.tdx_fin import fetch_index, fetch_package, package_rows
+    from cnequity.datasets.financial_statement_items.tdx_fin import SOURCE as TDX_FIN
+    from cnequity.datasets.financial_statement_items.tdx_fin import (
+        fetch_index,
+        fetch_package,
+        package_rows,
+    )
 
     dataset = "financial_statement_items"
     index = fetch_index(client=client, config=config)
@@ -2034,7 +2038,10 @@ def _tdx_fin_revenue_rows(
     gets a row only when its previous period's 营业收入 matched the lake's
     revenue; everyone else is left without one rather than understated.
     """
-    from cnequity.adapters.tdx_fin.packages import operating_income, previous_period
+    from cnequity.datasets.financial_statement_items.tdx_fin import (
+        operating_income,
+        previous_period,
+    )
     from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.steps.fsi_peer import _cached_package
@@ -2085,9 +2092,11 @@ def _financials_from_tdx_fin(
     config: Config, run_id: str, trade_date: date, primary_error: Exception
 ) -> dict:
     """EastMoney's daily route failed; stage recent disclosures from 通达信."""
-    from cnequity.adapters.tdx_fin import SOURCE as TDX_FIN
-    from cnequity.adapters.tdx_fin import TdxFinPayloadError
-    from cnequity.adapters.tdx_fin.packages import latest_periods
+    from cnequity.datasets.financial_statement_items.tdx_fin import SOURCE as TDX_FIN
+    from cnequity.datasets.financial_statement_items.tdx_fin import (
+        TdxFinPayloadError,
+        latest_periods,
+    )
 
     if not config.sources.get(TDX_FIN, True):
         raise primary_error

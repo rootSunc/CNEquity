@@ -238,7 +238,7 @@ def test_calendar_derives_sessions_from_bars_and_closes_the_rest(tmp_path):
     """
     import polars as pl
 
-    from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
+    from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
     root = tmp_path / "curated" / "daily_bars"
     root.mkdir(parents=True)
@@ -264,7 +264,7 @@ def test_seed_still_wins_inside_its_own_range(tmp_path):
     """A stray bar row must not flip a known holiday to a trading day."""
     import polars as pl
 
-    from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
+    from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
     root = tmp_path / "curated" / "daily_bars"
     root.mkdir(parents=True)

@@ -9,10 +9,15 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.tdx_protocol import client as tdx
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions import source as corporate_actions
 from cnequity.datasets.daily_bars import tdx as daily
-from cnequity.domain.schemas import MOCK_SOURCE, with_provenance
+from cnequity.datasets.instruments import tdx as instruments
+from cnequity.datasets.trading_calendar import source as calendar
+from cnequity.datasets.trading_status import source as trading_status
+from cnequity.domain.schemas import MOCK_SOURCE, normalize_with_source, with_provenance
+from cnequity.sources import tdx_lists
+from cnequity.sources.tdx_protocol import client as tdx
 
 START = date(2024, 6, 24)
 END = date(2024, 6, 28)
@@ -30,16 +35,16 @@ def _no_tdx_client(monkeypatch):
 def test_instruments_raises_on_partial_market_failure(monkeypatch):
     import pandas as pd
 
-    class _FakeClient:
-        def stocks(self, *, market: int):
-            if market == 0:
-                raise RuntimeError("SZ timeout")
-            return pd.DataFrame({"code": ["600519"], "name": ["贵州茅台"]})
+    def _securities(market: int, *, fetcher):
+        if market == 0:
+            raise RuntimeError("SZ timeout")
+        return pd.DataFrame({"code": ["600519"], "name": ["贵州茅台"]}).to_dict("records")
 
-    monkeypatch.setattr(tdx, "_quotes_client", lambda _config=None: _FakeClient())
+    monkeypatch.setattr(tdx, "_quotes_client", lambda _config=None: object())
+    monkeypatch.setattr(tdx_lists, "securities", _securities)
 
     with pytest.raises(tdx.TdxSourceError, match="market fetch failed"):
-        tdx.fetch_instruments(allow_mock=False)
+        instruments.fetch_instruments(allow_mock=False)
 
 
 def test_instruments_survives_one_dropped_market_page(monkeypatch):
@@ -48,25 +53,26 @@ def test_instruments_survives_one_dropped_market_page(monkeypatch):
 
     calls = {"SZ": 0}
 
-    class _FlakyClient:
-        def stocks(self, *, market: int):
-            if market == 0:
-                calls["SZ"] += 1
-                if calls["SZ"] == 1:
-                    raise RuntimeError("SZ timeout")
-                return pd.DataFrame({"code": ["000001"], "name": ["平安银行"]})
-            return pd.DataFrame({"code": ["600519"], "name": ["贵州茅台"]})
+    def _securities(market: int, *, fetcher):
+        if market == 0:
+            calls["SZ"] += 1
+            if calls["SZ"] == 1:
+                raise RuntimeError("SZ timeout")
+            return pd.DataFrame({"code": ["000001"], "name": ["平安银行"]}).to_dict("records")
+        return pd.DataFrame({"code": ["600519"], "name": ["贵州茅台"]}).to_dict("records")
 
-    monkeypatch.setattr(tdx, "_quotes_client", lambda _config=None: _FlakyClient())
+    monkeypatch.setattr(tdx, "_quotes_client", lambda _config=None: object())
+    monkeypatch.setattr(tdx_lists, "securities", _securities)
+    monkeypatch.setattr(instruments, "_CONNECT_RETRY_BACKOFF_SEC", 0)
 
-    df = tdx.fetch_instruments(allow_mock=False)
+    df = instruments.fetch_instruments(allow_mock=False)
     assert sorted(df["symbol"].to_list()) == ["000001.SZ", "600519.SH"]
     assert calls["SZ"] == 2
 
 
 def test_instruments_raises_without_allow_mock():
     with pytest.raises(tdx.TdxSourceError, match="instruments"):
-        tdx.fetch_instruments()
+        instruments.fetch_instruments()
 
 
 def test_daily_bars_raises_without_allow_mock():
@@ -75,7 +81,7 @@ def test_daily_bars_raises_without_allow_mock():
 
 
 def test_trading_calendar_uses_seed_without_mock():
-    cal = tdx.fetch_trading_calendar(START, END, allow_mock=False)
+    cal = calendar.fetch_trading_calendar(START, END, allow_mock=False)
     assert cal.height == (END - START).days + 1
     assert "is_trading" in cal.columns
     assert cal.filter(pl.col("trade_date") == date(2024, 6, 28))["is_trading"][0] is True
@@ -83,7 +89,7 @@ def test_trading_calendar_uses_seed_without_mock():
 
 def test_corporate_actions_raises_without_allow_mock_on_backfill_path():
     with pytest.raises(tdx.TdxSourceError, match="corporate_actions"):
-        tdx.fetch_corporate_actions(date(2024, 6, 28), primary_only=True)
+        corporate_actions.fetch_corporate_actions(date(2024, 6, 28), primary_only=True)
 
 
 def test_corporate_actions_default_backfill_reaches_research_floor(monkeypatch, tmp_path):
@@ -105,7 +111,7 @@ def test_corporate_actions_default_backfill_reaches_research_floor(monkeypatch, 
         lambda *args, **kwargs: row,
     )
 
-    out = tdx.fetch_corporate_actions(
+    out = corporate_actions.fetch_corporate_actions(
         date(2005, 12, 31),
         symbols=["600849.SH"],
         backfill=True,
@@ -121,11 +127,11 @@ def test_trading_status_raises_without_allow_mock(monkeypatch):
         raise RuntimeError("simulated EastMoney outage")
 
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.fetch_trading_status_eastmoney",
+        "cnequity.datasets.trading_status.source.fetch_trading_status_eastmoney",
         _boom,
     )
     with pytest.raises(tdx.TdxSourceError, match="trading_status"):
-        tdx.fetch_trading_status(["600519.SH"], END)
+        trading_status.fetch_trading_status(["600519.SH"], END)
 
 
 def test_mock_rows_are_labeled_and_survive_normalization():
@@ -133,7 +139,7 @@ def test_mock_rows_are_labeled_and_survive_normalization():
     assert df.height > 0
     assert set(df["source"].unique().to_list()) == {MOCK_SOURCE}
 
-    normalized = tdx.normalize_with_source(df, "tdx_protocol")
+    normalized = normalize_with_source(df, "tdx_protocol")
     assert set(normalized["source"].unique().to_list()) == {MOCK_SOURCE}
 
 
@@ -152,15 +158,14 @@ def test_provenance_cannot_be_stamped_without_naming_the_vendor():
 
     That is how `trading_status` rows came to name a vendor serving no status
     feed: the step called this with no source, and the default filled it in.
-    The forwarder that produced those rows still lives in this very
-    module — `fetch_trading_status` goes straight to EastMoney — so the next
+    The trading-status fallback still goes straight to EastMoney, so the next
     caller is one keyword away from repeating it. Requiring the argument is
     what makes the mistake impossible rather than merely fixed once.
     """
     import inspect
 
-    signature = inspect.signature(tdx.normalize_with_source)
+    signature = inspect.signature(normalize_with_source)
 
     assert signature.parameters["source"].default is inspect.Parameter.empty
     with pytest.raises(TypeError):
-        tdx.normalize_with_source(pl.DataFrame({"symbol": ["600519.SH"]}))
+        normalize_with_source(pl.DataFrame({"symbol": ["600519.SH"]}))

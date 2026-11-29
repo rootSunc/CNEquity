@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx
 import polars as pl
 
-from cnequity.adapters.exchange.fund_volume import (
+from cnequity.datasets.daily_bars.fund_volume import (
     PARAMS,
     PEER_URL,
     fund_dayk_url,

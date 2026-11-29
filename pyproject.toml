@@ -158,8 +158,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 cnequity = [
     "py.typed",
-    "adapters/cni/seeds/*.json",
-    "adapters/exchange/seeds/*.json",
+    "datasets/index_constituents/seeds/*.json",
     # Required by BSE symbol migration and full-lake audits on installed wheels.
     "domain/seeds/*.json",
     "datasets/sector_bars/seeds/*.json",
@@ -168,8 +167,8 @@ cnequity = [
     "sources/ths_js/*.js",
     # Public DigiCert intermediate that swsresearch.com fails to send. Without
     # it in the wheel every Shenwan fetch fails TLS verification on a fresh
-    # install — see adapters/sw/industry_history.py.
-    "adapters/sw/*.pem",
+    # install — see datasets/industry_members/sw.py.
+    "datasets/industry_members/*.pem",
     "config/templates/*.toml",
     # Compiled translations, read with the standard library's gettext. The
     # .po source travels too so an installed copy can be inspected or fixed.
@@ -182,7 +181,7 @@ cnequity = [
     "serve/static/*.js",
     "serve/static/*.css",
     # MIT requires the notice to travel with every copy of the vendored code.
-    "adapters/tdx_protocol/_wire/LICENSE.tdxpy",
+    "sources/tdx_protocol/_wire/LICENSE.tdxpy",
 ]
 
 [tool.ruff]
@@ -203,20 +202,20 @@ src = ["src", "tests"]
 # A new file under _wire is ours by default and gets linted; add it below only
 # if it is a fresh port of upstream code.
 extend-exclude = [
-  "src/cnequity/adapters/tdx_protocol/_wire/constants.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/exceptions.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/heartbeat.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/helper.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/logger.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/socket_client.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/base.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/raw_parser.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/setup_commands.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/std/get_index_bars.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/std/get_security_bars.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/std/get_security_count.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/std/get_security_list.py",
-  "src/cnequity/adapters/tdx_protocol/_wire/parser/std/get_xdxr_info.py",
+  "src/cnequity/sources/tdx_protocol/_wire/constants.py",
+  "src/cnequity/sources/tdx_protocol/_wire/exceptions.py",
+  "src/cnequity/sources/tdx_protocol/_wire/heartbeat.py",
+  "src/cnequity/sources/tdx_protocol/_wire/helper.py",
+  "src/cnequity/sources/tdx_protocol/_wire/logger.py",
+  "src/cnequity/sources/tdx_protocol/_wire/socket_client.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/base.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/raw_parser.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/setup_commands.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_index_bars.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_security_bars.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_security_count.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_security_list.py",
+  "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_xdxr_info.py",
 ]
 # extend-exclude alone only applies while ruff walks a directory. Anything that
 # passes filenames explicitly — pre-commit, an editor-on-save action, a manual

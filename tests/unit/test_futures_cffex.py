@@ -8,13 +8,13 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from cnequity.adapters.futures_exchange.cffex import parse_daily_csv, parse_params_xml
-from cnequity.adapters.futures_exchange.common import (
+from cnequity.datasets.derivatives.cffex import parse_daily_csv, parse_params_xml
+from cnequity.domain.schemas import validate_dataframe, with_provenance
+from cnequity.sources.futures_exchange import (
     FuturesDayUnavailable,
     FuturesPayloadError,
     looks_like_challenge,
 )
-from cnequity.domain.schemas import validate_dataframe, with_provenance
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "futures"
 
@@ -146,7 +146,7 @@ class _FlakyClient:
 
 
 def test_a_dropped_connection_is_retried_once(monkeypatch):
-    from cnequity.adapters.futures_exchange import common
+    from cnequity.sources import futures_exchange as common
 
     common.clear_cache()
     monkeypatch.setattr(common.httpx, "Client", _FlakyClient)
@@ -160,7 +160,7 @@ def test_a_dropped_connection_is_retried_once(monkeypatch):
 def test_a_connection_that_keeps_dropping_is_a_payload_error(monkeypatch):
     import httpx
 
-    from cnequity.adapters.futures_exchange import common
+    from cnequity.sources import futures_exchange as common
 
     class _Dead(_FlakyClient):
         def request(self, method, url, **_kwargs):

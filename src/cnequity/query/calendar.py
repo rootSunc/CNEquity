@@ -125,7 +125,7 @@ def list_trading_dates(
         )
     else:
         cal = None
-    from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
+    from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
     seed_path = config.meta_root / "seeds" / "trading_calendar.csv"
     calendar = build_trading_calendar(

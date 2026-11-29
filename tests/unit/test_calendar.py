@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
-from cnequity.adapters.calendar.exchange_calendar import (
+from cnequity.datasets.trading_calendar.exchange_calendar import (
     build_trading_calendar,
     calendar_forward_coverage_days,
     calendar_seed_end,

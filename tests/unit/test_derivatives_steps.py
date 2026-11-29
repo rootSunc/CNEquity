@@ -11,13 +11,13 @@ import pytest
 from tests.catalog_seed import compact_into_lake
 from tests.coverage_fakes import covered
 
-from cnequity.adapters.futures_exchange.cffex import parse_daily_csv
-from cnequity.adapters.futures_exchange.common import ExchangeDay, FuturesDayUnavailable
 from cnequity.config import Config
+from cnequity.datasets.derivatives.cffex import parse_daily_csv
 from cnequity.derive.derivative_contracts import build_futures_contracts, build_option_contracts
 from cnequity.domain.datasets import is_dataset_enabled
 from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.run_scope import set_backfill, set_run_flags
+from cnequity.sources.futures_exchange import ExchangeDay, FuturesDayUnavailable
 from cnequity.steps import derivatives
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "futures" / "cffex_20260924.csv"
@@ -109,7 +109,7 @@ def test_one_exchange_missing_leaves_the_others_written(cfg, monkeypatch, reader
         dataclasses.replace(derivatives.READERS["CFE"], exchange="XXX", fetch_day=never),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.futures_exchange.registry.SUPPORTED_EXCHANGES", ("CFE", "XXX")
+        "cnequity.datasets.derivatives.registry.SUPPORTED_EXCHANGES", ("CFE", "XXX")
     )
     cfg.futures_exchanges = []
     findings: list[dict] = []
@@ -575,7 +575,7 @@ def test_reference_backfill_replays_requested_observed_dates(cfg, monkeypatch):
 
 
 def test_reference_replay_stops_source_after_refusal(cfg, monkeypatch):
-    from cnequity.adapters.futures_exchange.common import FuturesSourceBlocked
+    from cnequity.sources.futures_exchange import FuturesSourceBlocked
 
     calls = []
 

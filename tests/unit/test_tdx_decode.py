@@ -1,4 +1,4 @@
-from cnequity.adapters.tdx_protocol._decode import (
+from cnequity.sources.tdx_protocol._decode import (
     DECODED_ZERO,
     decoded_quantity,
     decoded_quantity_or_none,

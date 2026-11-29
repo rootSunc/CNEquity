@@ -27,7 +27,7 @@ PER_REQUEST = 80
 
 def request_for(pairs: Sequence[tuple[int, str]]) -> Request:
     """The quote request for *pairs* (``(market, code)``, at most ``PER_REQUEST``)."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_quotes import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_quotes import (
         GetSecurityQuotesCmd,
     )
 
@@ -46,7 +46,7 @@ def request_for(pairs: Sequence[tuple[int, str]]) -> Request:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The quotes a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_quotes import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_quotes import (
         GetSecurityQuotesCmd,
     )
 

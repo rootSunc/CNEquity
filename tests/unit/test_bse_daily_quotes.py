@@ -163,7 +163,7 @@ def test_quotation_challenge_cools_down_before_next_request(tmp_path):
 
 
 def test_rejects_underfilled_or_inconsistent_board_pages(tmp_path):
-    from cnequity.adapters.bse.instruments import fetch_bse_instruments
+    from cnequity.datasets.instruments.bse import fetch_bse_instruments
 
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
     with pytest.raises(BseMarketDataError, match="advertised rows"):
@@ -187,8 +187,8 @@ def test_rejects_underfilled_or_inconsistent_board_pages(tmp_path):
 
 
 def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypatch):
-    from cnequity.adapters.bse.instruments import fetch_bse_instruments
-    from cnequity.adapters.bse.trading_status import fetch_trading_status_bse
+    from cnequity.datasets.instruments.bse import fetch_bse_instruments
+    from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
     from cnequity.sources import bse as board
 
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})

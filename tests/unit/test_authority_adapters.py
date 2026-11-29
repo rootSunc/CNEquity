@@ -7,8 +7,8 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.exchange import st_lists
-from cnequity.adapters.nbs import pmi_release
+from cnequity.datasets.macro_indicators import nbs_pmi as pmi_release
+from cnequity.datasets.trading_status import exchange_names as st_lists
 
 # --- NBS release -------------------------------------------------------------
 

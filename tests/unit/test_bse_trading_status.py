@@ -7,9 +7,9 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.bse.instruments import fetch_bse_instruments
-from cnequity.adapters.bse.trading_status import fetch_trading_status_bse
 from cnequity.config import Config
+from cnequity.datasets.instruments.bse import fetch_bse_instruments
+from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
 
 
@@ -164,7 +164,7 @@ def test_new_listings_get_only_confirmed_same_session_dates(tmp_path, monkeypatc
         calls.append(requested)
         return {"920038.BJ": day, "600519.SH": day}
 
-    monkeypatch.setattr("cnequity.adapters.bse.instruments.fetch_listing_calendar", calendar)
+    monkeypatch.setattr("cnequity.datasets.instruments.bse.fetch_listing_calendar", calendar)
     client = _Client({0: _jsonp([_row("920038", "new"), _row("920023", "old")], total=2)})
     out = fetch_bse_instruments(day, client=client, config=cfg)
     assert calls == [day]
@@ -181,7 +181,7 @@ def test_unavailable_calendar_preserves_board_without_inventing_dates(tmp_path, 
     def unavailable(*args):
         raise ValueError("calendar has no confirmed listed group")
 
-    monkeypatch.setattr("cnequity.adapters.bse.instruments.fetch_listing_calendar", unavailable)
+    monkeypatch.setattr("cnequity.datasets.instruments.bse.fetch_listing_calendar", unavailable)
     out = fetch_bse_instruments(
         date(2026, 9, 15),
         client=_Client({0: _jsonp([_row("920038", "new")], total=1)}),

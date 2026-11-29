@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 
 import cnequity.steps.capital as cap
-from cnequity.adapters.exchange import block_trades as bt
+from cnequity.datasets.block_trades import exchange as bt
 
 DAY = date(2026, 9, 15)
 
@@ -24,8 +24,16 @@ def _sse_payload(rows):
 
 
 class _Resp:
+    status_code = 200
+
     def __init__(self, payload, *, text=None):
         self._payload, self.text = payload, text or ""
+
+    @property
+    def content(self) -> bytes:
+        import json
+
+        return self.text.encode() if self.text else json.dumps(self._payload).encode()
 
     def json(self):
         return self._payload

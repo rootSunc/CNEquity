@@ -6,7 +6,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from cnequity.adapters.exchange.fund_quotes import (
+from cnequity.config import Config
+from cnequity.datasets.daily_bars.fund_quotes import (
     SSE_SQL_ID,
     SSE_URL,
     URL,
@@ -15,7 +16,6 @@ from cnequity.adapters.exchange.fund_quotes import (
     sse_no_print_symbols,
     sse_parameters,
 )
-from cnequity.config import Config
 from cnequity.steps.common import classify_daily_bar_ownership
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.fund_no_print import approved_no_print_keys

@@ -206,8 +206,8 @@ def _fetch_tdx_indices_live() -> list[dict]:
     """TDX sector pseudo-indices (88xxxx), read straight off the security list."""
     import re
 
-    from cnequity.adapters.tdx_protocol.client import _quotes_client
-    from cnequity.adapters.tdx_protocol.quotes import MARKET_SH, MARKET_SZ
+    from cnequity.sources.tdx_protocol.client import _quotes_client
+    from cnequity.sources.tdx_protocol.quotes import MARKET_SH, MARKET_SZ
 
     pattern = re.compile(r"^88\d{4}$")
     client = _quotes_client(None)

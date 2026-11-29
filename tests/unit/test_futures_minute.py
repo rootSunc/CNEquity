@@ -9,8 +9,8 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.adapters.sina.futures_minute import parse_minutes, session_of
 from cnequity.config import Config
+from cnequity.datasets.futures_minute_bars.sina import parse_minutes, session_of
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.steps import derivatives
 

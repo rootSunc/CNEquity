@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from cnequity.adapters.exchange import dragon_tiger as dt
+from cnequity.datasets.dragon_tiger import exchange as dt
 
 
 def _desk(mmlb: str, name: str, buy: str, sell: str) -> dict:
@@ -56,8 +56,16 @@ def test_a_placeholder_name_is_not_one_desk():
 
 
 class _Resp:
+    status_code = 200
+
     def __init__(self, payload):
         self._payload = payload
+
+    @property
+    def content(self) -> bytes:
+        import json
+
+        return json.dumps(self._payload).encode()
 
     def raise_for_status(self):
         return None

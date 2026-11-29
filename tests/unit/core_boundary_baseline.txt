@@ -26,7 +26,6 @@ cnequity.orchestrator.engine -> imports cnequity.domain.market_time
 cnequity.orchestrator.engine -> imports cnequity.steps
 cnequity.orchestrator.engine -> names dataset corporate_actions
 cnequity.orchestrator.engine -> names dataset daily_bars
-cnequity.orchestrator.worker_pool -> imports cnequity.adapters
 cnequity.orchestrator.worker_pool -> imports cnequity.steps
 cnequity.orchestrator.worker_pool -> names dataset daily_bars
 cnequity.orchestrator.worker_pool -> names vendor tdx

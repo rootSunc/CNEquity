@@ -22,11 +22,11 @@ import struct
 
 import pytest
 
-from cnequity.adapters.tdx_protocol._wire.helper import get_price
-from cnequity.adapters.tdx_protocol._wire.parser.std.get_history_transaction_data import (
+from cnequity.sources.tdx_protocol._wire.helper import get_price
+from cnequity.sources.tdx_protocol._wire.parser.std.get_history_transaction_data import (
     GetHistoryTransactionDataCmd,
 )
-from cnequity.adapters.tdx_protocol._wire.parser.std.get_transaction_data import (
+from cnequity.sources.tdx_protocol._wire.parser.std.get_transaction_data import (
     GetTransactionDataCmd,
 )
 

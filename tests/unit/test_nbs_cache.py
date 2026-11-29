@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from curl_cffi import requests as cr
 
-from cnequity.adapters.nbs import pmi_release as nbs
 from cnequity.config import Config
+from cnequity.datasets.macro_indicators import nbs_pmi as nbs
 from cnequity.domain.rate_limit import _read_json
 
 INDEX = '<a href="./202607/t20260731_1964253.html">2026年7月中国采购经理指数运行情况</a>'

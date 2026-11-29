@@ -4,7 +4,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import _filter_instrument_frame
+from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 from cnequity.domain.symbols import is_subscription_placeholder
 from cnequity.steps.delisted import _strip_subscription_placeholders
 

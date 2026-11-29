@@ -66,7 +66,7 @@ def test_rows_the_lake_took_from_tdx_are_not_compared_with_tdx():
 
 
 def test_a_package_is_downloaded_once_per_md5(tmp_path, monkeypatch):
-    from cnequity.adapters.tdx_fin import packages
+    from cnequity.datasets.financial_statement_items import tdx_fin as packages
 
     cfg = Config(data_root=tmp_path / "lake")
     calls = []
@@ -109,7 +109,7 @@ def test_revenue_disagrees_only_when_tdx_operating_income_exceeds_the_total():
 
 
 def test_backup_revenue_only_for_companies_whose_last_period_matched(tmp_path, monkeypatch):
-    from cnequity.adapters.tdx_fin import packages
+    from cnequity.datasets.financial_statement_items import tdx_fin as packages
     from cnequity.steps import fundamentals
 
     cfg = Config(data_root=tmp_path / "lake")

@@ -12,8 +12,8 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.cni import index_constituents_history as cni
 from cnequity.config import Config
+from cnequity.datasets.index_constituents import cni_history as cni
 
 
 def test_member_symbol_filters_non_a():
@@ -25,6 +25,7 @@ def test_member_symbol_filters_non_a():
 
 def test_fetch_cni_rejects_empty_payload_and_parse_error(monkeypatch):
     class Resp:
+        status_code = 200
         content = b"x" * 10  # too short
 
         def raise_for_status(self):
@@ -37,6 +38,7 @@ def test_fetch_cni_rejects_empty_payload_and_parse_error(monkeypatch):
         cni.fetch_cni_index_adjustments("399001.SZ", client=client)
 
     class BadResp:
+        status_code = 200
         content = b"x" * 200
 
         def raise_for_status(self):
@@ -69,6 +71,7 @@ def test_publisher_missing_history_is_not_a_successful_empty_book():
     for code in ("399001", "399006"):
 
         class Resp:
+            status_code = 200
             content = f"{code}的样本历史调样文件不存在！".encode()
 
             def raise_for_status(self):
@@ -114,6 +117,7 @@ def test_fetch_cni_parses_xlsx_rows(monkeypatch):
     )
 
     class Resp:
+        status_code = 200
         content = b"x" * 200
 
         def raise_for_status(self):

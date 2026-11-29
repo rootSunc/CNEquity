@@ -102,7 +102,7 @@ def test_requests_carry_at_most_80_symbols():
 
 
 def test_the_request_packet_names_every_security():
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_security_quotes import (
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_quotes import (
         GetSecurityQuotesCmd,
     )
 
@@ -121,7 +121,7 @@ def test_the_tip_is_only_taken_while_the_quotes_describe_it(tmp_path, monkeypatc
         "cnequity.domain.market_time.last_closed_session", lambda now=None: date(2026, 9, 23)
     )
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry",
+        "cnequity.sources.tdx_protocol.client._connect_with_retry",
         lambda config=None: (_ for _ in ()).throw(AssertionError("must not connect")),
     )
     assert (

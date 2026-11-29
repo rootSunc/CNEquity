@@ -10,8 +10,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import fetch_instruments
 from cnequity.config import Config
+from cnequity.datasets.instruments.tdx import fetch_instruments
 from cnequity.domain.datasets import (
     BACKFILL_START,
     DATASETS,

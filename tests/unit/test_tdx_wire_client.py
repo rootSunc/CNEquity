@@ -14,14 +14,14 @@ Nothing here opens a socket: the command classes are replaced with recorders.
 
 import pytest
 
-from cnequity.adapters.tdx_protocol import _wire
-from cnequity.adapters.tdx_protocol._wire import (
+from cnequity.sources.tdx_protocol import _wire
+from cnequity.sources.tdx_protocol._wire import (
     MARKET_SZ,
     MAX_PAGE,
     MAX_TICK_PAGE,
     TdxWireClient,
 )
-from cnequity.adapters.tdx_protocol._wire.constants import TDXParams
+from cnequity.sources.tdx_protocol._wire.constants import TDXParams
 
 
 @pytest.fixture

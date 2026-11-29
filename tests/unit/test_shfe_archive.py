@@ -8,12 +8,12 @@ import openpyxl
 import pytest
 from tests.catalog_seed import compact_into_lake
 
-from cnequity.adapters.futures_exchange import shfe_archive
-from cnequity.adapters.futures_exchange.common import FuturesPayloadError
-from cnequity.adapters.futures_exchange.shfe_archive import HEADER, parse_workbook
 from cnequity.cli.backfill_cmds import _run_shfe_annual_archive
 from cnequity.config import Config
+from cnequity.datasets.derivatives import shfe_archive
+from cnequity.datasets.derivatives.shfe_archive import HEADER, parse_workbook
 from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.sources.futures_exchange import FuturesPayloadError
 from cnequity.steps.derivative_archive import import_shfe_annual
 from cnequity.storage.parquet import StagingWriter
 

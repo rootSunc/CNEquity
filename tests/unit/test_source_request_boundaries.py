@@ -48,15 +48,18 @@ def _run_four(function):
 
 
 def test_nbs_curl_calls_hold_the_nbs_lease(monkeypatch, tmp_path):
-    from cnequity.adapters.nbs import pmi_release
+    from cnequity.datasets.macro_indicators import nbs_pmi as pmi_release
 
     tracker = _Tracker()
     index = '<a href="./202607/t20260731_1964253.html">2026年7月中国采购经理指数运行情况</a>'
     release = "<p>制造业采购经理指数（PMI）为49.2%</p>"
 
     class Response:
+        status_code = 200
+
         def __init__(self, url):
             self.text = index if url == pmi_release.RELEASE_INDEX else release
+            self.content = self.text.encode()
             self.encoding = None
 
         def raise_for_status(self):

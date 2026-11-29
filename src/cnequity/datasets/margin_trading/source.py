@@ -4,7 +4,7 @@ One request per day (``DATE`` filter), about seven 500-row pages for the
 whole market. ``plan`` and ``parse`` are pure, so a day is replayed from its
 archived pages (:func:`replay`) and tested on saved bodies.
 
-The exchanges' own detail (``cnequity.adapters.exchange.margin_trading``) is
+The exchanges' own detail (``cnequity.datasets.margin_trading.exchange``) is
 the other configured source; it moves to this protocol later, with the
 partial answers its two publishers need.
 """

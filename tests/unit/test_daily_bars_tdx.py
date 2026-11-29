@@ -12,9 +12,9 @@ import polars as pl
 import pytest
 from tests.tdx_fakes import bars_args, install_bars_client, price
 
-from cnequity.adapters.tdx_protocol.client import TdxSourceError
 from cnequity.datasets.daily_bars import tdx as daily
 from cnequity.sources import tdx
+from cnequity.sources.tdx_protocol.client import TdxSourceError
 
 DAY = date(2026, 11, 26)
 
@@ -74,15 +74,15 @@ def server(monkeypatch):
     fake = Server({"600519": days, "000001": days, "920819": days, "510300": days})
     monkeypatch.setattr(tdx, "send", fake.send)
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry",
+        "cnequity.sources.tdx_protocol.client._connect_with_retry",
         lambda config=None: fake.connect(),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.session.close_quotes_client", fake.closed.append
+        "cnequity.sources.tdx_protocol.session.close_quotes_client", fake.closed.append
     )
     resets: list[int] = []
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.reset_tdx_server_cache", lambda: resets.append(1)
+        "cnequity.sources.tdx_protocol.client.reset_tdx_server_cache", lambda: resets.append(1)
     )
     fake.resets = resets
     return fake
@@ -167,7 +167,7 @@ def test_no_connection_raises(server, monkeypatch):
     def down(config=None):
         raise ConnectionRefusedError("down")
 
-    monkeypatch.setattr("cnequity.adapters.tdx_protocol.client._connect_with_retry", down)
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.client._connect_with_retry", down)
     with pytest.raises(TdxSourceError, match="TDX fetch failed: down"):
         daily.fetch_daily_bars(["600519.SH"], DAY, DAY)
     assert server.asked == []

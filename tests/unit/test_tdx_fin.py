@@ -14,8 +14,8 @@ import pytest
 
 import cnequity.steps  # noqa: F401
 from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-from cnequity.adapters.tdx_fin import packages as tdx
 from cnequity.config import Config
+from cnequity.datasets.financial_statement_items import tdx_fin as tdx
 from cnequity.steps import fundamentals as fund
 
 FIELDS = 584

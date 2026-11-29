@@ -519,7 +519,8 @@ def test_dataset_result_aggregate_distinguishes_degraded_from_core_failure(tmp_p
 
 
 def test_adj_failure_keeps_committed_daily_bars_revision(worker_config, monkeypatch):
-    from cnequity.adapters.tdx_protocol.client import _mock_bars, normalize_with_source
+    from cnequity.domain.schemas import normalize_with_source
+    from cnequity.sources.tdx_protocol.client import _mock_bars
     from cnequity.storage.revisions import RevisionStore
 
     init_data_layout(worker_config)
@@ -735,7 +736,7 @@ def _published_symbols(config) -> set[str]:
 
 
 def test_retry_reruns_failed_symbol_batch_only(worker_config, monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as tdx
+    from cnequity.sources.tdx_protocol import client as tdx
 
     calls: list[list[str]] = []
 
@@ -788,8 +789,8 @@ def test_retry_reruns_failed_symbol_batch_only(worker_config, monkeypatch):
 
 
 def test_partial_batch_retry_scope_is_reduced_to_missing_symbols(worker_config, monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as tdx
     from cnequity.derive.adj_factors import AdjFactorsResult
+    from cnequity.sources.tdx_protocol import client as tdx
 
     worker_config.batch_size = 2
     worker_config.failover_enabled = False
@@ -845,8 +846,9 @@ def test_partial_batch_retry_scope_is_reduced_to_missing_symbols(worker_config, 
 
 
 def test_retry_requeues_stale_running_batch(worker_config, monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as tdx
     from cnequity.derive.adj_factors import AdjFactorsResult
+    from cnequity.domain.schemas import normalize_with_source
+    from cnequity.sources.tdx_protocol import client as tdx
 
     calls: list[list[str]] = []
     worker_config.batch_stale_seconds = 60
@@ -871,7 +873,7 @@ def test_retry_requeues_stale_running_batch(worker_config, monkeypatch):
         "daily_bars",
         run_id,
         "batch-0",
-        tdx.normalize_with_source(
+        normalize_with_source(
             tdx._mock_bars(["000001.SZ"], date(2024, 6, 28), date(2024, 6, 28)),
             "tdx_protocol",
         ),

@@ -32,7 +32,7 @@ def pairs_for(symbols: list[str]) -> list[tuple[int, str]]:
 
 def bar_rows(quotes: list[dict], trade_date: date) -> dict[str, dict]:
     """``daily_bars`` rows for *trade_date* from raw *quotes*, by symbol."""
-    from cnequity.adapters.tdx_protocol._wire.helper import get_security_coefficient
+    from cnequity.sources.tdx_protocol._wire.helper import get_security_coefficient
 
     out: dict[str, dict] = {}
     for row in quotes:

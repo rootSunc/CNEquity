@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from cnequity.adapters.cni import index_announcements as notices
-from cnequity.adapters.cni.index_announcements import (
+from cnequity.datasets.index_constituents import cni_announcements as notices
+from cnequity.datasets.index_constituents.cni_announcements import (
     MembershipChange,
     parse_announcement,
     parse_delisting_date,
@@ -239,7 +239,7 @@ def workbook_rows():
 
 
 def test_legacy_workbook_keeps_codes_directions_and_index_scope():
-    from cnequity.adapters.cni.index_announcements import parse_change_workbook
+    from cnequity.datasets.index_constituents.cni_announcements import parse_change_workbook
 
     change = parse_change_workbook(
         workbook(workbook_rows()), index_symbol="399001.SZ", effective_date=date(2024, 12, 16)
@@ -263,7 +263,7 @@ def test_legacy_workbook_keeps_codes_directions_and_index_scope():
     ],
 )
 def test_legacy_workbook_rejects_unsupported_rows(defect):
-    from cnequity.adapters.cni.index_announcements import parse_change_workbook
+    from cnequity.datasets.index_constituents.cni_announcements import parse_change_workbook
 
     rows = workbook_rows()
     if defect == "duplicate":
@@ -300,7 +300,7 @@ def legacy_pdf(monkeypatch, text):
 def test_reviewed_digest_pins_broken_text_and_multiple_rows(monkeypatch):
     import hashlib
 
-    from cnequity.adapters.cni.index_announcements import parse_reviewed_legacy_table
+    from cnequity.datasets.index_constituents.cni_announcements import parse_reviewed_legacy_table
 
     payload = b"exact reviewed original"
     legacy_pdf(monkeypatch, "399001 000560 002477\n399001 002203 002143\n399002 R 000560 002477")
@@ -326,7 +326,7 @@ MERGER = "鉴于招商地产(000024)即将被招商蛇口(001979)吸收合并而
 
 
 def test_named_merger_has_codes_direction_scope_and_effective_date(monkeypatch):
-    from cnequity.adapters.cni.index_announcements import parse_named_merger
+    from cnequity.datasets.index_constituents.cni_announcements import parse_named_merger
 
     legacy_pdf(monkeypatch, MERGER)
     change = parse_named_merger(b"issuer identity and change text", index_symbol="399001.SZ")
@@ -346,7 +346,7 @@ def test_named_merger_has_codes_direction_scope_and_effective_date(monkeypatch):
     ],
 )
 def test_named_merger_rejects_unproven_identity_or_direction(monkeypatch, text):
-    from cnequity.adapters.cni.index_announcements import parse_named_merger
+    from cnequity.datasets.index_constituents.cni_announcements import parse_named_merger
 
     legacy_pdf(monkeypatch, text)
     with pytest.raises(ValueError):

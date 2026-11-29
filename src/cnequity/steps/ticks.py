@@ -21,9 +21,10 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import fetch_trade_ticks_batch, normalize_with_source
 from cnequity.config import Config
+from cnequity.datasets.trade_ticks.tdx import fetch_trade_ticks_batch
 from cnequity.domain.datasets import get_dataset
+from cnequity.domain.schemas import normalize_with_source
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of

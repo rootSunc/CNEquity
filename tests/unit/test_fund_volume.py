@@ -5,7 +5,8 @@ import polars as pl
 import pytest
 from tests.catalog_seed import commit_tree
 
-from cnequity.adapters.exchange.fund_volume import (
+from cnequity.config import Config
+from cnequity.datasets.daily_bars.fund_volume import (
     PARAMS,
     PEER_URL,
     SZ_URL_ROOT,
@@ -14,7 +15,6 @@ from cnequity.adapters.exchange.fund_volume import (
     fund_peer_params,
     parse_sse_fund_dayk,
 )
-from cnequity.config import Config
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.query import load
 from cnequity.storage.atomic import write_json_atomic

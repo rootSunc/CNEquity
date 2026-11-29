@@ -64,7 +64,7 @@ def symbols() -> list[str]:
 
 def page_request(symbol: str, offset: int) -> Request:
     """The page of *symbol*'s daily bars that starts *offset* bars back from the newest."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
 
     code, _, exch = symbol.partition(".")
     market = _MARKETS[exch]
@@ -85,7 +85,7 @@ def symbol_of(request: Request) -> str:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
 
     body = tdx.body_of(request, frame)
     command = GetIndexBarsCmd(None)
@@ -111,8 +111,8 @@ class IndexBars:
         return [page_request(symbol, 0) for symbol in self.names]
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
-        from cnequity.adapters.tdx_protocol.history_window import window_pages
         from cnequity.datasets.daily_bars.tdx import _page_dates
+        from cnequity.sources.tdx_protocol.history_window import window_pages
 
         symbol = symbol_of(request)
 
@@ -206,7 +206,7 @@ def fetch_index_bars(
     up to ``ROTATIONS`` rounds; whatever is still missing is left to the
     step, which records it as owed. Only no rows at all raises.
     """
-    from cnequity.adapters.tdx_protocol.client import (
+    from cnequity.sources.tdx_protocol.client import (
         _MOCK_SHORT_CIRCUIT,
         _fail_or_mock,
         _mock_bars,

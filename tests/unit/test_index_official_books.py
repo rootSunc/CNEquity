@@ -60,7 +60,7 @@ def cfg(tmp_path):
 
 
 def test_daily_step_uses_publishers_and_eastmoney_only_for_a_failed_index(cfg, monkeypatch):
-    from cnequity.adapters.exchange import index_snapshots
+    from cnequity.datasets.index_constituents import index_snapshots
 
     def official(index_symbol, trade_date, previous, *, client, config):
         if index_symbol == "399006.SZ":

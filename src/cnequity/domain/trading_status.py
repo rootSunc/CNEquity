@@ -31,7 +31,7 @@ made the distinction — Baostock exposes a single ``isST`` flag, and the Tushar
 adapter already collapsed its ``ST``/``*ST`` type to one value — so a boolean is
 what the evidence actually supports. The finer designation lives in the
 exchange 简称, reachable through ``instruments.name`` and
-``adapters.exchange.st_lists.is_st_name``.
+``datasets.trading_status.exchange_names.is_st_name``.
 
 **Reading a lake that predates the split.** Old rows encode ST as
 ``status="st"``. :func:`risk_warning_expr` accepts both encodings, so queries

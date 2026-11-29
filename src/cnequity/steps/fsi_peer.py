@@ -31,7 +31,7 @@ _SAMPLE = 20
 
 def _cached_package(config: Config, period: str, index: dict[str, str]) -> bytes | None:
     """The package for *period*, from the cache while its MD5 is unchanged."""
-    from cnequity.adapters.tdx_fin.packages import fetch_package, package_name
+    from cnequity.datasets.financial_statement_items.tdx_fin import fetch_package, package_name
 
     name = package_name(period)
     md5 = index.get(name)
@@ -184,7 +184,7 @@ def step_financial_statement_tdx_peer(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
     """After compact, so the session's own filings are in the comparison."""
-    from cnequity.adapters.tdx_fin.packages import (
+    from cnequity.datasets.financial_statement_items.tdx_fin import (
         fetch_index,
         latest_periods,
         operating_income,

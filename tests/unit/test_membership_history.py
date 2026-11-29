@@ -6,8 +6,8 @@ from datetime import date, datetime, timezone
 
 import polars as pl
 
-from cnequity.adapters.cni.index_constituents_history import expand_cni_constituents_as_of
-from cnequity.adapters.sw.industry_history import expand_sw_industry_as_of
+from cnequity.datasets.index_constituents.cni_history import expand_cni_constituents_as_of
+from cnequity.datasets.industry_members.sw import expand_sw_industry_as_of
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import validate_dataframe
 

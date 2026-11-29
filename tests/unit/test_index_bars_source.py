@@ -9,9 +9,9 @@ import polars as pl
 import pytest
 from tests.tdx_fakes import price as _price
 
-from cnequity.adapters.tdx_protocol.client import TdxSourceError
 from cnequity.datasets.index_bars import source
 from cnequity.sources import tdx
+from cnequity.sources.tdx_protocol.client import TdxSourceError
 
 _VOL, _AMOUNT = 0x4B189680, 0x50000000  # 1e7 and 2**33 once decoded
 
@@ -70,15 +70,13 @@ def server(monkeypatch):
     fake = Server({symbol: days for symbol in source.symbols()})
     monkeypatch.setattr(tdx, "send", fake.send)
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client._connect_with_retry",
+        "cnequity.sources.tdx_protocol.client._connect_with_retry",
         lambda config=None: fake.connect(),
     )
-    monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.session.close_quotes_client", lambda q: None
-    )
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     rotations: list[int] = []
     monkeypatch.setattr(
-        "cnequity.adapters.tdx_protocol.client.reset_tdx_server_cache",
+        "cnequity.sources.tdx_protocol.client.reset_tdx_server_cache",
         lambda: rotations.append(1),
     )
     fake.rotations = rotations

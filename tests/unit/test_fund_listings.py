@@ -6,11 +6,11 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from cnequity.adapters.exchange.fund_listings import (
+from cnequity.config import Config
+from cnequity.datasets.instruments.exchange_funds import (
     parse_sse_fund_listings,
     parse_szse_fund_listings,
 )
-from cnequity.config import Config
 from cnequity.steps.reference import _enrich_fund_list_dates_from_exchange
 
 
@@ -61,7 +61,7 @@ def test_exchange_dates_fill_only_null_funds_and_do_not_activate_future_listings
         schema_overrides={"list_date": pl.Date},
     )
     monkeypatch.setattr(
-        "cnequity.adapters.exchange.fund_listings.fetch_exchange_fund_listings",
+        "cnequity.datasets.instruments.exchange_funds.fetch_exchange_fund_listings",
         lambda *args, **kwargs: (
             {
                 "501001.SH": date(2015, 9, 25),

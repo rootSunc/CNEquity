@@ -93,7 +93,7 @@ def _macro_pmi_vs_nbs_outcome(config: Config, trade_date: date) -> AuthorityChec
     # offline lake, and `cne audit` must not silently start making requests.
     if not config.sources.get("nbs", False):
         return AuthorityCheckOutcome("skipped_disabled", [])
-    from cnequity.adapters.nbs.pmi_release import fetch_latest_pmi
+    from cnequity.datasets.macro_indicators.nbs_pmi import fetch_latest_pmi
 
     published = fetch_latest_pmi(config=config)
     if published is None:
@@ -190,7 +190,7 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
         return AuthorityCheckOutcome("skipped_no_curated", [])
     covered, labeled = status
 
-    from cnequity.adapters.exchange.st_lists import (
+    from cnequity.datasets.trading_status.exchange_names import (
         fetch_exchange_names_with_status,
         is_st_name,
     )

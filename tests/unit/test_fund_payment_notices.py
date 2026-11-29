@@ -9,7 +9,7 @@ import pytest
 
 from cnequity.adapters.cninfo import fund_payment_notices
 from cnequity.adapters.cninfo.fund_payment_notices import parse_fund_payment_text
-from cnequity.adapters.exchange import fund_payment_notices as sse_fund_payment_notices
+from cnequity.datasets.corporate_actions import exchange_funds as sse_fund_payment_notices
 
 NOTICE = """
 博时中证红利低波动100交易型开放式指数证券投资基金分红公告

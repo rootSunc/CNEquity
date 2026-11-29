@@ -13,14 +13,15 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.tdx_protocol.client import normalize_with_source, reset_tdx_server_cache
 from cnequity.config import Config
 from cnequity.datasets.minute_bars.source import fetch_minute_bars, pages_for_window
 from cnequity.domain.datasets import get_dataset, intraday_datasets
+from cnequity.domain.schemas import normalize_with_source
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.intraday_scope import MinuteBarsScopeError as MinuteBarsScopeError
 from cnequity.run_scope import backfill_of
+from cnequity.sources.tdx_protocol.client import reset_tdx_server_cache
 from cnequity.steps.common import incremental_window, instrument_metadata, load_symbols
 from cnequity.storage import StagingWriter
 

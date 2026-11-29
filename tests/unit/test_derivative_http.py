@@ -8,10 +8,11 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.futures_exchange import common, shfe
-from cnequity.adapters.sina.dce_futures import SinaDceHistory
 from cnequity.config import Config
+from cnequity.datasets.derivatives import shfe
+from cnequity.datasets.derivatives.dce_sina import SinaDceHistory
 from cnequity.run_scope import set_run_flags
+from cnequity.sources import futures_exchange as common
 
 
 @pytest.fixture(autouse=True)

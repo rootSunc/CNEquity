@@ -77,8 +77,8 @@ def derivative_tip_scope(config: Config, dataset: str) -> dict | None:
             "date": None,
             "message": f"{dataset} has no data yet, so coverage cannot be verified",
         }
-    from cnequity.adapters.futures_exchange import members
-    from cnequity.adapters.futures_exchange.registry import expected_exchanges
+    from cnequity.datasets.derivatives import members
+    from cnequity.datasets.derivatives.registry import expected_exchanges
 
     kind = "futures" if dataset == "futures_bars" else "options"
     try:
@@ -238,8 +238,8 @@ def exchange_session_gaps(
     if start and end and start > end:
         raise ValueError("start must not exceed end")
     bars = _scan(config, dataset)
-    from cnequity.adapters.futures_exchange import members
-    from cnequity.adapters.futures_exchange.registry import enabled_exchanges, reader
+    from cnequity.datasets.derivatives import members
+    from cnequity.datasets.derivatives.registry import enabled_exchanges, reader
     from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
     from cnequity.query.calendar import list_trading_dates
 

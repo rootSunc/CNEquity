@@ -14,10 +14,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from cnequity.adapters.futures_exchange import cffex, czce, dce, gfex, shfe
-from cnequity.adapters.futures_exchange.common import FuturesPayloadError
-from cnequity.adapters.sina.dce_futures import _history_rows
-from cnequity.adapters.sina.futures_minute import parse_minutes
+from cnequity.datasets.derivatives import cffex, czce, dce, gfex, shfe
+from cnequity.datasets.derivatives.dce_sina import _history_rows
+from cnequity.datasets.futures_minute_bars.sina import parse_minutes
+from cnequity.sources.futures_exchange import FuturesPayloadError
 from cnequity.steps.derivatives import _quarantine
 
 DAY = date(2026, 9, 24)

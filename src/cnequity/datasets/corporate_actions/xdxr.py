@@ -268,7 +268,7 @@ def symbol_of(request: Request) -> str:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The xdxr records a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.adapters.tdx_protocol._wire.parser.std.get_xdxr_info import GetXdXrInfo
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_xdxr_info import GetXdXrInfo
 
     body = tdx.body_of(request, frame)
     try:

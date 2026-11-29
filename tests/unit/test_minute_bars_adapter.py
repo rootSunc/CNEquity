@@ -491,7 +491,7 @@ def test_single_worker_records_a_raised_symbol_without_failing_the_batch(monkeyp
 
 
 def test_wire_client_unavailable_raises_a_named_error(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
+    from cnequity.sources.tdx_protocol import client as client_mod
 
     monkeypatch.setattr(client_mod, "_CONNECT_RETRY_BACKOFF_SEC", 0)
 
@@ -504,7 +504,7 @@ def test_wire_client_unavailable_raises_a_named_error(monkeypatch):
 
 
 def test_general_fetch_failure_resets_server_cache_and_raises(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
+    from cnequity.sources.tdx_protocol import client as client_mod
 
     monkeypatch.setattr(client_mod, "_CONNECT_RETRY_BACKOFF_SEC", 0)
     reset_calls = []
@@ -553,7 +553,7 @@ def test_unparseable_row_is_skipped_without_breaking_the_page():
 
 
 def test_connect_with_retry_succeeds_after_one_failure(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
+    from cnequity.sources.tdx_protocol import client as client_mod
 
     monkeypatch.setattr(client_mod, "_CONNECT_RETRY_BACKOFF_SEC", 0)
     reset_calls = []
@@ -575,7 +575,7 @@ def test_connect_with_retry_succeeds_after_one_failure(monkeypatch):
 
 
 def test_connect_with_retry_raises_the_last_error_once_exhausted(monkeypatch):
-    from cnequity.adapters.tdx_protocol import client as client_mod
+    from cnequity.sources.tdx_protocol import client as client_mod
 
     monkeypatch.setattr(client_mod, "_CONNECT_RETRY_BACKOFF_SEC", 0)
     monkeypatch.setattr(client_mod, "reset_tdx_server_cache", lambda: None)
@@ -591,7 +591,7 @@ def test_connect_with_retry_raises_the_last_error_once_exhausted(monkeypatch):
 def test_connect_does_not_reprobe_tdx_on_a_local_lock_failure(monkeypatch, tmp_path):
     import errno
 
-    from cnequity.adapters.tdx_protocol import client
+    from cnequity.sources.tdx_protocol import client
     from equitylake_core.lock import LockIOError
 
     error = LockIOError(tmp_path / "tdx.lock", PermissionError(errno.EACCES, "denied"))
