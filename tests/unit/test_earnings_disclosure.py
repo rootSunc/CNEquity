@@ -8,13 +8,13 @@ import polars as pl
 import pytest
 
 from cnequity.adapters.eastmoney.common import report_period_from_date
-from cnequity.adapters.eastmoney.earnings_disclosure import (
+from cnequity.config import Config
+from cnequity.datasets.earnings_disclosure_schedule.source import (
     _active_report_dates,
     _backfill_report_dates,
     _parse_rows,
     fetch_earnings_disclosure_schedule,
 )
-from cnequity.config import Config
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.run_scope import set_backfill
@@ -84,9 +84,9 @@ def test_fetch_earnings_disclosure_schedule_parses(monkeypatch):
         def close(self):
             pass
 
-    def fake_dc(client, report, columns, **kwargs):
+    def fake_dc(report, columns, filt, **kwargs):
         assert report == "RPT_PUBLIC_BS_APPOIN"
-        filt = kwargs.get("filter_expr", "")
+        assert kwargs["key"].startswith("earnings_disclosure_schedule:")
         if "2026-06-30" not in filt:
             return []
         return [
@@ -101,11 +101,11 @@ def test_fetch_earnings_disclosure_schedule_parses(monkeypatch):
         ]
 
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.earnings_disclosure.fetch_datacenter",
+        "cnequity.datasets.earnings_disclosure_schedule.source.read_window",
         fake_dc,
     )
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.earnings_disclosure.EastMoneyClient",
+        "cnequity.datasets.earnings_disclosure_schedule.source.EastMoneyClient",
         lambda **kwargs: _Client(),
     )
     df = fetch_earnings_disclosure_schedule(date(2026, 7, 16))
@@ -130,11 +130,11 @@ def test_fetch_earnings_disclosure_rejects_rows_from_another_report_period(monke
             pass
 
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.earnings_disclosure._active_report_dates",
+        "cnequity.datasets.earnings_disclosure_schedule.source._active_report_dates",
         lambda _trade_date: ["2026-06-30"],
     )
 
-    def fake_dc(client, report, columns, **kwargs):
+    def fake_dc(report, columns, filt, **kwargs):
         return [
             {
                 "SECUCODE": "000001.SZ",
@@ -147,11 +147,11 @@ def test_fetch_earnings_disclosure_rejects_rows_from_another_report_period(monke
         ]
 
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.earnings_disclosure.fetch_datacenter",
+        "cnequity.datasets.earnings_disclosure_schedule.source.read_window",
         fake_dc,
     )
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.earnings_disclosure.EastMoneyClient",
+        "cnequity.datasets.earnings_disclosure_schedule.source.EastMoneyClient",
         lambda **kwargs: _Client(),
     )
 

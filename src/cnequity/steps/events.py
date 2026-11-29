@@ -13,10 +13,6 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.adapters.baostock.corporate_actions import fetch_corporate_actions_baostock
-from cnequity.adapters.eastmoney.earnings_disclosure import (
-    _backfill_report_dates,
-    fetch_earnings_disclosure_schedule,
-)
 from cnequity.adapters.tdx_protocol.client import (
     CORPORATE_ACTIONS_BACKFILL_START,
     fetch_corporate_actions,
@@ -26,6 +22,10 @@ from cnequity.config import Config
 from cnequity.datasets.announcement_index.source import archive_for as announcement_archive
 from cnequity.datasets.announcement_index.source import fetch_days as fetch_announcement_days
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
+from cnequity.datasets.earnings_disclosure_schedule.source import (
+    _backfill_report_dates,
+    fetch_earnings_disclosure_schedule,
+)
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import filter_ingest_universe

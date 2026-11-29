@@ -5,6 +5,10 @@ the EM datacenter report ``RPT_PUBLIC_BS_APPOIN`` mirrors them with the current
 scheduled date, the first-ever scheduled date, and the actual publish date once
 disclosed. Rows are CURRENT-STATE, not PIT: a revision overwrites
 ``APPOINT_PUBLISH_DATE`` in place (``FIRST_APPOINT_DATE`` keeps the original).
+
+One query per report period on the core source protocol
+(``eastmoney_windows.read_window``): sorted by ``SECUCODE`` and re-anchored on
+it past the 100-page cap, though a period is about 23 pages today.
 """
 
 from __future__ import annotations
@@ -18,13 +22,14 @@ from cnequity.adapters.eastmoney.common import (
     report_period_from_date,
     symbol_from_secucode,
 )
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.run_scope import backfill_of
 
 logger = logging.getLogger(__name__)
 
+DATASET = "earnings_disclosure_schedule"
 _REPORT = "RPT_PUBLIC_BS_APPOIN"
 _COLUMNS = (
     "SECUCODE,SECURITY_CODE,REPORT_DATE,APPOINT_PUBLISH_DATE,FIRST_APPOINT_DATE,ACTUAL_PUBLISH_DATE"
@@ -172,14 +177,13 @@ def fetch_earnings_disclosure_schedule(
     rows: list[dict] = []
     try:
         for report_date in report_dates:
-            rate_limit_if_unconfigured(client, config)
-            raw = fetch_datacenter(
-                client,
+            raw = read_window(
                 _REPORT,
                 _COLUMNS,
-                filter_expr=f"(REPORT_DATE='{report_date}')",
-                sort_columns="SECURITY_CODE",
-                sort_types="1",
+                f"(REPORT_DATE='{report_date}')",
+                key=f"{DATASET}:{report_date}",
+                client=client,
+                config=config,
             )
             rows.extend(_parse_rows(_rows_for_report_date(raw, report_date)))
     finally:
