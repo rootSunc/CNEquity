@@ -1,8 +1,13 @@
-"""EastMoney industry classification membership.
+"""EastMoney industry classification membership (``RPT_BOARD_CONSTITUENT``, type 2).
 
 The board report lists each stock under its level 1, 2 and 3 industry boards.
 One row per stock is kept: ``industry_code``/``industry_name`` is the level-3
 leaf and ``l1_*``..``l3_*`` carry the whole chain (see ``domain.industry_levels``).
+
+The industry slice is read whole on the core source protocol
+(``eastmoney_windows.read_window``), sorted by ``SECUCODE`` and then
+``BOARD_CODE`` like ``sector_members``, the same report: a stock sits on three
+industry boards, and the code alone leaves their order to the server.
 """
 
 from __future__ import annotations
@@ -12,12 +17,13 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import exchange_from_datacenter, symbol_from_em
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+from cnequity.datasets.eastmoney_windows import read_window
+from cnequity.datasets.sector_members.source import PAGE_SIZE, TIEBREAK
 from cnequity.domain.industry_levels import em_member_levels
 
 _BOARD_REPORT = "RPT_BOARD_CONSTITUENT"
-_BOARD_COLUMNS = "SECURITY_CODE,BOARD_CODE,BOARD_NAME,BOARD_TYPE_NEW"
+_BOARD_COLUMNS = "SECUCODE,SECURITY_CODE,BOARD_CODE,BOARD_NAME,BOARD_TYPE_NEW"
 _INDUSTRY_BOARD_TYPE = "2"
 
 
@@ -32,17 +38,17 @@ def fetch_industry_members(
         client = EastMoneyClient(config=config)
 
     try:
-        raw = fetch_datacenter(
-            client,
+        raw = read_window(
             _BOARD_REPORT,
             _BOARD_COLUMNS,
-            filter_expr=f'(BOARD_TYPE_NEW="{_INDUSTRY_BOARD_TYPE}")',
-            # Same report as sector_members, same measured 5000-row page. The
-            # industry slice is only ~17k rows today, but at the 500 clamp that is
-            # 34 pages and a third of the way to the pageNumber cap that broke
-            # sector_members; 5000 keeps it at 4.
-            page_size=5000,
-            trust_page_size=True,
+            f'(BOARD_TYPE_NEW="{_INDUSTRY_BOARD_TYPE}")',
+            key=f"industry_members:snapshot:{as_of_date.isoformat()}",
+            client=client,
+            config=config,
+            tiebreak=TIEBREAK,
+            # Same report as sector_members, same measured 5000-row page: the
+            # industry slice is ~17k rows, four pages instead of 34.
+            page_size=PAGE_SIZE,
         )
         rows: list[dict] = []
         for item in raw:

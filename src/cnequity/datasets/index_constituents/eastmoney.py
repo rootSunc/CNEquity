@@ -1,4 +1,11 @@
-"""EastMoney index membership snapshots; constituent weights are unavailable."""
+"""EastMoney index membership snapshots (``RPT_INDEX_CONSTITUENT``); no weights.
+
+One query per index on the core source protocol
+(``eastmoney_windows.read_window``), sorted by ``SECUCODE``: a security is
+listed once per index (2,262 rows and codes for 000001, 300 for 000300,
+2026-11-28, live). The report honours 5000-row pages, so every default index
+is one page; the legacy read asked for 5000 but was clamped to 500.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +15,8 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import exchange_from_datacenter, symbol_from_em
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.domain.market_time import last_closed_session
 from cnequity.domain.symbols import format_symbol
 
@@ -30,7 +37,9 @@ _INDEX_CODE_MAP = {
 }
 
 _REPORT = "RPT_INDEX_CONSTITUENT"
-_COLUMNS = "INDEX_CODE,SECURITY_CODE,TRADE_DATE"
+_COLUMNS = "SECUCODE,INDEX_CODE,SECURITY_CODE,TRADE_DATE"
+#: Measured to honour a full 5000-row page (000001: 2,262 rows in one).
+PAGE_SIZE = 5000
 
 logger = logging.getLogger(__name__)
 
@@ -69,12 +78,14 @@ def fetch_index_constituents(
     try:
         for index_sym in target_indices:
             index_code = index_sym.split(".")[0]
-            raw = fetch_datacenter(
-                client,
+            raw = read_window(
                 _REPORT,
                 _COLUMNS,
-                filter_expr=f'(INDEX_CODE="{index_code}")',
-                page_size=5000,
+                f'(INDEX_CODE="{index_code}")',
+                key=f"index_constituents:{index_code}:{as_of_date.isoformat()}",
+                client=client,
+                config=config,
+                page_size=PAGE_SIZE,
             )
             # Effective dates validate current membership; they cannot recover
             # removed members or reconstruct an older snapshot.
