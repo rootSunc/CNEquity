@@ -25,7 +25,7 @@ PAID_SOURCES = tuple(KEYED_SOURCES)
 
 
 def _probe_tushare(config) -> tuple[str, str]:
-    from cnequity.adapters.tushare.client import (
+    from cnequity.sources.tushare import (
         TushareClient,
         TusharePermissionDenied,
         TushareQuotaExhausted,
@@ -50,7 +50,7 @@ def _probe_tushare(config) -> tuple[str, str]:
 
 
 def _probe_ths_official(config) -> tuple[str, str]:
-    from cnequity.adapters.ths_official.client import ThsOfficialAuthError, ThsOfficialClient
+    from cnequity.sources.ths_official import ThsOfficialAuthError, ThsOfficialClient
 
     try:
         with ThsOfficialClient(configured_key(config, "ths_official"), config=config) as client:

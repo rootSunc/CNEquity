@@ -19,7 +19,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import symbol_from_secucode
 from cnequity.datasets.eastmoney_windows import (
     CHANGE_DATE,
     ShareholderCapture,
@@ -30,6 +29,7 @@ from cnequity.datasets.eastmoney_windows import (
     _rows_in_date_window,
     read_window,
 )
+from cnequity.sources.eastmoney_common import symbol_from_secucode
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ def fetch_shareholder_counts(
     *by* windows on ``count_date`` (END_DATE, matching the partition column) or
     ``notice_date`` (NOTICE_DATE, for daily runs).
     """
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
     label = f"{start.isoformat()}..{end.isoformat()}"

@@ -12,12 +12,12 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.baostock.delisted_bars import (
+from cnequity.config import Config
+from cnequity.datasets.daily_bars.baostock_delisted import (
     _fetch_one,
     _is_stock,
     roster_on,
 )
-from cnequity.config import Config
 from cnequity.domain.symbols import from_baostock_symbol
 from cnequity.steps.bars.index_history import _delisted_universe
 
@@ -113,12 +113,10 @@ def test_delisted_universe_does_not_count_zero_volume_placeholder(tmp_path, monk
         def logout(self):
             return None
 
-    monkeypatch.setattr("cnequity.adapters.baostock._session.import_baostock", lambda: _FakeBs())
+    monkeypatch.setattr("cnequity.sources.baostock.session.import_baostock", lambda: _FakeBs())
+    monkeypatch.setattr("cnequity.sources.baostock.session._login", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock._session._login", lambda *_args, **_kwargs: None
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.roster_on",
+        "cnequity.datasets.daily_bars.baostock_delisted.roster_on",
         lambda *_args, **_kwargs: {"600001.SH"},
     )
 

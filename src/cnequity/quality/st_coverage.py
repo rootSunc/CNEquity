@@ -196,7 +196,7 @@ def _tushare_floor_symbols(
 ) -> set[str]:
     if not _tushare_st_enabled(config) or start is None or end is None:
         return set()
-    from cnequity.adapters.tushare.st_history import TUSHARE_ST_HISTORY_FLOOR
+    from cnequity.datasets.tushare.st_history import TUSHARE_ST_HISTORY_FLOOR
 
     if start >= TUSHARE_ST_HISTORY_FLOOR:
         return set()

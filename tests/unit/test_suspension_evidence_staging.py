@@ -32,7 +32,7 @@ def test_two_passes_over_one_window_keep_both_sets_of_evidence(tmp_path, monkeyp
     init_data_layout(cfg)
     run_id = Manifest(cfg.manifest_path).start_run("init")
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda symbols, start, end, config: (_halted(symbols), []),
     )
     for symbols in (["000016.SZ", "002731.SZ"], ["000582.SZ"]):

@@ -8,10 +8,10 @@ from datetime import date
 import httpx
 import polars as pl
 
-from cnequity.adapters.tushare import name_history as nh
-from cnequity.adapters.tushare.client import TushareClient
 from cnequity.config import Config
+from cnequity.datasets.tushare import name_history as nh
 from cnequity.domain.schemas import NAME_HISTORY_SCHEMA, validate_dataframe, with_provenance
+from cnequity.sources.tushare import TushareClient
 
 FIELDS = nh._FIELDS.split(",")
 

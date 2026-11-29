@@ -9,10 +9,10 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.eastmoney import host_guard
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, is_transport_fail_fast
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
+from cnequity.sources import eastmoney_host_guard as host_guard
+from cnequity.sources.eastmoney_client import EastMoneyClient, is_transport_fail_fast
 
 _DATACENTER = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 
@@ -24,7 +24,7 @@ def _cfg(tmp_path, **kwargs) -> Config:
 
 @pytest.fixture(autouse=True)
 def _no_nid(monkeypatch):
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
 
 
 def _client(cfg, handler) -> tuple[EastMoneyClient, list[str]]:
@@ -175,7 +175,7 @@ def _basics(rows: dict[str, date]) -> pl.DataFrame:
 
 
 def test_list_dates_come_from_baostock(tmp_path, monkeypatch):
-    from cnequity.adapters.baostock import instruments as bs_inst
+    from cnequity.datasets.instruments import baostock as bs_inst
     from cnequity.datasets.instruments import list_dates as em_inst
 
     cfg = _cfg(tmp_path, sources={"eastmoney": True, "baostock": True})
@@ -191,7 +191,7 @@ def test_list_dates_come_from_baostock(tmp_path, monkeypatch):
 
 
 def test_a_future_baostock_ipo_date_is_not_a_listing(tmp_path, monkeypatch):
-    from cnequity.adapters.baostock import instruments as bs_inst
+    from cnequity.datasets.instruments import baostock as bs_inst
     from cnequity.datasets.instruments import list_dates as em_inst
 
     cfg = _cfg(tmp_path, sources={"baostock": True, "eastmoney": False})
@@ -211,7 +211,7 @@ def _status(url, code):
 
 def test_datacenter_trips_after_three_refusals_in_a_row(tmp_path, monkeypatch):
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     # Explicit 4xx refusals now enter shared cooldown after the first call;
     # this older consecutive-strike gate still applies to server failures.
     client, sent = _client(_cfg(tmp_path), lambda url: _status(url, 502))
@@ -226,7 +226,7 @@ def test_datacenter_trips_after_three_refusals_in_a_row(tmp_path, monkeypatch):
 
 def test_a_datacenter_success_clears_the_strikes(tmp_path, monkeypatch):
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     codes = iter([502, 502, 200, 502, 502, 200])
     client, sent = _client(_cfg(tmp_path), lambda url: _status(url, next(codes)))
     for _ in range(6):
@@ -238,7 +238,7 @@ def test_a_datacenter_success_clears_the_strikes(tmp_path, monkeypatch):
 def test_a_slow_datacenter_report_is_not_a_refusal(tmp_path, monkeypatch):
     """RPT_SHAREBONUS_DET timed out on 2026-09-17; that must not close datacenter."""
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
 
     def _slow(url):
         raise httpx.ReadTimeout("The read operation timed out")
@@ -257,7 +257,7 @@ def test_datacenter_rate_limit_envelope_cools_after_one_attempt(tmp_path, monkey
     from equitylake_core.source import Fetcher
 
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     busy = {"success": False, "message": "请求过于频繁，请稍后再试", "result": None}
     client, sent = _client(_cfg(tmp_path), lambda url: _ok(url, busy))
     fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(client)})
@@ -271,7 +271,7 @@ def test_datacenter_rate_limit_envelope_cools_after_one_attempt(tmp_path, monkey
 
 def test_datacenter_budget_counts_and_caps(tmp_path, monkeypatch):
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     counted = _cfg(tmp_path)  # default: count only
     client, _ = _client(counted, _ok)
     for _ in range(4):
@@ -299,7 +299,7 @@ def test_config_gives_datacenter_its_own_lane_and_breaker(tmp_path, monkeypatch)
     assert (cfg.eastmoney_datacenter_breaker, cfg.eastmoney_datacenter_breaker_strikes) == (True, 3)
     assert cfg.eastmoney_datacenter_daily_budget == 0
 
-    from cnequity.adapters.throttle import _source_family
+    from cnequity.sources.throttle import _source_family
 
     assert _source_family("eastmoney_dc") == "eastmoney_dc"
 
@@ -318,7 +318,7 @@ def _closed_port() -> int:
 def test_a_proxy_that_is_not_running_never_trips_the_breaker(tmp_path, monkeypatch):
     url = _DATACENTER
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 10, 20))
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     proxy = f"http://127.0.0.1:{_closed_port()}"
     cfg = _cfg(tmp_path, eastmoney_proxy=proxy)
 
@@ -385,7 +385,7 @@ def test_a_direct_route_refusal_is_not_relabelled_as_a_proxy_problem(tmp_path, m
 
 
 def test_a_dead_proxy_is_probed_once_per_window_and_cleared_by_a_response(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney import em_auth
+    from cnequity.sources import eastmoney_client as em_auth
 
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 10, 20))
     monkeypatch.setattr(em_auth, "get_nid", lambda *a, **k: "")

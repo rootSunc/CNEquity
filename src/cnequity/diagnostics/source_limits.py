@@ -8,7 +8,6 @@ import sqlite3
 import time
 from contextlib import closing
 
-from cnequity.adapters.eastmoney import host_guard
 from cnequity.diagnostics.source_health import PROBES
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.http_policy import cooldown_status, source_family
@@ -21,6 +20,7 @@ from cnequity.domain.rate_limit import (
     _safe_source_name,
 )
 from cnequity.domain.source_routes import source_route_enabled
+from cnequity.sources import eastmoney_host_guard as host_guard
 from cnequity.sources import eastmoney_news_pause as news_pause
 from cnequity.sqlite_readonly import connect_readonly
 
@@ -59,7 +59,7 @@ def effective_source_policy(config, source: str, aliases: set[str] | None = None
     else:
         configured_cap = DEFAULT_SOURCE_CONCURRENCY.get(family, int(config.workers))
     if family == "baostock":
-        from cnequity.adapters.baostock.access import MAX_CONCURRENT_CONNECTIONS
+        from cnequity.sources.baostock.access import MAX_CONCURRENT_CONNECTIONS
 
         configured_cap = min(int(configured_cap), MAX_CONCURRENT_CONNECTIONS)
     day = _policy_day(time.time())
@@ -233,7 +233,7 @@ def build_source_limits(config) -> dict:
                 "repair_command": f"cne backfill {dataset} --outstanding",
             }
     guard = host_guard.status(config)
-    from cnequity.adapters.baostock.access import status as baostock_status
+    from cnequity.sources.baostock.access import status as baostock_status
 
     return {
         "rate_limit_root": str(config.rate_limit_root),

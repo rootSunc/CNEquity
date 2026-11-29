@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 
-from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
+from cnequity.sources.eastmoney_client import is_transport_fail_fast
 
 
 def test_is_transport_fail_fast():

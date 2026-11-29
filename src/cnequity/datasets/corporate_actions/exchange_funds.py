@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 import httpx
 import polars as pl
 
-from cnequity.adapters.cninfo.fund_payment_notices import parse_fund_payment_pdf
+from cnequity.datasets.payment_dates.cninfo_funds import parse_fund_payment_pdf
 from cnequity.storage.raw_archive import (
     RawPayloadArchive,
     StageWrite,

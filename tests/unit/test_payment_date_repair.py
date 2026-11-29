@@ -4,8 +4,8 @@ from datetime import date, datetime, timezone
 import polars as pl
 import pytest
 
-from cnequity.adapters.baostock.corporate_actions import _FIELDS, _action_rows
-from cnequity.adapters.cninfo.payment_notices import (
+from cnequity.datasets.corporate_actions.baostock import _FIELDS, _action_rows
+from cnequity.datasets.payment_dates.cninfo import (
     _issuer_precision_cash_correction,
     _repurchase_cash_correction,
     _strip_repeated_pdf_header,
@@ -178,7 +178,7 @@ def test_issuer_notice_strips_repeated_page_header_before_payment_date():
 
 
 def test_issuer_notice_strips_only_matching_physical_page_number_from_split_cash():
-    from cnequity.adapters.cninfo.payment_notices import _strip_repeated_pdf_header
+    from cnequity.datasets.payment_dates.cninfo import _strip_repeated_pdf_header
 
     first = (
         "证券代码：600519。A股每股现金红利19.106元（含税）。"
@@ -543,7 +543,7 @@ def test_reviewed_notice_is_bound_to_pdf_cash_and_a_share_identity():
 
     import pytest
 
-    from cnequity.adapters.eastmoney.payment_notices import NOTICES, verified_notice_row
+    from cnequity.datasets.payment_dates.eastmoney import NOTICES, verified_notice_row
 
     raw = b"%PDF-test fixture"
     notice = {
@@ -571,7 +571,7 @@ def test_reviewed_bse_notice_accepts_only_exact_old_code_event():
 
     import pytest
 
-    from cnequity.adapters.eastmoney.payment_notices import NOTICES, verified_notice_row
+    from cnequity.datasets.payment_dates.eastmoney import NOTICES, verified_notice_row
 
     raw = b"%PDF-bse-issuer-notice"
     notice = {
@@ -600,7 +600,7 @@ def test_reviewed_notice_requires_every_document_in_correction_chain():
 
     import pytest
 
-    from cnequity.adapters.eastmoney.payment_notices import NOTICES, verified_notice_row
+    from cnequity.datasets.payment_dates.eastmoney import NOTICES, verified_notice_row
 
     originals = [b"%PDF-original", b"%PDF-correction"]
     notice = {
@@ -632,7 +632,7 @@ def test_reviewed_notice_requires_every_document_in_correction_chain():
 def test_reviewed_notice_rejects_a_payment_before_the_ex_date():
     import hashlib
 
-    from cnequity.adapters.eastmoney.payment_notices import NOTICES, verified_notice_row
+    from cnequity.datasets.payment_dates.eastmoney import NOTICES, verified_notice_row
 
     raw = b"%PDF-record-date-payment"
     notice = {
@@ -707,9 +707,9 @@ def test_fund_gap_retained_without_stock_endpoint_or_archive_claim(tmp_path, mon
 
 
 def test_sse_fund_correction_does_not_fall_through_to_cninfo(tmp_path, monkeypatch):
-    from cnequity.adapters.cninfo import fund_payment_notices
     from cnequity.config import Config
     from cnequity.datasets.corporate_actions import exchange_funds as sse_fund_payment_notices
+    from cnequity.datasets.payment_dates import cninfo_funds as fund_payment_notices
     from cnequity.steps import payment_dates
 
     cfg = Config(
@@ -748,7 +748,7 @@ def test_sse_fund_correction_does_not_fall_through_to_cninfo(tmp_path, monkeypat
 
 
 def test_cninfo_notice_parser_requires_code_ex_date_pretax_cash_and_payment_date():
-    from cnequity.adapters.cninfo.payment_notices import parse_payment_notice_text
+    from cnequity.datasets.payment_dates.cninfo import parse_payment_notice_text
 
     text = """
     股票代码：000538 股票简称：云南白药
@@ -767,7 +767,7 @@ def test_cninfo_notice_parser_requires_code_ex_date_pretax_cash_and_payment_date
 
 
 def test_cninfo_notice_parser_does_not_promote_incomplete_text():
-    from cnequity.adapters.cninfo.payment_notices import parse_payment_notice_text
+    from cnequity.datasets.payment_dates.cninfo import parse_payment_notice_text
 
     assert (
         parse_payment_notice_text(

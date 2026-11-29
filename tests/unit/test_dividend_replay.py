@@ -4,9 +4,9 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.baostock.corporate_actions import _FIELDS, fetch_corporate_actions_baostock
-from cnequity.adapters.baostock.dividend_replay import decode_wire
 from cnequity.config import Config
+from cnequity.datasets.corporate_actions.baostock import _FIELDS, fetch_corporate_actions_baostock
+from cnequity.datasets.corporate_actions.baostock_dividend_replay import decode_wire
 from cnequity.steps.http_common import verify_raw_archive
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
@@ -61,7 +61,7 @@ def setup_cache(tmp_path, rows):
 
 
 def replay(cfg, monkeypatch):
-    import cnequity.adapters.baostock.corporate_actions as module
+    import cnequity.datasets.corporate_actions.baostock as module
 
     def forbidden(*args, **kwargs):
         pytest.fail("A complete cache hit must not open a network session")

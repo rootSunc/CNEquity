@@ -291,8 +291,8 @@ def events(symbol: str, rows: list[dict], *, on_date: date | None = None) -> pl.
 
 def _archive(config, dataset: str, run_id: str | None, request_scope: str | None):
     """The run's capture of *dataset*'s TDX answers, or ``None`` when not archived."""
-    from cnequity.adapters.eastmoney.raw import configured_archive
     from cnequity.sources.archive import PayloadArchive
+    from cnequity.sources.raw_capture import configured_archive
     from cnequity.storage.raw_archive import RawArchiveError
 
     scope = request_scope or f"dataset:{dataset}"

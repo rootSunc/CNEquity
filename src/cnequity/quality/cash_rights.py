@@ -17,7 +17,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity._lazy import lazy_attribute
-from cnequity.adapters.cninfo.reviewed_holder_notices import _a_share_record_date
+from cnequity.datasets.payment_dates.cninfo_reviewed_holders import _a_share_record_date
 from cnequity.domain.cash_entitlements import HOLDER_CLASSES
 from cnequity.quality.decision_gaps import (
     _code_sha256,

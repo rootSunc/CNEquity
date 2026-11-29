@@ -7,15 +7,15 @@ Several contradict the published contract, which is why they are pinned here.
 import httpx
 import pytest
 
-from cnequity.adapters.ths_official import (
+from cnequity.config import Config
+from cnequity.sources.ths_official import (
     ThsOfficialAuthError,
     ThsOfficialClient,
     ThsOfficialError,
     ThsOfficialParameterError,
+    ThsOfficialRateLimited,
     client_from_config,
 )
-from cnequity.adapters.ths_official.client import ThsOfficialRateLimited
-from cnequity.config import Config
 
 
 def _client(handler, **kwargs) -> ThsOfficialClient:
@@ -82,7 +82,7 @@ def test_parameter_errors_are_distinct_and_never_retried():
 
 
 def test_rate_limiting_surfaces_without_repeated_requests(monkeypatch):
-    monkeypatch.setattr("cnequity.adapters.ths_official.client.time.sleep", lambda _: None)
+    monkeypatch.setattr("cnequity.sources.ths_official.time.sleep", lambda _: None)
     calls = []
 
     def handler(request):
@@ -96,9 +96,7 @@ def test_rate_limiting_surfaces_without_repeated_requests(monkeypatch):
 
 
 def test_http_429_stops_without_an_extra_retry(monkeypatch):
-    monkeypatch.setattr(
-        "cnequity.adapters.ths_official.client.time.sleep", lambda _: pytest.fail("sleep")
-    )
+    monkeypatch.setattr("cnequity.sources.ths_official.time.sleep", lambda _: pytest.fail("sleep"))
     calls = []
 
     def respond(request):
@@ -112,7 +110,7 @@ def test_http_429_stops_without_an_extra_retry(monkeypatch):
 
 
 def test_a_transport_failure_is_retried_then_reported(monkeypatch):
-    monkeypatch.setattr("cnequity.adapters.ths_official.client.time.sleep", lambda _: None)
+    monkeypatch.setattr("cnequity.sources.ths_official.time.sleep", lambda _: None)
     attempts = []
 
     def handler(request):
@@ -126,7 +124,7 @@ def test_a_transport_failure_is_retried_then_reported(monkeypatch):
 
 
 def test_a_transient_transport_failure_recovers(monkeypatch):
-    monkeypatch.setattr("cnequity.adapters.ths_official.client.time.sleep", lambda _: None)
+    monkeypatch.setattr("cnequity.sources.ths_official.time.sleep", lambda _: None)
     state = {"n": 0}
 
     def handler(request):

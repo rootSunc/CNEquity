@@ -10,14 +10,13 @@ from datetime import date, timedelta
 import httpx
 import polars as pl
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-from cnequity.adapters.eastmoney.fundamentals import (
+from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import CHANGE_DATE, NOTICE_DATE
+from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
     STATEMENT_TYPES,
     fetch_financial_statement_items,
     valid_backfill_unit,
 )
-from cnequity.config import Config
-from cnequity.datasets.eastmoney_windows import CHANGE_DATE, NOTICE_DATE
 from cnequity.datasets.valuation_metrics.eastmoney_datacenter import fetch_valuation_metrics
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.http_policy import SourceCoolingDown
@@ -27,6 +26,7 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.progress import sweep_progress
 from cnequity.run_scope import backfill_of, run_flags_of
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 from cnequity.steps.common import (
     instrument_metadata,
     load_bar_universe,
@@ -386,7 +386,7 @@ def _backfill_valuation_metrics(config: Config, trade_date: date, run_id: str) -
 
 
 def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id: str) -> dict:
-    from cnequity.adapters.baostock.valuation import fetch_valuation_history
+    from cnequity.datasets.valuation_metrics.baostock import fetch_valuation_history
     from cnequity.storage.repairs.valuation_orphans import purge_valuation_orphan_symbols
 
     # Drop leftover PE/PB for names that never have bars (pre-filter backfills).
@@ -697,7 +697,7 @@ def _lake_statement_types(config: Config, quarters: set[str]) -> dict[str, set[s
 
 
 def _expected_financial_periods(config: Config, trade_date: date) -> set[str]:
-    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _report_period_dates
 
     return {
         f"{period[:4]}Q{(int(period[5:7]) - 1) // 3 + 1}"
@@ -811,8 +811,8 @@ def _f10_backfill(config: Config, trade_date: date, run_id: str, *, authoritativ
     staged = {
         path.name for path in StagingWriter(config.staging_root).list_run_files(dataset, run_id)
     }
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _report_period_dates
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     periods = _report_period_dates(
         trade_date, start=backfill_of(config).start, end=backfill_of(config).end
@@ -980,7 +980,7 @@ def _f10_daily(
         else None
     )
     progress = ShareholderProgress()
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     client = EastMoneyClient(config=config)
     try:
@@ -1795,9 +1795,9 @@ def backfill_statement_gap_ths_official(
     requires ``[sources.ths_official].backfill`` because it changes what the lake
     holds, and a lake with no key keeps its existing sources untouched.
     """
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import ThsOfficialClient
-    from cnequity.adapters.ths_official.financials import fetch_statements
+    from cnequity.datasets.financial_statement_items.ths_official import fetch_statements
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import ThsOfficialClient
     from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
 
     dataset = "financial_statement_items"
@@ -2129,10 +2129,10 @@ def snapshot_corporate_actions_ths_official(config: Config, run_id: str) -> dict
     flag. One download replaces the 5,500 per-symbol requests the REST event
     stream would cost, and it is the only route that carries 配股 at all.
     """
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import client_from_config
-    from cnequity.adapters.ths_official.corporate_actions import fetch_corporate_actions_dump
+    from cnequity.datasets.corporate_actions.ths_official import fetch_corporate_actions_dump
     from cnequity.domain.schemas import data_version_for, with_provenance
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import client_from_config
     from cnequity.storage.source_snapshots import SnapshotStore
 
     if not getattr(config, "ths_official_verify_enabled", True):
@@ -2185,10 +2185,10 @@ def snapshot_financials_ths_official(
     Sampled, because the point is a standing second opinion rather than a mirror
     of a four-million-row dataset.
     """
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import client_from_config
-    from cnequity.adapters.ths_official.financials import fetch_statements
+    from cnequity.datasets.financial_statement_items.ths_official import fetch_statements
     from cnequity.domain.schemas import data_version_for, with_provenance
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import client_from_config
     from cnequity.storage.source_snapshots import SnapshotStore
 
     dataset = "financial_statement_items"

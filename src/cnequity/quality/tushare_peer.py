@@ -28,15 +28,15 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.tushare.client import (
-    TushareClient,
-    probe_permissions,
-    tushare_enabled,
-)
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.sources.tushare import (
+    TushareClient,
+    probe_permissions,
+    tushare_enabled,
+)
 from cnequity.storage.atomic import write_json_atomic
 
 logger = logging.getLogger(__name__)

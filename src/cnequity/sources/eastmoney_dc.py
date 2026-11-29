@@ -23,7 +23,7 @@ only says which report it wants and how a row becomes its own:
   walk that has read a page resumes from its last whole key
   (:func:`walk_anchored`).
 
-Requests go through :class:`~cnequity.adapters.eastmoney.em_auth.EastMoneyClient`,
+Requests go through :class:`~cnequity.sources.eastmoney_client.EastMoneyClient`,
 which keeps what the core fetcher does not: the proxy route, the shared
 cross-process pacing and cooldown, the anti-bot cookie. The core policy
 therefore paces nothing itself.
@@ -42,8 +42,8 @@ from urllib.parse import quote
 
 import httpx
 
-from cnequity.adapters.eastmoney.common import DATACENTER_BASE
 from cnequity.domain.http_policy import SourceCoolingDown, record_business_refusal
+from cnequity.sources.eastmoney_common import DATACENTER_BASE
 from equitylake_core.source import FetchError, Policy, Request, Response, Retry
 
 logger = logging.getLogger(__name__)
@@ -253,7 +253,7 @@ def policy(client, *, attempts: int = 3) -> Policy:
     when asked again (1.5-4.4 s). The state lives on *client*, so it lasts
     as long as the client does (one window, for the shareholder sweeps).
     """
-    from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
+    from cnequity.sources.eastmoney_client import is_transport_fail_fast
 
     def send(url: str, **kwargs):
         try:
@@ -539,7 +539,7 @@ def _timed_out(failure: Exception) -> bool:
 
 def settle(client, failed: list[FetchError]) -> None:
     """After a gather: busy through every attempt is throttling, so stop asking for the day."""
-    from cnequity.adapters.eastmoney import host_guard
+    from cnequity.sources import eastmoney_host_guard as host_guard
 
     for failure in failed:
         if failure.status == 200 and str(failure).split(": ", 1)[-1].startswith(f"retry: {BUSY}"):

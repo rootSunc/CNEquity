@@ -6,7 +6,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.tushare import etf_options as eo
+from cnequity.datasets.tushare import etf_options as eo
 
 BASIC = pl.DataFrame(
     {

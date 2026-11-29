@@ -1,6 +1,6 @@
 from datetime import date
 
-from cnequity.adapters.cninfo.reorg_notices import combine_notices, parse_reorg_notice
+from cnequity.datasets.corporate_actions.cninfo_reorg import combine_notices, parse_reorg_notice
 
 # Phrasing from real issuer notices (600306.SH 2023, 300506.SZ 2025, 600734.SH 2022).
 TIP = (

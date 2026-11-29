@@ -4,7 +4,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.baostock.corporate_actions import (
+from cnequity.datasets.corporate_actions.baostock import (
     fetch_corporate_actions_baostock,
 )
 

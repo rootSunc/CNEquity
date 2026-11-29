@@ -20,8 +20,8 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import _to_float, exchange_from_datacenter, symbol_from_em
 from cnequity.sources import eastmoney_dc
+from cnequity.sources.eastmoney_common import _to_float, exchange_from_datacenter, symbol_from_em
 from equitylake_core.source import Fetcher, FetchError, Request
 
 logger = logging.getLogger(__name__)
@@ -144,8 +144,8 @@ def fetch_share_unlock_schedule(
     backfill asks with more *attempts*: its strides each read a market-wide
     report, where one busy page is common.
     """
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+    from cnequity.sources.eastmoney_client import EastMoneyClient, rate_limit_if_unconfigured
+    from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
     start = trade_date
     end = trade_date + timedelta(days=horizon_days)

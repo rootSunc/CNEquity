@@ -10,7 +10,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.ths_official.financials import (
+from cnequity.datasets.financial_statement_items.ths_official import (
     BALANCE_FIELDS,
     CASHFLOW_FIELDS,
     fetch_statements,
@@ -202,7 +202,7 @@ def test_income_maps_net_profit_to_the_parent_holder_figure():
     Measured across 240 periods: parent_holder agrees 98.3%, total 39.2%. Reading
     the same-named field would manufacture a 61% disagreement out of nothing.
     """
-    from cnequity.adapters.ths_official.financials import INCOME_FIELDS
+    from cnequity.datasets.financial_statement_items.ths_official import INCOME_FIELDS
 
     assert INCOME_FIELDS["net_profit"] == "parent_holder_net_profit"
     assert "net_profit" not in INCOME_FIELDS.values()
@@ -210,7 +210,7 @@ def test_income_maps_net_profit_to_the_parent_holder_figure():
 
 def test_income_leaves_unmapped_codes_alone():
     """`finance_expense` is 财务费用; `interest_expenses` is narrower, not a synonym."""
-    from cnequity.adapters.ths_official.financials import INCOME_FIELDS
+    from cnequity.datasets.financial_statement_items.ths_official import INCOME_FIELDS
 
     assert "finance_expense" not in INCOME_FIELDS
     assert "net_profit_deducted" not in INCOME_FIELDS

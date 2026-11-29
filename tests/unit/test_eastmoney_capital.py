@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import polars as pl
 import pytest
 
-from cnequity.adapters.eastmoney import capital as cap
 from cnequity.config import Config
 from cnequity.datasets.block_trades import eastmoney as bt
 from cnequity.datasets.dragon_tiger import eastmoney as dt
 from cnequity.datasets.fund_flow import eastmoney_datacenter as ff
 from cnequity.datasets.northbound_flows import eastmoney as nf
 from cnequity.datasets.northbound_holdings import eastmoney as nh
+from cnequity.sources import eastmoney_dates as cap
 
 
 def test_channel_and_margin_symbol():

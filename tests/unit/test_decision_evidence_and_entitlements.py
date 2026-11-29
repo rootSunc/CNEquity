@@ -5,8 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from cnequity.adapters.cninfo.payment_notices import parse_payment_notice_text
-from cnequity.adapters.cninfo.reviewed_cash_corrections import reviewed_cash_correction
+from cnequity.datasets.payment_dates.cninfo import parse_payment_notice_text
+from cnequity.datasets.payment_dates.cninfo_reviewed_cash import reviewed_cash_correction
 from cnequity.domain.cash_entitlements import CashEntitlement
 from cnequity.domain.decision_evidence import DecisionEvidence
 

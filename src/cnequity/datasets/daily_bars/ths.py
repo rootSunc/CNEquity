@@ -31,7 +31,7 @@ import logging
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from cnequity.adapters.numeric import finite_int64
+from cnequity.domain.numeric import finite_int64
 from cnequity.sources import ths as transport
 from cnequity.sources.ths import ThsNotFoundError
 from cnequity.sources.ths_year_cache import cached_year_rows

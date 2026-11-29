@@ -7,7 +7,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.baostock.valuation import (
+from cnequity.datasets.valuation_metrics.baostock import (
     _to_float,
     fetch_valuation_history,
     to_baostock_symbol,

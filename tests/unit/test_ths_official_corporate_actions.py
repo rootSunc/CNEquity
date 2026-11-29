@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 from tests.catalog_seed import publish_folders
 
-from cnequity.adapters.ths_official.corporate_actions import (
+from cnequity.datasets.corporate_actions.ths_official import (
     ThsOfficialDumpError,
     parse_adjustment_factor_dump,
 )

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import polars as pl
 
-from cnequity.adapters.ths_official.sectors import (
+from cnequity.datasets.sector_bars.ths_official import (
     BOARD_TAGS,
     HISTORY_FLOOR,
     fetch_sector_bars,

@@ -6,7 +6,6 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.corporate_actions.eastmoney import (
     _map_action_type,
     _num,
@@ -14,6 +13,7 @@ from cnequity.datasets.corporate_actions.eastmoney import (
     _parse_rows,
     fetch_corporate_actions_eastmoney,
 )
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
 
 def test_num_handles_bad_values():
@@ -356,7 +356,7 @@ def test_an_owned_client_is_closed_whatever_happens(monkeypatch):
         created.append(_Client([{"SECURITY_CODE": "600519", "EX_DIVIDEND_DATE": "2024-06-28"}]))
         return created[-1]
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", factory)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", factory)
     fetch_corporate_actions_eastmoney(date(2024, 6, 28))
     assert created[0].closed is True
     monkeypatch.setattr(
@@ -379,7 +379,7 @@ def test_a_dead_route_fails_at_once_and_a_busy_page_after_three_tries(monkeypatc
         fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=dead)
     assert len(dead.urls) == 1
     busy = _Client("busy")
-    monkeypatch.setattr("cnequity.adapters.eastmoney.host_guard.trip", lambda *a, **k: None)
+    monkeypatch.setattr("cnequity.sources.eastmoney_host_guard.trip", lambda *a, **k: None)
     with pytest.raises(EastMoneyDatacenterError, match="failed for filter"):
         fetch_corporate_actions_eastmoney(date(2024, 6, 28), client=busy)
     assert len(busy.urls) == 3

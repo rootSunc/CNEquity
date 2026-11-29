@@ -16,9 +16,9 @@ from datetime import date, datetime
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import _to_float, symbol_from_em, symbol_from_secucode
 from cnequity.domain.symbols import infer_exchange_from_code
 from cnequity.sources import eastmoney_dc
+from cnequity.sources.eastmoney_common import _to_float, symbol_from_em, symbol_from_secucode
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ def archive_for(config, run_id: str, request_scope: str):
     Opened once per run: every day the run fetches lands in the same capture,
     which the run's publish seals (``verify_raw_archive`` on *request_scope*).
     """
-    from cnequity.adapters.eastmoney.raw import configured_archive
+    from cnequity.sources.raw_capture import configured_archive
 
     kept = configured_archive(config, DATASET, run_id=run_id, request_scope=request_scope)
     if kept is None:
@@ -148,8 +148,8 @@ def fetch_margin_trading(
     reports and the planner asks again. Pages go into *archive* when given
     (:func:`archive_for`).
     """
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
     from cnequity.orchestrator.outcomes import SourceUnavailableError
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     owns = client is None
     if client is None:

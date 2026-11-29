@@ -77,8 +77,8 @@ def read(fetcher, request: Request) -> list[dict]:
 
 def fetcher(config, dataset: str, *, run_id: str | None, scope: str, client=None):
     """A fetcher whose answers go into *dataset*'s run capture under *scope*, when archived."""
-    from cnequity.adapters.eastmoney.raw import configured_archive
     from cnequity.sources.archive import PayloadArchive
+    from cnequity.sources.raw_capture import configured_archive
     from equitylake_core.source import Fetcher
 
     kept = configured_archive(config, dataset, run_id=run_id, request_scope=scope, source=SOURCE)

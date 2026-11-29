@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.ths_official.valuations import (
+from cnequity.datasets.valuation_metrics.ths_official import (
     BATCH_SIZE,
     VALUATION_FIELDS,
     fetch_valuation_snapshot,

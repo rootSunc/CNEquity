@@ -302,11 +302,11 @@ def _delisted_universe(config: Config, start: date, end: date) -> list[str]:
     snapshot lost — the survivorship gap, 16.8% of the cross-section on
     2016-06-30 and still 6.0% on 2020-06-30.
     """
-    from cnequity.adapters.baostock._session import _finish_session, _login, import_baostock
-    from cnequity.adapters.baostock.access import hold_baostock_connection
-    from cnequity.adapters.baostock.delisted_bars import roster_on
+    from cnequity.datasets.daily_bars.baostock_delisted import roster_on
     from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.query.parquet_scan import scan_parquet_root
+    from cnequity.sources.baostock.access import hold_baostock_connection
+    from cnequity.sources.baostock.session import _finish_session, _login, import_baostock
 
     bars_root = config.curated_root / "daily_bars"
     bars = scan_parquet_root(bars_root, partition_col="trade_date", hive=False, traded_only=True)
@@ -361,7 +361,7 @@ def step_daily_bars_delisted(config: Config, trade_date: date, run_id: str, cont
     """
     import polars as pl
 
-    from cnequity.adapters.baostock.delisted_bars import fetch_delisted_bars
+    from cnequity.datasets.daily_bars.baostock_delisted import fetch_delisted_bars
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage import StagingWriter
 

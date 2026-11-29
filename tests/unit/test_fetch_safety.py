@@ -53,7 +53,7 @@ def test_zero_interval_still_honors_explicit_cooldown(tmp_path, monkeypatch):
 
 
 def test_pacing_happens_after_capacity_is_acquired(tmp_path, monkeypatch):
-    from cnequity.adapters.throttle import SourceRateLimiters
+    from cnequity.sources.throttle import SourceRateLimiters
 
     cfg = Config(data_root=tmp_path)
     limiters = SourceRateLimiters(cfg)
@@ -525,7 +525,7 @@ def test_explicit_source_switch_is_enforced_at_request_boundary(tmp_path, disabl
 
 
 def test_actual_cninfo_http_refusal_is_not_retried(tmp_path):
-    from cnequity.adapters.cninfo.announcements import post_with_retry
+    from cnequity.datasets.announcement_index.cninfo_query import post_with_retry
 
     calls = []
 
@@ -545,7 +545,7 @@ def test_actual_cninfo_http_refusal_is_not_retried(tmp_path):
 def test_interrupted_dump_keeps_existing_file_and_cleans_temporary(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from cnequity.adapters.ths_official.corporate_actions import download_adjustment_factor_dump
+    from cnequity.datasets.corporate_actions.ths_official import download_adjustment_factor_dump
 
     target = tmp_path / "dump.parquet"
     target.write_bytes(b"previous complete dump")

@@ -220,8 +220,8 @@ class _Walk:
 
 
 def _archive(config, run_id: str | None, scope: str):
-    from cnequity.adapters.eastmoney.raw import configured_archive
     from cnequity.sources.archive import PayloadArchive
+    from cnequity.sources.raw_capture import configured_archive
     from cnequity.storage.raw_archive import RawArchiveError
 
     kept = configured_archive(
@@ -253,9 +253,9 @@ def fetch_corporate_actions_eastmoney(
     raises :class:`EastMoneyDatacenterError`, as does a daily answer with rows
     but none on the days asked.
     """
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
     from cnequity.run_scope import backfill_of
+    from cnequity.sources.eastmoney_client import EastMoneyClient, rate_limit_if_unconfigured
+    from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
     wanted = set(dates) if dates else {trade_date}
     floor = ceiling = None

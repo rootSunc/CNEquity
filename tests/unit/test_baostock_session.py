@@ -7,9 +7,9 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.baostock._session import fetch_per_symbol
 from cnequity.config import Config
 from cnequity.domain.http_policy import SourceCoolingDown
+from cnequity.sources.baostock.session import fetch_per_symbol
 
 
 class _NoQueryBaostock:
@@ -49,7 +49,7 @@ def test_blacklisted_login_is_not_retried(tmp_path):
 
 
 def test_blacklisted_query_does_not_relogin_or_try_next_symbol(tmp_path):
-    from cnequity.adapters.baostock._session import check_result
+    from cnequity.sources.baostock.session import check_result
 
     bs = _NoQueryBaostock()
     cfg = Config(data_root=tmp_path, source_intervals={"baostock": 0})
@@ -77,7 +77,7 @@ def test_blacklisted_query_does_not_relogin_or_try_next_symbol(tmp_path):
 
 
 def test_refusal_keeps_rows_already_fetched(tmp_path):
-    from cnequity.adapters.baostock._session import check_result
+    from cnequity.sources.baostock.session import check_result
 
     bs = _NoQueryBaostock()
     cfg = Config(data_root=tmp_path, source_intervals={"baostock": 0})
@@ -159,7 +159,7 @@ def test_main_thread_deadline_interrupts_a_blocking_fetch():
 
 def test_mid_sweep_login_failure_returns_partial(monkeypatch):
     """A dead baostock session mid-sweep must not discard already-fetched rows."""
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_RELOGIN_EVERY", 2)
     monkeypatch.setattr(sess, "_LOGIN_RETRIES", 2)
@@ -227,7 +227,7 @@ def test_login_deadline_is_not_swallowed_and_restores_socket_default(monkeypatch
 
     import pytest
 
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_LOGIN_DEADLINE_SECONDS", 0.01)
     monkeypatch.setattr(sess, "_LOGIN_RETRIES", 2)
@@ -256,7 +256,7 @@ def test_login_deadline_is_not_swallowed_and_restores_socket_default(monkeypatch
 def test_force_close_drops_the_process_global_socket():
     import baostock.common.context as bctx
 
-    from cnequity.adapters.baostock._session import _force_close_baostock_socket
+    from cnequity.sources.baostock.session import _force_close_baostock_socket
 
     class Sock:
         def __init__(self):
@@ -281,7 +281,7 @@ def test_force_close_drops_the_process_global_socket():
 
 
 def test_login_deadline_retries_onto_a_fresh_session(monkeypatch):
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_LOGIN_DEADLINE_SECONDS", 0.01)
     monkeypatch.setattr(sess, "_LOGIN_BACKOFF_SECONDS", (0.0, 0.0))
@@ -309,7 +309,7 @@ def test_login_deadline_retries_onto_a_fresh_session(monkeypatch):
 
 
 def test_logout_deadline_does_not_lose_completed_rows(monkeypatch):
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_LOGOUT_DEADLINE_SECONDS", 0.01)
     monkeypatch.setattr(sess, "_force_close_baostock_socket", lambda: None)
@@ -333,7 +333,7 @@ def test_logout_deadline_does_not_lose_completed_rows(monkeypatch):
 def test_relogin_does_not_overlap_a_timed_out_logout(monkeypatch):
     import pytest
 
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_LOGOUT_DEADLINE_SECONDS", 0.01)
     monkeypatch.setattr(sess, "_force_close_baostock_socket", lambda: None)
@@ -351,7 +351,7 @@ def test_relogin_does_not_overlap_a_timed_out_logout(monkeypatch):
 def test_sdk_exception_handler_cannot_swallow_query_deadline():
     import pytest
 
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     def vendor():
         try:
@@ -404,7 +404,7 @@ def test_sockets_baostock_opens_still_time_out():
 
     import baostock.util.socketutil as socketutil
 
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     sess._install_socket_timeout()
     sess._install_socket_timeout()  # idempotent: one wrapper, not a stack

@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.eastmoney import bse_stock_terms
+from cnequity.datasets.payment_dates import bse_stock_terms
 
 
 def test_reviewed_correction_neutralises_only_spurious_bonus(monkeypatch):

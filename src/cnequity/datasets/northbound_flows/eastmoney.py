@@ -25,11 +25,11 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.capital import _em_datetime_to_date
-from cnequity.adapters.eastmoney.common import _to_float
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
 from cnequity.config import Config
 from cnequity.sources import eastmoney_dc
+from cnequity.sources.eastmoney_client import EastMoneyClient, rate_limit_if_unconfigured
+from cnequity.sources.eastmoney_common import _to_float
+from cnequity.sources.eastmoney_dates import _em_datetime_to_date
 from equitylake_core.source import Fetcher, FetchError
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ def scaled_amount(value: float | None) -> float | None:
 
 def read_series(client, config=None) -> list[dict]:
     """Every northbound row of the report, oldest first."""
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
+    from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
     rate_limit_if_unconfigured(client, config)
     fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(client)})

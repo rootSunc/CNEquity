@@ -529,7 +529,7 @@ def _instrument_basics_once(config: Config) -> Callable[[], pl.DataFrame]:
 
     def basics() -> pl.DataFrame:
         if "frame" not in held:
-            from cnequity.adapters.baostock import instruments as baostock_instruments
+            from cnequity.datasets.instruments import baostock as baostock_instruments
 
             held["frame"] = baostock_instruments.fetch_instrument_basics(config=config)
             basics.fetched = True
@@ -1106,7 +1106,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
     # EastMoney is the only daily ST feed. An AkShare union used to sit here as a
     # "second source", but `ak.stock_zh_a_st_em` requests the same push2 clist
     # endpoint with the same `fs=m:0+f:4,m:1+f:4` filter that
-    # adapters/eastmoney/trading_status.py already queries — same vendor, same
+    # datasets/trading_status/eastmoney.py already queries — same vendor, same
     # board, same filter — so it could only ever repeat this answer or fail. The
     # push2 → push2delay failover in the EastMoney client is the real robustness
     # here. The one genuinely independent ST reading, baostock's per-day `isST`,
@@ -1492,12 +1492,12 @@ def step_limit_prices(config: Config, trade_date: date, run_id: str, context: di
     Without a token this sends nothing and reports skipped. Codes outside
     ``instruments`` (B shares) are left out.
     """
-    from cnequity.adapters.tushare.client import tushare_enabled
-    from cnequity.adapters.tushare.limit_prices import (
+    from cnequity.datasets.tushare.limit_prices import (
         LIMIT_PRICES_FLOOR,
         SOURCE,
         fetch_limit_prices,
     )
+    from cnequity.sources.tushare import tushare_enabled
     from cnequity.steps.common import load_symbols, walk_day_backfill
 
     if not tushare_enabled(config):
@@ -1535,8 +1535,8 @@ def step_name_history(config: Config, trade_date: date, run_id: str, context: di
     a token this sends nothing and reports skipped, so the core group never
     fails for want of an optional source.
     """
-    from cnequity.adapters.tushare.client import tushare_enabled
-    from cnequity.adapters.tushare.name_history import SOURCE, fetch_name_history
+    from cnequity.datasets.tushare.name_history import SOURCE, fetch_name_history
+    from cnequity.sources.tushare import tushare_enabled
 
     if not tushare_enabled(config):
         return {"rows_written": 0, "status": "skipped", "reason": "tushare not configured"}
@@ -1674,9 +1674,9 @@ def _backfill_trading_status_st_source(
 ) -> dict:
     """Backfill one source-owned slice of the historical ST evidence scope."""
     if source == "baostock":
-        from cnequity.adapters.baostock.st_history import fetch_st_history
+        from cnequity.datasets.trading_status.baostock_st import fetch_st_history
     elif source == "tushare":
-        from cnequity.adapters.tushare.st_history import fetch_st_history
+        from cnequity.datasets.tushare.st_history import fetch_st_history
     else:
         raise ValueError(f"unknown historical ST source: {source}")
 

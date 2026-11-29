@@ -25,7 +25,7 @@ from datetime import date
 import httpx
 import polars as pl
 
-from cnequity.adapters.cninfo.listings import fetch_listing_calendar
+from cnequity.datasets.instruments.cninfo_listings import fetch_listing_calendar
 from cnequity.datasets.trading_status.bse import board_names
 from cnequity.sources.bse import BseMarketDataError
 

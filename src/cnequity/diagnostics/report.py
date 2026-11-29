@@ -201,7 +201,7 @@ def _check_tushare(config, findings: list[Finding]) -> None:
 
     Doctor stays offline: the probe itself runs with the audit's peer checks.
     """
-    from cnequity.adapters.tushare.client import cached_permissions, tushare_enabled
+    from cnequity.sources.tushare import cached_permissions, tushare_enabled
 
     if not tushare_enabled(config):
         return

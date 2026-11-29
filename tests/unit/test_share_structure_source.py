@@ -7,10 +7,10 @@ from datetime import date
 import pytest
 from tests.eastmoney_fakes import Datacenter as _Client
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.config import Config
 from cnequity.datasets import eastmoney_windows as sh
 from cnequity.datasets.share_structure import source
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 from cnequity.steps.http_common import verify_raw_archive
 from cnequity.storage.raw_archive import begin_capture
 

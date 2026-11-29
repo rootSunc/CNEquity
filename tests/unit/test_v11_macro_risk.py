@@ -253,7 +253,7 @@ def test_macro_indicators_closes_owned_client_on_source_error(monkeypatch):
         created.append(client)
         return client
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _factory)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", _factory)
     with pytest.raises(RuntimeError, match="treasury schema changed"):
         fetch_macro_indicators(date(2024, 6, 28))
     assert created[0].closed is True

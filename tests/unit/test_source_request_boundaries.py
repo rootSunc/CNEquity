@@ -128,7 +128,7 @@ def test_sina_bar_calls_hold_the_sina_bars_lease(tmp_path):
 
 
 def test_baostock_injected_deadline_calls_hold_the_baostock_lease(tmp_path):
-    from cnequity.adapters.baostock._session import fetch_per_symbol
+    from cnequity.sources.baostock.session import fetch_per_symbol
 
     tracker = _Tracker()
 

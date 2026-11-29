@@ -14,11 +14,11 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.capital import _rows_for_report_date
-from cnequity.adapters.eastmoney.common import _to_float, exchange_from_datacenter, symbol_from_em
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
 from cnequity.datasets.eastmoney_windows import read_window
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import _to_float, exchange_from_datacenter, symbol_from_em
+from cnequity.sources.eastmoney_dates import _rows_for_report_date
 
 DATASET = "block_trades"
 REPORT = "RPT_BLOCKTRADE_STA"

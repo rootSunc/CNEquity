@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from types import SimpleNamespace
 
-from cnequity.adapters.baostock._session import fetch_per_symbol
+from cnequity.sources.baostock.session import fetch_per_symbol
 
 
 class _NoQueryBaostock:

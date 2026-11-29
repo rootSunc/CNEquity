@@ -28,7 +28,9 @@ def swept(monkeypatch):
         calls.append(list(batch))
         return pl.DataFrame(schema={"symbol": pl.Utf8}), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", _fake_fetch)
+    monkeypatch.setattr(
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history", _fake_fetch
+    )
     return calls
 
 
@@ -120,7 +122,7 @@ def test_tushare_cached_capture_time_survives_staging(tmp_path, monkeypatch):
         }
     )
     monkeypatch.setattr(
-        "cnequity.adapters.tushare.st_history.fetch_st_history",
+        "cnequity.datasets.tushare.st_history.fetch_st_history",
         lambda *args, **kwargs: (frame, []),
     )
 

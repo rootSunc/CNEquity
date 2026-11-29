@@ -7,19 +7,19 @@ from uuid import uuid4
 import httpx
 import polars as pl
 
-from cnequity.adapters.cninfo.announcements import (
+from cnequity.datasets.announcement_index.cninfo_query import (
     _announcement_batch,
     _pagination_total_pages,
     _pagination_total_records,
     post_with_retry,
 )
-from cnequity.adapters.cninfo.financial_originals import (
+from cnequity.datasets.financial_statement_items.cninfo_originals import (
     original_report_notice,
     parse_annual_pdf,
     parse_report_pdf,
     report_query,
 )
-from cnequity.adapters.cninfo.payment_notices import _get, _stock_directory
+from cnequity.datasets.payment_dates.cninfo import _get, _stock_directory
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_all_a_symbol

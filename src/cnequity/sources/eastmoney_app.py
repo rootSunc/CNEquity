@@ -2,7 +2,7 @@
 
 ``emappdata`` (the popularity ranking, a JSON POST), ``np-listapi`` (the 7×24
 fast-news list) and ``np-anotice-stock`` (one stock's news) answer through
-:class:`~cnequity.adapters.eastmoney.em_auth.EastMoneyClient`, which keeps the
+:class:`~cnequity.sources.eastmoney_client.EastMoneyClient`, which keeps the
 proxy route, the shared pacing and cooldown and the host guard. A request is
 sent once, as before: a refusal comes back as a ``FetchError`` carrying its
 status, and a dropped connection raises the client's own ``httpx`` error

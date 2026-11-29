@@ -305,7 +305,7 @@ def test_partial_exchange_publishes_and_the_retry_fetches_the_missing_exchange(
             "cnequity.steps.capital.fetch_margin_trading", lambda day, **kwargs: fetch(day).rows
         )
         monkeypatch.setattr(
-            "cnequity.adapters.eastmoney.em_auth.EastMoneyClient",
+            "cnequity.sources.eastmoney_client.EastMoneyClient",
             lambda **kwargs: type("Client", (), {"close": lambda self: None})(),
         )
     if job == "daily":

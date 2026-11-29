@@ -17,15 +17,15 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import (
+from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import read_window
+from cnequity.run_scope import backfill_of
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import (
     _to_float,
     report_period_from_date,
     symbol_from_secucode,
 )
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-from cnequity.config import Config
-from cnequity.datasets.eastmoney_windows import read_window
-from cnequity.run_scope import backfill_of
 
 logger = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from cnequity.adapters.baostock.st_history import fetch_st_history
+from cnequity.datasets.trading_status.baostock_st import fetch_st_history
 from cnequity.domain.schemas import PRIMARY_KEYS, TRADING_STATUS_SCHEMA
 
 

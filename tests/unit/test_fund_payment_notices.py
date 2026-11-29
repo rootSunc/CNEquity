@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import polars as pl
 import pytest
 
-from cnequity.adapters.cninfo import fund_payment_notices
-from cnequity.adapters.cninfo.fund_payment_notices import parse_fund_payment_text
 from cnequity.datasets.corporate_actions import exchange_funds as sse_fund_payment_notices
+from cnequity.datasets.payment_dates import cninfo_funds as fund_payment_notices
+from cnequity.datasets.payment_dates.cninfo_funds import parse_fund_payment_text
 
 NOTICE = """
 博时中证红利低波动100交易型开放式指数证券投资基金分红公告

@@ -5,14 +5,14 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
+from cnequity.sources.eastmoney_client import EastMoneyClient
 
 
 def test_eastmoney_client_passes_config_proxy(tmp_path):
     cfg = Config(data_root=tmp_path / "data", eastmoney_proxy="http://127.0.0.1:7890")
-    with patch("cnequity.adapters.eastmoney.em_auth.httpx.Client") as mock_client:
+    with patch("cnequity.sources.eastmoney_client.httpx.Client") as mock_client:
         mock_client.return_value = mock_client
         client = EastMoneyClient(config=cfg)
         client.close()
@@ -25,7 +25,7 @@ def test_eastmoney_client_passes_config_proxy(tmp_path):
 
 def test_eastmoney_client_no_proxy_by_default(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
-    with patch("cnequity.adapters.eastmoney.em_auth.httpx.Client") as mock_client:
+    with patch("cnequity.sources.eastmoney_client.httpx.Client") as mock_client:
         mock_client.return_value = mock_client
         client = EastMoneyClient(config=cfg)
         client.close()
@@ -90,7 +90,7 @@ def _routed_client(tmp_path, monkeypatch, sent, **overrides):
         **overrides,
     )
     client = EastMoneyClient(config=cfg)
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
 
     def answer(route):
         def get(url, **kwargs):
@@ -140,7 +140,7 @@ def test_the_direct_client_ignores_environment_proxies(tmp_path):
         eastmoney_proxy="http://127.0.0.1:7890",
         eastmoney_proxy_hosts=_PUSH2_ONLY,
     )
-    with patch("cnequity.adapters.eastmoney.em_auth.httpx.Client") as mock_client:
+    with patch("cnequity.sources.eastmoney_client.httpx.Client") as mock_client:
         mock_client.return_value = mock_client
         client = EastMoneyClient(config=cfg)
         client._route("https://datacenter-web.eastmoney.com/api/data/v1/get")
@@ -152,7 +152,7 @@ def test_the_direct_client_ignores_environment_proxies(tmp_path):
 def test_a_refused_direct_host_is_not_blamed_on_the_proxy(tmp_path, monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.em_auth._proxy_is_dead",
+        "cnequity.sources.eastmoney_client._proxy_is_dead",
         lambda proxy: calls.append(proxy) or True,
     )
     cfg = Config(
@@ -163,7 +163,7 @@ def test_a_refused_direct_host_is_not_blamed_on_the_proxy(tmp_path, monkeypatch)
         source_intervals={"eastmoney": 0.0, "eastmoney_dc": 0.0},
     )
     client = EastMoneyClient(config=cfg)
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.get_nid", lambda *a, **k: "")
     monkeypatch.setattr(
         client._get_direct_client(),
         "get",

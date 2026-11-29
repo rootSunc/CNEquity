@@ -5,8 +5,8 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.eastmoney import fundamentals as fundamentals_module
-from cnequity.adapters.eastmoney.fundamentals import (
+from cnequity.datasets.financial_statement_items import eastmoney_legacy as fundamentals_module
+from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
     _ANNOUNCE_SOURCE,
     _REPORTS,
     STATEMENT_TYPES,
@@ -430,7 +430,7 @@ def test_backfill_retains_an_earlier_committed_lico_date(tmp_path, monkeypatch):
 
 def test_backfill_rejects_rows_from_another_report_period(monkeypatch):
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.fundamentals._report_period_dates",
+        "cnequity.datasets.financial_statement_items.eastmoney_legacy._report_period_dates",
         lambda *args, **kwargs: ["2024-03-31"],
     )
     client = FakeDatacenterClient(

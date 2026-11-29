@@ -7,10 +7,10 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.tushare.client import TushareClient, cached_permissions
 from cnequity.config import Config
 from cnequity.quality import tushare_peer
 from cnequity.quality.tushare_peer import run_tushare_peer_checks
+from cnequity.sources.tushare import TushareClient, cached_permissions
 
 PRIOR, DAY = date(2026, 10, 30), date(2026, 11, 2)
 STAMP = datetime(2026, 11, 2, tzinfo=timezone.utc)

@@ -10,9 +10,9 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.tushare import st_history as st
-from cnequity.adapters.tushare.st_history import _post_json, fetch_st_history
 from cnequity.config import Config
+from cnequity.datasets.tushare import st_history as st
+from cnequity.datasets.tushare.st_history import _post_json, fetch_st_history
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.schemas import with_provenance
 

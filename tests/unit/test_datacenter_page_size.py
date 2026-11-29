@@ -16,9 +16,9 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.sources import eastmoney_dc
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
 _BOARDS_PER_SYMBOL = 18
 

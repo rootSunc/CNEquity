@@ -464,7 +464,9 @@ def _gapfill_missing_keys_via_baostock(
     """
     # Named for the recovery path it was written for; it is an ordinary
     # per-symbol bar fetch and carries the same fields the THS link stages.
-    from cnequity.adapters.baostock.delisted_bars import fetch_delisted_bars as fetch_baostock_bars
+    from cnequity.datasets.daily_bars.baostock_delisted import (
+        fetch_delisted_bars as fetch_baostock_bars,
+    )
 
     # Default off like the THS link: a chain that reaches a network vendor
     # nobody enabled is a chain that reaches out from a unit test. Every
@@ -696,7 +698,7 @@ def _learn_suspensions_from_baostock(
     Returns the (symbol, session) pairs it confirmed suspended, and an outcome
     record for the receipt.
     """
-    from cnequity.adapters.baostock.st_history import fetch_st_history
+    from cnequity.datasets.trading_status.baostock_st import fetch_st_history
     from cnequity.steps.http_common import write_fetched
 
     if not missing or not config.sources.get("baostock", False):

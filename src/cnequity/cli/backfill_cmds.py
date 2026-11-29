@@ -1830,8 +1830,8 @@ def _backfill_financials_f10(config_path: str, request: BackfillRequest):
     Only the facts the lake lacks are written (``steps.fundamentals._f10_backfill``);
     a plain backfill runs the results and DMSK reports first.
     """
-    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
     from cnequity.cli.ths_official_cmds import _staged_run
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _report_period_dates
     from cnequity.orchestrator.engine import JobEngine
     from cnequity.steps.fundamentals import _f10_backfill
 

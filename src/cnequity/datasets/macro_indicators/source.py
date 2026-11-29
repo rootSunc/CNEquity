@@ -399,7 +399,7 @@ def _unavailable(message: str) -> Exception:
 
 
 def _gather(requests: list[Request], *, client, config):
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     owns = client is None
     if client is None:

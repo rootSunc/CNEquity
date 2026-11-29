@@ -12,10 +12,10 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.baostock.corporate_actions import fetch_corporate_actions_baostock
 from cnequity.config import Config
 from cnequity.datasets.announcement_index.source import archive_for as announcement_archive
 from cnequity.datasets.announcement_index.source import fetch_days as fetch_announcement_days
+from cnequity.datasets.corporate_actions.baostock import fetch_corporate_actions_baostock
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
 from cnequity.datasets.corporate_actions.source import (
     CORPORATE_ACTIONS_BACKFILL_START,

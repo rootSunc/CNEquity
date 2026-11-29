@@ -14,11 +14,11 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import exchange_from_datacenter, symbol_from_em
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.domain.market_time import last_closed_session
 from cnequity.domain.symbols import format_symbol
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import exchange_from_datacenter, symbol_from_em
 
 DEFAULT_INDICES = [
     "000001.SH",

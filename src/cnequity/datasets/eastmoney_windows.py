@@ -195,8 +195,8 @@ def read_window(
     ``SECUCODE`` and *page_size* asks for larger pages from a report that
     honours them (both ``eastmoney_dc.walk_anchored``).
     """
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-    from cnequity.adapters.eastmoney.em_auth import rate_limit_if_unconfigured
+    from cnequity.sources.eastmoney_client import rate_limit_if_unconfigured
+    from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
     rate_limit_if_unconfigured(client, config)
     fetcher = Fetcher(

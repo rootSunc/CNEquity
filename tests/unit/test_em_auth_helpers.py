@@ -9,8 +9,8 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-import cnequity.adapters.eastmoney.em_auth as em
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+import cnequity.sources.eastmoney_client as em
+from cnequity.sources.eastmoney_client import EastMoneyClient
 
 
 def _reset_state() -> None:

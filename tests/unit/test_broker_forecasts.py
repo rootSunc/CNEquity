@@ -9,16 +9,16 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.tushare import broker_forecasts as bf
-from cnequity.adapters.tushare.client import (
+from cnequity.config import Config, load_config
+from cnequity.config.bootstrap import path_for_toml
+from cnequity.datasets.tushare import broker_forecasts as bf
+from cnequity.domain.http_policy import SourceCoolingDown
+from cnequity.domain.schemas import BROKER_FORECASTS_SCHEMA, validate_dataframe
+from cnequity.sources.tushare import (
     TushareClient,
     TushareNotConfigured,
     TusharePermissionDenied,
 )
-from cnequity.config import Config, load_config
-from cnequity.config.bootstrap import path_for_toml
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.schemas import BROKER_FORECASTS_SCHEMA, validate_dataframe
 
 FIELDS = bf._FIELDS.split(",")
 
@@ -170,7 +170,7 @@ def test_loader_reads_api_url_and_token_file(tmp_path, monkeypatch):
 
 
 def test_api_url_defaults_to_the_official_endpoint(tmp_path, monkeypatch):
-    from cnequity.adapters.tushare.client import TUSHARE_API_URL, api_url
+    from cnequity.sources.tushare import TUSHARE_API_URL, api_url
 
     path = tmp_path / "cnequity.toml"
     path.write_text(f'[data]\nroot = "{path_for_toml(tmp_path / "lake")}"\n', encoding="utf-8")

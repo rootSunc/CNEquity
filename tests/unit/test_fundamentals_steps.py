@@ -157,7 +157,7 @@ def test_financial_report_failure_keeps_valid_unit_for_same_run_retry(cfg, monke
 
 def test_financial_backfill_stages_a_unit_from_every_report(cfg, monkeypatch):
     """Issue #57: the F10 cash-flow units aborted the backfill as invalid."""
-    from cnequity.adapters.eastmoney.fundamentals import _REPORTS, _parse_rows
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _REPORTS, _parse_rows
 
     set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 3, 31))
 
@@ -408,7 +408,7 @@ def test_backfill_valuation_locked_writes_chunks(cfg, monkeypatch):
         return df, []
 
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.valuation.fetch_valuation_history",
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history",
         fake_history,
     )
     # Shrink chunk size so the loop body runs once with our tiny universe.
@@ -457,7 +457,7 @@ def test_backfill_valuation_locked_honors_requested_window(cfg, monkeypatch):
         )
 
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.valuation.fetch_valuation_history",
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history",
         fake_history,
     )
 
@@ -503,7 +503,7 @@ def test_backfill_valuation_locked_rejects_out_of_scope_rows(cfg, monkeypatch, u
         return pl.DataFrame([row]), []
 
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.valuation.fetch_valuation_history", fake_history
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history", fake_history
     )
     with pytest.raises(RuntimeError, match=message):
         fund._backfill_valuation_metrics_locked(cfg, date(2024, 6, 28), "run-invalid")
@@ -528,7 +528,7 @@ def test_backfill_valuation_locked_aborts_on_runtime_error(cfg, monkeypatch):
         raise RuntimeError("baostock banned")
 
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.valuation.fetch_valuation_history",
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history",
         boom,
     )
     result = fund._backfill_valuation_metrics_locked(cfg, date(2024, 6, 28), "run-abort")
@@ -841,7 +841,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
         def close(self):
             return None
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", PageThenTimeout)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", PageThenTimeout)
     monkeypatch.setattr("cnequity.datasets.eastmoney_windows.ATTEMPTS", 1)
     monkeypatch.setattr("cnequity.sources.eastmoney_dc.TIMEOUT_RETRY_PAUSE_SECONDS", 0.0)
     monkeypatch.setattr("cnequity.sources.eastmoney_dc.RESUME_PAUSE_SECONDS", 0.0)
@@ -875,7 +875,7 @@ def test_top_holders_real_archive_partial_page_reaches_curated_with_gap(tmp_path
         def close(self):
             return None
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", CompleteWindow)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", CompleteWindow)
     repaired = fund.step_top_holders(config, date(2024, 3, 31), "partial-wire", {})
     assert repaired["rows_written"] == 2
     assert not _findings(repaired, "shareholder_missing_windows")

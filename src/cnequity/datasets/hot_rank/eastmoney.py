@@ -12,12 +12,12 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import _to_int
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-from cnequity.adapters.eastmoney.raw import configured_archive
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol
 from cnequity.sources import eastmoney_app
 from cnequity.sources.archive import PayloadArchive
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import _to_int
+from cnequity.sources.raw_capture import configured_archive
 from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)

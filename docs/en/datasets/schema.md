@@ -635,7 +635,7 @@ Definition notes:
 
 #### fund_flow_ths
 
-THS per-stock fund flow, written when EastMoney cannot provide `fund_flow` (`steps/ths_fallback.py`).
+THS per-stock fund flow, written when EastMoney cannot provide `fund_flow` (`steps/fund_flow_ths.py`).
 
 | Column | Type | Description |
 |--------|------|-------|

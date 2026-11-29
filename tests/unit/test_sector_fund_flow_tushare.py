@@ -7,8 +7,8 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.tushare import sector_fund_flow as tsf
 from cnequity.config import Config
+from cnequity.datasets.tushare import sector_fund_flow as tsf
 from cnequity.run_scope import set_backfill
 from cnequity.storage.parquet import StagingWriter
 

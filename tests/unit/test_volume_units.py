@@ -7,8 +7,8 @@ from datetime import date, timedelta
 import polars as pl
 import pytest
 
-from cnequity.adapters.baostock.delisted_bars import _fetch_one
 from cnequity.datasets.daily_bars import sina as sina_bars
+from cnequity.datasets.daily_bars.baostock_delisted import _fetch_one
 from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
 from cnequity.datasets.daily_bars.ths import _parse_stock_kline
 from cnequity.domain.schemas import data_version_for

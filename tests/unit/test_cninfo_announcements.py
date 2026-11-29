@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cnequity.adapters.cninfo.announcements import _symbol_from_cninfo
+from cnequity.datasets.announcement_index.cninfo_query import _symbol_from_cninfo
 
 
 def test_symbol_from_cninfo_maps_exchange_prefixes():

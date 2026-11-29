@@ -356,16 +356,16 @@ def step_option_bars(config: Config, trade_date: date, run_id: str, context: dic
 
 def _backfill_etf_options(config: Config, trade_date: date, run_id: str) -> dict:
     """SSE/SZSE ETF option bars and contracts from Tushare (optional token)."""
-    from cnequity.adapters.tushare.client import tushare_enabled
-    from cnequity.adapters.tushare.etf_options import (
+    from cnequity.datasets.tushare.etf_options import (
         ETF_OPTIONS_FLOOR,
         fetch_contracts,
         fetch_day,
     )
-    from cnequity.adapters.tushare.etf_options import (
+    from cnequity.datasets.tushare.etf_options import (
         SOURCE as TUSHARE,
     )
     from cnequity.orchestrator.outcomes import SourceUnavailableError
+    from cnequity.sources.tushare import tushare_enabled
     from cnequity.steps.common import walk_day_backfill
 
     if not tushare_enabled(config):
@@ -391,7 +391,7 @@ def _backfill_etf_options(config: Config, trade_date: date, run_id: str) -> dict
 
 def _etf_option_days(config: Config, days: list[date]) -> set[date]:
     """Sessions that already hold SSE/SZSE option rows (resume point)."""
-    from cnequity.adapters.tushare.etf_options import ETF_OPTION_EXCHANGES
+    from cnequity.datasets.tushare.etf_options import ETF_OPTION_EXCHANGES
 
     bars = _scan_bars(config, "option_bars")
     if bars is None or not days:
@@ -531,7 +531,7 @@ def _run_contracts(config: Config, run_id: str, dataset: str) -> dict:
     if bars is None:
         return {"rows_read": 0, "rows_written": 0, "note": "no bars observed yet"}
     if kind == "option":
-        from cnequity.adapters.tushare.etf_options import ETF_OPTION_EXCHANGES
+        from cnequity.datasets.tushare.etf_options import ETF_OPTION_EXCHANGES
 
         # ETF option contracts come from the exchanges' own list (via Tushare),
         # not from parsing futures-style codes; their rows are left as written.

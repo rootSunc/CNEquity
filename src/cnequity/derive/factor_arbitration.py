@@ -247,7 +247,7 @@ def arbitrate_factor_sources(
     from cnequity.quality.cross_checks import factor_action_contradictions
 
     if fetch is None:
-        from cnequity.adapters.baostock.adj_factors import (
+        from cnequity.datasets.adj_factors.baostock import (
             fetch_adjust_factor_events_baostock_many as fetch,
         )
 

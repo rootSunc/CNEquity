@@ -39,7 +39,7 @@ def _by_day(
     rows, so an empty day is normal for them; by default the walk then visits
     calendar days, since announcements also fall on non-trading days.
     """
-    from cnequity.adapters.tushare.client import SOURCE
+    from cnequity.sources.tushare import SOURCE
     from cnequity.steps.common import walk_day_backfill
 
     if backfill_of(config).active:
@@ -64,7 +64,7 @@ def _by_day(
 
 
 def _enabled(config: Config) -> bool:
-    from cnequity.adapters.tushare.client import tushare_enabled
+    from cnequity.sources.tushare import tushare_enabled
 
     return tushare_enabled(config)
 
@@ -78,7 +78,7 @@ def step_convertible_bonds(config: Config, trade_date: date, run_id: str, contex
     """Re-read every bond's terms and offering from ``cb_basic`` and ``cb_issue``."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.convertible_bonds import SOURCE, fetch_bonds
+    from cnequity.datasets.tushare.convertible_bonds import SOURCE, fetch_bonds
 
     df = fetch_bonds(config)
     if df.is_empty():
@@ -97,7 +97,7 @@ def step_convertible_bond_bars(
     """``cb_daily``, one session at a time."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.convertible_bonds import fetch_bars
+    from cnequity.datasets.tushare.convertible_bonds import fetch_bars
 
     return _by_day(
         config,
@@ -118,7 +118,7 @@ def step_holder_trades(config: Config, trade_date: date, run_id: str, context: d
     """``stk_holdertrade`` by announcement date; codes outside ``instruments`` are dropped."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.holder_events import fetch_holder_trades
+    from cnequity.datasets.tushare.holder_events import fetch_holder_trades
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -145,7 +145,7 @@ def step_share_repurchases(config: Config, trade_date: date, run_id: str, contex
     """``repurchase`` by announcement date; codes outside ``instruments`` are dropped."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.holder_events import fetch_share_repurchases
+    from cnequity.datasets.tushare.holder_events import fetch_share_repurchases
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -172,7 +172,7 @@ def step_pledge_stats(config: Config, trade_date: date, run_id: str, context: di
     """``pledge_stat`` by week-end date; other days are empty."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.holder_events import fetch_pledge_stats
+    from cnequity.datasets.tushare.holder_events import fetch_pledge_stats
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -198,7 +198,7 @@ def step_chip_distribution(config: Config, trade_date: date, run_id: str, contex
     """``cyq_perf``, one session at a time."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.market_stats import fetch_chip_distribution
+    from cnequity.datasets.tushare.market_stats import fetch_chip_distribution
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -222,7 +222,7 @@ def step_northbound_top10(config: Config, trade_date: date, run_id: str, context
     """``hsgt_top10``; Connect is closed on some A-share sessions, so empty days are normal."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.market_stats import fetch_northbound_top10
+    from cnequity.datasets.tushare.market_stats import fetch_northbound_top10
 
     return _by_day(
         config,
@@ -244,7 +244,7 @@ def step_limit_events(config: Config, trade_date: date, run_id: str, context: di
     """``limit_list_d``, one session at a time; a quiet session can be empty."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.market_stats import fetch_limit_events
+    from cnequity.datasets.tushare.market_stats import fetch_limit_events
 
     return _by_day(
         config,
@@ -268,7 +268,7 @@ def step_futures_member_positions(
     """``fut_holding``, one session at a time, every exchange."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.futures_positions import fetch_futures_member_positions
+    from cnequity.datasets.tushare.futures_positions import fetch_futures_member_positions
 
     return _by_day(
         config,
@@ -289,7 +289,7 @@ def step_earnings_forecasts(config: Config, trade_date: date, run_id: str, conte
     """``forecast`` by announcement date; codes outside ``instruments`` are dropped."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.disclosures import fetch_earnings_forecasts
+    from cnequity.datasets.tushare.disclosures import fetch_earnings_forecasts
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -316,7 +316,7 @@ def step_investor_visits(config: Config, trade_date: date, run_id: str, context:
     """``stk_surv`` by visit date; codes outside ``instruments`` are dropped."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.disclosures import fetch_investor_visits
+    from cnequity.datasets.tushare.disclosures import fetch_investor_visits
     from cnequity.steps.common import load_symbols
 
     universe = sorted(set(load_symbols(config)))
@@ -357,8 +357,8 @@ def step_business_segments(config: Config, trade_date: date, run_id: str, contex
     """
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.client import SOURCE, TushareClient
-    from cnequity.adapters.tushare.disclosures import fetch_business_segments
+    from cnequity.datasets.tushare.disclosures import fetch_business_segments
+    from cnequity.sources.tushare import SOURCE, TushareClient
     from cnequity.steps.common import load_symbols
 
     window = backfill_of(config)
@@ -392,7 +392,7 @@ def _per_code(
     flush_every: int = 200,
 ) -> dict:
     """Fetch each code's whole history and stage it in chunks; for date-blind APIs."""
-    from cnequity.adapters.tushare.client import SOURCE
+    from cnequity.sources.tushare import SOURCE
 
     written, buffer = 0, []
     for i, code in enumerate(codes, 1):
@@ -422,7 +422,7 @@ def step_hot_money_traders(config: Config, trade_date: date, run_id: str, contex
     """Re-read the whole ``hm_list`` roster."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.hot_money import SOURCE, fetch_hot_money_traders
+    from cnequity.datasets.tushare.hot_money import SOURCE, fetch_hot_money_traders
 
     df = fetch_hot_money_traders(config=config)
     if df.is_empty():
@@ -439,7 +439,7 @@ def step_hot_money_trades(config: Config, trade_date: date, run_id: str, context
     """``hm_detail``, one session at a time."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.hot_money import fetch_hot_money_trades
+    from cnequity.datasets.tushare.hot_money import fetch_hot_money_trades
 
     return _by_day(
         config,
@@ -456,9 +456,9 @@ def _bond_events_step(dataset: str):
     def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
         if not _enabled(config):
             return dict(_SKIPPED)
-        from cnequity.adapters.tushare.client import TushareClient
-        from cnequity.adapters.tushare.convertible_bond_events import fetch_bond_events
-        from cnequity.adapters.tushare.convertible_bonds import fetch_bonds
+        from cnequity.datasets.tushare.convertible_bond_events import fetch_bond_events
+        from cnequity.datasets.tushare.convertible_bonds import fetch_bonds
+        from cnequity.sources.tushare import TushareClient
 
         with TushareClient(config) as client:
             codes = sorted(fetch_bonds(config, client=client)["symbol"].to_list())
@@ -486,7 +486,7 @@ def _sentiment_day_step(dataset: str):
     def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
         if not _enabled(config):
             return dict(_SKIPPED)
-        from cnequity.adapters.tushare import sentiment_lists
+        from cnequity.datasets.tushare import sentiment_lists
 
         return _by_day(
             config,
@@ -542,7 +542,7 @@ def step_investor_qa(config: Config, trade_date: date, run_id: str, context: dic
     """``irm_qa_sh`` and ``irm_qa_sz`` by publication day, calendar days included."""
     if not _enabled(config):
         return dict(_SKIPPED)
-    from cnequity.adapters.tushare.company_people import fetch_investor_qa
+    from cnequity.datasets.tushare.company_people import fetch_investor_qa
 
     return _by_day(
         config,
@@ -558,8 +558,8 @@ def _people_step(dataset: str, fetch_name: str):
     def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
         if not _enabled(config):
             return dict(_SKIPPED)
-        from cnequity.adapters.tushare import company_people
-        from cnequity.adapters.tushare.client import TushareClient
+        from cnequity.datasets.tushare import company_people
+        from cnequity.sources.tushare import TushareClient
 
         fetch = getattr(company_people, fetch_name)
         codes = backfill_of(config).symbol_list() or _stock_codes(config)

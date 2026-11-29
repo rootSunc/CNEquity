@@ -36,7 +36,7 @@ from datetime import date, datetime
 
 import polars as pl
 
-from cnequity.adapters.numeric import finite_int64
+from cnequity.domain.numeric import finite_int64
 from cnequity.domain.units import lots_to_shares
 from cnequity.sources import tdx
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none

@@ -19,10 +19,10 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.tushare.client import SOURCE
 from cnequity.config import Config
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 from cnequity.run_scope import backfill_of, set_backfill
+from cnequity.sources.tushare import SOURCE
 from cnequity.steps.common import walk_day_backfill
 
 

@@ -44,7 +44,7 @@ def lake(tmp_path, monkeypatch):
         asked.append(1)
         return _rows({"600519.SH": date(2001, 8, 27)})
 
-    import cnequity.adapters.baostock.instruments as bs_instruments
+    import cnequity.datasets.instruments.baostock as bs_instruments
 
     monkeypatch.setattr(bs_instruments, "fetch_instrument_basics", _basics)
     written: dict = {}
@@ -90,7 +90,7 @@ def test_the_undated_answer_expires(lake):
 
 def test_a_failed_vendor_round_is_not_remembered(lake, monkeypatch):
     cfg, _snapshot, _asked, _written = lake
-    import cnequity.adapters.baostock.instruments as bs_instruments
+    import cnequity.datasets.instruments.baostock as bs_instruments
 
     def _down(**_kwargs):
         raise RuntimeError("baostock down")

@@ -215,7 +215,7 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
                             and refresh_sources
                             and config.sources.get("eastmoney", True)
                         ):
-                            from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+                            from cnequity.sources.eastmoney_client import EastMoneyClient
 
                             with EastMoneyClient(config=config) as peer_client:
                                 response = peer_client.get(PEER_URL, params=params)

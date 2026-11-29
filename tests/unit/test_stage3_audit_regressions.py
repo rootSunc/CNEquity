@@ -436,7 +436,7 @@ def test_redo_modes_respected_by_daily_bars_sector_bars_and_trading_status(tmp_p
     )
     monkeypatch.setattr(reference, "write_st_checkpoint", lambda *a, **k: None)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda batch, start, end, **kw: (fetched_batches.append(list(batch)), (pl.DataFrame(), []))[
             1
         ],

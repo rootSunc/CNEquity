@@ -78,7 +78,8 @@ CORE: tuple[str, ...] = (
 
 # Packages that exist only for this market.
 _MARKET_PACKAGES: tuple[str, ...] = (
-    "cnequity.adapters",
+    "cnequity.sources",
+    "cnequity.datasets",
     "cnequity.steps",
     "cnequity.derive",
 )

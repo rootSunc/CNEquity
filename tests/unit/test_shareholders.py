@@ -13,8 +13,8 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.top_holders import source as sh
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
 PERIOD = date(2025, 6, 30)
 WIN_START = date(2025, 1, 1)

@@ -481,7 +481,7 @@ class Config:
     def rate_limit(self, source: str) -> None:
         self._validate_source_limits()
         if self._rate_limiters is None:
-            from cnequity.adapters.throttle import SourceRateLimiters
+            from cnequity.sources.throttle import SourceRateLimiters
 
             self._rate_limiters = SourceRateLimiters(self)
         self._rate_limiters.wait(source)  # type: ignore[union-attr]
@@ -490,7 +490,7 @@ class Config:
         """Share a source cooling-off deadline with all local processes."""
         self._validate_source_limits()
         if self._rate_limiters is None:
-            from cnequity.adapters.throttle import SourceRateLimiters
+            from cnequity.sources.throttle import SourceRateLimiters
 
             self._rate_limiters = SourceRateLimiters(self)
         limiters = self._rate_limiters
@@ -504,7 +504,7 @@ class Config:
         """Hold one in-flight slot for an upstream request, without pacing it."""
         self._validate_source_limits()
         if self._rate_limiters is None:
-            from cnequity.adapters.throttle import SourceRateLimiters
+            from cnequity.sources.throttle import SourceRateLimiters
 
             self._rate_limiters = SourceRateLimiters(self)
         limiters = self._rate_limiters
@@ -529,7 +529,7 @@ class Config:
         """
         self._validate_source_limits()
         if self._rate_limiters is None:
-            from cnequity.adapters.throttle import SourceRateLimiters
+            from cnequity.sources.throttle import SourceRateLimiters
 
             self._rate_limiters = SourceRateLimiters(self)
         limiters = self._rate_limiters

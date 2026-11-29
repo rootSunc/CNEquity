@@ -8,16 +8,16 @@ import httpx
 import polars as pl
 import pytest
 
-from cnequity.adapters.tushare import company_people as cp
-from cnequity.adapters.tushare import convertible_bond_events as cbe
-from cnequity.adapters.tushare import convertible_bonds as cb
-from cnequity.adapters.tushare import disclosures as dc
-from cnequity.adapters.tushare import futures_positions as fp
-from cnequity.adapters.tushare import holder_events as he
-from cnequity.adapters.tushare import hot_money as hm
-from cnequity.adapters.tushare import market_stats as ms
-from cnequity.adapters.tushare import sentiment_lists as sl
 from cnequity.config import Config
+from cnequity.datasets.tushare import company_people as cp
+from cnequity.datasets.tushare import convertible_bond_events as cbe
+from cnequity.datasets.tushare import convertible_bonds as cb
+from cnequity.datasets.tushare import disclosures as dc
+from cnequity.datasets.tushare import futures_positions as fp
+from cnequity.datasets.tushare import holder_events as he
+from cnequity.datasets.tushare import hot_money as hm
+from cnequity.datasets.tushare import market_stats as ms
+from cnequity.datasets.tushare import sentiment_lists as sl
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 
 

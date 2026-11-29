@@ -16,10 +16,10 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import _to_float, _to_int, symbol_from_secucode
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
 from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import _to_float, _to_int, symbol_from_secucode
 
 logger = logging.getLogger(__name__)
 

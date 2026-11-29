@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import polars as pl
 
-from cnequity.adapters.numeric import finite_int64
+from cnequity.domain.numeric import finite_int64
 from cnequity.sources.bse import BseMarketDataError, read_board
 from cnequity.sources.bse import parse_date as _parse_date
 

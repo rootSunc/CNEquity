@@ -47,9 +47,9 @@ from datetime import date, datetime, time
 
 import polars as pl
 
-from cnequity.adapters.numeric import finite_int64
 from cnequity.domain.market_profile import EXCHANGES, serves
 from cnequity.domain.market_time import CONTINUOUS_SESSION_MINUTES
+from cnequity.domain.numeric import finite_int64
 from cnequity.sources import tdx
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, gather

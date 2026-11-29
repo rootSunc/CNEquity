@@ -223,7 +223,7 @@ def pick_reorg(
     the step's session, and exactly one stated reference price must give the
     step as ``previous close / reference price``.
     """
-    from cnequity.adapters.cninfo.reorg_notices import combine_notices
+    from cnequity.datasets.corporate_actions.cninfo_reorg import combine_notices
 
     steps = {
         (row["symbol"], row["step_date"]): row["step"] for row in unpaired.iter_rows(named=True)
@@ -286,7 +286,7 @@ def pick_reorg(
 
 
 def _default_fetch(config: Config, run_id: str) -> Fetch:
-    from cnequity.adapters.baostock.corporate_actions import fetch_corporate_actions_baostock
+    from cnequity.datasets.corporate_actions.baostock import fetch_corporate_actions_baostock
 
     def fetch(symbols: list[str], start: date, end: date) -> tuple[pl.DataFrame, list[str]]:
         return fetch_corporate_actions_baostock(
@@ -330,7 +330,9 @@ def repair_corporate_action_gaps(
         )
         remaining = remaining.join(explained, on=["symbol", "step_date"], how="anti")
     if reorg_fetch is None:
-        from cnequity.adapters.cninfo.reorg_notices import fetch_reorg_notices as reorg_fetch
+        from cnequity.datasets.corporate_actions.cninfo_reorg import (
+            fetch_reorg_notices as reorg_fetch,
+        )
     notices, notice_diagnostics = reorg_fetch(
         config, run_id, list(remaining.select("symbol", "step_date").iter_rows())
     )

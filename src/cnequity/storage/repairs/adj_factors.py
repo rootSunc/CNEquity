@@ -244,7 +244,7 @@ def repair_adj_factors(
         names, _, _, _ = _chunk(config, context, requested, symbols, max_symbols)
         bars = _scan(context, "daily_bars", "trade_date", names)
         if not bars.is_empty():
-            from cnequity.adapters.baostock.adj_factors import (
+            from cnequity.datasets.adj_factors.baostock import (
                 fetch_adjust_factor_events_baostock_many,
             )
 

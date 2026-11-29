@@ -329,8 +329,8 @@ OPTION_GREEKS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
-# One-minute futures bars for a chosen set of contracts (adapters/sina/
-# futures_minute.py). bar_time is the closing minute, Beijing wall clock; a
+# One-minute futures bars for a chosen set of contracts (datasets/futures_minute_bars/
+# sina.py). bar_time is the closing minute, Beijing wall clock; a
 # night-session bar belongs to the next trading day, so here — unlike the
 # equity minute bars — trade_date is not bar_time.date().
 FUTURES_MINUTE_BARS_SCHEMA = {

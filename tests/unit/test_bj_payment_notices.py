@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import polars as pl
 import pytest
 
-from cnequity.adapters.eastmoney.bse_payment_notices import (
+from cnequity.datasets.payment_dates.bse_eastmoney import (
     _matches_reviewed_issuer_code,
     _notice_query_codes,
     _parse_bj_payment_text,

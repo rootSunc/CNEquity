@@ -1,4 +1,4 @@
-from cnequity.adapters.eastmoney.common import (
+from cnequity.sources.eastmoney_common import (
     _to_int,
 )
 

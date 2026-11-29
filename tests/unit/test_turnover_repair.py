@@ -69,7 +69,7 @@ def test_exchange_prices_confirm_whole_bao_bar_without_exchange_turnover():
 
 
 def test_native_peer_confirms_bao_without_enabling_disabled_http_sources(lake, monkeypatch):
-    import cnequity.adapters.baostock.delisted_bars as delisted
+    import cnequity.datasets.daily_bars.baostock_delisted as delisted
     import cnequity.datasets.daily_bars.tdx as tdx
 
     set_run_flags(lake, turnover_peer_review=True)
@@ -150,7 +150,7 @@ def test_repair_replaces_only_rows_baostock_confirms(lake, monkeypatch):
             )
         return rows, []
 
-    import cnequity.adapters.baostock.delisted_bars as delisted
+    import cnequity.datasets.daily_bars.baostock_delisted as delisted
 
     monkeypatch.setattr(delisted, "fetch_delisted_bars", fake_fetch)
     before = daily_bars_turnover_defect_findings(lake, DAY, full=True)
@@ -175,7 +175,7 @@ def test_repair_replaces_only_rows_baostock_confirms(lake, monkeypatch):
 
 
 def test_access_limit_keeps_fetched_rows_and_the_next_run_skips_them(lake, monkeypatch):
-    import cnequity.adapters.baostock.delisted_bars as delisted
+    import cnequity.datasets.daily_bars.baostock_delisted as delisted
     from cnequity.domain.http_policy import SourceCoolingDown
 
     calls: list[list[str]] = []
@@ -228,7 +228,7 @@ def test_access_limit_keeps_fetched_rows_and_the_next_run_skips_them(lake, monke
 
 
 def test_a_failed_baostock_session_loses_one_batch_not_the_run(lake, monkeypatch):
-    import cnequity.adapters.baostock.delisted_bars as delisted
+    import cnequity.datasets.daily_bars.baostock_delisted as delisted
 
     def dead(symbols, start, end, *, config=None):
         raise RuntimeError("baostock login exceeded 30.0s deadline")
@@ -241,7 +241,7 @@ def test_a_failed_baostock_session_loses_one_batch_not_the_run(lake, monkeypatch
 
 
 def test_empty_successful_fetch_does_not_report_a_successful_repair(lake, monkeypatch):
-    import cnequity.adapters.baostock.delisted_bars as delisted
+    import cnequity.datasets.daily_bars.baostock_delisted as delisted
 
     monkeypatch.setattr(delisted, "fetch_delisted_bars", lambda *args, **kwargs: ([], []))
     result = bars.repair_daily_bar_turnover(lake, DAY, DAY, "repair-empty", None)

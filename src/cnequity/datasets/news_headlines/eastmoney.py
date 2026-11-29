@@ -23,11 +23,11 @@ from urllib.parse import urlencode
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.datasets.hot_rank.eastmoney import _object_rows
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from cnequity.sources import eastmoney_app
+from cnequity.sources.eastmoney_client import EastMoneyClient
 from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)

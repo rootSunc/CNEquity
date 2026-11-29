@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
-from cnequity.adapters.ths_official.bars import (
+from cnequity.datasets.daily_bars.ths_official import (
     HISTORY_FLOOR,
     MAX_WINDOW_DAYS,
     fetch_daily_bars,
@@ -301,7 +301,7 @@ def test_a_well_formed_bar_survives_the_envelope_check():
 
 def test_etf_bars_use_the_fund_endpoint_and_send_no_adjust():
     """ETFs are refused by the A-share endpoint, and the fund one takes no adjust."""
-    from cnequity.adapters.ths_official.bars import ETF_ENDPOINT
+    from cnequity.datasets.daily_bars.ths_official import ETF_ENDPOINT
 
     client = _StubClient([_bar()])
     fetch_daily_bars(["510300.SH"], date(2024, 1, 1), date(2024, 12, 31), client=client, etf=True)
@@ -320,7 +320,7 @@ def test_the_etf_window_stays_under_the_silent_empty_limit():
     fund with no history, which is why the cap is four years rather than the five
     the contract claims.
     """
-    from cnequity.adapters.ths_official.bars import ETF_MAX_WINDOW_DAYS
+    from cnequity.datasets.daily_bars.ths_official import ETF_MAX_WINDOW_DAYS
 
     assert ETF_MAX_WINDOW_DAYS < 1552
     windows = split_windows(date(2016, 1, 1), date(2025, 12, 31), ETF_MAX_WINDOW_DAYS)
@@ -385,7 +385,7 @@ def test_a_failed_request_is_not_counted_as_the_peer_lacking_the_rows(tmp_path, 
 
     def _fetch(chunk, start, end, *, client, workers):
         # 600519 never answered; 000001 answered with nothing.
-        from cnequity.adapters.ths_official.bars import _OUTPUT_SCHEMA
+        from cnequity.datasets.daily_bars.ths_official import _OUTPUT_SCHEMA
 
         return (
             pl.DataFrame(schema=_OUTPUT_SCHEMA),
@@ -398,9 +398,9 @@ def test_a_failed_request_is_not_counted_as_the_peer_lacking_the_rows(tmp_path, 
             },
         )
 
-    monkeypatch.setattr("cnequity.adapters.ths_official.bars.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths_official.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
-        "cnequity.adapters.ths_official.client_from_config",
+        "cnequity.sources.ths_official.client_from_config",
         lambda config: type(
             "C", (), {"close": lambda self: None, "get": lambda self, *a, **k: {}}
         )(),
@@ -446,11 +446,11 @@ def test_every_chunk_gets_its_own_archive_receipt(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("cnequity.storage.raw_archive.RawPayloadArchive", lambda *a, **k: object())
     monkeypatch.setattr(
-        "cnequity.adapters.ths_official.ThsOfficialClient",
+        "cnequity.sources.ths_official.ThsOfficialClient",
         lambda *a, **k: type("C", (), {"close": lambda self: None})(),
     )
     monkeypatch.setattr(
-        "cnequity.adapters.ths_official.financials.fetch_statements",
+        "cnequity.datasets.financial_statement_items.ths_official.fetch_statements",
         lambda chunk, start, end, **kw: ([], {"requests": len(chunk)}),
     )
     monkeypatch.setattr(
@@ -475,7 +475,7 @@ def test_the_sector_sweep_reports_progress(caplog):
 
     import polars as pl
 
-    from cnequity.adapters.ths_official.sectors import HISTORY_FLOOR, fetch_sector_bars
+    from cnequity.datasets.sector_bars.ths_official import HISTORY_FLOOR, fetch_sector_bars
 
     class _Client:
         def get(self, path, **params):
@@ -490,7 +490,7 @@ def test_the_sector_sweep_reports_progress(caplog):
         }
     )
 
-    with caplog.at_level(logging.INFO, logger="cnequity.adapters.ths_official.sectors"):
+    with caplog.at_level(logging.INFO, logger="cnequity.datasets.sector_bars.ths_official"):
         _, counters = fetch_sector_bars(
             catalog, HISTORY_FLOOR, date(2026, 9, 16), client=_Client(), workers=1
         )

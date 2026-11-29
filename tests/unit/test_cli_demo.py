@@ -931,8 +931,8 @@ def test_run_intraday_demo_retains_lake_when_source_cannot_serve_history(tmp_pat
 @pytest.mark.parametrize("research", [False, True])
 def test_demo_enables_sina_only_for_the_research_view(tmp_path, monkeypatch, research):
     """`--research` derives hfq factors from Sina; the source gate must let it through."""
-    from cnequity.adapters.throttle import SourceRateLimiters
     from cnequity.cli import demo as demo_mod
+    from cnequity.sources.throttle import SourceRateLimiters
 
     seen = {}
 

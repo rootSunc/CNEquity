@@ -12,7 +12,7 @@ from cnequity.run_scope import backfill_of
 
 @register_step("sector_fund_flow", group="research", depends_on=["instruments"])
 def step_sector_fund_flow(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.adapters.tushare.client import tushare_enabled
+    from cnequity.sources.tushare import tushare_enabled
 
     # The daily source was push2's board clist, removed with push2
     # (2026-11-29). Tushare still fills history on request (`cne backfill
@@ -32,7 +32,7 @@ def _backfill_sector_fund_flow_tushare(config: Config, trade_date: date, run_id:
     and would fail the daily completeness check, so history is not validated
     against it; each board is stored as published.
     """
-    from cnequity.adapters.tushare.sector_fund_flow import (
+    from cnequity.datasets.tushare.sector_fund_flow import (
         MONEYFLOW_IND_DC_FLOOR,
         fetch_sector_fund_flow,
     )

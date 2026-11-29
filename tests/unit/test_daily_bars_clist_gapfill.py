@@ -34,7 +34,7 @@ def _no_suspension_evidence(monkeypatch) -> None:
     """The chain now asks baostock which absences were suspensions. A test that
     does not care about that answer must still not reach the vendor for it."""
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda symbols, start, end, **kwargs: (pl.DataFrame(), []),
     )
 
@@ -1187,7 +1187,7 @@ def test_baostock_rescues_keys_when_eastmoney_history_is_unreachable(tmp_path, m
 
     _kline_via_ths(monkeypatch, cfg, disconnected)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars",
         lambda symbols, start, end, **kwargs: (
             [
                 {
@@ -1242,7 +1242,7 @@ def test_baostock_empty_is_the_second_opinion_that_certifies_no_data(tmp_path, m
     # Baostock reports a suspended session as no row, not as an error — which
     # is what makes it usable as the second empty.
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars",
         lambda symbols, start, end, **kwargs: ([], []),
     )
 
@@ -1266,7 +1266,7 @@ def test_a_failed_baostock_symbol_is_not_evidence_of_anything(tmp_path, monkeypa
 
     monkeypatch.setattr("cnequity.datasets.daily_bars.ths.fetch_stock_bars", lambda *a, **k: [])
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars",
         lambda symbols, start, end, **kwargs: ([], [symbol]),
     )
 
@@ -1293,7 +1293,9 @@ def test_the_slowest_link_refuses_a_residue_that_is_really_a_dead_primary(tmp_pa
     def _never(*args, **kwargs):
         raise AssertionError("the bounded link must not reach the network")
 
-    monkeypatch.setattr("cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars", _never)
+    monkeypatch.setattr(
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars", _never
+    )
 
     result = bars_mod.gapfill._gapfill_missing_keys_via_baostock(
         cfg, run_id, missing_keys={(s, day) for s in symbols}, start=day, end=day
@@ -1318,7 +1320,9 @@ def test_unsupported_keys_never_reach_baostock(tmp_path, monkeypatch):
         seen["symbols"] = list(symbols)
         return ([], [])
 
-    monkeypatch.setattr("cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars", _record)
+    monkeypatch.setattr(
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars", _record
+    )
 
     result = bars_mod.gapfill._gapfill_missing_keys_via_baostock(
         cfg,
@@ -1347,7 +1351,9 @@ def test_an_all_beijing_residue_skips_the_link_entirely(tmp_path, monkeypatch):
     def _never(*args, **kwargs):
         raise AssertionError("no SH/SZ key to ask about")
 
-    monkeypatch.setattr("cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars", _never)
+    monkeypatch.setattr(
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars", _never
+    )
 
     result = bars_mod.gapfill._gapfill_missing_keys_via_baostock(
         cfg, run_id, missing_keys={("920002.BJ", day)}, start=day, end=day
@@ -1368,7 +1374,9 @@ def test_a_satisfied_chain_does_not_report_the_last_link_as_disabled(tmp_path, m
     def _never(*args, **kwargs):
         raise AssertionError("nothing left to ask about")
 
-    monkeypatch.setattr("cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars", _never)
+    monkeypatch.setattr(
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars", _never
+    )
 
     result = bars_mod.gapfill._gapfill_missing_keys_via_baostock(
         cfg, run_id, missing_keys=set(), start=date(2026, 9, 15), end=date(2026, 9, 15)
@@ -1532,7 +1540,9 @@ def test_the_step_learns_suspensions_itself_instead_of_demanding_a_second_comman
             [],
         )
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", _st_history)
+    monkeypatch.setattr(
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history", _st_history
+    )
     staged: dict = {}
 
     def _write_fetched(config, rid, dataset, frame, **kwargs):
@@ -1564,7 +1574,7 @@ def test_learning_is_skipped_when_there_is_nothing_unexplained(tmp_path, monkeyp
     def _never(*args, **kwargs):
         raise AssertionError("no unexplained key to ask about")
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", _never)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", _never)
     suspended, outcome = bars_mod.gapfill._learn_suspensions_from_baostock(
         cfg, "run-x", set(), date(2010, 1, 1), date(2010, 12, 31)
     )
@@ -1582,7 +1592,7 @@ def test_unsupported_keys_are_not_sent_for_suspension_evidence(tmp_path, monkeyp
     def _never(*args, **kwargs):
         raise AssertionError("baostock has no coverage of this security")
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", _never)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", _never)
     suspended, outcome = bars_mod.gapfill._learn_suspensions_from_baostock(
         cfg, "run-x", {(symbol, date(2010, 3, 30))}, date(2010, 3, 30), date(2010, 3, 30)
     )
@@ -1598,7 +1608,7 @@ def test_a_window_spent_entirely_halted_is_certified_from_positive_evidence(tmp_
     # for real cost 37s of login deadline per test — and made the conclusion
     # depend on a live vendor: without that route the assertion below failed.
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars",
         lambda requested, start, end, config=None: ({}, list(requested)),
     )
     from cnequity.steps import bars as bars_mod
@@ -1625,7 +1635,7 @@ def test_a_window_spent_entirely_halted_is_certified_from_positive_evidence(tmp_
         lambda *a, **k: {"rows_read": 0, "rows_written": 0, "empty_symbol_names": []},
     )
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda symbols, start, end, **kwargs: (
             pl.DataFrame(
                 {
@@ -1667,7 +1677,7 @@ def test_a_partly_halted_symbol_is_not_certified_as_having_no_data(tmp_path, mon
     # for real cost 37s of login deadline per test — and made the conclusion
     # depend on a live vendor: without that route the assertion below failed.
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.delisted_bars.fetch_delisted_bars",
+        "cnequity.datasets.daily_bars.baostock_delisted.fetch_delisted_bars",
         lambda requested, start, end, config=None: ({}, list(requested)),
     )
     from cnequity.steps import bars as bars_mod
@@ -1694,7 +1704,7 @@ def test_a_partly_halted_symbol_is_not_certified_as_having_no_data(tmp_path, mon
         lambda *a, **k: {"rows_read": 0, "rows_written": 0, "empty_symbol_names": []},
     )
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda symbols, start, end, **kwargs: (
             pl.DataFrame(
                 {

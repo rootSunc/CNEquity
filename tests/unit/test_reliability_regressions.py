@@ -58,7 +58,7 @@ class _ResetOnRelogin:
 
 
 def test_d1_periodic_relogin_connection_reset_keeps_rows_already_fetched(monkeypatch):
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     monkeypatch.setattr(sess, "_RELOGIN_EVERY", 2)
 
@@ -79,7 +79,7 @@ def test_d1_periodic_relogin_connection_reset_keeps_rows_already_fetched(monkeyp
 
 
 def test_d1_retry_relogin_connection_reset_keeps_rows_already_fetched(monkeypatch):
-    from cnequity.adapters.baostock import _session as sess
+    from cnequity.sources.baostock import session as sess
 
     def fetch(_bs, symbol, _s, _e):
         if symbol == "C.SH":

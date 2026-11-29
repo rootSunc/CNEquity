@@ -339,9 +339,7 @@ def resource_sector_bars_ths_official(
     """
     import polars as pl
 
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import client_from_config
-    from cnequity.adapters.ths_official.sectors import (
+    from cnequity.datasets.sector_bars.ths_official import (
         HISTORY_FLOOR,
         fetch_sector_bars,
         fetch_sector_catalog,
@@ -349,6 +347,8 @@ def resource_sector_bars_ths_official(
     from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.domain.market_time import shanghai_today
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import client_from_config
     from cnequity.steps.http_common import write_fetched
 
     client = client_from_config(config)

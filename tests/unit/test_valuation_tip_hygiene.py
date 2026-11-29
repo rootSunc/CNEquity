@@ -325,7 +325,7 @@ def test_an_outage_fill_reads_datacenter_including_beijing(tmp_path, monkeypatch
 
     monkeypatch.setattr(fundamentals, "write_fetched", _write)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.valuation.fetch_valuation_history",
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history",
         lambda *a, **k: pytest.fail("the outage fill must not ask baostock"),
     )
 
@@ -387,7 +387,9 @@ def test_the_ordinary_backfill_does_not_ask_baostock_for_beijing_names(tmp_path,
         asked.extend(batch)
         return _dc_frame(batch, [date(2026, 9, 14)]), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.valuation.fetch_valuation_history", _fetch)
+    monkeypatch.setattr(
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history", _fetch
+    )
     monkeypatch.setattr(
         fundamentals, "write_fetched", lambda *a, **k: {"rows_read": 2, "rows_written": 2}
     )

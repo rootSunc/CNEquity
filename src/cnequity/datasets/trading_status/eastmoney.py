@@ -10,9 +10,9 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
+from cnequity.sources.eastmoney_client import EastMoneyClient
 
 # The old datacenter report now rejects otherwise valid requests with a
 # server-side 9501 contract requiring undocumented MARKET/DATETIME values.

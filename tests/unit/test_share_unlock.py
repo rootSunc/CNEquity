@@ -16,8 +16,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.share_unlock_schedule import source as su
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
 
 class _Reply:

@@ -184,7 +184,7 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
     """Blocked, empty or down — the distinction is the whole point of the page."""
     import httpx
 
-    from cnequity.adapters.eastmoney.host_guard import EastMoneyHostBlockedError
+    from cnequity.sources.eastmoney_host_guard import EastMoneyHostBlockedError
 
     if isinstance(exc, (ProbeBlocked, SourceCoolingDown, EastMoneyHostBlockedError)):
         return ProbeStatus.BLOCKED, _detail(exc)
@@ -228,7 +228,7 @@ def _eastmoney_json(config: Config, url: str) -> dict:
     with an HTML body: parsing that reports a JSON decode error and classifies
     as ``down``, hiding the status code that says which of the two it was.
     """
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     resp = EastMoneyClient(config=config).get(url)
     resp.raise_for_status()
@@ -236,7 +236,7 @@ def _eastmoney_json(config: Config, url: str) -> dict:
 
 
 def _probe_em_datacenter(config: Config) -> str:
-    from cnequity.adapters.eastmoney.common import DATACENTER_BASE
+    from cnequity.sources.eastmoney_common import DATACENTER_BASE
 
     url = (
         f"{DATACENTER_BASE}?reportName=RPT_SHAREBONUS_DET"
@@ -357,7 +357,7 @@ def _probe_dce_official(config: Config) -> str:
 def _probe_cninfo(config: Config) -> str:
     import httpx
 
-    from cnequity.adapters.cninfo.announcements import _CNINFO_URL
+    from cnequity.datasets.announcement_index.cninfo_query import _CNINFO_URL
 
     day = _recent_weekday()
     with httpx.Client(timeout=TIMEOUT_SECONDS, headers={"User-Agent": "Mozilla/5.0"}) as client:
@@ -411,14 +411,14 @@ def _probe_ths_pages(config: Config) -> str:
 
 
 def _probe_baostock(config: Config) -> str:
-    from cnequity.adapters.baostock._session import (
+    from cnequity.domain.http_policy import SourceCoolingDown
+    from cnequity.sources.baostock.access import hold_baostock_connection
+    from cnequity.sources.baostock.session import (
         _finish_session,
         _login,
         check_result,
         import_baostock,
     )
-    from cnequity.adapters.baostock.access import hold_baostock_connection
-    from cnequity.domain.http_policy import SourceCoolingDown
 
     bs = import_baostock()
     blacklisted = False

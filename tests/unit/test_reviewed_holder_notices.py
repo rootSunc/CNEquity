@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from cnequity.adapters.cninfo import reviewed_holder_notices as holder
+from cnequity.datasets.payment_dates import cninfo_reviewed_holders as holder
 
 
 def test_holder_cash_is_not_ex_price_average(monkeypatch):

@@ -16,11 +16,11 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import exchange_from_datacenter, symbol_from_em
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.datasets.sector_members.source import PAGE_SIZE, TIEBREAK
 from cnequity.domain.industry_levels import em_member_levels
+from cnequity.sources.eastmoney_client import EastMoneyClient
+from cnequity.sources.eastmoney_common import exchange_from_datacenter, symbol_from_em
 
 _BOARD_REPORT = "RPT_BOARD_CONSTITUENT"
 _BOARD_COLUMNS = "SECUCODE,SECURITY_CODE,BOARD_CODE,BOARD_NAME,BOARD_TYPE_NEW"

@@ -1120,7 +1120,7 @@ def test_source_status_counts_requests_keys_and_todays_failures(config, monkeypa
 
 def test_a_key_check_probes_once_and_reports_the_verdict(config, monkeypatch):
     import cnequity.serve.ops.keys as keys
-    from cnequity.adapters.tushare.client import TushareRefused
+    from cnequity.sources.tushare import TushareRefused
 
     monkeypatch.delenv("HITHINK_FINANCE_API_KEY", raising=False)
     config.tushare_token = "test-token"
@@ -1155,7 +1155,7 @@ def test_a_key_check_probes_once_and_reports_the_verdict(config, monkeypatch):
 def test_the_tushare_probe_sorts_refusals_and_turns_the_source_on_only_for_itself(
     config, monkeypatch
 ):
-    import cnequity.adapters.tushare.client as client_mod
+    import cnequity.sources.tushare as client_mod
     from cnequity.serve.ops.keys import _probe_tushare
 
     config.tushare_token = "test-token"

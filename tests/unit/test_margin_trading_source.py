@@ -130,7 +130,7 @@ def test_a_short_middle_page_or_too_many_rows_fails_the_day():
 def test_busy_through_every_attempt_trips_the_datacenter_breaker(monkeypatch):
     tripped = []
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.host_guard.trip",
+        "cnequity.sources.eastmoney_host_guard.trip",
         lambda config, url, reason: tripped.append(reason),
     )
     client = _Client(*(_message("服务器繁忙") for _ in range(3)))
@@ -220,7 +220,7 @@ def test_the_daily_step_archives_every_page_and_publishes_under_its_capture(tmp_
         def __init__(self, *args, **kwargs):
             super().__init__(*bodies)
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", Client)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", Client)
     result = cap.step_margin_trading(cfg, day, "run-archive", {})
 
     assert result["rows_written"] == 600

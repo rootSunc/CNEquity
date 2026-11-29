@@ -31,7 +31,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import report_period_from_date, symbol_from_secucode
 from cnequity.datasets.eastmoney_windows import (
     ShareholderCapture,
     ShareholderProgress,
@@ -46,6 +45,7 @@ from cnequity.domain.financial_statements import (
     EVIDENCE_VENDOR_BACKFILL,
     FACT_KEYS,
 )
+from cnequity.sources.eastmoney_common import report_period_from_date, symbol_from_secucode
 
 logger = logging.getLogger(__name__)
 

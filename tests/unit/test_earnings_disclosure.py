@@ -7,7 +7,6 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.eastmoney.common import report_period_from_date
 from cnequity.config import Config
 from cnequity.datasets.earnings_disclosure_schedule.source import (
     _active_report_dates,
@@ -18,6 +17,7 @@ from cnequity.datasets.earnings_disclosure_schedule.source import (
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.run_scope import set_backfill
+from cnequity.sources.eastmoney_common import report_period_from_date
 
 
 def test_report_period_from_date():

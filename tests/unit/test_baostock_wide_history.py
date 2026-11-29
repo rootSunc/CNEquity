@@ -7,8 +7,8 @@ from types import ModuleType
 
 import pytest
 
-from cnequity.adapters.baostock.wide_history import FIELDS, query_history
 from cnequity.config import Config
+from cnequity.datasets.daily_bars.baostock_history import FIELDS, query_history
 from cnequity.domain.http_policy import SourceCoolingDown, cooldown_status
 
 

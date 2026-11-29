@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from cnequity.adapters.baostock.adj_factors import fetch_adjust_factor_events_baostock_many
+from cnequity.datasets.adj_factors.baostock import fetch_adjust_factor_events_baostock_many
 
 _FIELDS = ["code", "dividOperateDate", "foreAdjustFactor", "backAdjustFactor", "adjustFactor"]
 

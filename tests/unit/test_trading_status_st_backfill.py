@@ -66,7 +66,7 @@ def _patch(monkeypatch, *, returns):
         written.append(df)
         return {"rows_read": df.height, "rows_written": df.height}
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fake_fetch)
     monkeypatch.setattr(reference, "write_fetched", fake_write)
     return written
 
@@ -111,7 +111,7 @@ def test_checkpoint_batches_match_provider_cooldown_batches(tmp_path, monkeypatc
             }
         ), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fake_fetch)
 
     result = _backfill_trading_status_st(cfg, date(2026, 7, 1), "run1")
 
@@ -136,7 +136,7 @@ def test_backfill_skips_provider_unsupported_bj_symbols(tmp_path, monkeypatch):
             }
         ), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fake_fetch)
     result = _backfill_trading_status_st(cfg, date(2026, 7, 1), "run1")
 
     assert calls == [["600000.SH"]]
@@ -172,7 +172,7 @@ def test_new_run_rechecks_positive_rows_that_never_reached_storage(tmp_path, mon
         captured["symbols"] = symbols
         return pl.DataFrame(schema={"symbol": pl.Utf8}), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fake_fetch)
     _backfill_trading_status_st(cfg, date(2026, 7, 1), "run2")
 
     assert captured["symbols"] == ["600000.SH"]
@@ -268,7 +268,7 @@ def _patch_with_calls(monkeypatch, *, returns):
         calls.append(list(symbols))
         return returns
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fake_fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fake_fetch)
     monkeypatch.setattr(
         reference,
         "write_fetched",
@@ -281,7 +281,7 @@ def test_receipt_is_published_only_after_successful_compact(tmp_path, monkeypatc
     cfg = Config(data_root=tmp_path / "data")
     _write_instruments(cfg, ["600000.SH"])
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda *args, **kwargs: (
             pl.DataFrame([_st_row("600000.SH", date(2020, 5, 6))]),
             [],
@@ -309,7 +309,7 @@ def test_partial_st_rows_publish_without_full_coverage_receipt(tmp_path, monkeyp
     cfg = Config(data_root=tmp_path / "data")
     _write_instruments(cfg, ["600000.SH", "600001.SH"])
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.st_history.fetch_st_history",
+        "cnequity.datasets.trading_status.baostock_st.fetch_st_history",
         lambda *args, **kwargs: (
             pl.DataFrame([_st_row("600000.SH", date(2020, 5, 6))]),
             ["600001.SH"],
@@ -354,7 +354,7 @@ def test_reused_published_st_evidence_is_a_usable_zero_row_result(tmp_path, monk
         calls.append(args)
         return pl.DataFrame([_st_row("600000.SH", backfill_of(cfg).start)]), []
 
-    monkeypatch.setattr("cnequity.adapters.baostock.st_history.fetch_st_history", fetch)
+    monkeypatch.setattr("cnequity.datasets.trading_status.baostock_st.fetch_st_history", fetch)
     first = JobEngine(cfg).run_job(
         "backfill", date(2020, 5, 6), steps=["trading_status", "compact"], backfill=True
     )

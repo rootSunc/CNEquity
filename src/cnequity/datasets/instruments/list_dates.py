@@ -27,7 +27,7 @@ def _baostock_list_dates(
         return {}
     try:
         if basics_source is None:
-            from cnequity.adapters.baostock.instruments import fetch_instrument_basics
+            from cnequity.datasets.instruments.baostock import fetch_instrument_basics
 
             basics = fetch_instrument_basics(config=config)
         else:

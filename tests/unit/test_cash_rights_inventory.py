@@ -5,7 +5,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.adapters.cninfo.reviewed_holder_notices import save_holder_evidence
+from cnequity.datasets.payment_dates.cninfo_reviewed_holders import save_holder_evidence
 from cnequity.quality import cash_rights
 
 

@@ -6,12 +6,12 @@ import polars as pl
 import pytest
 from tests.catalog_seed import commit_tree
 
-from cnequity.adapters.cninfo.listings import (
+from cnequity.config import Config
+from cnequity.datasets.instruments.cninfo_listings import (
     IPO_CALENDAR_URL,
     fetch_listing_calendar,
     parse_listing_calendar,
 )
-from cnequity.config import Config
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive

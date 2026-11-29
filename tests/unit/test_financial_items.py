@@ -9,10 +9,10 @@ from datetime import date, datetime, timezone
 import polars as pl
 import pytest
 
-from cnequity.adapters.cninfo.financial_originals import _SECTIONS
-from cnequity.adapters.eastmoney.fundamentals import _REPORTS
-from cnequity.adapters.ths_official.financials import _ENDPOINTS
+from cnequity.datasets.financial_statement_items.cninfo_originals import _SECTIONS
+from cnequity.datasets.financial_statement_items.eastmoney_legacy import _REPORTS
 from cnequity.datasets.financial_statement_items.tdx_fin import FIELD_MAP
+from cnequity.datasets.financial_statement_items.ths_official import _ENDPOINTS
 from cnequity.domain import financial_items as fi
 from cnequity.domain.canonical import EVIDENCE_RULES, evidence_rank_sql
 from cnequity.domain.pit import classify_pit_rows, revision_id_for_row

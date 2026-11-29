@@ -163,7 +163,7 @@ def repair_daily_bar_turnover(
     replaces the stored one only when their prices agree. Rows it cannot
     serve or that disagree keep their stored value and are counted.
     """
-    from cnequity.adapters.baostock.delisted_bars import fetch_delisted_bars
+    from cnequity.datasets.daily_bars.baostock_delisted import fetch_delisted_bars
     from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.domain.units import turnover_defect_expr
     from cnequity.query.parquet_scan import collect_parquet_root

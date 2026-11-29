@@ -53,9 +53,9 @@ from datetime import date, timedelta
 import httpx
 import polars as pl
 
-from cnequity.adapters.numeric import finite_int64
 from cnequity.datasets.adj_factors.sina import to_sina_symbol
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.numeric import finite_int64
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA
 from equitylake_core.source import Request
 

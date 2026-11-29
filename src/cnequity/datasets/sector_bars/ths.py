@@ -31,8 +31,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from cnequity.adapters.numeric import finite_int64
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.numeric import finite_int64
 from cnequity.sources import ths as transport
 from cnequity.sources.ths import ThsError, ThsNotFoundError
 from cnequity.sources.ths_year_cache import cached_year_rows

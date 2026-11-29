@@ -236,7 +236,7 @@ def test_stock_news_error_payload_counts_toward_breaker(tmp_path, monkeypatch):
             return None
 
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.em_auth.EastMoneyClient",
+        "cnequity.sources.eastmoney_client.EastMoneyClient",
         lambda **_kwargs: _Client(),
     )
     calls: list[str] = []

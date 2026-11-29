@@ -7,8 +7,8 @@ from datetime import date
 import httpx
 import polars as pl
 
-from cnequity.adapters.tushare import limit_prices as lp
 from cnequity.config import Config
+from cnequity.datasets.tushare import limit_prices as lp
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 
 FIELDS = lp._FIELDS.split(",")
@@ -40,7 +40,7 @@ def test_the_step_sends_nothing_without_a_token(tmp_path, monkeypatch):
 
 
 def test_fund_flow_measure_converts_units_and_keeps_its_own_columns():
-    from cnequity.adapters.tushare import fund_flow_measure as fm
+    from cnequity.datasets.tushare import fund_flow_measure as fm
 
     names = fm._FIELDS.split(",")
     row = ["430017.BJ", "20240603", *[1.0] * (len(names) - 2)]

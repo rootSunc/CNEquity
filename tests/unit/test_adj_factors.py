@@ -1639,7 +1639,7 @@ def test_sina_outage_falls_back_to_baostock_and_says_so(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod, "fetch_adj_factor_series", _sina_down)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.adj_factors.fetch_adj_factor_series_baostock",
+        "cnequity.datasets.adj_factors.baostock.fetch_adj_factor_series_baostock",
         lambda symbol, start, end, **kwargs: pl.DataFrame(
             {"trade_date": [date(2026, 6, 25), date(2026, 6, 26)], "factor": [0.976883, 1.0]},
             schema={"trade_date": pl.Date, "factor": pl.Float64},
@@ -1674,7 +1674,7 @@ def test_the_backup_stays_off_until_its_source_is_enabled(tmp_path, monkeypatch)
         raise AssertionError("baostock must not be reached when its source is off")
 
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.adj_factors.fetch_adj_factor_series_baostock", _never
+        "cnequity.datasets.adj_factors.baostock.fetch_adj_factor_series_baostock", _never
     )
 
     with pytest.raises(mod.AdjFactorsSourceUnavailableError):
@@ -1687,7 +1687,7 @@ def test_a_beijing_symbol_never_asks_baostock_for_factors(tmp_path):
 
     import pytest as _pytest
 
-    from cnequity.adapters.baostock.adj_factors import (
+    from cnequity.datasets.adj_factors.baostock import (
         BaostockAdjFactorUnavailableError,
         fetch_adj_factor_series_baostock,
     )
@@ -2164,7 +2164,7 @@ def test_baostock_factors_do_not_move_when_the_tip_moves_by_a_float_bit(monkeypa
     newest ratio differs from yesterday's only in its last bit."""
     import math
 
-    from cnequity.adapters.baostock import adj_factors as mod
+    from cnequity.datasets.adj_factors import baostock as mod
 
     days = [date(2026, 10, 28), date(2026, 10, 29), date(2026, 10, 30)]
     raw = {days[0]: 10.0, days[1]: 10.0, days[2]: 10.0}

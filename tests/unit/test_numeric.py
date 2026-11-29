@@ -3,7 +3,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from cnequity.adapters.numeric import finite_int64
+from cnequity.domain.numeric import finite_int64
 
 
 def test_finite_int64_rejects_non_integral_nonfinite_and_overflow_values():

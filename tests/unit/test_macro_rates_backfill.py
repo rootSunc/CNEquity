@@ -158,7 +158,7 @@ def test_range_fetch_closes_the_client_it_opened(monkeypatch):
         created.append(RecordingDatacenterClient({}))
         return created[-1]
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _factory)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", _factory)
 
     df = fetch_daily_rates_range(date(2016, 1, 1), date(2016, 1, 5))
 

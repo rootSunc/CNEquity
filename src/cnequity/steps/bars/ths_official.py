@@ -67,11 +67,11 @@ def repair_deep_history_ths_official(
     Undisputed rows switch regardless — no value to protect, only provenance to
     improve.
     """
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import client_from_config
-    from cnequity.adapters.ths_official.bars import HISTORY_FLOOR, fetch_daily_bars
+    from cnequity.datasets.daily_bars.ths_official import HISTORY_FLOOR, fetch_daily_bars
     from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import scan_parquet_root
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import client_from_config
     from cnequity.steps.http_common import write_fetched
 
     if start < HISTORY_FLOOR:
@@ -223,11 +223,11 @@ def snapshot_daily_bars_ths_official(
     arbitrate the days the two incumbents already disagree on, not to mirror the
     market.
     """
-    from cnequity.adapters.ths_official import SOURCE as THS_SOURCE
-    from cnequity.adapters.ths_official import client_from_config
-    from cnequity.adapters.ths_official.bars import fetch_daily_bars
+    from cnequity.datasets.daily_bars.ths_official import fetch_daily_bars
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.sources.ths_official import SOURCE as THS_SOURCE
+    from cnequity.sources.ths_official import client_from_config
     from cnequity.storage.source_snapshots import SnapshotStore
 
     if not getattr(config, "ths_official_verify_enabled", True):

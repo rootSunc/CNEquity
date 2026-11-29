@@ -7,13 +7,13 @@ import pytest
 from pypdf import PdfWriter
 from tests.catalog_seed import commit_tree, publish_folders
 
-from cnequity.adapters.cninfo.financial_originals import (
+from cnequity.config import Config
+from cnequity.datasets.financial_statement_items.cninfo_originals import (
     original_annual_notice,
     original_report_notice,
     parse_annual_text,
     parse_report_text,
 )
-from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.pit import classify_pit_rows
 from cnequity.domain.schemas import DATASET_SCHEMAS
@@ -134,7 +134,7 @@ def test_ambiguous_or_out_of_glossary_currency_is_not_assumed(glossary):
 
 
 def test_invalid_pdf_layout_does_not_abort_the_market_batch(monkeypatch):
-    from cnequity.adapters.cninfo import financial_originals as module
+    from cnequity.datasets.financial_statement_items import cninfo_originals as module
 
     class Page:
         def get(self, key):
@@ -154,7 +154,7 @@ def test_invalid_pdf_layout_does_not_abort_the_market_batch(monkeypatch):
 def test_missing_crypto_dependency_is_an_isolated_report_failure(monkeypatch):
     from pypdf.errors import DependencyError
 
-    from cnequity.adapters.cninfo import financial_originals as module
+    from cnequity.datasets.financial_statement_items import cninfo_originals as module
 
     def reader(*args):
         raise DependencyError("AES requires cryptography")
@@ -165,7 +165,7 @@ def test_missing_crypto_dependency_is_an_isolated_report_failure(monkeypatch):
 
 
 def test_public_aes_pdf_with_empty_password_reaches_identity_validation():
-    from cnequity.adapters.cninfo.financial_originals import parse_annual_pdf
+    from cnequity.datasets.financial_statement_items.cninfo_originals import parse_annual_pdf
 
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)

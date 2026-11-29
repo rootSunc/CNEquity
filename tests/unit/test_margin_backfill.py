@@ -56,7 +56,7 @@ def _setup(monkeypatch, cfg: Config, *, empty_days: set[date] = frozenset()):
     # to the exchange path, so say which one this exercise is about.
     cfg.margin_trading_source = "eastmoney"
     monkeypatch.setattr("cnequity.steps.capital.fetch_margin_trading", fake_fetch)
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _DummyClient)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", _DummyClient)
     monkeypatch.setattr(cfg, "rate_limit", lambda source: None)
     return fetched
 
@@ -158,7 +158,7 @@ def test_partial_response_is_staged_and_still_retryable(tmp_path, monkeypatch):
         "cnequity.steps.capital.fetch_margin_trading",
         lambda d, **kwargs: pl.DataFrame([_fake_row(d)]),
     )
-    monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.EastMoneyClient", _DummyClient)
+    monkeypatch.setattr("cnequity.sources.eastmoney_client.EastMoneyClient", _DummyClient)
     monkeypatch.setattr(cfg, "rate_limit", lambda source: None)
 
     from cnequity.orchestrator.source_gaps import source_gap_scope

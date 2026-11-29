@@ -209,7 +209,7 @@ def source_status(config) -> dict:
         "failures": _failures_today(config),
     }
     try:
-        from cnequity.adapters.eastmoney.host_guard import status
+        from cnequity.sources.eastmoney_host_guard import status
 
         ledger = status(config)
     except (OSError, ValueError):

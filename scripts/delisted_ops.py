@@ -94,7 +94,7 @@ def reconcile(cfg, *, apply: bool, sample: int, reprobe: bool = False) -> int:
 
     kwargs = {"sample": sample}
     if reprobe:
-        from cnequity.adapters.sina.bars import symbol_exists
+        from cnequity.datasets.daily_bars.sina import symbol_exists
 
         kwargs["probe"] = lambda symbol: symbol_exists(symbol, config=cfg)
     try:

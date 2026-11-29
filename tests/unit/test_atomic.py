@@ -232,7 +232,7 @@ def test_publish_once_raises_link_errors_that_are_not_unsupported(tmp_path, monk
 
 
 def test_immutable_evidence_writers_work_where_hard_links_are_unsupported(tmp_path, monkeypatch):
-    from cnequity.adapters.cninfo.reviewed_holder_notices import save_holder_evidence
+    from cnequity.datasets.payment_dates.cninfo_reviewed_holders import save_holder_evidence
     from cnequity.quality.decision_gaps import save_immutable
 
     _no_hard_links(monkeypatch)

@@ -10,9 +10,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from cnequity.adapters.baostock import access
-from cnequity.adapters.baostock._session import fetch_per_symbol
-from cnequity.adapters.baostock.access import (
+from cnequity.config import Config, WaveConfig, validate_config
+from cnequity.domain.http_policy import SourceCoolingDown, cooldown_status
+from cnequity.sources.baostock import access
+from cnequity.sources.baostock.access import (
     BLACKLIST_HOURS_PER_STRIKE,
     DAILY_REQUEST_LIMIT,
     EMPTY_RELEASE_REFRESH_SECONDS,
@@ -22,8 +23,7 @@ from cnequity.adapters.baostock.access import (
     record_blacklist,
     status,
 )
-from cnequity.config import Config, WaveConfig, validate_config
-from cnequity.domain.http_policy import SourceCoolingDown, cooldown_status
+from cnequity.sources.baostock.session import fetch_per_symbol
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -104,8 +104,8 @@ def test_blacklist_strikes_grow_through_the_year_and_reset(tmp_path):
 
 
 def test_configured_concurrency_cannot_open_a_second_baostock_connection(tmp_path):
-    from cnequity.adapters.throttle import SourceRateLimiters
     from cnequity.diagnostics.source_limits import effective_source_policy
+    from cnequity.sources.throttle import SourceRateLimiters
 
     cfg = Config(
         data_root=tmp_path / "lake",
@@ -162,7 +162,7 @@ def test_a_second_connection_does_not_login(tmp_path, monkeypatch):
 
 
 def test_session_calls_keep_the_sdk_banner_off_stdout(capsys):
-    from cnequity.adapters.baostock._session import _session_call
+    from cnequity.sources.baostock.session import _session_call
 
     def login():
         print("login success!")

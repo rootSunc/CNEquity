@@ -107,7 +107,7 @@ class _Replayed:
 
 
 def _archive(config: Config, dataset: str, run_id: str, scope: str, pages: list[dict]) -> None:
-    from cnequity.adapters.eastmoney.raw import archive_response, configured_archive
+    from cnequity.sources.raw_capture import archive_response, configured_archive
 
     archive = configured_archive(config, dataset, run_id=run_id, request_scope=scope)
     for page in pages:

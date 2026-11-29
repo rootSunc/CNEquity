@@ -22,7 +22,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import symbol_from_secucode
 from cnequity.datasets.eastmoney_windows import (
     CHANGE_DATE,
     ShareholderCapture,
@@ -33,6 +32,7 @@ from cnequity.datasets.eastmoney_windows import (
     _rows_in_date_window,
     read_window,
 )
+from cnequity.sources.eastmoney_common import symbol_from_secucode
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ def fetch_share_structure(
     is "what was newly disclosed", and a change that took effect weeks ago can
     be announced today.
     """
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
     filter_expr, key = window_filter(column, start, end, symbols)

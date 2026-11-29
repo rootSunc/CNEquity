@@ -6,10 +6,10 @@ import logging
 from datetime import date
 from urllib.parse import urlencode
 
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.domain.sentiment import aggregate_scores, score_text
 from cnequity.domain.symbols import parse_symbol
 from cnequity.sources import eastmoney_app
+from cnequity.sources.eastmoney_client import EastMoneyClient
 from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)

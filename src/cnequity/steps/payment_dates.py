@@ -7,7 +7,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.baostock.corporate_actions import fetch_corporate_actions_baostock
+from cnequity.datasets.corporate_actions.baostock import fetch_corporate_actions_baostock
 from cnequity.domain.action_evidence import clear_invalid_payment_evidence, valid_payment_expr
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_etf_symbol, parse_symbol
@@ -78,7 +78,7 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
         raise ValueError("payment repair requires explicit symbols and valid start/end")
     # Reviewed stock terms are issuer evidence too; applying them here lets a
     # new lake reproduce every reviewed correction through one entry point.
-    from cnequity.adapters.eastmoney.bse_stock_terms import repair_reviewed_bj_stock_terms
+    from cnequity.datasets.payment_dates.bse_stock_terms import repair_reviewed_bj_stock_terms
 
     stock_terms = repair_reviewed_bj_stock_terms(
         config, run_id, symbols, start, end, stage=write_fetched
@@ -109,8 +109,8 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
         "replayed_requests": 0,
         "cninfo_network_responses": 0,
     }
-    from cnequity.adapters.cninfo.fund_payment_notices import repair_fund_payment_notices
     from cnequity.datasets.corporate_actions.exchange_funds import repair_sse_fund_payment_notices
+    from cnequity.datasets.payment_dates.cninfo_funds import repair_fund_payment_notices
 
     sse_fund_keys, sse_fund_diagnostics = repair_sse_fund_payment_notices(
         config, run_id, fund_pending, stage=write_fetched, metrics=metrics
@@ -163,9 +163,9 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
     # Reviewed exceptional/correction chains run first; the generic CNINFO
     # parser then accepts only PDFs whose code, ex-date, pretax amount and
     # payment date all agree with the stored event.
-    from cnequity.adapters.cninfo.payment_notices import repair_cninfo_payment_notices
-    from cnequity.adapters.eastmoney.bse_payment_notices import repair_bj_payment_notices
-    from cnequity.adapters.eastmoney.payment_notices import repair_reviewed_notices
+    from cnequity.datasets.payment_dates.bse_eastmoney import repair_bj_payment_notices
+    from cnequity.datasets.payment_dates.cninfo import repair_cninfo_payment_notices
+    from cnequity.datasets.payment_dates.eastmoney import repair_reviewed_notices
 
     reviewed_keys = repair_reviewed_notices(config, run_id, pending, stage=write_fetched)
     pending = remove_keys(pending, reviewed_keys)

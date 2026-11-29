@@ -628,7 +628,7 @@
 
 #### fund_flow_ths
 
-同花顺个股资金流，在东方财富取不到 `fund_flow` 时写入（`steps/ths_fallback.py`）。
+同花顺个股资金流，在东方财富取不到 `fund_flow` 时写入（`steps/fund_flow_ths.py`）。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|

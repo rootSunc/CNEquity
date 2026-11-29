@@ -41,7 +41,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import polars as pl
 
-from cnequity.adapters.numeric import finite_int64
+from cnequity.domain.numeric import finite_int64
 from cnequity.sources import sina
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 

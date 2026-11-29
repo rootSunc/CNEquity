@@ -4,8 +4,10 @@ import polars as pl
 import pytest
 
 import cnequity.steps  # noqa: F401
-from cnequity.adapters.eastmoney.fundamentals import fetch_financial_statement_items
 from cnequity.config import Config
+from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
+    fetch_financial_statement_items,
+)
 from cnequity.datasets.index_constituents.eastmoney import fetch_index_constituents
 from cnequity.datasets.industry_members.eastmoney import fetch_industry_members
 from cnequity.datasets.sector_members.source import fetch_sector_members
@@ -103,7 +105,7 @@ def test_financial_statement_items_drops_non_a_share():
 
 
 def test_financial_statement_items_backfill_walks_report_periods():
-    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _report_period_dates
 
     periods = _report_period_dates(date(2026, 7, 7))
     assert "2001-03-31" in periods
@@ -114,7 +116,7 @@ def test_financial_statement_items_backfill_walks_report_periods():
 
 
 def test_financial_statement_items_backfill_walk_honors_start_end():
-    from cnequity.adapters.eastmoney.fundamentals import _report_period_dates
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _report_period_dates
 
     periods = _report_period_dates(
         date(2026, 7, 7),

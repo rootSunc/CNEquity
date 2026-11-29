@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 from tests.catalog_seed import compact_into_lake
 
-from cnequity.adapters.baostock.instruments import fetch_instrument_basics
 from cnequity.config import Config
+from cnequity.datasets.instruments.baostock import fetch_instrument_basics
 from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.run_scope import set_backfill
 from cnequity.steps.delisted import known_delisted_instruments
@@ -123,7 +123,7 @@ def _config_with_baostock(tmp_path, enabled=True):
 def test_merge_appends_delisted_and_fills_list_dates(tmp_path, monkeypatch):
     cfg = _config_with_baostock(tmp_path)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.instruments.import_baostock",
+        "cnequity.datasets.instruments.baostock.import_baostock",
         lambda: _FakeBaostock(_ROWS),
     )
     live = _live_snapshot(["600519.SH", "000001.SZ"])
@@ -158,7 +158,7 @@ def test_merge_skips_names_baostock_calls_listed_but_snapshot_omits(tmp_path, mo
     """Ambiguous rows must not inject untradable symbols into all_a."""
     cfg = _config_with_baostock(tmp_path)
     monkeypatch.setattr(
-        "cnequity.adapters.baostock.instruments.import_baostock",
+        "cnequity.datasets.instruments.baostock.import_baostock",
         lambda: _FakeBaostock(_ROWS),
     )
     live = _live_snapshot(["600519.SH"])
@@ -224,7 +224,7 @@ def test_compact_keeps_delist_date_sticky_across_runs(tmp_path):
 
 def test_a_backfill_instruments_step_asks_baostock_once(tmp_path, monkeypatch):
     """Listing dates and the delisted merge each made the ~90s query."""
-    import cnequity.adapters.baostock.instruments as bs_instruments
+    import cnequity.datasets.instruments.baostock as bs_instruments
     import cnequity.steps.reference as reference
 
     cfg = Config(

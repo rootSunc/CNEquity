@@ -34,7 +34,7 @@ from urllib.parse import urlencode
 import httpx
 import polars as pl
 
-from cnequity.adapters.cninfo.announcements import (
+from cnequity.datasets.announcement_index.cninfo_query import (
     _CNINFO_URL,
     _PAGE_SIZE,
     _announcement_batch,
@@ -688,7 +688,7 @@ def archive_for(config, run_id: str, request_scope: str):
     Every day fetched under *request_scope* lands in the same capture, which
     the publish seals (``verify_raw_archive`` on that scope).
     """
-    from cnequity.adapters.eastmoney.raw import configured_archive
+    from cnequity.sources.raw_capture import configured_archive
 
     kept = configured_archive(
         config, DATASET, run_id=run_id, request_scope=request_scope, source=cninfo.SOURCE

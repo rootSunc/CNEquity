@@ -23,8 +23,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.common import symbol_from_secucode
-from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.eastmoney_windows import (
     CHANGE_DATE,
     NOTICE_DATE,
@@ -41,6 +39,8 @@ from cnequity.datasets.eastmoney_windows import (
     read_window,
 )
 from cnequity.domain.http_policy import SourceCoolingDown
+from cnequity.sources.eastmoney_common import symbol_from_secucode
+from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +218,7 @@ def fetch_top_holders(
             "would have nothing to match against"
         )
     label = f"{start.isoformat()}..{end.isoformat()}"
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     owns = client is None
     if client is None:
@@ -298,7 +298,7 @@ def fetch_noticed_top_holders(
             "record-date ranges belong to fetch_top_holders"
         )
     notice_label = f"{start.isoformat()}..{end.isoformat()}"
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+    from cnequity.sources.eastmoney_client import EastMoneyClient
 
     owns = client is None
     if client is None:
