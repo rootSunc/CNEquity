@@ -3,11 +3,13 @@
 The 500 clamp is right for most reports and wrong for RPT_BOARD_CONSTITUENT: at
 500 its ~92k rows are 185 pages, past the pageNumber cap, so sector_members
 failed every capital run. What must hold is that opting out of the clamp is
-safe — a report that answers a big pageSize with a short page still raises.
+safe — a report that answers a big pageSize with a short page still raises,
+on the legacy ``fetch_datacenter`` and on the core protocol alike.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date
 
@@ -18,7 +20,7 @@ from cnequity.adapters.eastmoney.datacenter import (
     EastMoneyDatacenterError,
     fetch_datacenter,
 )
-from cnequity.adapters.eastmoney.sectors import fetch_sector_members
+from cnequity.datasets.sector_members.source import fetch_sector_members
 
 _BOARDS_PER_SYMBOL = 18
 
@@ -30,11 +32,13 @@ class FakeDatacenter:
         self.rows = rows
         self.honors_page_size = honors_page_size
         self.page_sizes: list[int] = []
+        self.urls: list[str] = []
 
     def get(self, url: str, **kwargs):
         page = int(re.search(r"pageNumber=(\d+)", url).group(1))
         requested = int(re.search(r"pageSize=(\d+)", url).group(1))
         self.page_sizes.append(requested)
+        self.urls.append(url)
         if page > _MAX_PAGE_NUMBER:
             return _Resp({"success": False, "message": "服务器繁忙", "code": 9701})
         # A report that ignores the request serves 500 and counts pages at 500,
@@ -54,8 +58,11 @@ class FakeDatacenter:
 
 
 class _Resp:
+    status_code = 200
+
     def __init__(self, payload):
         self._payload = payload
+        self.content = json.dumps(payload).encode()
 
     def raise_for_status(self):
         return None
@@ -70,6 +77,7 @@ class _Resp:
 def _board_table(symbols: int = 5200) -> list[dict]:
     return [
         {
+            "SECUCODE": f"{600000 + s:06d}.SH",
             "SECURITY_CODE": f"{600000 + s:06d}",
             "BOARD_CODE": f"BK{b:04d}",
             "BOARD_NAME": f"board {b}",
@@ -105,6 +113,15 @@ def test_sector_members_reads_a_90k_row_board_table_without_hitting_the_cap():
     client = FakeDatacenter(table)
     df = fetch_sector_members(date(2026, 8, 7), client=client)
     assert len(df) == len(table)
-    assert max(client.page_sizes) == 5000
+    assert set(client.page_sizes) == {5000}
+    # A security sits on many boards: the board code orders its rows.
+    assert all("sortColumns=SECUCODE,BOARD_CODE&sortTypes=1,1" in url for url in client.urls)
     # 19 pages, not 185 — the cap is not even approached.
     assert len(client.page_sizes) < _MAX_PAGE_NUMBER
+
+
+def test_sector_members_refuses_a_report_that_quietly_serves_less():
+    """On the core protocol too: a short page under a trusted size is a truncation."""
+    client = FakeDatacenter(_board_table(symbols=200), honors_page_size=False)
+    with pytest.raises(EastMoneyDatacenterError, match="expected 5000"):
+        fetch_sector_members(date(2026, 8, 7), client=client)

@@ -15,12 +15,12 @@ from cnequity.adapters.cni.index_constituents_history import (
 )
 from cnequity.adapters.eastmoney.index_constituents import fetch_index_constituents
 from cnequity.adapters.eastmoney.industry import fetch_industry_members
-from cnequity.adapters.eastmoney.sectors import fetch_sector_members
 from cnequity.adapters.sw.industry_history import (
     expand_sw_industry_as_of,
     fetch_sw_industry_intervals,
 )
 from cnequity.config import Config
+from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_time import last_closed_session
 from cnequity.orchestrator.outcomes import SourceUnavailableError

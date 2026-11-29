@@ -7,8 +7,8 @@ import cnequity.steps  # noqa: F401
 from cnequity.adapters.eastmoney.fundamentals import fetch_financial_statement_items
 from cnequity.adapters.eastmoney.index_constituents import fetch_index_constituents
 from cnequity.adapters.eastmoney.industry import fetch_industry_members
-from cnequity.adapters.eastmoney.sectors import fetch_sector_members
 from cnequity.config import Config
+from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.query import load
 
@@ -189,14 +189,14 @@ def test_index_adapter_can_be_imported_without_initializing_steps(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("module_name", "fetcher"),
+    ("module_name", "fetcher", "reader"),
     [
-        ("cnequity.adapters.eastmoney.sectors", fetch_sector_members),
-        ("cnequity.adapters.eastmoney.industry", fetch_industry_members),
+        ("cnequity.datasets.sector_members.source", fetch_sector_members, "read_window"),
+        ("cnequity.adapters.eastmoney.industry", fetch_industry_members, "fetch_datacenter"),
     ],
 )
 def test_membership_adapters_close_owned_client_when_parsing_fails(
-    monkeypatch, module_name, fetcher
+    monkeypatch, module_name, fetcher, reader
 ):
     created = []
 
@@ -214,7 +214,7 @@ def test_membership_adapters_close_owned_client_when_parsing_fails(
 
     monkeypatch.setattr(f"{module_name}.EastMoneyClient", _factory)
     monkeypatch.setattr(
-        f"{module_name}.fetch_datacenter",
+        f"{module_name}.{reader}",
         lambda *args, **kwargs: [object()],
     )
     with pytest.raises(AttributeError, match="get"):
@@ -330,18 +330,21 @@ def test_sector_members_dedupes_and_skips_missing_board_keys():
         {
             "RPT_BOARD_CONSTITUENT": [
                 {
+                    "SECUCODE": "600519.SH",
                     "SECURITY_CODE": "600519",
                     "BOARD_CODE": "BK0001",
                     "BOARD_NAME": "白酒",
                     "BOARD_TYPE_NEW": "3",
                 },
                 {
+                    "SECUCODE": "600519.SH",
                     "SECURITY_CODE": "600519",
                     "BOARD_CODE": "BK0001",
                     "BOARD_NAME": "白酒",
                     "BOARD_TYPE_NEW": "3",
                 },
                 {
+                    "SECUCODE": "600519.SH",
                     "SECURITY_CODE": "600519",
                     "BOARD_CODE": "",
                     "BOARD_NAME": "缺少代码",

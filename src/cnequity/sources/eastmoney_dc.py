@@ -70,11 +70,17 @@ def report_request(
     key: str,
     filter_expr: str = "",
     page_size: int = MAX_PAGE_SIZE,
+    trust_page_size: bool = False,
     sort_columns: str | None = None,
     sort_types: str | None = None,
     cells: tuple[tuple[str, str], ...] = (),
 ) -> Request:
     """Page 1 of *report*; :func:`following` names the pages after it.
+
+    *page_size* is clamped to :data:`MAX_PAGE_SIZE` unless *trust_page_size*:
+    only for a report measured to honour the larger size. One that quietly
+    clamps it still fails loudly, since :func:`following` expects full pages
+    of the size asked for.
 
     The query string is written out rather than left to ``params``: ``>`` and
     ``<`` in a filter must reach the server as ``%3E``/``%3C`` while ``(``,
@@ -83,7 +89,7 @@ def report_request(
     query = (
         f"reportName={report}"
         f"&columns={quote(columns, safe=',')}"
-        f"&pageSize={min(page_size, MAX_PAGE_SIZE)}"
+        f"&pageSize={page_size if trust_page_size else min(page_size, MAX_PAGE_SIZE)}"
         "&pageNumber=1"
     )
     if filter_expr:
@@ -315,6 +321,7 @@ def walk_anchored(
     tiebreak: str | None = None,
     on_page=None,
     allow_count_overrun: bool = False,
+    page_size: int | None = None,
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -336,7 +343,11 @@ def walk_anchored(
     the server, and an ordinary page boundary that cuts a group can repeat
     one row and drop another: ``RPT_MAIN_ORGHOLD`` (one row per security and
     institution type) lost 12 of 38,229 rows that way over two quarters.
+
+    *page_size* asks for pages past :data:`MAX_PAGE_SIZE`, for a report
+    measured to honour them (``report_request``'s *trust_page_size*).
     """
+    sizing = {} if page_size is None else {"page_size": page_size, "trust_page_size": True}
     sort_columns = keyset_column if tiebreak is None else f"{keyset_column},{tiebreak}"
     sort_types = ",".join("1" for _ in sort_columns.split(","))
     rows: list[dict] = []
@@ -363,6 +374,7 @@ def walk_anchored(
             filter_expr=filter_expr,
             sort_columns=sort_columns,
             sort_types=sort_types,
+            **sizing,
         )
         shard = _Shard(allow_count_overrun=allow_count_overrun)
         pages, failure = walk_kept(fetcher, request, shard, heard)
@@ -404,6 +416,7 @@ def walk_anchored(
             filter_expr=base_filter + f"({keyset_column}={_string_literal(anchor)})",
             sort_columns=sort_columns,
             sort_types=sort_types,
+            **sizing,
         )
         group_pages, group_failure = walk_kept(
             fetcher, group_request, _Shard(allow_count_overrun=allow_count_overrun), heard
