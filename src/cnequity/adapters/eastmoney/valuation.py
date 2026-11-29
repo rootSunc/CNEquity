@@ -38,7 +38,7 @@ def fetch_valuation_metrics(
     date, covers Beijing, and its host is not the one that bans for volume.
     push2's clist snapshot is the fallback for a session datacenter has not
     published yet or cannot serve; its rows stay ``eastmoney`` because its f9
-    is the dynamic P/E, not TTM (see ``valuation_datacenter``). The snapshot
+    is the dynamic P/E, not TTM (see ``datasets.valuation_metrics.eastmoney_datacenter``). The snapshot
     carries no date, so the fallback only serves *trade_date* while it is the
     last closed session; a catch-up run over older days used to stamp one live
     snapshot onto each of them.
@@ -47,7 +47,7 @@ def fetch_valuation_metrics(
     """
     if config is None:
         return _fetch_valuation_push2(trade_date, client=client, config=config)
-    from cnequity.adapters.eastmoney.valuation_datacenter import (
+    from cnequity.datasets.valuation_metrics.eastmoney_datacenter import (
         SOURCE,
         fetch_valuation_datacenter,
     )

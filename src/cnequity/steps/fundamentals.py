@@ -292,7 +292,7 @@ def _fill_em_outage_from_datacenter(
     sparse tip ``_valuation_history_end`` exists to prevent. Sessions the lake
     already holds a valuation row for, from any source, are left alone.
     """
-    from cnequity.adapters.eastmoney.valuation_datacenter import (
+    from cnequity.datasets.valuation_metrics.eastmoney_datacenter import (
         SOURCE,
         fetch_valuation_datacenter,
     )

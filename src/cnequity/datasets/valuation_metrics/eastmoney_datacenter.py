@@ -15,7 +15,10 @@ therefore labelled ``eastmoney_datacenter`` so the two P/E definitions stay
 distinguishable in the lake.
 
 One day of the whole market is ~5,600 rows: two requests at pageSize 5000,
-which this report honours.
+which this report honours. Read on the core source protocol
+(``eastmoney_windows.read_window``): sorted by ``SECUCODE`` then
+``TRADE_DATE`` (unique together) and re-anchored past the 100-page cap, so an
+outage fill longer than ~89 sessions no longer fails on it.
 """
 
 from __future__ import annotations
@@ -26,8 +29,8 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import _to_float, symbol_from_secucode
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.domain.valuation import MV_VENDOR_REPORTED
 from cnequity.domain.value_rules import apply_value_rules
 
@@ -36,6 +39,9 @@ logger = logging.getLogger(__name__)
 SOURCE = "eastmoney_datacenter"
 _REPORT = "RPT_VALUEANALYSIS_DET"
 _COLUMNS = "SECUCODE,TRADE_DATE,PE_TTM,PB_MRQ,PS_TTM,TOTAL_MARKET_CAP,NOTLIMITED_MARKETCAP_A"
+#: A multi-day window holds one row per security and session.
+TIEBREAK = "TRADE_DATE"
+PAGE_SIZE = 5000
 _SCHEMA = {
     "symbol": pl.Utf8,
     "trade_date": pl.Date,
@@ -66,15 +72,15 @@ def fetch_valuation_datacenter(
     if client is None:
         client = EastMoneyClient(config=config)
     try:
-        raw = fetch_datacenter(
-            client,
+        raw = read_window(
             _REPORT,
             _COLUMNS,
-            filter_expr=f"(TRADE_DATE>='{start.isoformat()}')(TRADE_DATE<='{end.isoformat()}')",
-            page_size=5000,
-            trust_page_size=True,
-            sort_columns="TRADE_DATE,SECUCODE",
-            sort_types="1,1",
+            f"(TRADE_DATE>='{start.isoformat()}')(TRADE_DATE<='{end.isoformat()}')",
+            key=f"valuation_metrics:{start.isoformat()}..{end.isoformat()}",
+            client=client,
+            config=config,
+            tiebreak=TIEBREAK,
+            page_size=PAGE_SIZE,
         )
     finally:
         if owns:
