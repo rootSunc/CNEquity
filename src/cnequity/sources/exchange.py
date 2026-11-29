@@ -39,3 +39,88 @@ def policy(config, client: httpx.Client, *, referer: str | None = None) -> Polic
         return Response(int(reply.status_code), bytes(reply.content))
 
     return Policy(SOURCE, attempts=ATTEMPTS, timeout=60.0, transport=transport)
+
+
+def full_url(url: str, params: Mapping[str, str] | None = None) -> str:
+    """*url* with *params* merged into its query, as it goes on the wire."""
+    return str(httpx.URL(url).copy_merge_params(dict(params))) if params else url
+
+
+def get(
+    config,
+    url: str,
+    *,
+    params: Mapping[str, str] | None = None,
+    referer: str | None = None,
+    client: httpx.Client | None = None,
+) -> bytes:
+    """The body of one exchange GET on the core protocol; ``FetchError`` on a refusal."""
+    from equitylake_core.source import Fetcher, Request
+
+    own = client is None
+    http = client or httpx.Client(timeout=60.0, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        target = full_url(url, params)
+        fetcher = Fetcher({SOURCE: policy(config, http, referer=referer)})
+        return fetcher.fetch(Request(SOURCE, target, target))
+    finally:
+        if own:
+            http.close()
+
+
+def impersonated_get(
+    config,
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    params: Mapping[str, str] | None = None,
+    session=None,
+    attempts: int = 1,
+    timeout: float = 30.0,
+) -> bytes:
+    """One exchange GET as Chrome (curl_cffi), on the core protocol.
+
+    The pages that drop a plain TLS handshake (the SSE/SZSE list and report
+    pages) are sent this way. *session* is a curl_cffi ``Session`` (or the
+    ``requests`` module) the caller holds across pages; sent once unless
+    *attempts* says otherwise. A refusal raises ``FetchError``.
+    """
+    from cnequity.domain.http_policy import record_http_response
+    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.source import Fetcher, Request
+
+    if session is None:
+        from curl_cffi import requests as session
+
+    def transport(target: str, _headers: Mapping[str, str], _timeout: float) -> Response:
+        with source_request(config, SOURCE):
+            try:
+                reply = session.get(
+                    target, headers=dict(headers), impersonate="chrome", timeout=timeout
+                )
+            except Exception as exc:  # noqa: BLE001 — no answer: the policy decides on retrying
+                raise OSError(f"{type(exc).__name__}: {exc}") from exc
+            record_http_response(config, SOURCE, reply)
+        return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content or b""))
+
+    target = full_url(url, params)
+    fetcher = Fetcher(
+        {SOURCE: Policy(SOURCE, attempts=attempts, timeout=timeout, transport=transport)}
+    )
+    return fetcher.fetch(Request(SOURCE, target, target))
+
+
+class Body:
+    """A body read on the core protocol, with the accessors the readers used."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", errors="replace")
+
+    def json(self):
+        import json
+
+        return json.loads(self.content)

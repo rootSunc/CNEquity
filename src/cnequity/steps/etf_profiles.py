@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
-from cnequity.adapters.exchange.etf_profiles import fetch_exchange_etf_profiles
 from cnequity.config import Config
+from cnequity.datasets.etf_profiles.exchange import fetch_exchange_etf_profiles
 from cnequity.domain.market_time import shanghai_today
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step

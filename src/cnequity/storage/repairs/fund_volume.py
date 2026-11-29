@@ -7,7 +7,6 @@ from uuid import uuid4
 import httpx
 import polars as pl
 
-from cnequity.adapters.exchange.etf_profiles import _get_official_response
 from cnequity.adapters.exchange.fund_volume import (
     PARAMS,
     PEER_URL,
@@ -16,6 +15,7 @@ from cnequity.adapters.exchange.fund_volume import (
     parse_fund_peer,
     parse_sse_fund_dayk,
 )
+from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.query.parquet_scan import scan_parquet_root
@@ -167,13 +167,13 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
             try:
                 url = fund_dayk_url(symbol)
                 if refresh_sources:
-                    response = _get_official_response(
+                    _sent, content = _get_official_response(
                         config, client, url, params=PARAMS, referer="https://etf.sse.com.cn/"
                     )
-                    parse_sse_fund_dayk(response.content, symbol)
+                    parse_sse_fund_dayk(content, symbol)
                     receipt = archive.archive(
                         DATASET,
-                        response.content,
+                        content,
                         source="exchange",
                         run_id=run_id,
                         url=url,

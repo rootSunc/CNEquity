@@ -24,8 +24,8 @@ from datetime import date, datetime
 import httpx
 import polars as pl
 
-from cnequity.adapters.exchange.etf_profiles import _workbook_records
 from cnequity.datasets.daily_bars.exchange import SZSE_URL
+from cnequity.datasets.etf_profiles.exchange import _workbook_records
 from cnequity.domain.symbols import is_all_a_symbol, is_etf_symbol
 from cnequity.sources import exchange
 from equitylake_core.source import Fetcher, Request

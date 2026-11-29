@@ -7,7 +7,7 @@ from functools import lru_cache
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from cnequity.adapters.exchange.etf_profiles import _workbook_records
+from cnequity.datasets.etf_profiles.exchange import _workbook_records
 from cnequity.domain.symbols import is_etf_symbol
 
 URL = "https://www.szse.cn/api/report/ShowReport"

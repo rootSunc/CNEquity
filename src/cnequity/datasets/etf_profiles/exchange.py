@@ -11,7 +11,6 @@ import io
 import json
 import logging
 import re
-import time
 import warnings
 from datetime import date
 from hashlib import sha256
@@ -22,8 +21,6 @@ import polars as pl
 
 from cnequity._lazy import lazy_attribute, lazy_module
 from cnequity.config import Config
-from cnequity.domain.http_policy import record_http_response
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import frame_from_rows
 
 pd = lazy_module("pandas")
@@ -59,24 +56,12 @@ def _get_official_response(
     *,
     params: dict[str, str] | None = None,
     referer: str | None = None,
-) -> httpx.Response:
-    """Retry a brief transport interruption without bypassing source pacing."""
-    for attempt in range(3):
-        try:
-            with source_request(config, "exchange"):
-                response = client.get(
-                    url,
-                    params=params,
-                    headers={"Referer": referer} if referer else None,
-                )
-                record_http_response(config, "exchange", response)
-            response.raise_for_status()
-            return response
-        except httpx.TransportError:
-            if attempt == 2:
-                raise
-            time.sleep(attempt + 1)
-    raise AssertionError("unreachable")
+) -> tuple[str, bytes]:
+    """(the URL as sent, the body) on the core protocol (``sources.exchange``)."""
+    from cnequity.sources import exchange
+
+    body = exchange.get(config, url, params=params, referer=referer, client=client)
+    return exchange.full_url(url, params), body
 
 
 def parse_cni_domestic_index_methodology(
@@ -354,10 +339,12 @@ def fetch_exchange_etf_profiles(
                 "xlsx",
             ),
         ):
-            response = _get_official_response(config, client, url, params=params, referer=referer)
-            if not response.content:
+            sent, content = _get_official_response(
+                config, client, url, params=params, referer=referer
+            )
+            if not content:
                 raise ValueError(f"empty exchange ETF directory: {url}")
-            wire.append((str(response.request.url), response.content, params, kind))
+            wire.append((sent, content, params, kind))
         classes = parse_szse_fund_classes(wire[2][1])
         tracked_codes = {
             _tracked_index(item.get("拟合指数"))[0] for item in _workbook_records(wire[1][1])
@@ -368,14 +355,12 @@ def fetch_exchange_etf_profiles(
         for index_code, url in CNI_DOMESTIC_INDEX_METHODOLOGIES.items():
             if index_code not in tracked_codes:
                 continue
-            response = _get_official_response(config, client, url)
+            sent, content = _get_official_response(config, client, url)
             evidence = parse_cni_domestic_index_methodology(
-                response.content, index_code, url, index_evidence=index_evidence
+                content, index_code, url, index_evidence=index_evidence
             )
             index_evidence[index_code] = evidence
-            wire.append(
-                (str(response.request.url), response.content, {"index_code": index_code}, "pdf")
-            )
+            wire.append((sent, content, {"index_code": index_code}, "pdf"))
         rows = parse_sse_profiles(wire[0][1], observed) + parse_szse_profiles(
             wire[1][1], observed, fund_classes=classes, index_evidence=index_evidence
         )

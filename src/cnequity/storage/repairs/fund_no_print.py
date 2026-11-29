@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import httpx
 
-from cnequity.adapters.exchange.etf_profiles import _get_official_response
 from cnequity.adapters.exchange.fund_quotes import (
     REFERER,
     SSE_REFERER,
@@ -17,6 +16,7 @@ from cnequity.adapters.exchange.fund_quotes import (
     report_no_print_symbols,
     sse_parameters,
 )
+from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.market_time import shanghai_today
 from cnequity.file_lock import lake_mutation_lock
 from cnequity.storage.atomic import write_json_atomic
@@ -92,7 +92,7 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
             path = cache / f"{key}.json"
             try:
                 if refresh_sources:
-                    response = _get_official_response(
+                    _sent, content = _get_official_response(
                         config, client, url, params=params, referer=referer
                     )
                     identity = {
@@ -101,10 +101,10 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
                         "url": url,
                         "request_params": params,
                     }
-                    served = report_no_print_symbols(response.content, identity, day)
+                    served = report_no_print_symbols(content, identity, day)
                     record = archive.archive(
                         "daily_bars",
-                        response.content,
+                        content,
                         source="exchange",
                         run_id=run_id,
                         request_params=params,

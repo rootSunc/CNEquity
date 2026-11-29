@@ -7,7 +7,8 @@ from datetime import date
 
 import httpx
 
-from cnequity.adapters.exchange.etf_profiles import (
+from cnequity.config import Config
+from cnequity.datasets.etf_profiles.exchange import (
     SSE_REFERER,
     SSE_URL,
     SZSE_FUNDS_REFERER,
@@ -17,7 +18,6 @@ from cnequity.adapters.exchange.etf_profiles import (
     _text,
     _workbook_records,
 )
-from cnequity.config import Config
 
 
 def parse_sse_fund_listings(payload: bytes) -> dict[str, date]:
@@ -109,9 +109,11 @@ def fetch_exchange_fund_listings(
         for exchange, url, referer, params, parse, kind in queries:
             if exchange not in exchanges:
                 continue
-            response = _get_official_response(config, client, url, params=params, referer=referer)
-            dates.update(parse(response.content))
-            wire.append((url, response.content, params, kind))
+            _sent, content = _get_official_response(
+                config, client, url, params=params, referer=referer
+            )
+            dates.update(parse(content))
+            wire.append((url, content, params, kind))
         return dates, wire
     finally:
         if owns:
