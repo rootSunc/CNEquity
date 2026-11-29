@@ -156,7 +156,7 @@ def _calendar_trading_dates(start: dt.date, end: dt.date) -> list[dt.date] | Non
     manufacturing a future holiday schedule.
     """
     try:
-        from cnequity.adapters.calendar.exchange_calendar import build_trading_calendar
+        from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
         calendar = build_trading_calendar(start, end)
     except Exception:  # noqa: BLE001 - an unavailable/stale seed is not evidence

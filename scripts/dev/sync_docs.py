@@ -32,9 +32,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cnequity.adapters.futures_exchange.registry import capabilities  # noqa: E402
 from cnequity.cli._root import MOVED  # noqa: E402
 from cnequity.cli.main import cli  # noqa: E402
+from cnequity.datasets.derivatives.registry import capabilities  # noqa: E402
 from cnequity.domain.datasets import (  # noqa: E402
     DATASETS,
     TIER_LABELS,
