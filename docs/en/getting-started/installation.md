@@ -17,6 +17,7 @@ Check the installed version with `cne --version`. Read the target version's [rel
 |---|---|
 | 0.24.0 | See the [0.24.0 release notes](https://github.com/rootSunc/CNEquity/releases/tag/v0.24.0). This release added no required routine data migrations. Use `cne migrate` to preview any migrations the lake still owes from older releases. |
 | 0.25.0 | See [Upgrade to 0.25.0](upgrade-0.25.md) and use `cne upgrade`. An existing lake may refuse write commands until it is upgraded. New production lakes use the lake catalog from the start. The 0.25.x series is the last that upgrades lakes built by 0.24.0 or earlier. |
+| 0.26.0 | A lake that finished the 0.25 upgrade has no new required migration. A lake built before 0.25.0 that never finished that upgrade cannot be upgraded by this release: install 0.25.x, run `cne upgrade --apply`, then upgrade to 0.26.0. |
 | Other versions | Use the matching release notes. When skipping releases, check each intervening version for compatibility changes. |
 
 ## Upgrade to 0.25.0 {#cne-upgrade}

@@ -1504,6 +1504,8 @@ _SPECS = [
         partition_col="trade_date",
         partition_granularity="year",
         fetch_semantics="by_date",
+        # v2 drops the EastMoney K-line backfill (push2his). Columns unchanged.
+        schema_version=2,
         backfill_source="sina_kline+sina_global",
         required=False,
         max_staleness_days=2,
@@ -1957,8 +1959,9 @@ _SPECS = [
         backfill_parallel_dates=True,
         # Margin trading opened on 2010-03-31; no source has a day before it.
         history_floor_date=date(2010, 3, 31),
-        # v2 records month partitions. Columns and the primary key are unchanged.
-        schema_version=2,
+        # v2 records month partitions. v3 sets the history floor above.
+        # Columns and the primary key are unchanged.
+        schema_version=3,
         session_rows=True,
         partial_rows=True,
         primary_source="exchange",

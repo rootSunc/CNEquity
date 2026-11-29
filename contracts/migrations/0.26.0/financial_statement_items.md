@@ -41,3 +41,9 @@ security's listing date.
 
 None required. Rows already in the lake read the three columns as null and
 are chosen and filtered as before.
+
+## Rollback
+
+Install 0.25.0. It does not know the three columns; the original columns are
+unchanged, so a revision published by 0.26 still reads there for those fields.
+Do not delete a revision that a study still pins.
