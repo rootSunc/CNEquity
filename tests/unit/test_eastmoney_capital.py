@@ -11,6 +11,7 @@ import pytest
 
 from cnequity.adapters.eastmoney import capital as cap
 from cnequity.config import Config
+from cnequity.datasets.dragon_tiger import eastmoney as dt
 from cnequity.datasets.fund_flow import eastmoney_datacenter as ff
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
@@ -111,6 +112,7 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
         return client
 
     monkeypatch.setattr(cap, "EastMoneyClient", _factory)
+    monkeypatch.setattr(dt, "EastMoneyClient", _factory)
     monkeypatch.setattr(cap, "fetch_clist_pages", lambda *args, **kwargs: [{}])
     monkeypatch.setattr(
         cap,
@@ -121,12 +123,11 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
         cap.fetch_fund_flow(date(2025, 1, 2))
 
     monkeypatch.setattr(cap, "fetch_datacenter", lambda *args, **kwargs: [{}])
-    monkeypatch.setattr(
-        cap,
-        "_rows_for_report_date",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad report row")),
-    )
-    for fetcher in (cap.fetch_dragon_tiger, cap.fetch_block_trades):
+    monkeypatch.setattr(dt, "read_window", lambda *args, **kwargs: [{}])
+    bad_row = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad report row"))  # noqa: E731
+    monkeypatch.setattr(cap, "_rows_for_report_date", bad_row)
+    monkeypatch.setattr(dt, "_rows_for_report_date", bad_row)
+    for fetcher in (dt.fetch_dragon_tiger, cap.fetch_block_trades):
         with pytest.raises(RuntimeError, match="bad report row"):
             fetcher(date(2025, 1, 2))
 
@@ -134,25 +135,13 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
     assert all(client.closed for client in created)
 
 
-def test_capital_missing_numeric_fields_remain_null(monkeypatch):
-    client = SimpleNamespace(close=lambda: None)
-    monkeypatch.setattr(
-        cap,
-        "fetch_datacenter",
-        lambda client, report, columns, filter_expr=None: (
+def test_capital_missing_numeric_fields_remain_null():
+    dragon = dt.fetch_dragon_tiger(
+        date(2025, 1, 2),
+        client=_DcClient(
             [
                 {
-                    "SECUCODE": "000001.SZ",
-                    "DATE": "2025-01-02 00:00:00",
-                    "RZYE": "",
-                    "RZMRE": "bad",
-                    "RQYE": None,
-                    "RQMCL": "0",
-                }
-            ]
-            if "RPTA_WEB_RZRQ" in report
-            else [
-                {
+                    "SECUCODE": "600519.SH",
                     "SECURITY_CODE": "600519",
                     "TRADE_DATE": "2025-01-02 00:00:00",
                     "BILLBOARD_BUY_AMT": "",
@@ -162,8 +151,6 @@ def test_capital_missing_numeric_fields_remain_null(monkeypatch):
             ]
         ),
     )
-
-    dragon = cap.fetch_dragon_tiger(date(2025, 1, 2), client=client)
     assert dragon["buy_amount"][0] is None
     assert dragon["sell_amount"][0] is None
     assert dragon["net_amount"][0] == 0.0
@@ -440,7 +427,20 @@ def test_fetch_dragon_tiger_and_block_trades(monkeypatch):
         ),
     )
 
-    ddf = cap.fetch_dragon_tiger(date(2025, 1, 2), client=client)
+    board = {
+        "SECUCODE": "600519.SH",
+        "SECURITY_CODE": "600519",
+        "TRADE_DATE": "2025-01-02 00:00:00",
+        "EXPLANATION": "涨幅偏离值达7%",
+        "BILLBOARD_BUY_AMT": 1,
+        "BILLBOARD_SELL_AMT": 2,
+        "BILLBOARD_NET_AMT": -1,
+    }
+    dragon_client = _DcClient([board, dict(board)])
+    ddf = dt.fetch_dragon_tiger(date(2025, 1, 2), client=dragon_client)
+    (query,) = dragon_client.queries
+    assert query["filter"] == "(TRADE_DATE='2025-01-02')"
+    assert (query["sortColumns"], query["sortTypes"]) == ("SECUCODE,EXPLANATION", "1,1")
     assert ddf.height == 1
     assert ddf["symbol"][0] == "600519.SH"
 
@@ -463,7 +463,12 @@ def test_capital_adapters_drop_rows_from_a_different_trade_date(monkeypatch):
         ],
     )
     with pytest.raises(RuntimeError, match="no TRADE_DATE row"):
-        cap.fetch_dragon_tiger(date(2025, 1, 2), client=client)
+        dt.fetch_dragon_tiger(
+            date(2025, 1, 2),
+            client=_DcClient(
+                [{"SECUCODE": "600519.SH", "SECURITY_CODE": "600519", "TRADE_DATE": "2025-01-01"}]
+            ),
+        )
     with pytest.raises(RuntimeError, match="no TRADE_DATE row"):
         cap.fetch_block_trades(date(2025, 1, 2), client=client)
 

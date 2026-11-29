@@ -30,10 +30,6 @@ _NORTH_HOLD_REPORT = "RPT_MUTUAL_HOLDSTOCKNORTH_STA"
 _NORTH_HOLD_COLUMNS = (
     "SECUCODE,TRADE_DATE,MUTUAL_TYPE,HOLD_SHARES,HOLD_MARKET_CAP,HOLD_SHARES_RATIO"
 )
-_DRAGON_REPORT = "RPT_DAILYBILLBOARD_DETAILS"
-_DRAGON_COLUMNS = (
-    "SECURITY_CODE,TRADE_DATE,EXPLANATION,BILLBOARD_BUY_AMT,BILLBOARD_SELL_AMT,BILLBOARD_NET_AMT"
-)
 _BLOCK_REPORT = "RPT_BLOCKTRADE_STA"
 _BLOCK_COLUMNS = "SECURITY_CODE,TRADE_DATE,VOLUME,DEAL_AMT,AVERAGE_PRICE,PREMIUM_RATIO"
 # 沪深港通资金历史 (data.eastmoney.com/hsgt). The report carries all six
@@ -382,48 +378,6 @@ def fetch_northbound_flows_range(
     if not rows:
         return pl.DataFrame()
     return pl.DataFrame(rows).unique(subset=["trade_date", "channel"], keep="last")
-
-
-def fetch_dragon_tiger(
-    trade_date: date,
-    *,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
-) -> pl.DataFrame:
-    owns = client is None
-    if client is None:
-        client = EastMoneyClient(config=config)
-    ds = trade_date.isoformat()
-    try:
-        raw = fetch_datacenter(
-            client,
-            _DRAGON_REPORT,
-            _DRAGON_COLUMNS,
-            filter_expr=f"(TRADE_DATE='{ds}')",
-        )
-        rows = []
-        for item in _rows_for_report_date(raw, "TRADE_DATE", trade_date):
-            code = str(item.get("SECURITY_CODE", "")).zfill(6)
-            exch = exchange_from_datacenter(item)
-            sym = symbol_from_em(code, 1 if exch == "SH" else (2 if exch == "BJ" else 0))
-            if not sym:
-                continue
-            rows.append(
-                {
-                    "symbol": sym,
-                    "trade_date": trade_date,
-                    "reason": str(item.get("EXPLANATION") or ""),
-                    "buy_amount": _to_float(item.get("BILLBOARD_BUY_AMT")),
-                    "sell_amount": _to_float(item.get("BILLBOARD_SELL_AMT")),
-                    "net_amount": _to_float(item.get("BILLBOARD_NET_AMT")),
-                }
-            )
-    finally:
-        if owns:
-            client.close()
-    if not rows:
-        return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "trade_date", "reason"], keep="last")
 
 
 def fetch_block_trades(

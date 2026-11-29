@@ -19,12 +19,12 @@ from cnequity.adapters.eastmoney.capital import (
     NORTHBOUND_LAST_PUBLISHED,
     _quarter_end_dates,
     fetch_block_trades,
-    fetch_dragon_tiger,
     fetch_fund_flow,
     fetch_northbound_flows_range,
     fetch_northbound_holdings,
 )
 from cnequity.config import Config
+from cnequity.datasets.dragon_tiger.eastmoney import fetch_dragon_tiger
 from cnequity.datasets.margin_trading.source import archive_for, fetch_margin_trading
 from cnequity.domain.market_time import shanghai_now
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
