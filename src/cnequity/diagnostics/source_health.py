@@ -926,6 +926,7 @@ _PASSIVE_PROBES: dict[tuple[str, str], str] = {
     ("ths", "sector_bars"): "ths_kline",
     ("eastmoney", "financial_statement_items"): "eastmoney_datacenter",
     ("eastmoney_backfill", "financial_statement_items"): "eastmoney_datacenter",
+    ("eastmoney_f10", "financial_statement_items"): "eastmoney_datacenter",
     ("eastmoney", "share_structure"): "eastmoney_datacenter",
     ("eastmoney", "shareholder_counts"): "eastmoney_datacenter",
     ("eastmoney", "top_holders"): "eastmoney_datacenter",

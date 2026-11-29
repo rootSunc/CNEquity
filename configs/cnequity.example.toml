@@ -302,6 +302,16 @@ verify = true
 backfill = false
 # api_key_file = "~/.config/cnequity/ths_official_key"
 
+[financial_statement_items]
+# Which collection writes the three statements (balance, income, cash flow):
+#   "dmsk" — EastMoney's results report and DMSK statements, 30 items. The F10
+#            statements also run each day, add the items DMSK never had, and
+#            report how they agree with DMSK on the other 30.
+#   "f10"  — EastMoney's F10 statements, every item for general companies,
+#            banks, insurers and brokers. The results report keeps only the
+#            per-share and ratio indicators.
+statements = "dmsk"
+
 [margin_trading]
 # "exchange" reads 融资融券 detail from the SSE and SZSE, which compile it from
 # member-firm reports — no redistributor in between.

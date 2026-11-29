@@ -20,6 +20,17 @@ Without it, the level follows from `source` exactly as before:
 Every item the dataset holds is now defined in one item dictionary. All items
 already in the lake are defined there, with unchanged meaning.
 
+A daily run now also reads EastMoney's F10 statements (source
+`eastmoney_f10`, `data_version=v2`) for every row EastMoney updated in the last
+30 days, and writes the items the old path never had. A fact the lake does
+not hold is dated by its first disclosure: `original` (evidence 2) when that
+falls inside the window, `reconstructed` (evidence 1) for an older period. A
+changed figure is an `observed_change` dated the day it was seen.
+`[financial_statement_items] statements` chooses who writes the 30 original
+items: `"dmsk"` (default) keeps the results and DMSK reports, and F10 only
+reports how it agrees with them; `"f10"` moves them to F10, and the results
+report keeps only the eight indicators.
+
 ## Migration
 
 None required. Rows already in the lake read the three columns as null and

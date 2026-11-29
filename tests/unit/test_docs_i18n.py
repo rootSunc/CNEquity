@@ -89,7 +89,7 @@ def test_english_generated_pages_match_the_code():
     sync_docs = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sync_docs)
 
-    for target in ("cli-surface-en", "schema-en", "catalog-en"):
+    for target in ("cli-surface-en", "schema-en", "catalog-en", "financial-items-en"):
         path, expected, _ = sync_docs.TARGETS[target]()
         assert path.read_text(encoding="utf-8") == expected, f"{target} is stale"
 

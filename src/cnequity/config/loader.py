@@ -40,6 +40,8 @@ from cnequity.run_scope import (
 
 logger = logging.getLogger(__name__)
 
+#: `[financial_statement_items].statements`: which collection writes the statement items.
+FINANCIAL_STATEMENT_SOURCES = frozenset({"dmsk", "f10"})
 DEFAULT_WORKERS = 8
 DEFAULT_BATCH_SIZE = 100
 DEFAULT_MAX_RETRIES = 3
@@ -264,6 +266,12 @@ class Config:
     # exactly on every compared field and carries more securities, but SSE does
     # not publish 融券余额, so `short_balance` is null on SH rows there.
     margin_trading_source: str = "exchange"
+    # Which collection writes the statement items of `financial_statement_items`:
+    # "dmsk" (EastMoney's results and DMSK reports, the old path; F10 meanwhile
+    # adds only the items DMSK never had and reports how it agrees on the rest)
+    # or "f10" (EastMoney's F10 statements; the results report keeps only the
+    # per-share and ratio indicators).
+    financial_statements_source: str = "dmsk"
     adj_factors_source: str = "sina"
     adj_factors_types: list[str] = field(default_factory=lambda: ["hfq"])
     # Recompute each factor step from curated corporate_actions and report the
@@ -1313,6 +1321,13 @@ def load_config(path: str | Path) -> Config:
     on_demand = raw.get("on_demand", {})
     adj_raw = raw.get("adj_factors", {})
     margin_raw = raw.get("margin_trading", {})
+    fsi_raw = raw.get("financial_statement_items", {})
+    statements_source = str(fsi_raw.get("statements", "dmsk"))
+    if statements_source not in FINANCIAL_STATEMENT_SOURCES:
+        raise ConfigError(
+            "[financial_statement_items].statements must be one of "
+            f"{sorted(FINANCIAL_STATEMENT_SOURCES)}, got {statements_source!r}"
+        )
     sentiment_raw = raw.get("sentiment", {})
     failover_raw = raw.get("failover", {})
     exchange_audit_raw = raw.get("exchange_audit", {})
@@ -1515,6 +1530,7 @@ def load_config(path: str | Path) -> Config:
         query_scan_budget_rows=scan_budget,
         logging=parse_logging(raw.get("logging", {})),
         margin_trading_source=str(margin_raw.get("source", "exchange")),
+        financial_statements_source=statements_source,
         adj_factors_source=str(adj_raw.get("source", "sina")),
         adj_factors_types=list(adj_raw.get("adjust_types", ["hfq"])),
         adj_factors_crosscheck_enabled=bool(adj_raw.get("crosscheck_enabled", True)),

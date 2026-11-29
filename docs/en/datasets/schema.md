@@ -585,9 +585,9 @@ Point-in-time (PIT) queries **must** filter `announce_date <= as_of` on the read
 | symbol | string |  |
 | report_period | string | e.g. ``2024Q1`` |
 | statement_type | string | income / balance / cashflow / indicator |
-| item_code | string | See the table below |
+| item_code | string | Every item is in [Financial statement items](financial-items.md); the original 30 are below |
 | item_value | float64 | Amounts in CNY; ratios as percentages; per-share items in CNY/share |
-| announce_date | date | **PIT axis**: first disclosure date (from the earnings report `RPT_LICO_FN_CPD`) |
+| announce_date | date | **PIT axis**: first disclosure date (from the earnings report `RPT_LICO_FN_CPD`; F10 rows use `NOTICE_DATE`). When F10 shows a changed figure, the new vintage is dated the day it was observed |
 | consolidation | string | `consolidated` or `parent` statements; only consolidated statements are collected. Null on rows written before schema v2, which are all consolidated |
 | vintage_kind | string | What made this a vintage: `original` first disclosure, `correction` a correction announcement, `restated_comparative` a later report's restated prior-period figure, `observed_change` a change we observed with no announcement behind it, `reconstructed` a vendor backfill. Null on rows written before schema v2 |
 | evidence | int8 | Evidence level: 3 parsed from the original filing, 2 collected daily (exact observation time), 1 vendor backfill (first-disclosure date, possibly restated value), 0 derived. `pit_mode="strict"` rejects 1 and 0; when null, the level follows from `source` as before v2 |
@@ -595,7 +595,7 @@ Point-in-time (PIT) queries **must** filter `announce_date <= as_of` on the read
 | data_version | string |  |
 | fetched_at | timestamp |  |
 
-**item_code overview** (by `statement_type`):
+**The original 30 item_codes** (by `statement_type`; EastMoney's F10 statements add about 470 more each day, see [Financial statement items](financial-items.md)):
 
 | statement_type | item_code |
 |----------------|-----------|

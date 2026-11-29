@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import polars as pl
@@ -181,6 +181,12 @@ _REPORTS: tuple[_Report, ...] = (
 )
 
 _ANNOUNCE_SOURCE = next(r for r in _REPORTS if r.authoritative_announce_date)
+# The results report without the two statement items it repeats, for a daily
+# run whose statements come from F10.
+_INDICATORS_ONLY = replace(
+    _ANNOUNCE_SOURCE,
+    items={key: field for key, field in _ANNOUNCE_SOURCE.items.items() if key[0] == "indicator"},
+)
 _REPORTS_BY_NAME = {report.name: report for report in _REPORTS}
 # Every statement type a complete period carries across all reports.
 STATEMENT_TYPES = frozenset().union(*(report.statement_types for report in _REPORTS))
@@ -431,8 +437,13 @@ def fetch_financial_statement_items(
     on_unit: Callable[[str, str, list[dict]], None] | None = None,
     skip_units: set[str] | None = None,
     failures: list[tuple[str, str]] | None = None,
+    statements: bool = True,
 ) -> pl.DataFrame:
     """Fetch financial statement items with PIT ``announce_date``.
+
+    ``statements=False`` (a daily run with ``[financial_statement_items]
+    statements = "f10"``) reads only the results report's per-share and ratio
+    indicators; the statement items come from the F10 statements.
 
     ``backfill=False``: observed NOTICE_DATE vintages in the reconciliation
     window, plus explicitly reconstructed original-disclosure rows. A current
@@ -485,7 +496,7 @@ def fetch_financial_statement_items(
                 else 0
             )
             notice_start = trade_date - timedelta(days=max(lookback - 1, 0))
-            for report in _REPORTS:
+            for report in _REPORTS if statements else (_INDICATORS_ONLY,):
                 raw = _rows_for_notice_window(
                     _fetch_report(
                         client,
@@ -527,12 +538,12 @@ def fetch_financial_statement_items(
                             .collect()
                         )
                 for report, raw in daily_raw:
-                    if report is _ANNOUNCE_SOURCE:
+                    if report.authoritative_announce_date:
                         for key, day in _announce_date_map(raw).items():
                             dates[key] = min(dates.get(key, day), day)
                 missing: dict[str, set[str]] = {}
                 for report, raw in daily_raw:
-                    if report is _ANNOUNCE_SOURCE:
+                    if report.authoritative_announce_date:
                         continue
                     for item in raw:
                         symbol = symbol_from_secucode(item.get("SECUCODE"))

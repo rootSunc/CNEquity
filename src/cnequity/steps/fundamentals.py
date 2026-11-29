@@ -722,13 +722,15 @@ def _is_short_read(exc: EastMoneyDatacenterError) -> bool:
     return "refusing truncated result" in str(exc) or "more than declared" in str(exc)
 
 
-def _fetch_daily_financials(config: Config, trade_date: date, run_id: str) -> pl.DataFrame:
+def _fetch_daily_financials(
+    config: Config, trade_date: date, run_id: str, *, statements: bool = True
+) -> pl.DataFrame:
     import time
 
     for attempt in range(_SHORT_READ_RETRIES + 1):
         try:
             return fetch_financial_statement_items(
-                trade_date, backfill=False, config=config, run_id=run_id
+                trade_date, backfill=False, config=config, run_id=run_id, statements=statements
             )
         except EastMoneyDatacenterError as exc:
             if attempt == _SHORT_READ_RETRIES or not _is_short_read(exc):
@@ -741,6 +743,192 @@ def _fetch_daily_financials(config: Config, trade_date: date, run_id: str) -> pl
             )
             time.sleep(_SHORT_READ_BACKOFF_SECONDS * (attempt + 1))
     raise AssertionError("unreachable")
+
+
+def _held_financials(config: Config, touched: pl.DataFrame) -> pl.DataFrame:
+    """The lake's rows for the (symbol, report_period) pairs in *touched*."""
+    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.storage.read_context import ReadContext
+
+    context = ReadContext.capture(config, ("financial_statement_items",), {})
+    root = context.roots["financial_statement_items"]
+    if touched.is_empty() or not dataset_has_parquet(root, committed=False):
+        return pl.DataFrame()
+    return (
+        scan_parquet_root(root, committed=False)
+        .join(touched.lazy(), on=["symbol", "report_period"])
+        .select(
+            "symbol", "report_period", "statement_type", "item_code", "item_value", "announce_date"
+        )
+        .collect()
+    )
+
+
+def _f10_daily(
+    config: Config, trade_date: date, run_id: str, old_rows: pl.DataFrame, *, authoritative: bool
+) -> dict:
+    """Read the F10 statements updated in the daily window and write what they add.
+
+    *authoritative* (``statements = "f10"``): F10 writes every statement item.
+    Otherwise it writes only the items the old path never had, and reports how
+    its values agree with *old_rows* and the lake on the 30 it does have.
+    Raises what ended the read when nothing was read.
+    """
+    from cnequity.datasets.eastmoney_windows import ShareholderCapture, ShareholderProgress
+    from cnequity.datasets.financial_statement_items import f10
+    from cnequity.domain.datasets import DATASETS
+    from cnequity.domain.financial_items import LEGACY_KEYS
+    from cnequity.storage.raw_archive import begin_capture
+
+    dataset = "financial_statement_items"
+    lookback = int(DATASETS[dataset].reconciliation_lookback_days or 1)
+    start = trade_date - timedelta(days=max(lookback - 1, 0))
+    scope = f"daily-f10:{trade_date.isoformat()}"
+    capture = (
+        ShareholderCapture(
+            dataset=dataset,
+            run_id=run_id,
+            source=f10.SOURCE,
+            request_scope=scope,
+            nonce=begin_capture(config, dataset, run_id, source=f10.SOURCE, request_scope=scope),
+        )
+        if config.should_archive_raw(dataset)
+        else None
+    )
+    progress = ShareholderProgress()
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
+
+    client = EastMoneyClient(config=config)
+    try:
+        facts = f10.read_updated(
+            start, trade_date, client=client, config=config, capture=capture, progress=progress
+        )
+    finally:
+        client.close()
+    findings: list[dict] = []
+    if progress.failed_report is not None:
+        findings.append(
+            {
+                "dataset": dataset,
+                "severity": "warning",
+                "check": "f10_statements_incomplete",
+                "message": (
+                    f"F10 statements stopped at {progress.failed_report}; the facts read "
+                    f"before it are kept and the window is read again tomorrow: "
+                    f"{progress.failure}"
+                ),
+            }
+        )
+    touched = facts.select("symbol", "report_period").unique()
+    held = _held_financials(config, touched)
+    legacy = pl.DataFrame(sorted(LEGACY_KEYS), schema=["statement_type", "item_code"], orient="row")
+    if not authoritative:
+        comparable = (
+            pl.concat([held, old_rows.select(held.columns)], how="vertical_relaxed")
+            if not held.is_empty() and not old_rows.is_empty()
+            else held
+            if not held.is_empty()
+            else old_rows
+        )
+        comparison = f10.compare_legacy(facts, comparable)
+        findings.append(
+            {
+                "dataset": dataset,
+                "severity": "info",
+                "check": "f10_legacy_comparison",
+                "message": (
+                    f"F10 against the old path on the 30 legacy items: {comparison['same']} "
+                    f"same, {comparison['different']} different, {comparison['f10_only']} "
+                    f"only in F10, of {comparison['facts']}"
+                ),
+                **comparison,
+            }
+        )
+        facts = facts.join(legacy, on=["statement_type", "item_code"], how="anti")
+    rows = f10.discover(facts, held, observed_on=trade_date, fresh_from=start)
+    result: dict = {"rows_read": facts.height, "rows_written": 0}
+    if not rows.is_empty():
+        result = write_fetched(
+            config,
+            run_id,
+            dataset,
+            rows,
+            source=f10.SOURCE,
+            batch_id=f"f10-{uuid.uuid4().hex}",
+            data_version=f10.DATA_VERSION,
+            raw_archive_evidence=(
+                verify_raw_archive(config, dataset, run_id, source=f10.SOURCE, request_scope=scope)
+                if capture is not None
+                else None
+            ),
+        )
+    if rows.height:
+        kinds = rows.group_by("vintage_kind").len().iter_rows()
+        result["f10_vintages"] = {kind: int(n) for kind, n in kinds}
+    result["f10_findings"] = findings
+    return result
+
+
+def _daily_with_f10(
+    config: Config, trade_date: date, run_id: str, df: pl.DataFrame, *, authoritative: bool
+) -> dict:
+    """Write the old path's daily rows, then what the F10 statements add.
+
+    While the old path writes the statements (*authoritative* false), an F10
+    failure costs only F10's own rows: it is reported and the window is read
+    again tomorrow. Once F10 writes them, its failure falls back to 通达信 as
+    an EastMoney failure always has.
+    """
+    from cnequity.sources.eastmoney_dc import RouteDown
+
+    dataset = "financial_statement_items"
+    result: dict = {"rows_read": 0, "rows_written": 0}
+    if not df.is_empty():
+        result = write_fetched(
+            config,
+            run_id,
+            dataset,
+            df,
+            source="eastmoney",
+            raw_archive_evidence=(
+                verify_raw_archive(
+                    config,
+                    dataset,
+                    run_id,
+                    source="eastmoney",
+                    request_scope=f"daily:{trade_date.isoformat()}",
+                )
+                if config.should_archive_raw(dataset)
+                else None
+            ),
+        )
+    try:
+        added = _f10_daily(config, trade_date, run_id, df, authoritative=authoritative)
+    except (EastMoneyDatacenterError, SourceCoolingDown, RouteDown, httpx.HTTPError) as exc:
+        if authoritative:
+            fallback = _financials_from_tdx_fin(config, run_id, trade_date, exc)
+            fallback["rows_read"] = int(fallback.get("rows_read", 0)) + int(result["rows_read"])
+            fallback["rows_written"] = int(fallback.get("rows_written", 0)) + int(
+                result["rows_written"]
+            )
+            return fallback
+        logger.warning("financial_statement_items: F10 statements unavailable: %s", exc)
+        finding = {
+            "dataset": dataset,
+            "severity": "warning",
+            "check": "f10_statements_unavailable",
+            "message": f"F10 statements unavailable; read again tomorrow: {str(exc)[:300]}",
+        }
+        result.setdefault("context_updates", {}).setdefault("audit_findings", []).append(finding)
+        return result
+    findings = added.pop("f10_findings")
+    result["rows_read"] = int(result.get("rows_read", 0)) + int(added.get("rows_read", 0))
+    result["rows_written"] = int(result.get("rows_written", 0)) + int(added.get("rows_written", 0))
+    if "f10_vintages" in added:
+        result["f10_vintages"] = added["f10_vintages"]
+    if findings:
+        result.setdefault("context_updates", {}).setdefault("audit_findings", []).extend(findings)
+    return result
 
 
 @register_step("financial_statement_items", group="fundamentals", depends_on=["instruments"])
@@ -857,10 +1045,12 @@ def step_financial_statement_items(
             ]
             df = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()
     else:
+        f10_statements = config.financial_statements_source == "f10"
         try:
-            df = _fetch_daily_financials(config, trade_date, run_id)
+            df = _fetch_daily_financials(config, trade_date, run_id, statements=not f10_statements)
         except (EastMoneyDatacenterError, SourceCoolingDown, httpx.HTTPError) as exc:
             return _financials_from_tdx_fin(config, run_id, trade_date, exc)
+        return _daily_with_f10(config, trade_date, run_id, df, authoritative=f10_statements)
     missing_periods: set[str] = set()
     missing_statement_types: dict[str, list[str]] = {}
     # Completeness is a whole-market claim: "every period the market reported

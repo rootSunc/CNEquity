@@ -280,8 +280,16 @@ def test_daily_reconstruction_publishes_with_exact_wire_archive(tmp_path, monkey
 
     from cnequity.config import Config
     from cnequity.domain.pit import classify_pit_rows
+    from cnequity.steps import fundamentals
     from cnequity.steps.fundamentals import step_financial_statement_items
     from cnequity.storage.raw_archive import captured_records
+
+    # The F10 statements that follow the old path are not what this tests.
+    monkeypatch.setattr(
+        fundamentals,
+        "_f10_daily",
+        lambda *a, **k: {"rows_read": 0, "rows_written": 0, "f10_findings": []},
+    )
 
     class WireClient:
         def get(self, url, **kwargs):

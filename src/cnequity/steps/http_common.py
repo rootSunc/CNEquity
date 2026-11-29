@@ -283,11 +283,14 @@ def write_fetched(
     url: str | None = None,
     snapshot_date: date | None = None,
     preserve_fetched_at: bool = False,
+    data_version: str | None = None,
 ) -> dict:
     df = with_provenance(
         df,
         source=source,
-        data_version=data_version_for(dataset),
+        # A writer whose rows fill a newer schema than the dataset's other
+        # writers names its own version (financial_statement_items' F10 rows).
+        data_version=data_version or data_version_for(dataset),
         preserve_fetched_at=preserve_fetched_at,
     )
     publish_context = nullcontext()

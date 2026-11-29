@@ -56,12 +56,17 @@ def test_financial_statement_items_disabled(cfg):
         fund.step_financial_statement_items(cfg, date(2024, 6, 28), "run-1", {})
 
 
+def _no_f10(config, trade_date, run_id, old_rows, *, authoritative):
+    return {"rows_read": 0, "rows_written": 0, "f10_findings": []}
+
+
 def test_financial_statement_items_empty(cfg, monkeypatch):
     monkeypatch.setattr(
         fund,
         "fetch_financial_statement_items",
-        lambda trade_date, backfill=False, config=None, run_id=None: pl.DataFrame(),
+        lambda trade_date, backfill=False, config=None, run_id=None, **kwargs: pl.DataFrame(),
     )
+    monkeypatch.setattr(fund, "_f10_daily", _no_f10)
     result = fund.step_financial_statement_items(cfg, date(2024, 6, 28), "run-1", {})
     assert result == {"rows_read": 0, "rows_written": 0}
 

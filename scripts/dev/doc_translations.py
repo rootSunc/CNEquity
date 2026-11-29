@@ -26,7 +26,7 @@ ZH = REPO_ROOT / "docs" / "zh"
 EN = REPO_ROOT / "docs" / "en"
 MANIFEST = Path(__file__).resolve().parent / "i18n" / "doc_sources.json"
 
-GENERATED = {"reference/cli-surface.md"}
+GENERATED = {"reference/cli-surface.md", "datasets/financial-items.md"}
 _CATALOG_BLOCK = re.compile(
     r"<!-- (dataset-catalog|derivative-capabilities|schema-tier-index):start -->.*?<!-- \1:end -->",
     re.S,

@@ -42,6 +42,7 @@ def run_configuration(config) -> dict:
         "run_failure_window_hours": getattr(config, "run_failure_window_hours", None),
         "run_failure_streak": getattr(config, "run_failure_streak", None),
         "margin_trading_source": getattr(config, "margin_trading_source", None),
+        "financial_statements_source": getattr(config, "financial_statements_source", None),
         "adj_factors_source": getattr(config, "adj_factors_source", None),
         "sources": {
             name: bool(enabled)

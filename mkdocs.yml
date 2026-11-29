@@ -73,6 +73,7 @@ nav:
       - 整体设计: architecture/overview.md
       - 数据集目录: datasets/catalog.md
       - 字段与单位: datasets/schema.md
+      - 财务报表科目: datasets/financial-items.md
   - 查询与研究:
       - 查询指南: datasets/query-guide.md
       - Python API: reference/python-api.md

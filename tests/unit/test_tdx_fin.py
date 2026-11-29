@@ -174,6 +174,10 @@ def test_gap_fill_only_writes_items_the_lake_lacks(cfg, monkeypatch):
 
 
 def test_a_short_read_is_retried_before_the_backup(cfg, monkeypatch):
+    # The F10 statements that follow the old path are not what this tests.
+    monkeypatch.setattr(
+        fund, "_f10_daily", lambda *a, **k: {"rows_read": 0, "rows_written": 0, "f10_findings": []}
+    )
     calls = []
 
     def flaky(*_a, **_k):

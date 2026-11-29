@@ -31,6 +31,7 @@ nav:
       - Design: architecture/overview.md
       - Dataset catalog: datasets/catalog.md
       - Fields and units: datasets/schema.md
+      - Financial statement items: datasets/financial-items.md
   - Query and research:
       - Query guide: datasets/query-guide.md
       - Python API: reference/python-api.md
