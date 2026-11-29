@@ -3,6 +3,10 @@
 EastMoney retired the dated ``RPTA_WEB_RES_PROFIT`` report. ``RPT_WEB_RESPREDICT``
 is a live per-stock consensus snapshot (no date filter), so this dataset is
 snapshot semantics: stamped with ``forecast_date=trade_date``, no history.
+
+Read whole on the core source protocol (``eastmoney_windows.read_window``):
+sorted by ``SECUCODE``, which is unique here (2,785 rows, 2,785 codes, live
+2026-11-28), so no tiebreak. The legacy read asked for no order at all.
 """
 
 from __future__ import annotations
@@ -13,12 +17,14 @@ from datetime import date
 import polars as pl
 
 from cnequity.adapters.eastmoney.common import _to_float, _to_int, symbol_from_secucode
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
-from cnequity.adapters.eastmoney.raw import configured_archive
+from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window
 
 logger = logging.getLogger(__name__)
+
+DATASET = "analyst_consensus"
+SOURCE = "eastmoney"
 
 _CONSENSUS_REPORT = "RPT_WEB_RESPREDICT"
 _CONSENSUS_COLUMNS = (
@@ -64,22 +70,27 @@ def fetch_analyst_consensus(
     owns = client is None
     if client is None:
         client = EastMoneyClient(config=config)
+    scope = f"snapshot:{trade_date.isoformat()}"
+    capture = None
+    if config is not None and run_id is not None and config.should_archive_raw(DATASET):
+        from cnequity.storage.raw_archive import begin_capture
 
-    try:
-        rate_limit_if_unconfigured(client, config)
-        archive = configured_archive(
-            config,
-            "analyst_consensus",
+        capture = ShareholderCapture(
+            dataset=DATASET,
             run_id=run_id,
-            request_scope=f"snapshot:{trade_date.isoformat()}",
+            source=SOURCE,
+            request_scope=scope,
+            nonce=begin_capture(config, DATASET, run_id, source=SOURCE, request_scope=scope),
         )
-        raw = fetch_datacenter(
-            client,
+    try:
+        raw = read_window(
             _CONSENSUS_REPORT,
             _CONSENSUS_COLUMNS,
-            archive=archive,
-            archive_dataset="analyst_consensus",
-            archive_run_id=run_id,
+            "",
+            key=f"{DATASET}:{scope}",
+            client=client,
+            config=config,
+            archive_context=capture,
         )
     finally:
         if owns:

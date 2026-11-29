@@ -6,7 +6,6 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.consensus import fetch_analyst_consensus
 from cnequity.adapters.tushare.broker_forecasts import (
     BROKER_FORECASTS_FLOOR,
     fetch_broker_forecasts,
@@ -14,6 +13,7 @@ from cnequity.adapters.tushare.broker_forecasts import (
 from cnequity.adapters.tushare.client import SOURCE as TUSHARE_SOURCE
 from cnequity.adapters.tushare.client import tushare_enabled
 from cnequity.config import Config
+from cnequity.datasets.analyst_consensus.source import fetch_analyst_consensus
 from cnequity.datasets.institutional_holdings.source import fetch_institutional_holdings
 from cnequity.derive.sentiment_scores import compute_sentiment_scores
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
