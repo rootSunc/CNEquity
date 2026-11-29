@@ -9,8 +9,8 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.stock_news import fetch_stock_news
 from cnequity.config import Config
+from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.sentiment import score_text
 

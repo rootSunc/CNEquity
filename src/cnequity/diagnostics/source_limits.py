@@ -8,7 +8,7 @@ import sqlite3
 import time
 from contextlib import closing
 
-from cnequity.adapters.eastmoney import host_guard, news_pause
+from cnequity.adapters.eastmoney import host_guard
 from cnequity.diagnostics.source_health import PROBES
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.http_policy import cooldown_status, source_family
@@ -21,6 +21,7 @@ from cnequity.domain.rate_limit import (
     _safe_source_name,
 )
 from cnequity.domain.source_routes import source_route_enabled
+from cnequity.sources import eastmoney_news_pause as news_pause
 from cnequity.sqlite_readonly import connect_readonly
 
 

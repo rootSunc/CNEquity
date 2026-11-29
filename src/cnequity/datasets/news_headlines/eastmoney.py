@@ -11,6 +11,7 @@ This fetch walks newest-first until it passes *since* and keeps every item at
 or after it, whatever its date; each row carries its own publish date. The
 caller shares one fetch between both datasets (``steps/news_feed.py``), and
 the exact page bytes are recorded so each dataset archives its own copy.
+Pages are asked on the core protocol (``sources.eastmoney_app``), once each.
 """
 
 from __future__ import annotations
@@ -23,16 +24,40 @@ from urllib.parse import urlencode
 import polars as pl
 
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-from cnequity.adapters.eastmoney.rotation import (
-    _NEWS_MAX_PAGES,
-    _NEWS_URL,
-    _news_symbols,
-    _object_rows,
-)
+from cnequity.datasets.hot_rank.eastmoney import _object_rows
 from cnequity.domain.market_time import SHANGHAI_TZ
+from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
+from cnequity.sources import eastmoney_app
+from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)
 CST = SHANGHAI_TZ
+_NEWS_URL = "https://np-listapi.eastmoney.com/comm/web/getFastNewsList"
+_NEWS_MAX_PAGES = 100
+
+
+def _news_symbols(stock_list: list | None) -> str | None:
+    if not stock_list:
+        return None
+    out: list[str] = []
+    for raw in stock_list:
+        text = str(raw)
+        if "." in text:
+            parts = text.split(".", 1)
+            code = parts[1].zfill(6)
+            mkt = _news_market(code)
+        else:
+            code = text.zfill(6)
+        mkt = _news_market(code)
+        if len(code) != 6 or not code.isdigit() or not is_all_a_symbol(code, mkt):
+            continue
+        out.append(format_symbol(code, mkt))
+    return ",".join(sorted(set(out))) if out else None
+
+
+def _news_market(code: str) -> str:
+    return infer_exchange_from_code(code)
+
 
 NEWS_COLUMNS = {
     "news_id": pl.Utf8,
@@ -85,6 +110,7 @@ def fetch_news_since(
     reached = False
     client_kwargs = {"config": config} if config is not None else {}
     with EastMoneyClient(**client_kwargs) as client:
+        fetcher = Fetcher({eastmoney_app.SOURCE: eastmoney_app.policy(client)})
         sort_end = ""
         seen: set[str] = set()
         for page in range(1, _NEWS_MAX_PAGES + 1):
@@ -97,11 +123,9 @@ def fetch_news_since(
                 "req_trace": "1",
             }
             url = f"{_NEWS_URL}?{urlencode(params)}"
-            resp = client.get(url, timeout=30.0)
-            resp.raise_for_status()
-            payload = resp.json()
-            if not isinstance(payload, dict):
-                raise RuntimeError("EastMoney news response is not an object")
+            request = eastmoney_app.get(url, key=f"fast_news:p{page}:{sort_end or 'head'}")
+            body = fetcher.fetch(request)
+            payload = eastmoney_app.json_object(request, body)
             data = payload.get("data")
             if not isinstance(data, dict):
                 raise RuntimeError("EastMoney news response data is not an object")
@@ -115,9 +139,9 @@ def fetch_news_since(
                         "page": page,
                         "url": url,
                         "params": params,
-                        "status": resp.status_code,
-                        "content_type": resp.headers.get("content-type"),
-                        "content_b64": base64.b64encode(resp.content).decode("ascii"),
+                        "status": 200,
+                        "content_type": "application/json",
+                        "content_b64": base64.b64encode(body).decode("ascii"),
                         "captured_at": datetime.now(timezone.utc).isoformat(),
                         "sort_end": next_cursor,
                     }

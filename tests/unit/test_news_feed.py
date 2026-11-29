@@ -61,7 +61,7 @@ def _client(pages: list[list[dict]], requests: list[str]):
 
 def test_items_across_midnight_keep_their_own_dates(monkeypatch):
     """The old per-day fetch dropped what was published after the day's last run."""
-    from cnequity.adapters.eastmoney import news_feed as adapter
+    from cnequity.datasets.news_headlines import eastmoney as adapter
 
     requests: list[str] = []
     pages = [
@@ -80,7 +80,7 @@ def test_items_across_midnight_keep_their_own_dates(monkeypatch):
 
 
 def test_a_walk_that_never_reaches_since_says_so(monkeypatch):
-    from cnequity.adapters.eastmoney import news_feed as adapter
+    from cnequity.datasets.news_headlines import eastmoney as adapter
 
     requests: list[str] = []
     monkeypatch.setattr(
@@ -111,8 +111,9 @@ def test_the_fetch_follows_the_canonical_news_watermark(tmp_path):
 
 
 def test_both_datasets_share_one_fetch_per_run(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney import news_feed as adapter
-    from cnequity.steps import newsboard, rotation
+    from cnequity.datasets.news_headlines import eastmoney as adapter
+    from cnequity.steps import news_headlines as newsboard
+    from cnequity.steps import news_headlines as rotation
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     requests: list[str] = []
@@ -136,8 +137,8 @@ def test_both_datasets_share_one_fetch_per_run(tmp_path, monkeypatch):
 
 
 def test_an_empty_window_is_fine_once_the_lake_holds_news(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney import news_feed as adapter
-    from cnequity.steps import newsboard
+    from cnequity.datasets.news_headlines import eastmoney as adapter
+    from cnequity.steps import news_headlines as newsboard
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     monkeypatch.setattr(adapter, "EastMoneyClient", _client([[]], []))
@@ -164,7 +165,7 @@ def test_corrupt_canonical_staging_is_not_treated_as_completed_news(tmp_path, mo
 def test_flash_wire_reads_canonical_news_and_legacy_rows(tmp_path):
     import duckdb
 
-    from cnequity.adapters.eastmoney.news_wire import flash_rows_from_news
+    from cnequity.datasets.flash_news_wire.eastmoney import flash_rows_from_news
     from cnequity.query.reader import load
     from cnequity.query.views import ensure_duckdb_views
 

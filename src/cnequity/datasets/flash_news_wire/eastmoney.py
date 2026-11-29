@@ -1,4 +1,4 @@
-"""Multi-source flash news wire (MVP: EastMoney fast news)."""
+"""``flash_news_wire`` rows from the fast-news feed (``datasets.news_headlines``)."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ def _item_hash(title: str, wire_source: str, published_at: str) -> str:
 def flash_rows_from_news(base: pl.DataFrame, trade_date: date | None = None) -> pl.DataFrame:
     """``flash_news_wire`` rows from ``news_headlines``-shaped rows.
 
-    Shared by the per-day fetch above and the shared incremental news feed
-    (``steps/news_feed.py``), so both datasets come from one request.
+    The shared incremental news feed (``steps/news_feed.py``) builds both
+    datasets from one request.
     """
     if base.is_empty():
         return base

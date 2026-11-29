@@ -69,7 +69,7 @@ def _session(day: date, industries=500, concepts=500):
 
 
 def test_backfill_adds_only_boards_the_day_lacks(tmp_path, monkeypatch):
-    from cnequity.steps import rotation
+    from cnequity.steps import sector_fund_flow as rotation
 
     cfg = _cfg(tmp_path)
     held = cfg.curated_root / "sector_fund_flow" / "trade_date=2026-07"
@@ -111,7 +111,7 @@ def test_backfill_adds_only_boards_the_day_lacks(tmp_path, monkeypatch):
 def test_a_daily_run_never_reads_tushare(tmp_path, monkeypatch):
     """Tushare fills history on request only; the daily run has no source left."""
     from cnequity.orchestrator.outcomes import SourceUnavailableError
-    from cnequity.steps import rotation
+    from cnequity.steps import sector_fund_flow as rotation
 
     cfg = _cfg(tmp_path)
 

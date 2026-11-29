@@ -6,7 +6,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.news_wire import flash_rows_from_news
+from cnequity.datasets.flash_news_wire.eastmoney import flash_rows_from_news
 
 
 def test_flash_rows_add_wire_fields():

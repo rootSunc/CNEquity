@@ -9,7 +9,7 @@ from tests.coverage_fakes import covered
 
 from cnequity.config import Config
 from cnequity.steps.common import fetch_incremental_daily
-from cnequity.steps.rotation import step_news_headlines
+from cnequity.steps.news_headlines import step_news_headlines
 
 
 @pytest.mark.parametrize("dataset", ["news_headlines", "flash_news_wire"])
@@ -54,7 +54,7 @@ def test_weekend_empty_news_has_real_wire_capture(tmp_path, monkeypatch):
                 json={"data": {"fastNewsList": [], "sortEnd": ""}},
             )
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.news_feed.EastMoneyClient", Client)
+    monkeypatch.setattr("cnequity.datasets.news_headlines.eastmoney.EastMoneyClient", Client)
     result = step_news_headlines(config, date(2024, 6, 30), "weekend-empty", {})
     assert len(requests) == 1
     assert result["rows_written"] == 0

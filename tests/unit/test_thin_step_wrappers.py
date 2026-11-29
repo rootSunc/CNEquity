@@ -12,8 +12,10 @@ import cnequity.steps  # noqa: F401
 from cnequity.config import Config
 from cnequity.run_scope import set_backfill
 from cnequity.steps import economic_calendar as calendar_step
-from cnequity.steps import macro_risk, newsboard, research, rotation
+from cnequity.steps import hot_rank as rotation
+from cnequity.steps import macro_risk, research, sector_fund_flow
 from cnequity.steps import market_holidays as holidays_step
+from cnequity.steps import news_headlines as newsboard
 from cnequity.steps.common import SnapshotBackfillError
 
 
@@ -248,4 +250,4 @@ def test_rotation_snapshot_steps_reject_empty_feeds(cfg, monkeypatch):
 
 def test_sector_fund_flow_has_no_daily_source(cfg):
     with pytest.raises(RuntimeError, match="no daily source since push2 was removed"):
-        rotation.step_sector_fund_flow(cfg, date(2024, 6, 28), "r-flow", {})
+        sector_fund_flow.step_sector_fund_flow(cfg, date(2024, 6, 28), "r-flow", {})

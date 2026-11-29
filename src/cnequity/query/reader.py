@@ -1278,7 +1278,7 @@ def load(
             return df.sort(sort_cols) if sort_cols else df
 
         if dataset == "flash_news_wire":
-            from cnequity.adapters.eastmoney.news_wire import flash_rows_from_news
+            from cnequity.datasets.flash_news_wire.eastmoney import flash_rows_from_news
 
             frames: list[pl.DataFrame] = []
             if dataset_has_parquet(read_context.roots["news_headlines"]):

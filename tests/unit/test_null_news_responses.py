@@ -5,7 +5,8 @@ from datetime import date, datetime
 import httpx
 import pytest
 
-from cnequity.adapters.eastmoney import news_feed, rotation, stock_news
+from cnequity.datasets.news_headlines import eastmoney as news_feed
+from cnequity.datasets.stock_news import eastmoney as stock_news
 
 
 def _client(payloads):
@@ -29,21 +30,16 @@ def _client(payloads):
 
 
 @pytest.mark.parametrize("data", [None, {}, {"fastNewsList": None}])
-@pytest.mark.parametrize("incremental", [False, True])
-def test_null_later_page_fails_the_news_walk(monkeypatch, data, incremental):
+def test_null_later_page_fails_the_news_walk(monkeypatch, data):
     first = {
         "data": {
             "fastNewsList": [{"code": "n1", "title": "news", "showTime": "2026-10-09 16:00:00"}],
             "sortEnd": "next",
         }
     }
-    adapter = news_feed if incremental else rotation
-    monkeypatch.setattr(adapter, "EastMoneyClient", _client([first, {"data": data}]))
+    monkeypatch.setattr(news_feed, "EastMoneyClient", _client([first, {"data": data}]))
     with pytest.raises(RuntimeError, match="response (data|rows)"):
-        if incremental:
-            adapter.fetch_news_since(datetime(2026, 10, 9, tzinfo=news_feed.CST))
-        else:
-            adapter.fetch_news_headlines(date(2026, 10, 9))
+        news_feed.fetch_news_since(datetime(2026, 10, 9, tzinfo=news_feed.CST))
 
 
 @pytest.mark.parametrize("data", [None, {}, {"list": None}])

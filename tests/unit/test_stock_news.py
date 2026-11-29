@@ -1,9 +1,10 @@
 from datetime import date
 
+import httpx
 import pytest
 
-from cnequity.adapters.eastmoney.stock_news import fetch_stock_news
 from cnequity.config import Config
+from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.domain.sentiment import aggregate_scores, keyword_score, score_text
 from cnequity.query.on_demand import OnDemandService
 
@@ -13,17 +14,7 @@ class FakeNewsClient:
         self.items = items
 
     def get(self, url, **kwargs):
-        class Resp:
-            def __init__(self, data):
-                self._data = data
-
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                return {"data": {"list": self._data}}
-
-        return Resp(self.items)
+        return httpx.Response(200, json={"data": {"list": self.items}})
 
     def close(self):
         return None
@@ -148,20 +139,9 @@ def test_fetch_stock_news_date_filter_walks_older_pages():
         def __init__(self):
             self.page_indexes: list[str] = []
 
-        def get(self, url, *, params):
-            self.page_indexes.append(params["page_index"])
-
-            class Resp:
-                def __init__(self, page):
-                    self.page = page
-
-                def raise_for_status(self):
-                    return None
-
-                def json(self):
-                    return {"data": {"list": self.page}}
-
-            return Resp(pages[len(self.page_indexes) - 1])
+        def get(self, url, **kwargs):
+            self.page_indexes.append(httpx.URL(url).params["page_index"])
+            return httpx.Response(200, json={"data": {"list": pages[len(self.page_indexes) - 1]}})
 
         def close(self):
             return None

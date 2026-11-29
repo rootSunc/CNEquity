@@ -1,13 +1,16 @@
-"""EastMoney per-symbol stock news (on-demand + batch sentiment input)."""
+"""EastMoney per-symbol stock news (on-demand + batch sentiment input), on the core protocol."""
 
 from __future__ import annotations
 
 import logging
 from datetime import date
+from urllib.parse import urlencode
 
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.domain.sentiment import aggregate_scores, score_text
 from cnequity.domain.symbols import parse_symbol
+from cnequity.sources import eastmoney_app
+from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)
 
@@ -75,16 +78,17 @@ def fetch_stock_news(
         "client": "web",
     }
     items: list[dict] = []
+    fetcher = Fetcher({eastmoney_app.SOURCE: eastmoney_app.policy(client)})
     try:
         seen_pages: set[tuple[str, ...]] = set()
         page_index = 1
         while True:
             params["page_index"] = str(page_index)
-            resp = client.get(_NEWS_URL, params=params)
-            resp.raise_for_status()
-            payload = resp.json()
-            if not isinstance(payload, dict):
-                raise RuntimeError("EastMoney stock_news response is not an object")
+            request = eastmoney_app.get(
+                f"{_NEWS_URL}?{urlencode(params)}",
+                key=f"stock_news:{info.code}:p{page_index}:size{limit}",
+            )
+            payload = eastmoney_app.json_object(request, fetcher.fetch(request))
             raw_data = payload.get("data")
             if not isinstance(raw_data, dict):
                 raise RuntimeError("EastMoney stock_news response data is not an object")

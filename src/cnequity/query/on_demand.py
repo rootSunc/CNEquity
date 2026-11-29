@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-from cnequity.adapters.eastmoney.stock_news import fetch_stock_news
 from cnequity.config import Config
+from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.storage.atomic import write_json_atomic
 
 logger = logging.getLogger(__name__)

@@ -76,7 +76,10 @@ def is_refusal(exc: BaseException) -> bool:
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response is not None and exc.response.status_code in _REFUSAL_STATUSES
-    return False
+    from equitylake_core.source import FetchError
+
+    # A refusal answered on the core protocol carries its status.
+    return isinstance(exc, FetchError) and exc.status in _REFUSAL_STATUSES
 
 
 def ensure_open(config: Config | None) -> None:

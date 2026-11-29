@@ -65,8 +65,8 @@ def shared_fetch(
     config: Config, trade_date: date, run_id: str
 ) -> tuple[pl.DataFrame, list[dict], bool]:
     """The run's fetch, made once; (rows, raw pages, reached *since*)."""
-    from cnequity.adapters.eastmoney import news_pause
-    from cnequity.adapters.eastmoney.news_feed import fetch_news_since
+    from cnequity.datasets.news_headlines.eastmoney import fetch_news_since
+    from cnequity.sources import eastmoney_news_pause as news_pause
 
     with _LOCK:
         cached = _CACHE.get(run_id)
