@@ -9,13 +9,10 @@ rest is missing. So the report is swept by date window, market-wide with a
 filter, never per symbol.
 
 One window is one paged query (``sources.eastmoney_dc``), sorted by
-``SECUCODE`` so pages are stable. The largest backfill window, a calendar
-year, measured 66 pages (2016: 32,730 rows; 2017: 32,582) against the
-datacenter's 100-page cap, so no re-anchoring is needed here; a window that
-grows past it fails loudly. A page that gets no usable answer ends the
-window: without *progress* that raises ``EastMoneyDatacenterError``; with it,
-the rows of the pages before are returned and the failure is recorded on
-*progress*, so the step publishes them while the window stays owed.
+``SECUCODE`` and re-anchored on it past the datacenter's 100-page cap
+(``walk_anchored``). The largest backfill window, a calendar year, measured
+66 pages (2016: 32,730 rows; 2017: 32,582), so today one stretch reads it. How a window that fails part way is handled
+is ``datasets/eastmoney_windows``.
 """
 
 from __future__ import annotations
@@ -35,8 +32,10 @@ from cnequity.adapters.eastmoney.shareholders import (
     _range_filter,
     _rows_in_date_window,
 )
-from cnequity.sources import eastmoney_dc
-from equitylake_core.source import Fetcher, FetchError
+from cnequity.datasets.eastmoney_windows import (  # noqa: F401 — ATTEMPTS for tests
+    ATTEMPTS,
+    read_window,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +45,10 @@ COLUMNS = (
     "SECUCODE,END_DATE,TOTAL_SHARES,LIMITED_SHARES,UNLIMITED_SHARES,"
     "LISTED_A_SHARES,FREELIQCI_SHARES,CHANGE_REASON,NOTICE_DATE"
 )
-#: A busy answer costs the pages before it; a little more patience than the
-#: default three attempts is cheap on a sweep this long.
-ATTEMPTS = 5
 
 
-def window_request(column: str, start: date, end: date, symbols: list[str] | None = None):
-    """Page 1 of the changes whose *column* falls in [*start*, *end*]."""
+def window_filter(column: str, start: date, end: date, symbols: list[str] | None = None):
+    """The filter and request key of the changes whose *column* falls in [*start*, *end*]."""
     filter_expr = _range_filter(column, start, end)
     label = f"{column.lower()}:{start.isoformat()}..{end.isoformat()}"
     if symbols:
@@ -61,44 +57,7 @@ def window_request(column: str, start: date, end: date, symbols: list[str] | Non
         quoted = ",".join(f'"{symbol}"' for symbol in named)
         filter_expr += f"(SECUCODE in ({quoted}))"
         label += ":symbols=" + ",".join(named)
-    return eastmoney_dc.report_request(
-        REPORT,
-        COLUMNS,
-        key=f"{DATASET}:{label}",
-        filter_expr=filter_expr,
-        sort_columns="SECUCODE",
-        sort_types="1",
-    )
-
-
-def _archive(config, capture: ShareholderCapture | None):
-    """The step's run capture of this window's answers (its scope and nonce), or none."""
-    if capture is None:
-        return None
-    if config is None:
-        raise ValueError("shareholder archive capture requires config")
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[capture.dataset],
-        compression=config.raw_archive_compression,
-        max_payload_bytes=config.raw_archive_max_payload_bytes,
-        capture_owner=config,
-        capture_run_id=capture.run_id,
-        capture_source=capture.source,
-        capture_scope=capture.request_scope,
-        capture_nonce=capture.nonce,
-    )
-    return PayloadArchive(
-        kept,
-        capture.dataset,
-        source=capture.source,
-        run_id=capture.run_id,
-        request_scope=capture.request_scope,
-    )
+    return filter_expr, f"{DATASET}:{label}"
 
 
 def parse(raw: list[dict]) -> pl.DataFrame:
@@ -146,43 +105,24 @@ def fetch_share_structure(
     is "what was newly disclosed", and a change that took effect weeks ago can
     be announced today.
     """
-    from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 
     column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
-    request = window_request(column, start, end, symbols)
+    filter_expr, key = window_filter(column, start, end, symbols)
     owns = client is None
     if client is None:
         client = EastMoneyClient(config=config)
     try:
-        rate_limit_if_unconfigured(client, config)
-        fetcher = Fetcher(
-            {eastmoney_dc.SOURCE: eastmoney_dc.policy(client, attempts=ATTEMPTS)},
-            archive=_archive(config, archive_context),
+        raw = read_window(
+            REPORT,
+            COLUMNS,
+            filter_expr,
+            key=key,
+            client=client,
+            config=config,
+            archive_context=archive_context,
+            progress=progress,
         )
-        pages, failure = eastmoney_dc.walk_kept(fetcher, request)
-        if isinstance(failure, FetchError):
-            eastmoney_dc.settle(client, [failure])
-        raw = [item for page, body in pages for item in eastmoney_dc.records(page, body)]
-        if failure is not None:
-            if progress is None or not raw:
-                if not isinstance(failure, FetchError):
-                    # A dead route or the shared cooldown: the step's own handling.
-                    raise failure
-                raise EastMoneyDatacenterError(
-                    f"EastMoney {REPORT} failed for {request.key}: {failure}"
-                ) from failure
-            progress.failed_report = REPORT
-            progress.failure = str(failure)
-            progress.valid_pages = len(pages)
-            logger.warning(
-                "EastMoney %s incomplete after %d valid page(s); keeping positive rows: %s",
-                REPORT,
-                len(pages),
-                failure,
-            )
-        elif progress is not None:
-            progress.valid_pages = len(pages)
         raw = _rows_in_date_window(raw, column, start, end)
     finally:
         if owns:

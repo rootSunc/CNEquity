@@ -57,52 +57,6 @@ def _holder(code: str, rank: int, *, name: str, pct_field: str, pct: float, noti
     return row
 
 
-# --- shareholder_counts ------------------------------------------------------
-
-
-def test_shareholder_counts_maps_the_concentration_inputs(monkeypatch):
-    _patch(
-        monkeypatch,
-        {
-            sh._HOLDERNUM_REPORT: [
-                {
-                    "SECUCODE": "000001.SZ",
-                    "END_DATE": "2025-06-30 00:00:00",
-                    "HOLDER_TOTAL_NUM": 443583,
-                    "TOTAL_NUM_RATIO": -12.0341,
-                    "AVG_FREE_SHARES": 43747,
-                    "AVG_HOLD_AMT": 517077.94,
-                    "NOTICE_DATE": NOTICE,
-                }
-            ]
-        },
-    )
-    row = sh.fetch_shareholder_counts(WIN_START, WIN_END, client=_Client()).row(0, named=True)
-    assert row["holder_count"] == 443583
-    assert row["holder_count_change_pct"] == -12.0341
-    assert row["count_date"] == PERIOD
-    assert row["announce_date"] == date(2025, 8, 23)
-
-
-def test_undated_shareholder_counts_are_dropped_from_pit_data(monkeypatch):
-    good = {
-        "SECUCODE": "000001.SZ",
-        "END_DATE": "2025-06-30 00:00:00",
-        "HOLDER_TOTAL_NUM": 443583,
-        "TOTAL_NUM_RATIO": -12.0341,
-        "AVG_FREE_SHARES": 43747,
-        "AVG_HOLD_AMT": 517077.94,
-        "NOTICE_DATE": NOTICE,
-    }
-    undated = {**good, "SECUCODE": "600000.SH", "NOTICE_DATE": None}
-    _patch(monkeypatch, {sh._HOLDERNUM_REPORT: [good, undated]})
-
-    df = sh.fetch_shareholder_counts(WIN_START, WIN_END, client=_Client())
-
-    assert df["symbol"].to_list() == ["000001.SZ"]
-    assert df["announce_date"].null_count() == 0
-
-
 # --- top_holders -------------------------------------------------------------
 
 

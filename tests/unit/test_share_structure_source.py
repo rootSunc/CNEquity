@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import re
 from datetime import date
-from types import SimpleNamespace
-from urllib.parse import unquote
 
 import pytest
+from tests.eastmoney_fakes import Datacenter as _Client
 
 from cnequity.adapters.eastmoney import shareholders as sh
 from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
@@ -34,40 +31,6 @@ def _row(code="000001.SZ", end="2025-06-30 00:00:00", **more):
         "NOTICE_DATE": NOTICE,
         **more,
     }
-
-
-class _Client:
-    """A datacenter answering *pages* (row lists, or an exception/"busy" per page)."""
-
-    def __init__(self, *pages, count=None):
-        self.pages = list(pages)
-        lists = [p for p in pages if isinstance(p, list)]
-        self.count = count if count is not None else sum(len(p) for p in lists)
-        self.urls: list[str] = []
-        self.config = None
-
-    def get(self, url):
-        self.urls.append(url)
-        page = int(re.search(r"pageNumber=(\d+)", url).group(1))
-        answer = self.pages[page - 1] if page <= len(self.pages) else []
-        if isinstance(answer, Exception):
-            raise answer
-        if answer == "busy":
-            body = {"success": False, "message": "服务器繁忙", "code": 9999}
-        elif not self.count:
-            body = {"success": False, "message": "返回数据为空", "code": 9201}
-        else:
-            body = {
-                "success": True,
-                "result": {"pages": len(self.pages), "count": self.count, "data": answer},
-            }
-        return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
-
-    def close(self):
-        return None
-
-    def filters(self):
-        return [unquote(re.search(r"filter=([^&]*)", u).group(1)) for u in self.urls]
 
 
 @pytest.fixture(autouse=True)
@@ -126,7 +89,7 @@ def test_rejects_rows_outside_the_requested_window():
 
 
 def test_walks_every_page():
-    pages = [[_row(f"{600000 + i:06d}.SH") for i in range(500)], [_row("000002.SZ")]]
+    pages = [[_row(f"{600000 + i:06d}.SH") for i in range(500)], [_row("688001.SH")]]
     df = source.fetch_share_structure(WIN_START, WIN_END, client=_Client(*pages))
     assert df.height == 501
 

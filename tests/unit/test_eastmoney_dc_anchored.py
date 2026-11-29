@@ -1,0 +1,121 @@
+"""``eastmoney_dc.walk_anchored``: past the 100-page cap by re-anchoring on an ascending key."""
+
+from __future__ import annotations
+
+import json
+import re
+from types import SimpleNamespace
+from urllib.parse import unquote
+
+import pytest
+
+from cnequity.sources import eastmoney_dc
+from equitylake_core.source import Fetcher
+
+SIZE = eastmoney_dc.MAX_PAGE_SIZE
+
+
+class Datacenter:
+    """Answers a report from *rows* by filter (``SECUCODE>"x"`` / ``SECUCODE="x"``) and page."""
+
+    def __init__(self, rows, *, unsorted_after=None, fail_page=None):
+        self.rows = sorted(rows, key=lambda r: r["SECUCODE"])
+        self.unsorted_after = unsorted_after
+        self.fail_page = fail_page
+        self.asked: list[tuple[str, int]] = []
+        self.config = None
+
+    def get(self, url):
+        flt = unquote(re.search(r"filter=([^&]*)", url).group(1)) if "filter=" in url else ""
+        page = int(re.search(r"pageNumber=(\d+)", url).group(1))
+        self.asked.append((flt, page))
+        rows = self.rows
+        if m := re.search(r'SECUCODE>"([^"]+)"', flt):
+            rows = [r for r in rows if r["SECUCODE"] > m.group(1)]
+            if self.unsorted_after:
+                rows = list(reversed(rows))
+        if m := re.search(r'SECUCODE="([^"]+)"', flt):
+            rows = [r for r in rows if r["SECUCODE"] == m.group(1)]
+        if self.fail_page == (bool(re.search("SECUCODE>", flt)), page):
+            body = {"success": False, "message": "服务器繁忙", "code": 9999}
+        elif not rows:
+            body = {"success": False, "message": "返回数据为空", "code": 9201}
+        else:
+            pages = -(-len(rows) // SIZE)
+            body = {
+                "success": True,
+                "result": {
+                    "pages": pages,
+                    "count": len(rows),
+                    "data": rows[(page - 1) * SIZE : page * SIZE],
+                },
+            }
+        return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
+
+
+def _rows(codes):
+    return [{"SECUCODE": code, "N": i} for i, code in enumerate(codes)]
+
+
+def _walk(dc):
+    fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(dc, attempts=1)})
+    return eastmoney_dc.walk_anchored(
+        fetcher, "RPT_X", "SECUCODE,N", key="x", base_filter="(D>='1')", keyset_column="SECUCODE"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _small_cap(monkeypatch):
+    monkeypatch.setattr(eastmoney_dc, "MAX_PAGE_NUMBER", 2)
+    monkeypatch.setattr("equitylake_core.source.time.sleep", lambda _s: None)
+
+
+def test_a_short_report_is_one_stretch():
+    dc = Datacenter(_rows([f"{i:06d}.SH" for i in range(700)]))
+    rows, pages, failure = _walk(dc)
+    assert failure is None and pages == 2 and len(rows) == 700
+    assert [flt for flt, _ in dc.asked] == ["(D>='1')", "(D>='1')"]
+
+
+def test_a_long_report_is_re_anchored_and_the_cut_group_read_whole():
+    # 1,000 rows fill the two capped pages; the last key's group straddles the cap.
+    codes = [f"{i:06d}.SH" for i in range(998)] + ["000998.SH"] * 4
+    codes += [f"{i:06d}.SH" for i in range(999, 1300)]
+    dc = Datacenter(_rows(codes))
+    rows, pages, failure = _walk(dc)
+    assert failure is None
+    assert sorted(r["N"] for r in rows) == list(range(len(codes)))
+    filters = [flt for flt, _ in dc.asked]
+    assert "(D>='1')(SECUCODE=\"000998.SH\")" in filters
+    assert "(D>='1')(SECUCODE>\"000998.SH\")" in filters
+    assert all(" AND " not in flt for flt in filters)
+
+
+def test_a_stretch_that_does_not_ascend_fails_and_keeps_the_rows_before():
+    codes = [f"{i:06d}.SH" for i in range(1000)] + [f"{i:06d}.SZ" for i in range(600)]
+    dc = Datacenter(_rows(codes), unsorted_after=True)
+    rows, _pages, failure = _walk(dc)
+    assert failure is not None and "anchored walk" in str(failure)
+    assert len(rows) >= 1000
+
+
+def test_a_failure_in_a_later_stretch_keeps_the_earlier_ones():
+    codes = [f"{i:06d}.SH" for i in range(1000)] + [f"{i:06d}.SZ" for i in range(600)]
+    dc = Datacenter(_rows(codes), fail_page=(True, 2))
+    rows, pages, failure = _walk(dc)
+    assert failure is not None
+    assert len(rows) == 1000 + SIZE
+
+
+def test_a_count_that_drifts_with_repeated_rows_is_accepted():
+    rows = _rows([f"{i:06d}.SH" for i in range(3)])
+
+    class Drifting(Datacenter):
+        def get(self, url):
+            reply = super().get(url)
+            body = json.loads(reply.content)
+            body["result"]["data"] = body["result"]["data"] + body["result"]["data"][-1:]
+            return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
+
+    got, _pages, failure = _walk(Drifting(rows))
+    assert failure is None and len(got) == 4

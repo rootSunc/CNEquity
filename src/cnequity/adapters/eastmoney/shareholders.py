@@ -1,4 +1,4 @@
-"""EastMoney F10 shareholder structure — 股东户数 / 前十大股东 (股本结构: ``datasets/share_structure``).
+"""EastMoney F10 前十大股东 (股本结构 and 股东户数 are ``datasets/share_structure`` and ``datasets/shareholder_counts``).
 
 Three datasets the long-format ``financial_statement_items`` cannot hold.
 ``top_holders`` is the clearest case: it is a ranked repeating group of ten per
@@ -61,11 +61,6 @@ class ShareholderProgress:
     failure: str | None = None
     valid_pages: int = 0
 
-
-_HOLDERNUM_REPORT = "RPT_F10_EH_HOLDERNUM"
-_HOLDERNUM_COLUMNS = (
-    "SECUCODE,END_DATE,HOLDER_TOTAL_NUM,TOTAL_NUM_RATIO,AVG_FREE_SHARES,AVG_HOLD_AMT,NOTICE_DATE"
-)
 
 # 前十大股东 (all shares). No NOTICE_DATE on this report — see module docstring.
 _HOLDERS_REPORT = "RPT_F10_EH_HOLDERS"
@@ -256,75 +251,6 @@ def _fetch_filtered(
     elif label and pages == 0:
         logger.info("%s: no rows", label)
     return fetched
-
-
-def fetch_shareholder_counts(
-    start: date,
-    end: date,
-    *,
-    by: str = CHANGE_DATE,
-    client: EastMoneyClient | None = None,
-    config: Config | None = None,
-    archive_context: ShareholderCapture | None = None,
-    progress: ShareholderProgress | None = None,
-) -> pl.DataFrame:
-    """股东户数 in a date window.
-
-    Not quarter-only, which is the whole reason this takes a window: companies
-    disclose 户数 at 旬末 and 月末 too — 2025-07-10 carries 894 rows, 2025-07-31
-    another 1,162, against 5,635 at the quarter-end. Sweeping quarter-ends
-    collects the least timely third of a signal whose value is its timeliness.
-
-    *by* windows on ``count_date`` (END_DATE, matching the partition column) or
-    ``notice_date`` (NOTICE_DATE, for daily runs — see ``datasets/share_structure``).
-    """
-    column = "END_DATE" if by == CHANGE_DATE else "NOTICE_DATE"
-    owns = client is None
-    if client is None:
-        client = EastMoneyClient(config=config)
-    try:
-        raw = _fetch_filtered(
-            client,
-            _HOLDERNUM_REPORT,
-            _HOLDERNUM_COLUMNS,
-            _range_filter(column, start, end),
-            config=config,
-            archive_context=archive_context,
-            progress=progress,
-        )
-        raw = _rows_in_date_window(raw, column, start, end)
-    finally:
-        if owns:
-            client.close()
-
-    rows: list[dict] = []
-    for item in raw:
-        symbol = symbol_from_secucode(item.get("SECUCODE"))
-        count_date = _em_date(item.get("END_DATE"))
-        if not symbol or count_date is None:
-            continue
-        rows.append(
-            {
-                "symbol": symbol,
-                "count_date": count_date,
-                "holder_count": _num(item.get("HOLDER_TOTAL_NUM")),
-                "holder_count_change_pct": _num(item.get("TOTAL_NUM_RATIO")),
-                "avg_float_shares": _num(item.get("AVG_FREE_SHARES")),
-                "avg_holding_value": _num(item.get("AVG_HOLD_AMT")),
-                "announce_date": _em_date(item.get("NOTICE_DATE")),
-            }
-        )
-    undated = sum(row["announce_date"] is None for row in rows)
-    if undated:
-        logger.info(
-            "shareholder_counts %s: dropping %d row(s) without a disclosure date",
-            f"{start.isoformat()}..{end.isoformat()}",
-            undated,
-        )
-        rows = [row for row in rows if row["announce_date"] is not None]
-    if not rows:
-        return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "count_date", "announce_date"], keep="last")
 
 
 def _holder_rows(

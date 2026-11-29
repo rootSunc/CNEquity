@@ -1270,7 +1270,7 @@ def step_share_structure(config: Config, trade_date: date, run_id: str, context:
 
 @register_step("shareholder_counts", group="fundamentals", depends_on=["instruments"])
 def step_shareholder_counts(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.adapters.eastmoney.shareholders import fetch_shareholder_counts
+    from cnequity.datasets.shareholder_counts.source import fetch_shareholder_counts
 
     return _run_shareholder_step(
         config,

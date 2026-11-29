@@ -13,9 +13,11 @@ only says which report it wants and how a row becomes its own:
 * 服务器繁忙 arrives as a 200 and is asked again; 请求过于频繁 is the
   datacenter throttling this IP, which opens the shared cooldown at once.
 * A report needing more than 100 pages cannot be read without re-anchoring
-  the filter (``pageNumber`` is capped at 100). Datasets that need that still
-  use ``cnequity.adapters.eastmoney.datacenter.fetch_datacenter`` until they
-  migrate; here it is refused.
+  the filter (``pageNumber`` is capped at 100): :func:`following` refuses it,
+  and :func:`walk_anchored` re-anchors on an ascending key column instead.
+* A count that drifts up while a report is paged (rows republished between
+  pages) is accepted while the distinct rows still fit it; more distinct rows
+  than declared is refused.
 
 Requests go through :class:`~cnequity.adapters.eastmoney.em_auth.EastMoneyClient`,
 which keeps what the core fetcher does not: the proxy route, the shared
@@ -158,7 +160,13 @@ def following(request: Request, body: bytes, earlier: list[bytes]) -> Request | 
         raise FetchError(request, "declared no rows but returned some")
     seen = sum(len(records(request, b)) for b in earlier) + len(batch)
     if count is not None and seen > count:
-        raise FetchError(request, f"returned {seen} rows, more than the declared {count}")
+        distinct = {_signature(row) for b in earlier for row in records(request, b)}
+        distinct |= {_signature(row) for row in batch}
+        if len(distinct) > count:
+            raise FetchError(
+                request,
+                f"returned {seen} rows ({len(distinct)} distinct), more than the declared {count}",
+            )
     size = _page_size(request)
     if pages is not None:
         if page >= pages:
@@ -177,6 +185,10 @@ def following(request: Request, body: bytes, earlier: list[bytes]) -> Request | 
         key=f"{base}:p{page + 1}",
         url=_PAGE.sub(f"pageNumber={page + 1}", request.url),
     )
+
+
+def _signature(row: Mapping[str, Any]) -> str:
+    return json.dumps(row, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
 def _throttled(body: bytes) -> bool:
@@ -224,7 +236,9 @@ def policy(client, *, attempts: int = 3) -> Policy:
     return Policy(SOURCE, attempts=attempts, transport=transport)
 
 
-def walk_kept(fetcher, request: Request) -> tuple[list[tuple[Request, bytes]], Exception | None]:
+def walk_kept(
+    fetcher, request: Request, judge=None
+) -> tuple[list[tuple[Request, bytes]], Exception | None]:
     """Every page of *request* under :func:`following`, and the failure that ended it early.
 
     Unlike ``Fetcher.walk`` the pages read before a failure are returned with
@@ -238,7 +252,7 @@ def walk_kept(fetcher, request: Request) -> tuple[list[tuple[Request, bytes]], E
         named: dict[str, Request | None] = {}
 
         def check(body: bytes, page: Request = current, named: dict = named) -> None:
-            named["next"] = following(page, body, [earlier for _, earlier in pages])
+            named["next"] = (judge or following)(page, body, [earlier for _, earlier in pages])
 
         try:
             body = fetcher.fetch(current, check=check)
@@ -247,6 +261,134 @@ def walk_kept(fetcher, request: Request) -> tuple[list[tuple[Request, bytes]], E
         pages.append((current, body))
         current = named["next"]
     return pages, None
+
+
+class _Shard:
+    """:func:`following` for one stretch of an anchored walk: page 100 ends it, marked as capped."""
+
+    def __init__(self) -> None:
+        self.capped = False
+
+    def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        if page_number(request) >= MAX_PAGE_NUMBER:
+            payload = _payload(request, body)
+            first = payload if not earlier else _payload(request, earlier[0])
+            declared = first.get("result") if isinstance(first.get("result"), dict) else {}
+            pages = _count(request, declared, "pages") if declared else None
+            if payload.get("success") is not False and (pages is None or pages > MAX_PAGE_NUMBER):
+                try:
+                    return following(request, body, earlier)
+                except FetchError as exc:
+                    if f"needs more than {MAX_PAGE_NUMBER} pages" not in str(exc):
+                        raise
+                self.capped = True
+                return None
+        return following(request, body, earlier)
+
+
+def _string_literal(value: str) -> str:
+    """A datacenter string literal: double quotes (single-quoted strings are refused, 9501)."""
+    return '"' + str(value).replace('"', '""') + '"'
+
+
+def walk_anchored(
+    fetcher,
+    report: str,
+    columns: str,
+    *,
+    key: str,
+    base_filter: str,
+    keyset_column: str,
+) -> tuple[list[dict], int, Exception | None]:
+    """All rows of *report* under *base_filter*, past the 100-page cap.
+
+    Sorted ascending by *keyset_column*; when a stretch reaches page 100 the
+    filter is re-anchored on the last key read (``column > key``) and paging
+    starts again at page 1. The group of rows sharing that last key may have
+    been cut by the cap, so it is read whole on its own (``column = key``) and
+    replaces the cut tail. Each stretch must ascend and the next must start
+    above the anchor. Predicates are adjacent (``(a)(b)``), never ``AND``: the
+    datacenter accepts ``AND`` and silently drops what follows it.
+
+    Returns the rows, the pages read, and the failure that ended the walk
+    early (``None`` when complete); rows before a failure are kept, as in
+    :func:`walk_kept`.
+    """
+    rows: list[dict] = []
+    pages_read = 0
+    bound: str | None = None
+    while True:
+        filter_expr = base_filter + (
+            f"({keyset_column}>{_string_literal(bound)})" if bound is not None else ""
+        )
+        stretch_key = key if bound is None else f"{key}:after={bound}"
+        request = report_request(
+            report,
+            columns,
+            key=stretch_key,
+            filter_expr=filter_expr,
+            sort_columns=keyset_column,
+            sort_types="1",
+        )
+        shard = _Shard()
+        pages, failure = walk_kept(fetcher, request, shard)
+        pages_read += len(pages)
+        batch = [item for page, body in pages for item in records(page, body)]
+        keys = [str(item.get(keyset_column) or "") for item in batch]
+        problem = None
+        if any(not value for value in keys):
+            problem = f"a row without {keyset_column}"
+        elif keys != sorted(keys):
+            problem = f"rows not in ascending {keyset_column}"
+        elif bound is not None and keys and keys[0] <= bound:
+            problem = f"the stretch after {bound!r} starts at {keys[0]!r}"
+        if problem is not None:
+            rows.extend(batch)
+            return rows, pages_read, FetchError(request, f"anchored walk: {problem}")
+        rows.extend(batch)
+        if failure is not None:
+            return rows, pages_read, failure
+        if not shard.capped:
+            return rows, pages_read, None
+        anchor = keys[-1]
+        tail = 0
+        for value in reversed(keys):
+            if value != anchor:
+                break
+            tail += 1
+        if tail == len(keys):
+            return (
+                rows,
+                pages_read,
+                FetchError(
+                    request, f"anchored walk: a whole stretch shares {keyset_column}={anchor!r}"
+                ),
+            )
+        group_request = report_request(
+            report,
+            columns,
+            key=f"{key}:at={anchor}",
+            filter_expr=base_filter + f"({keyset_column}={_string_literal(anchor)})",
+            sort_columns=keyset_column,
+            sort_types="1",
+        )
+        group_pages, group_failure = walk_kept(fetcher, group_request)
+        pages_read += len(group_pages)
+        if group_failure is not None:
+            return rows, pages_read, group_failure
+        group = [item for page, body in group_pages for item in records(page, body)]
+        if not group or any(str(item.get(keyset_column) or "") != anchor for item in group):
+            return (
+                rows,
+                pages_read,
+                FetchError(
+                    group_request,
+                    f"anchored walk: the group {keyset_column}={anchor!r} came back wrong",
+                ),
+            )
+        del rows[-tail:]
+        rows.extend(group)
+        bound = anchor
 
 
 def settle(client, failed: list[FetchError]) -> None:
