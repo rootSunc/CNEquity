@@ -312,6 +312,7 @@ def walk_anchored(
     key: str,
     base_filter: str,
     keyset_column: str,
+    tiebreak: str | None = None,
     on_page=None,
     allow_count_overrun: bool = False,
 ) -> tuple[list[dict], int, Exception | None]:
@@ -329,7 +330,15 @@ def walk_anchored(
     early (``None`` when complete); rows before a failure are kept, as in
     :func:`walk_kept`. *on_page(pages, rows)* hears each page as it arrives,
     with the totals so far. *allow_count_overrun* is :func:`following`'s.
+
+    *tiebreak* is more ascending sort columns (comma-separated) for a report with several
+    rows per key. Sorted by the key alone, the order inside a group is left to
+    the server, and an ordinary page boundary that cuts a group can repeat
+    one row and drop another: ``RPT_MAIN_ORGHOLD`` (one row per security and
+    institution type) lost 12 of 38,229 rows that way over two quarters.
     """
+    sort_columns = keyset_column if tiebreak is None else f"{keyset_column},{tiebreak}"
+    sort_types = ",".join("1" for _ in sort_columns.split(","))
     rows: list[dict] = []
     pages_read = 0
     seen_rows = 0
@@ -352,8 +361,8 @@ def walk_anchored(
             columns,
             key=stretch_key,
             filter_expr=filter_expr,
-            sort_columns=keyset_column,
-            sort_types="1",
+            sort_columns=sort_columns,
+            sort_types=sort_types,
         )
         shard = _Shard(allow_count_overrun=allow_count_overrun)
         pages, failure = walk_kept(fetcher, request, shard, heard)
@@ -393,8 +402,8 @@ def walk_anchored(
             columns,
             key=f"{key}:at={anchor}",
             filter_expr=base_filter + f"({keyset_column}={_string_literal(anchor)})",
-            sort_columns=keyset_column,
-            sort_types="1",
+            sort_columns=sort_columns,
+            sort_types=sort_types,
         )
         group_pages, group_failure = walk_kept(
             fetcher, group_request, _Shard(allow_count_overrun=allow_count_overrun), heard

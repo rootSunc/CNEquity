@@ -181,11 +181,13 @@ def read_window(
     progress: ShareholderProgress | None = None,
     label: str | None = None,
     allow_count_overrun: bool = False,
+    tiebreak: str | None = None,
 ) -> list[dict]:
     """Every row of *report* under *filter_expr* (raw datacenter rows); *label* logs progress.
 
     *allow_count_overrun* keeps a report that grew while it was paged
-    (``eastmoney_dc.following``).
+    (``eastmoney_dc.following``); *tiebreak* orders the rows that share a
+    ``SECUCODE`` (``eastmoney_dc.walk_anchored``).
     """
     from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
     from cnequity.adapters.eastmoney.em_auth import rate_limit_if_unconfigured
@@ -209,6 +211,7 @@ def read_window(
         key=key,
         base_filter=filter_expr,
         keyset_column=KEYSET_COLUMN,
+        tiebreak=tiebreak,
         on_page=on_page,
         allow_count_overrun=allow_count_overrun,
     )

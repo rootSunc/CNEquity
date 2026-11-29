@@ -146,3 +146,32 @@ def test_new_rows_beyond_the_declared_count_need_the_opt_in():
         allow_count_overrun=True,
     )
     assert failure is None and len(got) == 4
+
+
+def test_a_tiebreak_orders_every_request_of_the_walk():
+    """Several rows per key need a second sort column, or a page boundary can repeat one and drop
+    another (``RPT_F10_EH_FREEHOLDERS`` lost 108 of 54,644 rows in twelve days that way)."""
+    codes = [f"{i:06d}.SH" for i in range(998)] + ["000998.SH"] * 4
+    codes += [f"{i:06d}.SH" for i in range(999, 1300)]
+    dc = Datacenter(_rows(codes))
+    urls: list[str] = []
+    real = dc.get
+
+    def get(url):
+        urls.append(url)
+        return real(url)
+
+    dc.get = get
+    fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(dc, attempts=1)})
+    rows, _pages, failure = eastmoney_dc.walk_anchored(
+        fetcher,
+        "RPT_X",
+        "SECUCODE,N",
+        key="x",
+        base_filter="(D>='1')",
+        keyset_column="SECUCODE",
+        tiebreak="END_DATE,HOLDER_RANK",
+    )
+    assert failure is None and len(rows) == len(codes)
+    assert any('SECUCODE="000998.SH"' in unquote(u) for u in urls), "the cut group is read whole"
+    assert all("sortColumns=SECUCODE,END_DATE,HOLDER_RANK&sortTypes=1,1,1" in u for u in urls)

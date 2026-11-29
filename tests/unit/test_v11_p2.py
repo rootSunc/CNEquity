@@ -5,11 +5,11 @@ import pytest
 
 import cnequity.steps  # noqa: F401
 from cnequity.adapters.eastmoney.consensus import fetch_analyst_consensus
-from cnequity.adapters.eastmoney.institutional import (
+from cnequity.config import Config
+from cnequity.datasets.institutional_holdings.source import (
     _quarter_end_dates,
     fetch_institutional_holdings,
 )
-from cnequity.config import Config
 from cnequity.derive.sentiment_scores import compute_sentiment_scores
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.query import load
@@ -21,6 +21,8 @@ class FakeDatacenterClient:
 
     def get(self, url, **kwargs):
         class Resp:
+            status_code = 200
+
             def __init__(self, data):
                 self._data = data
 
@@ -29,6 +31,12 @@ class FakeDatacenterClient:
 
             def json(self):
                 return {"success": True, "result": {"data": self._data}}
+
+            @property
+            def content(self):
+                import json
+
+                return json.dumps(self.json()).encode()
 
         for key, rows in self.batches.items():
             if key in url:
@@ -56,7 +64,7 @@ def test_institutional_holdings_parses(monkeypatch):
     # Current RPT_MAIN_ORGHOLD schema: keyed by REPORT_DATE (no NOTICE_DATE),
     # HOULD_NUM / HOLD_VALUE / TOTALSHARES_RATIO, A-share via SECUCODE.
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.institutional._quarter_end_dates",
+        "cnequity.datasets.institutional_holdings.source._quarter_end_dates",
         lambda *args, **kwargs: ["2024-03-31"],
     )
     client = FakeDatacenterClient(
@@ -91,7 +99,7 @@ def test_institutional_holdings_parses(monkeypatch):
 
 def test_institutional_missing_numeric_fields_remain_null(monkeypatch):
     monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.institutional._quarter_end_dates",
+        "cnequity.datasets.institutional_holdings.source._quarter_end_dates",
         lambda *args, **kwargs: ["2024-03-31"],
     )
     client = FakeDatacenterClient(

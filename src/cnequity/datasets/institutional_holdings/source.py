@@ -2,7 +2,12 @@
 
 ``RPT_MAIN_ORGHOLD`` has no ``NOTICE_DATE`` column, so this fetches by quarterly
 ``REPORT_DATE``: daily runs refresh the latest quarter; backfill walks every
-quarter-end from 2016.
+quarter-end from 2001.
+
+One query per quarter on the core source protocol
+(``eastmoney_windows.read_window``): sorted by ``SECUCODE`` and re-anchored on
+it past the 100-page cap. The old query sent no sort at all, which leaves the
+page order to the server.
 """
 
 from __future__ import annotations
@@ -17,13 +22,14 @@ from cnequity.adapters.eastmoney.common import (
     report_period_from_date,
     symbol_from_secucode,
 )
-from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
-from cnequity.adapters.eastmoney.em_auth import EastMoneyClient, rate_limit_if_unconfigured
+from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.config import Config
+from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.run_scope import backfill_of
 
 logger = logging.getLogger(__name__)
 
+DATASET = "institutional_holdings"
 _HOLD_REPORT = "RPT_MAIN_ORGHOLD"
 _HOLD_COLUMNS = (
     "SECURITY_CODE,SECUCODE,REPORT_DATE,ORG_TYPE_NAME,HOULD_NUM,HOLD_VALUE,TOTALSHARES_RATIO"
@@ -108,12 +114,15 @@ def fetch_institutional_holdings(
     rows: list[dict] = []
     try:
         for period in periods:
-            rate_limit_if_unconfigured(client, config)
-            raw = fetch_datacenter(
-                client,
+            raw = read_window(
                 _HOLD_REPORT,
                 _HOLD_COLUMNS,
-                filter_expr=f"(REPORT_DATE='{period}')",
+                f"(REPORT_DATE='{period}')",
+                key=f"{DATASET}:{period}",
+                client=client,
+                config=config,
+                # Several rows per security, one per institution type.
+                tiebreak="ORG_TYPE_NAME",
             )
             expected_period = _report_period(period)
             period_rows = [
