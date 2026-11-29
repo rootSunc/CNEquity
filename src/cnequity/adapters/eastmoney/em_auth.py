@@ -273,9 +273,9 @@ def is_transport_fail_fast(exc: BaseException) -> bool:
 
     This is NOT a "retry transient errors" predicate, and EastMoney's own
     transient conditions do not reach it: throttling arrives as an
-    application-level busy message in the response body and is raised as
-    ``_ServerBusy`` (see ``datacenter.py``), which falls through to False here
-    and *is* retried with backoff. Making timeouts retryable here would
+    application-level busy message in the body of a 200, which
+    ``sources.eastmoney_dc.following`` asks again with backoff; it never
+    reaches this predicate. Making timeouts retryable here would
     re-open the 151 s regression; change it only with a measurement that says
     otherwise.
     """

@@ -6,10 +6,6 @@ import httpx
 import pytest
 
 from cnequity.adapters.eastmoney.clist import _fetch_clist_page
-from cnequity.adapters.eastmoney.datacenter import (
-    EastMoneyDatacenterError,
-    fetch_datacenter,
-)
 from cnequity.adapters.eastmoney.em_auth import is_transport_fail_fast
 
 
@@ -43,8 +39,8 @@ def test_edge_5xx_fails_fast_but_app_level_busy_does_not():
     """Only the HTTP edge's 5xx is a route failure.
 
     EastMoney signals throttling in the response *body* with HTTP 200, which
-    `datacenter.py` raises as `_ServerBusy`. That must stay retryable, or
-    ordinary throttling would abort the sweep.
+    `sources.eastmoney_dc` asks again; it never reaches this predicate (see
+    `test_eastmoney_dc_timeouts.py` for the datacenter's own timeout rule).
     """
     request = httpx.Request("GET", "https://push2.eastmoney.com/api")
 
@@ -57,29 +53,6 @@ def test_edge_5xx_fails_fast_but_app_level_busy_does_not():
     assert is_transport_fail_fast(status_error(500))
     # 4xx is the caller's own bad request, not a dead route: not fail-fast.
     assert not is_transport_fail_fast(status_error(404))
-
-    from cnequity.adapters.eastmoney.datacenter import _ServerBusy
-
-    assert not is_transport_fail_fast(_ServerBusy("busy on page 1"))
-
-
-def test_datacenter_does_not_retry_timeout():
-    calls = {"n": 0}
-
-    class FakeClient:
-        def get(self, url):
-            calls["n"] += 1
-            raise httpx.TimeoutException("slow")
-
-    with pytest.raises(EastMoneyDatacenterError, match="failed after"):
-        fetch_datacenter(
-            FakeClient(),
-            "RPT_TEST",
-            "SECUCODE",
-            max_retries=3,
-            retry_backoff_seconds=0,
-        )
-    assert calls["n"] == 1
 
 
 def test_clist_does_not_retry_connect_error():

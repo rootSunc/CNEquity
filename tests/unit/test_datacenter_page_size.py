@@ -4,7 +4,7 @@ The 500 clamp is right for most reports and wrong for RPT_BOARD_CONSTITUENT: at
 500 its ~92k rows are 185 pages, past the pageNumber cap, so sector_members
 failed every capital run. What must hold is that opting out of the clamp is
 safe — a report that answers a big pageSize with a short page still raises,
-on the legacy ``fetch_datacenter`` and on the core protocol alike.
+on the core protocol.
 """
 
 from __future__ import annotations
@@ -12,15 +12,13 @@ from __future__ import annotations
 import json
 import re
 from datetime import date
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from cnequity.adapters.eastmoney.datacenter import (
-    _MAX_PAGE_NUMBER,
-    EastMoneyDatacenterError,
-    fetch_datacenter,
-)
+from cnequity.adapters.eastmoney.datacenter import EastMoneyDatacenterError
 from cnequity.datasets.sector_members.source import fetch_sector_members
+from cnequity.sources import eastmoney_dc
 
 _BOARDS_PER_SYMBOL = 18
 
@@ -39,7 +37,7 @@ class FakeDatacenter:
         requested = int(re.search(r"pageSize=(\d+)", url).group(1))
         self.page_sizes.append(requested)
         self.urls.append(url)
-        if page > _MAX_PAGE_NUMBER:
+        if page > eastmoney_dc.MAX_PAGE_NUMBER:
             return _Resp({"success": False, "message": "服务器繁忙", "code": 9701})
         # A report that ignores the request serves 500 and counts pages at 500,
         # exactly as RPT_SHAREBONUS_DET does.
@@ -88,24 +86,20 @@ def _board_table(symbols: int = 5200) -> list[dict]:
     ]
 
 
+def _page_size(request) -> str:
+    return parse_qs(urlparse(request.url).query)["pageSize"][0]
+
+
 def test_page_size_is_clamped_by_default():
-    client = FakeDatacenter(_board_table(symbols=1), honors_page_size=False)
-    fetch_datacenter(client, "RPT_TEST", "SECURITY_CODE", page_size=5000)
-    assert client.page_sizes == [500]
+    request = eastmoney_dc.report_request("RPT_TEST", "SECUCODE", key="k", page_size=5000)
+    assert _page_size(request) == "500"
 
 
 def test_trusted_page_size_goes_out_verbatim():
-    client = FakeDatacenter(_board_table(symbols=1))
-    fetch_datacenter(client, "RPT_TEST", "SECURITY_CODE", page_size=5000, trust_page_size=True)
-    assert client.page_sizes == [5000]
-
-
-def test_trusting_a_report_that_lies_raises_instead_of_truncating():
-    # The whole safety argument for trust_page_size: if the server quietly
-    # serves 500 anyway, the short page is a truncation, not the last page.
-    client = FakeDatacenter(_board_table(symbols=200), honors_page_size=False)
-    with pytest.raises(EastMoneyDatacenterError, match="refusing truncated result"):
-        fetch_datacenter(client, "RPT_TEST", "SECURITY_CODE", page_size=5000, trust_page_size=True)
+    request = eastmoney_dc.report_request(
+        "RPT_TEST", "SECUCODE", key="k", page_size=5000, trust_page_size=True
+    )
+    assert _page_size(request) == "5000"
 
 
 def test_sector_members_reads_a_90k_row_board_table_without_hitting_the_cap():
@@ -117,7 +111,7 @@ def test_sector_members_reads_a_90k_row_board_table_without_hitting_the_cap():
     # A security sits on many boards: the board code orders its rows.
     assert all("sortColumns=SECUCODE,BOARD_CODE&sortTypes=1,1" in url for url in client.urls)
     # 19 pages, not 185 — the cap is not even approached.
-    assert len(client.page_sizes) < _MAX_PAGE_NUMBER
+    assert len(client.page_sizes) < eastmoney_dc.MAX_PAGE_NUMBER
 
 
 def test_sector_members_refuses_a_report_that_quietly_serves_less():

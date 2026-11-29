@@ -574,15 +574,17 @@ def test_a_slow_datacenter_report_is_not_a_refusal(tmp_path, monkeypatch):
 
 
 def test_datacenter_rate_limit_envelope_cools_after_one_attempt(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney.datacenter import fetch_datacenter
     from cnequity.domain.http_policy import SourceCoolingDown
+    from cnequity.sources import eastmoney_dc
+    from equitylake_core.source import Fetcher
 
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))
     monkeypatch.setattr("cnequity.adapters.eastmoney.em_auth.get_nid", lambda *a, **k: "")
     busy = {"success": False, "message": "请求过于频繁，请稍后再试", "result": None}
     client, sent = _client(_cfg(tmp_path), lambda url: _ok(url, busy))
-    with pytest.raises(SourceCoolingDown, match="请求过于频繁"):
-        fetch_datacenter(client, "RPT_X", "A", max_retries=2, retry_backoff_seconds=0)
+    fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(client)})
+    _, failure = eastmoney_dc.walk_kept(fetcher, eastmoney_dc.report_request("RPT_X", "A", key="k"))
+    assert isinstance(failure, SourceCoolingDown) and "请求过于频繁" in str(failure)
     with pytest.raises(SourceCoolingDown):
         client.get(_DATACENTER)
     client.close()
