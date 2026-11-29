@@ -16,7 +16,6 @@ from cnequity.datasets.dragon_tiger import eastmoney as dt
 from cnequity.datasets.fund_flow import eastmoney_datacenter as ff
 from cnequity.datasets.northbound_flows import eastmoney as nf
 from cnequity.datasets.northbound_holdings import eastmoney as nh
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
 
 def test_channel_and_margin_symbol():
@@ -43,60 +42,6 @@ def test_quarter_end_dates_honor_explicit_backfill_window():
     assert periods == ["2024-06-30", "2024-03-31"]
 
 
-def test_fetch_fund_flow_and_margin(monkeypatch):
-    monkeypatch.setattr(
-        cap,
-        "fetch_clist_pages",
-        lambda client, fields: [
-            {"f12": "600519", "f13": 1, "f62": 1, "f66": 2, "f72": 3, "f78": 4, "f84": 5}
-        ],
-    )
-    monkeypatch.setattr(
-        cap,
-        "clist_rows_to_symbols",
-        lambda rows: [("600519.SH", rows[0])],
-    )
-    client = SimpleNamespace(close=lambda: None)
-    df = cap.fetch_fund_flow(date(2025, 1, 2), client=client)
-    assert df.height == 1
-    assert df["main_net_inflow"][0] == 1.0
-
-
-def test_fund_flow_closes_owned_client_when_clist_fails(monkeypatch):
-    created = []
-
-    class _Client:
-        closed = False
-
-        def close(self):
-            self.closed = True
-
-    def _factory(**kwargs):
-        client = _Client()
-        created.append(client)
-        return client
-
-    monkeypatch.setattr(cap, "EastMoneyClient", _factory)
-    monkeypatch.setattr(
-        cap,
-        "fetch_clist_pages",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("clist down")),
-    )
-    with pytest.raises(RuntimeError, match="clist down"):
-        cap.fetch_fund_flow(date(2025, 1, 2))
-    assert created[0].closed is True
-
-
-def test_fund_flow_drops_unmappable_non_security_rows(monkeypatch):
-    monkeypatch.setattr(
-        cap,
-        "fetch_clist_pages",
-        lambda *args, **kwargs: [{"f12": "600519", "f13": 1}, {"f12": "123456"}],
-    )
-    out = cap.fetch_fund_flow(date(2025, 1, 2), client=SimpleNamespace(close=lambda: None))
-    assert out["symbol"].to_list() == ["600519.SH"]
-
-
 def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
     created = []
 
@@ -112,18 +57,8 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
         created.append(client)
         return client
 
-    monkeypatch.setattr(cap, "EastMoneyClient", _factory)
     monkeypatch.setattr(dt, "EastMoneyClient", _factory)
     monkeypatch.setattr(bt, "EastMoneyClient", _factory)
-    monkeypatch.setattr(cap, "fetch_clist_pages", lambda *args, **kwargs: [{}])
-    monkeypatch.setattr(
-        cap,
-        "clist_rows_to_symbols",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad clist row")),
-    )
-    with pytest.raises(RuntimeError, match="bad clist row"):
-        cap.fetch_fund_flow(date(2025, 1, 2))
-
     bad_row = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad report row"))  # noqa: E731
     for module in (dt, bt):
         monkeypatch.setattr(module, "read_window", lambda *args, **kwargs: [{}])
@@ -132,7 +67,7 @@ def test_capital_adapters_close_owned_client_when_parsing_fails(monkeypatch):
         with pytest.raises(RuntimeError, match="bad report row"):
             fetcher(date(2025, 1, 2))
 
-    assert len(created) == 3
+    assert len(created) == 2
     assert all(client.closed for client in created)
 
 
@@ -407,145 +342,6 @@ def test_capital_adapters_drop_rows_from_a_different_trade_date():
         )
 
 
-def test_fetch_fund_flow_and_margin_pass_config_to_client(monkeypatch, tmp_path):
-    """Daily capital must not build a bare EastMoneyClient (1s in-process only)."""
-    # This test exercises client construction with normalized pagination
-    # doubles; exact-wire capture is covered by the adapter archive tests.
-    cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
-    seen: list[object] = []
-
-    class FakeClient:
-        def __init__(self, *args, config=None, **kwargs):
-            seen.append(config)
-
-        def close(self) -> None:
-            return None
-
-    monkeypatch.setattr(cap, "EastMoneyClient", FakeClient)
-    monkeypatch.setattr(cap, "fetch_clist_pages", lambda client, fields: [])
-
-    cap.fetch_fund_flow(date(2025, 1, 2), config=cfg)
-
-    assert seen == [cfg]
-
-
-class _FundFlowResponse:
-    status_code = 200
-    headers = {"content-type": "application/json"}
-    url = "https://push2.eastmoney.com/api/qt/clist/get"
-
-    def __init__(self, payload, wire: bytes | None):
-        self._payload = payload
-        self.content = wire
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self._payload
-
-
-class _FundFlowClient:
-    def __init__(self, response):
-        self.response = response
-        self.urls: list[str] = []
-
-    def get(self, url, **kwargs):
-        self.urls.append(url)
-        return self.response
-
-
-def _fund_flow_payload():
-    return {
-        "data": {
-            "total": 1,
-            "diff": [
-                {
-                    "f12": "600519",
-                    "f13": 1,
-                    "f62": "1",
-                    "f66": "2",
-                    "f72": "3",
-                    "f78": "4",
-                    "f84": "5",
-                }
-            ],
-        }
-    }
-
-
-def test_fund_flow_archives_exact_wire_and_envelope_metadata(tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    wire = b'{"data":{"total":1,"diff":[{"f12":"600519"}]}}\n'
-    client = _FundFlowClient(_FundFlowResponse(_fund_flow_payload(), wire))
-
-    out = cap.fetch_fund_flow(date(2025, 1, 2), client=client, config=cfg, run_id="fund-flow-run")
-    assert out.height == 1
-    records = RawPayloadArchive(cfg.meta_root).records("fund_flow")
-    assert len(records) == 1
-    record = records[0]
-    assert RawPayloadArchive(cfg.meta_root).read(record) == wire
-    assert record.run_id == "fund-flow-run"
-    assert record.payload_format == "bytes"
-    assert record.http_metadata["wire_exact"] is True
-    assert record.http_metadata["response_envelope"] == "json"
-    assert record.request_params["page"] == 1
-
-
-def test_fund_flow_archive_missing_wire_fails_loudly_but_disabled_archive_does_not(tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    response = _FundFlowResponse(_fund_flow_payload(), None)
-    with pytest.raises(RawArchiveError, match="exact wire bytes"):
-        cap.fetch_fund_flow(date(2025, 1, 2), client=_FundFlowClient(response), config=cfg)
-
-    cfg.raw_archive_enabled = False
-    out = cap.fetch_fund_flow(date(2025, 1, 2), client=_FundFlowClient(response), config=cfg)
-    assert out.height == 1
-    assert not (cfg.meta_root / "raw").exists()
-
-
-def test_fund_flow_required_archive_rejects_captureless_adapter(monkeypatch, tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    monkeypatch.setattr(
-        cap,
-        "fetch_clist_pages",
-        lambda *args, **kwargs: _fund_flow_payload()["data"]["diff"],
-    )
-    with pytest.raises(RawArchiveError, match="no exact wire observation"):
-        cap.fetch_fund_flow(
-            date(2025, 1, 2),
-            client=SimpleNamespace(close=lambda: None),
-            config=cfg,
-            run_id="captureless-run",
-        )
-    assert not (cfg.staging_root / "fund_flow").exists()
-    assert not (cfg.meta_root / "raw").exists()
-
-
-def test_fund_flow_same_wire_gets_distinct_run_sidecars(tmp_path):
-    cfg = Config(data_root=tmp_path / "data")
-    wire = b'{"data":{"total":1,"diff":[{"f12":"600519"}]}}\n'
-
-    cap.fetch_fund_flow(
-        date(2025, 1, 2),
-        client=_FundFlowClient(_FundFlowResponse(_fund_flow_payload(), wire)),
-        config=cfg,
-        run_id="fund-flow-run-1",
-    )
-    cap.fetch_fund_flow(
-        date(2025, 1, 2),
-        client=_FundFlowClient(_FundFlowResponse(_fund_flow_payload(), wire)),
-        config=cfg,
-        run_id="fund-flow-run-2",
-    )
-
-    records = RawPayloadArchive(cfg.meta_root).records("fund_flow")
-    assert {record.run_id for record in records} == {"fund-flow-run-1", "fund-flow-run-2"}
-    assert all(
-        record.observation_id and "anonymous" not in record.observation_id for record in records
-    )
-
-
 def _dc_row(secucode, trade_date="2025-01-02 00:00:00"):
     return {
         "SECUCODE": secucode,
@@ -580,14 +376,10 @@ class _DcClient:
         pass
 
 
-def test_fund_flow_uses_datacenter_when_push2_paused(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        cap, "fetch_clist_pages", lambda *a, **k: pytest.fail("push2 must not be called")
-    )
+def test_fund_flow_reads_the_datacenter_report(tmp_path):
     config = Config(data_root=tmp_path / "data")
-    config.eastmoney_push2_paused = True
     client = _DcClient([_dc_row("000001.SZ"), _dc_row("600000.SH")])
-    df = cap.fetch_fund_flow(date(2025, 1, 2), client=client, config=config)
+    df = ff.fetch_fund_flow_datacenter(date(2025, 1, 2), client=client, config=config)
     (query,) = client.queries
     assert query["reportName"] == "RPT_DMSK_TS_STOCKNEW"
     assert (query["sortColumns"], query["sortTypes"]) == ("SECUCODE", "1")

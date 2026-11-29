@@ -1,4 +1,4 @@
-"""EastMoney ST / suspension trading status adapter (full offline coverage)."""
+"""EastMoney suspension trading status adapter (full offline coverage)."""
 
 from __future__ import annotations
 
@@ -41,19 +41,6 @@ def test_exchange_from_code_all_branches():
     assert ts._exchange_from_code("920001") == "BJ"
     assert ts._exchange_from_code("830001") == "BJ"
     assert ts._exchange_from_code("000001") == "SZ"
-
-
-def test_fetch_st_symbols_skips_non_all_a_items(monkeypatch):
-    monkeypatch.setattr(
-        ts,
-        "fetch_clist_pages",
-        lambda client, *, fields, fs, page_size: [
-            {"f12": "810001", "f13": 1, "f14": "无效代码"},
-            {"f12": "600519", "f13": 1, "f14": "贵州茅台"},
-        ],
-    )
-    out = ts._fetch_st_symbols(client=object())  # type: ignore[arg-type]
-    assert out == {"600519.SH"}
 
 
 def test_fetch_suspended_symbols_parses_result_rows():
@@ -178,17 +165,7 @@ def test_fetch_suspended_symbols_rejects_non_object_rows():
         ts._fetch_suspended_symbols(client, date(2024, 6, 28))
 
 
-def test_fetch_st_symbols_propagates_transport_failure(monkeypatch):
-    def _boom(*_args, **_kwargs):
-        raise RuntimeError("ST list unavailable")
-
-    monkeypatch.setattr(ts, "fetch_clist_pages", _boom)
-    with pytest.raises(RuntimeError, match="ST list unavailable"):
-        ts._fetch_st_symbols(client=object())  # type: ignore[arg-type]
-
-
-def test_fetch_trading_status_eastmoney_labels_suspended_st_and_normal(monkeypatch):
-    monkeypatch.setattr(ts, "_fetch_st_symbols", lambda client: {"000002.SZ"})
+def test_fetch_trading_status_eastmoney_labels_suspended_and_normal(monkeypatch):
     monkeypatch.setattr(ts, "_fetch_suspended_symbols", lambda client, trade_date: {"600519.SH"})
     trade_date = date(2024, 6, 28)
     client = _FakeClient()
@@ -200,48 +177,17 @@ def test_fetch_trading_status_eastmoney_labels_suspended_st_and_normal(monkeypat
     assert rows["600519.SH"]["status"] == "suspended"
     assert rows["600519.SH"]["is_trading"] is False
     assert rows["000002.SZ"]["status"] == "normal"
-    assert rows["000002.SZ"]["risk_warning"] is True
     assert rows["000002.SZ"]["is_trading"] is True
-    assert rows["000001.SZ"]["status"] == "normal"
-    assert rows["000001.SZ"]["risk_warning"] is False
-
-
-def test_a_halted_st_name_keeps_both_facts(monkeypatch):
-    """The regression this split exists for: halting must not clear ST.
-
-    The old if/elif wrote `status="suspended"` and the designation was gone —
-    seen live on 000711.SZ, which was `st` on 2026-08-27 and `suspended` on
-    2026-08-28 without leaving risk warning.
-    """
-    monkeypatch.setattr(ts, "_fetch_st_symbols", lambda client: {"000711.SZ"})
-    monkeypatch.setattr(ts, "_fetch_suspended_symbols", lambda client, trade_date: {"000711.SZ"})
-    df = ts.fetch_trading_status_eastmoney(["000711.SZ"], date(2026, 8, 28), client=_FakeClient())
-    row = df.to_dicts()[0]
-    assert row["status"] == "suspended"
-    assert row["is_trading"] is False
-    assert row["risk_warning"] is True
+    # The ST board was push2's: this source does not know risk warning.
+    assert {row["risk_warning"] for row in rows.values()} == {None}
 
 
 def test_fetch_trading_status_eastmoney_dedupes_input_symbols(monkeypatch):
-    monkeypatch.setattr(ts, "_fetch_st_symbols", lambda client: set())
     monkeypatch.setattr(ts, "_fetch_suspended_symbols", lambda client, trade_date: set())
     df = ts.fetch_trading_status_eastmoney(
         ["000001.SZ", "000001.SZ"], date(2024, 6, 28), client=_FakeClient()
     )
     assert df.height == 1
-
-
-def test_fetch_trading_status_eastmoney_takes_no_extra_st_source():
-    """The AkShare ST union is gone; EastMoney's own list is the daily feed.
-
-    `ak.stock_zh_a_st_em` queried the same push2 clist board with the same
-    `fs` filter as `_fetch_st_symbols`, so unioning it added a retry, not a
-    second opinion (issue #3). Guard the signature so it does not creep back.
-    """
-    import inspect
-
-    params = inspect.signature(ts.fetch_trading_status_eastmoney).parameters
-    assert "extra_st_symbols" not in params
 
 
 def test_fetch_trading_status_eastmoney_owns_and_closes_default_client(monkeypatch):
@@ -253,7 +199,6 @@ def test_fetch_trading_status_eastmoney_owns_and_closes_default_client(monkeypat
         return client
 
     monkeypatch.setattr(ts, "EastMoneyClient", _factory)
-    monkeypatch.setattr(ts, "_fetch_st_symbols", lambda client: set())
     monkeypatch.setattr(ts, "_fetch_suspended_symbols", lambda client, trade_date: set())
     df = ts.fetch_trading_status_eastmoney(["000001.SZ"], date(2024, 6, 28))
     assert df.row(0, named=True)["status"] == "normal"
@@ -270,10 +215,10 @@ def test_fetch_trading_status_eastmoney_closes_owned_client_on_failure(monkeypat
 
     monkeypatch.setattr(ts, "EastMoneyClient", _factory)
 
-    def _boom(_client):
-        raise RuntimeError("ST list unavailable")
+    def _boom(_client, _trade_date):
+        raise RuntimeError("suspension list unavailable")
 
-    monkeypatch.setattr(ts, "_fetch_st_symbols", _boom)
-    with pytest.raises(RuntimeError, match="ST list unavailable"):
+    monkeypatch.setattr(ts, "_fetch_suspended_symbols", _boom)
+    with pytest.raises(RuntimeError, match="suspension list unavailable"):
         ts.fetch_trading_status_eastmoney(["000001.SZ"], date(2024, 6, 28))
     assert created[0].closed is True

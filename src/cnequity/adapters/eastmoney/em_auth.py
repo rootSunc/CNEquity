@@ -9,11 +9,8 @@ Users without a mainland route (overseas, some cloud egress) set
 ``[sources.eastmoney].proxy`` to an HTTP(S) proxy that has one. It applies to
 every EastMoney host unless ``proxy_hosts`` names the ones that need it; the
 others then connect directly (environment proxies ignored), so a datacenter
-that answers directly does not fail with a proxy that is down. Deployments
-where the proxy itself is less reliable for
-historical K-lines may explicitly enable ``direct_fallback``; that retries only
-``push2his`` once, and stays off by default so mandatory proxy policy is never
-silently bypassed. What used to live here instead — Chrome JA3 impersonation via
+that answers directly does not fail with a proxy that is down. What used to
+live here instead — Chrome JA3 impersonation via
 curl_cffi, ``CURLOPT_RESOLVE`` pinning against a ladder of DoH/dig/hardcoded
 edge IPs, a sticky last-good IP persisted across runs, and a circuit breaker
 to make that ladder's failure mode affordable — solved the same problem for
@@ -39,10 +36,6 @@ from cnequity.adapters.eastmoney.host_guard import (  # noqa: F401 — re-export
     DatacenterBreakerOpenError,
     DatacenterBudgetExhaustedError,
     EastMoneyHostBlockedError,
-    Push2BlockedError,
-    Push2BreakerOpenError,
-    Push2BudgetExhaustedError,
-    Push2PausedError,
 )
 from cnequity.domain.http_policy import record_http_response, record_request_event
 from cnequity.domain.rate_limit import source_request
@@ -71,24 +64,11 @@ _EASTMONEY_DOMAINS = (
     "np-weblist.eastmoney.com",
     "anonflow2.eastmoney.com",
 )
-_PUSH2_DOMAINS = (
-    "push2.eastmoney.com",
-    "push2delay.eastmoney.com",
-    "push2his.eastmoney.com",
-    "91.push2his.eastmoney.com",
-    "40.push2.eastmoney.com",
-)
-_QUOTE_REFERER = "https://quote.eastmoney.com/"
-# Front-end token the push2 quote APIs require; public, stable across sessions.
-# Requests without it are rejected, so it is injected for every push2 host
-# rather than repeated at each of the dozen call sites.
-_PUSH2_UT = "fa5fd1943c7b386f172d6893dbfba10b"
 _CHROME_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/150.0.0.0 Safari/537.36"
 )
-_DIRECT_FALLBACK_STATUS_CODES = frozenset({502, 503, 504})
 
 
 NID_URL = "https://anonflow2.eastmoney.com/backend/api/webreport"
@@ -157,9 +137,6 @@ def build_eastmoney_headers(
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
     }
-    if any(d in url for d in _PUSH2_DOMAINS):
-        headers["Referer"] = _QUOTE_REFERER
-        return headers
     if any(d in url for d in _EASTMONEY_DOMAINS):
         # Don't recurse: the nid handshake is itself an EastMoney URL.
         if "anonflow2.eastmoney.com" in url:
@@ -175,39 +152,11 @@ def build_eastmoney_headers(
     return headers
 
 
-def is_push2_url(url: str) -> bool:
-    return any(d in url for d in _PUSH2_DOMAINS)
-
-
 def _request_source(url: str) -> str:
-    """push2 and datacenter each pace on their own lane; other hosts share one."""
-    if host_guard.is_push2_url(url):
-        return "eastmoney_push2"
+    """The datacenter paces on its own lane; other hosts share one."""
     if host_guard.is_datacenter_url(url):
         return "eastmoney_dc"
     return "eastmoney"
-
-
-def apply_push2_token(url: str, params) -> dict | None:
-    """Return the ``params`` to send so a push2 request carries ``ut``.
-
-    Callers build push2 URLs both ways — a fully-formed query string and a
-    ``params`` dict — so both are handled. Returning a one-key dict is only
-    safe for the query-string callers because :meth:`EastMoneyClient.get`
-    merges the result into the URL itself; do not pass this straight to httpx,
-    where 0.28 would replace the caller's query instead of merging into it.
-    """
-    if not is_push2_url(url):
-        return params
-    if "ut=" in urlparse(url).query:
-        return params
-    if params is None:
-        return {"ut": _PUSH2_UT}
-    if isinstance(params, dict):
-        if "ut" in params:
-            return params
-        return {**params, "ut": _PUSH2_UT}
-    return params
 
 
 def rate_limit_if_unconfigured(client: object, config: Config | None) -> None:
@@ -363,40 +312,12 @@ class EastMoneyClient:
             return self._get_direct_client()
         return self._client
 
-    def _can_fallback_direct(self, url: str) -> bool:
-        host = (httpx.URL(url).host or "").lower()
-        return bool(
-            self._proxied(url)
-            and getattr(self.config, "eastmoney_direct_fallback", False)
-            and (host == "push2his.eastmoney.com" or host.endswith(".push2his.eastmoney.com"))
-        )
-
     def _get_direct_client(self) -> httpx.Client:
         if self._direct_client is None:
             with self._direct_client_lock:
                 if self._direct_client is None:
                     self._direct_client = self._make_client(proxy=None, direct=True)
         return self._direct_client
-
-    def _get_direct(self, url: str, *, headers: dict[str, str], **kwargs) -> httpx.Response:
-        # A second route is a second request: the breaker and the budget apply.
-        host_guard.ensure_open(self.config, url)
-        logger.warning("EastMoney push2his proxy route failed; retrying once via direct route")
-        try:
-            with source_request(self.config, _request_source(url)):
-                host_guard.admit(self.config, url)
-                direct_client = self._get_direct_client()
-                record_request_event(self.config, _request_source(url), "fallback")
-                count_request()
-                response = direct_client.get(url, headers=headers, **kwargs)
-                record_http_response(
-                    self.config, _request_source(url), response, expected_json=True
-                )
-        except Exception as exc:
-            self._note_outcome(url, exc=exc)
-            raise
-        self._note_outcome(url, status_code=response.status_code)
-        return response
 
     def _proxy_failure(self, exc: BaseException, url: str) -> BaseException:
         """Name a refused connection to the proxy itself.
@@ -448,23 +369,14 @@ class EastMoneyClient:
             self._throttle()
         headers = kwargs.pop("headers", {})
         headers.update(build_eastmoney_headers(url, self._route(NID_URL), config=self.config))
-        params = apply_push2_token(url, kwargs.pop("params", None))
+        params = kwargs.pop("params", None)
         if params is not None:
-            # Merge into the URL ourselves rather than handing `params` to httpx.
-            # httpx <= 0.27 merged it into an existing query; 0.28 replaced the
-            # query outright. clist.py builds a fully-formed query string and
-            # relies on this call only to add `ut`, so under 0.28 every clist
-            # request degenerated to `?ut=...` — losing fs, fields, pn, pz and
-            # fid, and silently under-fetching fund_flow, the ST board,
-            # instruments, rotation and valuation. pyproject caps nothing above
-            # httpx>=0.25, so a fresh `pip install cnequity` hit exactly this.
-            # copy_merge_params behaves identically on both versions.
+            # Merge into the URL ourselves rather than handing `params` to httpx:
+            # httpx <= 0.27 merged it into an existing query, 0.28 replaces the
+            # query outright. copy_merge_params behaves the same on both.
             url = str(httpx.URL(url).copy_merge_params(params))
         self.last_route_outcome = {
             "primary_route": "proxy" if self._proxied(url) else "direct",
-            "proxy_failed": False,
-            "direct_failed": False,
-            "direct_succeeded": False,
         }
         try:
             with source_request(self.config, _request_source(url)):
@@ -485,39 +397,16 @@ class EastMoneyClient:
             failure = self._proxy_failure(exc, url)
             self.last_route_outcome["primary_error"] = type(failure).__name__
             self._note_outcome(url, exc=failure)
-            if not self._can_fallback_direct(url):
-                if failure is exc:
-                    raise
-                raise failure from exc
-            self.last_route_outcome["proxy_failed"] = True
-            try:
-                direct = self._get_direct(url, headers=headers, **kwargs)
-            except Exception as direct_exc:
-                self.last_route_outcome["direct_failed"] = True
-                self.last_route_outcome["direct_error"] = type(direct_exc).__name__
+            if failure is exc:
                 raise
-            self.last_route_outcome["direct_succeeded"] = True
-            self.last_route_outcome["status_code"] = direct.status_code
-            return direct
+            raise failure from exc
         except httpx.TransportError as exc:
-            # ReadError / WriteError and friends: still push2 dropping us.
+            # ReadError / WriteError and friends: the route dropping us.
             self._note_outcome(url, exc=exc)
             raise
         self._note_outcome(url, status_code=response.status_code)
         if self._proxied(url):
             _proxy_answered(self._proxy)
-        if response.status_code in _DIRECT_FALLBACK_STATUS_CODES and self._can_fallback_direct(url):
-            self.last_route_outcome["proxy_failed"] = True
-            self.last_route_outcome["primary_status_code"] = response.status_code
-            try:
-                direct = self._get_direct(url, headers=headers, **kwargs)
-            except Exception as direct_exc:
-                self.last_route_outcome["direct_failed"] = True
-                self.last_route_outcome["direct_error"] = type(direct_exc).__name__
-                raise
-            self.last_route_outcome["direct_succeeded"] = True
-            self.last_route_outcome["status_code"] = direct.status_code
-            return direct
         self.last_route_outcome["status_code"] = response.status_code
         return response
 

@@ -557,14 +557,6 @@ function sourceGlance(sources) {
   if (!sources) return { title: tr("—", "—"), detail: tr("随操作页一起读取。", "Shown with the operations page."), alert: false };
   const count = (sources.breakers || []).length;
   if (sources.readable === false) return { title: tr("不可读", "Unreadable"), detail: tr("读不到熔断账本。", "Could not read the breaker ledger."), alert: true };
-  if (sources.push2_paused && count) {
-    return {
-      title: tr("降级", "Degraded"),
-      detail: tr(`push2 已暂停，${count} 个源已熔断。`, count === 1 ? "push2 is paused; 1 source tripped." : `push2 is paused; ${count} sources tripped.`),
-      alert: true,
-    };
-  }
-  if (sources.push2_paused) return { title: tr("push2 暂停", "push2 paused"), detail: tr("今日没有熔断。", "No breaker tripped today."), alert: true };
   if (count) {
     return {
       title: tr("已熔断", "Tripped"),
@@ -572,7 +564,7 @@ function sourceGlance(sources) {
       alert: true,
     };
   }
-  return { title: tr("今日无熔断", "No breakers tripped today"), detail: tr("push2 未暂停。", "push2 is not paused."), alert: false };
+  return { title: tr("今日无熔断", "No breakers tripped today"), detail: tr("所有源可用。", "Every source is available."), alert: false };
 }
 
 function statusCard(id, label, title, detail, tone = "ok") {

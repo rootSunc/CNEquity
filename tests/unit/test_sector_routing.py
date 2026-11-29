@@ -218,7 +218,7 @@ def test_latest_em_boards_from_lake_reads_nested_shards(tmp_path):
     ]
 
 
-def test_derive_sector_routing_falls_back_to_lake_snapshot_when_live_fails(tmp_path, monkeypatch):
+def test_derive_sector_routing_reads_the_lake_board_snapshot(tmp_path, monkeypatch):
     from cnequity.derive import sector_routing as sr
 
     cfg = Config(data_root=tmp_path / "data")
@@ -233,29 +233,17 @@ def test_derive_sector_routing_falls_back_to_lake_snapshot_when_live_fails(tmp_p
     ).write_parquet(part / "part-000.parquet")
 
     monkeypatch.setattr(
-        sr,
-        "_fetch_em_boards_live",
-        lambda config=None: (_ for _ in ()).throw(RuntimeError("clist down")),
-    )
-    monkeypatch.setattr(
         sr, "_fetch_tdx_indices_live", lambda: [{"tdx_code": "881423", "name": "煤炭"}]
     )
     summary = derive_sector_routing(cfg, as_of=date(2026, 7, 14))
     assert summary["em_boards"] == 1
-    assert summary["notes"] == ["em_live_failed:clist down"]
+    assert summary["notes"] == []
     assert (cfg.meta_root / "sector_ohlc_routing.parquet").exists()
 
 
-def test_derive_sector_routing_raises_when_both_live_and_lake_fail(tmp_path, monkeypatch):
-    from cnequity.derive import sector_routing as sr
-
+def test_derive_sector_routing_raises_without_a_lake_snapshot(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
-    monkeypatch.setattr(
-        sr,
-        "_fetch_em_boards_live",
-        lambda config=None: (_ for _ in ()).throw(RuntimeError("clist down")),
-    )
-    with pytest.raises(RuntimeError, match="no lake snapshot"):
+    with pytest.raises(RuntimeError, match="no EastMoney board snapshot"):
         derive_sector_routing(cfg)
 
 
@@ -265,10 +253,8 @@ def test_derive_sector_routing_raises_when_tdx_fails(tmp_path, monkeypatch):
     cfg = Config(data_root=tmp_path / "data")
     monkeypatch.setattr(
         sr,
-        "_fetch_em_boards_live",
-        lambda config=None: [
-            {"sector_code": "BK0437", "sector_name": "煤炭", "board_type": "industry"}
-        ],
+        "_latest_em_boards_from_lake",
+        lambda config: [{"sector_code": "BK0437", "sector_name": "煤炭", "board_type": "industry"}],
     )
     monkeypatch.setattr(
         sr,

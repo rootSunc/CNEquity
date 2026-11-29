@@ -33,7 +33,6 @@ Rule: time can wait, and a ban costs far more than waiting another day. Do not l
 | Symptom | Cause and fix |
 |---|---|
 | Requests are refused, time out, or reset | Check cooldowns and budgets with `cne sources limits`, and resume after the cooldown. To verify, run a bounded probe with `cne sources probe --only <source>` |
-| EastMoney push2 returns 502 or drops connections | The egress may be restricted. Set `[sources.eastmoney] push2_paused = true` or `CNE_PUSH2_PAUSED=1` to stop push2 requests while other sources continue; after the cooldown and circuit breaker expire, lift the pause and probe once |
 | Baostock blacklist or "daily request limit reached" | 50,000 requests a day over one connection, with blacklist durations that grow with each occurrence in the year. The client stops locally and cools down, keeping symbols already fetched; after the cooldown, rerun the same command |
 | EastMoney data center reports `rejected schema` | The source's columns no longer match the client contract, and the group does not publish. Keep the report name and error code, check for a fixed release or open an Issue; do not treat it as empty data |
 | `daily_bars` reports `remain absent` and the watermark stops | A security is missing a session inside the window and neither the primary nor backup sources can fill it. Check `daily_bars_interior_gap` in the findings: if the codes are ETFs or LOFs, check `[universe].ingest`; if only today is missing, `cne run retry` after the backup source's budget recovers; check independent backups with `cne sources substitutes` |

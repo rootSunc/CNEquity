@@ -30,7 +30,6 @@ def _display_strings() -> list[str]:
         settings.NOTE_CHANGED,
         settings.NOTE_UNCHANGED,
         settings.ACKNOWLEDGEMENT,
-        settings.PUSH2_ENV_NOTE,
     ]
     found += [title for _, title in settings.GROUPS]
     for spec in settings.SETTINGS:

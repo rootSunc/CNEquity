@@ -9,14 +9,10 @@ import tempfile
 import uuid
 from datetime import date, timedelta
 
-from cnequity.adapters.eastmoney.rotation import (
-    fetch_hot_rank,
-    fetch_sector_fund_flow,
-)
+from cnequity.adapters.eastmoney.rotation import fetch_hot_rank
 from cnequity.config import Config
-from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
+from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
-from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.steps.http_common import (
     call_with_run_id,
@@ -30,44 +26,6 @@ from cnequity.storage.atomic import replace_with_retry
 _SECTOR_BARS_BACKFILL_DAYS = 400
 _SECTOR_BARS_BACKFILL_STATE = "sector_bars_backfill"
 _SECTOR_BARS_FAILURE_THRESHOLD = 0.5
-_SECTOR_FLOW_BOARD_TYPES = frozenset({"concept", "industry"})
-_MIN_SECTOR_FLOW_ROWS_BY_TYPE = {"concept": 100, "industry": 50}
-
-
-def _validate_sector_fund_flow_snapshot(df):
-    """Reject a non-empty flow snapshot that is missing a board slice."""
-    if df.is_empty():
-        return df
-    required = {"sector_code", "board_type", "trade_date"}
-    missing = sorted(required - set(df.columns))
-    if missing:
-        raise SourcePayloadError(
-            "sector_fund_flow: response is missing required column(s): " + ", ".join(missing)
-        )
-    observed = set(df.get_column("board_type").drop_nulls().to_list())
-    missing_types = sorted(_SECTOR_FLOW_BOARD_TYPES - observed)
-    unique = df.unique(subset=["sector_code", "board_type", "trade_date"])
-    counts = unique.group_by("board_type").len().rename({"len": "_sector_count"})
-    thin_types = {
-        row["board_type"]: row["_sector_count"]
-        for row in counts.iter_rows(named=True)
-        if row["board_type"] in _MIN_SECTOR_FLOW_ROWS_BY_TYPE
-        and row["_sector_count"] < _MIN_SECTOR_FLOW_ROWS_BY_TYPE[row["board_type"]]
-    }
-    if missing_types or thin_types:
-        details: list[str] = []
-        if missing_types:
-            details.append(f"missing board type(s): {', '.join(missing_types)}")
-        details.extend(
-            f"{board_type}={count} (minimum {_MIN_SECTOR_FLOW_ROWS_BY_TYPE[board_type]})"
-            for board_type, count in sorted(thin_types.items())
-        )
-        record_source_gap(
-            "sector_fund_flow",
-            "sector_fund_flow: incomplete daily snapshot; " + "; ".join(details),
-            frame=df,
-        )
-    return df
 
 
 def _run_rotation_step(
@@ -426,18 +384,15 @@ def _backfill_sector_bars(config: Config, trade_date: date, run_id: str) -> dict
 def step_sector_fund_flow(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     from cnequity.adapters.tushare.client import tushare_enabled
 
-    # Tushare fills history on request (`cne backfill sector_fund_flow`); it is
-    # never a daily route, so a lapsed token cannot fail the daily run.
+    # The daily source was push2's board clist, removed with push2
+    # (2026-11-29). Tushare still fills history on request (`cne backfill
+    # sector_fund_flow`); 同花顺's board money flow is `sector_fund_flow_ths`.
     if tushare_enabled(config) and backfill_of(config).active:
         return _backfill_sector_fund_flow_tushare(config, trade_date, run_id)
-    try:
-        return _step_sector_fund_flow(config, trade_date, run_id)
-    except Exception:
-        # See step_fund_flow: 同花顺's board money flow, in its own table.
-        from cnequity.steps.ths_fallback import stage_ths_fallback
-
-        stage_ths_fallback(config, trade_date, run_id, "sector_fund_flow_ths")
-        raise
+    raise SourceUnavailableError(
+        "sector_fund_flow: no daily source since push2 was removed; "
+        "schedule sector_fund_flow_ths instead"
+    )
 
 
 def _backfill_sector_fund_flow_tushare(config: Config, trade_date: date, run_id: str) -> dict:
@@ -461,25 +416,6 @@ def _backfill_sector_fund_flow_tushare(config: Config, trade_date: date, run_id:
         lambda d: fetch_sector_fund_flow(d, config=config),
         key="sector_code",
         floor=MONEYFLOW_IND_DC_FLOOR,
-    )
-
-
-def _step_sector_fund_flow(config: Config, trade_date: date, run_id: str) -> dict:
-    return _run_rotation_step(
-        config,
-        trade_date,
-        run_id,
-        "sector_fund_flow",
-        lambda d, *, config, run_id: _validate_sector_fund_flow_snapshot(
-            call_with_run_id(
-                fetch_sector_fund_flow,
-                d,
-                pipeline_config=config,
-                dataset="sector_fund_flow",
-                run_id=run_id,
-                config=config,
-            )
-        ),
     )
 
 

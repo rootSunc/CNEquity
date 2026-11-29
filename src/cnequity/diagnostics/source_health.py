@@ -42,7 +42,6 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from urllib.parse import urlparse
 
 from cnequity.config import Config
 from cnequity.domain.http_policy import SourceCoolingDown, record_http_response
@@ -234,57 +233,6 @@ def _eastmoney_json(config: Config, url: str) -> dict:
     resp = EastMoneyClient(config=config).get(url)
     resp.raise_for_status()
     return resp.json()
-
-
-def _probe_em_push2(config: Config) -> str:
-    """Walk the clist host list, exactly as ``fetch_clist_pages`` does.
-
-    Probing only the first host reported this source down while every clist
-    sweep in the pipeline was succeeding on a later one: push2 answers 502
-    while push2delay serves the same query. A probe that is redder than the
-    pipeline sends people chasing an outage that is not there.
-    """
-    from cnequity.adapters.eastmoney.common import ALL_A_FS, PUSH2_CLIST_HOSTS
-
-    last_exc: Exception | None = None
-    for host in PUSH2_CLIST_HOSTS:
-        url = (
-            f"{host}/api/qt/clist/get"
-            f"?pn=1&pz=1&po=1&np=1&fltt=2&invt=2&fid=f12&fs={ALL_A_FS}&fields=f12,f14"
-        )
-        try:
-            payload = _eastmoney_json(config, url)
-        except Exception as exc:  # noqa: BLE001 — alternate host only for non-refusals
-            if _classify(exc)[0] == ProbeStatus.BLOCKED:
-                raise
-            last_exc = exc
-            continue
-        total = int((payload.get("data") or {}).get("total") or 0)
-        if not total:
-            last_exc = ProbeEmpty(Message(N_("clist returned total=0")))
-            continue
-        suffix = (
-            ""
-            if host == PUSH2_CLIST_HOSTS[0]
-            else Message(N_(" (via %s)"), urlparse(host).hostname)
-        )
-        return Message(N_("%d symbols market-wide%s"), total, suffix)
-    raise last_exc if last_exc else ProbeEmpty(Message(N_("clist has no usable host")))
-
-
-def _probe_em_push2his(config: Config) -> str:
-    from cnequity.adapters.eastmoney.common import PUSH2HIS_KLINE_HOSTS
-
-    url = (
-        f"{PUSH2HIS_KLINE_HOSTS[0]}/api/qt/stock/kline/get"
-        "?secid=1.600519&klt=101&fqt=0&beg=0&end=20500101&lmt=5"
-        "&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55"
-    )
-    payload = _eastmoney_json(config, url)
-    klines = (payload.get("data") or {}).get("klines") or []
-    if not klines:
-        raise ProbeEmpty(Message(N_("kline returned nothing")))
-    return Message(N_("%d K-lines"), len(klines))
 
 
 def _probe_em_datacenter(config: Config) -> str:
@@ -657,28 +605,6 @@ PROBES: tuple[SourceProbe, ...] = (
         config_key="tdx_protocol",
     ),
     SourceProbe(
-        key="eastmoney_push2",
-        label=N_("EastMoney push2 (live snapshot / clist)"),
-        host="push2.eastmoney.com",
-        powers=("daily_bars", "valuation_metrics", "trading_status", "hot_rank"),
-        run=_probe_em_push2,
-        note=N_("EastMoney hosts share one risk control; a ban takes them out together."),
-        blast_radius="eastmoney",
-        config_key="eastmoney",
-    ),
-    SourceProbe(
-        key="eastmoney_push2his",
-        label=N_("EastMoney push2his (historical K-lines)"),
-        host="push2his.eastmoney.com",
-        powers=("daily_bars", "sector_bars"),
-        run=_probe_em_push2his,
-        note=N_(
-            "Shares egress protection with push2; on a refusal the affected sources pause, keep their state, and are re-verified on a small scale after the cooldown."
-        ),
-        blast_radius="eastmoney",
-        config_key="eastmoney",
-    ),
-    SourceProbe(
         key="eastmoney_datacenter",
         label=N_("EastMoney datacenter (report API)"),
         host="datacenter-web.eastmoney.com",
@@ -688,6 +614,9 @@ PROBES: tuple[SourceProbe, ...] = (
             "dragon_tiger",
             "block_trades",
             "share_unlock_schedule",
+            "valuation_metrics",
+            "financial_statement_items",
+            "share_structure",
         ),
         run=_probe_em_datacenter,
         note=N_(

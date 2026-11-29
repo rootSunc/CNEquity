@@ -48,15 +48,14 @@ def test_a_domain_takes_its_worst_probe():
     out = annotate_measured_availability(
         payload,
         _slo(
-            _probe("eastmoney_push2", 0.588),
-            _probe("eastmoney_push2his", 0.0, passed=False),
-            _probe("eastmoney_datacenter", 0.588),
+            _probe("exchange_sse", 0.588),
+            _probe("exchange_szse", 0.0, passed=False),
         ),
     )
 
-    em = next(r for r in out["blast_radii"] if r["failure_domain"] == "eastmoney")
+    em = next(r for r in out["blast_radii"] if r["failure_domain"] == "exchange")
     assert em["measured_availability"]["availability"] == 0.0
-    assert em["measured_availability"]["probe"] == "eastmoney_push2his"
+    assert em["measured_availability"]["probe"] == "exchange_szse"
 
 
 def test_a_probe_with_no_observations_is_not_a_zero():

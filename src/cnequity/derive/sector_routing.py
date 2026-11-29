@@ -202,31 +202,6 @@ def _latest_em_boards_from_lake(config: Config) -> list[dict]:
     ]
 
 
-def _fetch_em_boards_live(config: Config | None = None) -> list[dict]:
-    from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
-    from cnequity.adapters.eastmoney.rotation import (
-        _CONCEPT_FS,
-        _INDUSTRY_FS,
-        _dedupe_boards,
-        _fetch_board_rows,
-    )
-
-    client_kwargs = {"config": config} if config is not None else {"min_interval": 0.2}
-    with EastMoneyClient(**client_kwargs) as client:
-        boards = _dedupe_boards(
-            _fetch_board_rows(client, _CONCEPT_FS, "concept")
-            + _fetch_board_rows(client, _INDUSTRY_FS, "industry")
-        )
-    return [
-        {
-            "sector_code": b["sector_code"],
-            "sector_name": b["sector_name"],
-            "board_type": b["board_type"],
-        }
-        for b in boards
-    ]
-
-
 def _fetch_tdx_indices_live() -> list[dict]:
     """TDX sector pseudo-indices (88xxxx), read straight off the security list."""
     import re
@@ -257,15 +232,11 @@ def derive_sector_routing(config: Config, *, as_of: date | None = None) -> dict:
     tdx_indices: list[dict] = []
     notes: list[str] = []
 
-    try:
-        em_boards = _fetch_em_boards_live(config)
-    except Exception as exc:
-        notes.append(f"em_live_failed:{exc}")
-        em_boards = _latest_em_boards_from_lake(config)
-        if not em_boards:
-            raise RuntimeError(
-                "sector_routing: EastMoney clist failed and no lake snapshot"
-            ) from exc
+    # The live board list came from push2's clist, removed with push2: the
+    # lake's latest board snapshot is the list.
+    em_boards = _latest_em_boards_from_lake(config)
+    if not em_boards:
+        raise RuntimeError("sector_routing: no EastMoney board snapshot in the lake")
 
     try:
         tdx_indices = _fetch_tdx_indices_live()

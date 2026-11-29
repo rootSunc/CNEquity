@@ -334,41 +334,6 @@ def test_the_tradable_universe_keeps_an_ordinary_name():
 # --- migration ----------------------------------------------------------------
 
 
-def test_eastmoney_does_not_claim_not_st_for_an_exchange_its_board_skips():
-    """`_ST_FS` selects m:0 (Shenzhen) and m:1 (Shanghai). Beijing has no market
-    code in it, so "absent from the returned set" means the board never looked.
-
-    Read as "not ST", that published `risk_warning=False` for all 343 live
-    Beijing names every day, while the exchange was listing *ST康乐, *ST田野 and
-    *ST同辉. Null is what the lake means by unknown, and `st_coverage` is what
-    tracks where the evidence is actually missing.
-    """
-    from cnequity.adapters.eastmoney import trading_status as em
-
-    captured: dict = {}
-
-    class _Client:
-        def close(self):
-            return None
-
-    monkeypatch = pytest.MonkeyPatch()
-    try:
-        monkeypatch.setattr(em, "_fetch_st_symbols", lambda client: {"600519.SH"})
-        monkeypatch.setattr(em, "_fetch_suspended_symbols", lambda client, day: set())
-        out = em.fetch_trading_status_eastmoney(
-            ["600519.SH", "000001.SZ", "920023.BJ"],
-            date(2026, 9, 15),
-            client=_Client(),
-        )
-    finally:
-        monkeypatch.undo()
-
-    captured = {r["symbol"]: r["risk_warning"] for r in out.to_dicts()}
-    assert captured["600519.SH"] is True
-    assert captured["000001.SZ"] is False
-    assert captured["920023.BJ"] is None
-
-
 def test_a_delisted_name_with_no_simplified_name_has_unknown_risk_warning(tmp_path):
     """The 简称 is the only ST evidence left once the boards drop a symbol, so
     its absence is the absence of evidence — not a clean bill of health.

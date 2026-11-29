@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from cnequity.adapters.eastmoney.rotation import (
-    _fetch_board_rows,
     _hot_symbol,
     _news_symbols,
     fetch_hot_rank,
@@ -37,15 +36,6 @@ def test_news_symbols_routes_beijing_codes():
 
 def test_news_symbols_skips_malformed_codes():
     assert _news_symbols(["2.abc", "2.920001"]) == "920001.BJ"
-
-
-def test_fetch_board_rows_rejects_rows_without_codes(monkeypatch):
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.rotation.fetch_clist_pages",
-        lambda *args, **kwargs: [{"f12": "BK0001"}, {"f14": "missing-code"}],
-    )
-    with pytest.raises(RuntimeError, match=r"concept board clist returned 1 row\(s\) without f12"):
-        _fetch_board_rows(object(), "m:90+t:3", "concept")
 
 
 def test_fetch_hot_rank_normalizes(monkeypatch):

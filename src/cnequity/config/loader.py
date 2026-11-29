@@ -151,7 +151,7 @@ class Config:
     tdx_allow_mock: bool = False
     sources: dict[str, bool] = field(default_factory=dict)
     source_intervals: dict[str, float] = field(default_factory=dict)
-    # Optional HTTP(S) proxy for EastMoneyClient (e.g. mainland egress for push2his).
+    # Optional HTTP(S) proxy for EastMoneyClient (a mainland egress).
     # Env HTTPS_PROXY / HTTP_PROXY still work when this is unset.
     # Hidden from repr like the credentials below: a proxy URL can carry
     # user:password.
@@ -397,10 +397,10 @@ class Config:
     # Probe keys this deployment's network cannot reach at all. They are still
     # measured and reported, but under `not_applicable` rather than as SLO
     # failures: a source that is absent is not a source that is degraded, and a
-    # gate held open on one never closes. An egress whose IP EastMoney push2 has
-    # banned lists its probes here while the ban lasts — the same host behind a
-    # proxy onto an unbanned IP does not, which is exactly why this is declared
-    # rather than inferred.
+    # gate held open on one never closes. An egress whose IP a source has banned
+    # lists its probes here while the ban lasts — the same host behind a proxy
+    # onto an unbanned IP does not, which is exactly why this is declared rather
+    # than inferred.
     slo_unreachable_sources: tuple[str, ...] = ()
     # "off" | "shadow" | "block".  The audit runs after compact, so it has
     # never been able to stop bad data reaching curated; "shadow" records what
@@ -409,27 +409,6 @@ class Config:
     audit_gate: str = "shadow"
     # Full offline candidate audit; independent of post-publication run status.
     publication_gate: str = "off"
-    # Keep new compatibility options at the end for the same reason. If an
-    # explicit proxy fails only for push2his, this permits one retry without
-    # proxy/environment routing; default-off avoids bypassing mandatory proxy
-    # policies in existing deployments.
-    eastmoney_direct_fallback: bool = False
-    # Refuse every push2 / push2his / push2delay request before it is sent.
-    # push2 bans an egress IP that crawls it too hard, and a daily run that
-    # keeps knocking may keep the ban alive; this lets the IP rest while the
-    # affected datasets fail fast exactly as they do under the ban.
-    eastmoney_push2_paused: bool = False
-    # After the first push2 refusal (403/429/5xx, a dropped connection, a
-    # timeout), refuse every push2 request, on every host, until local
-    # midnight. A failover to the backup hosts is what spread the 2026-09 ban.
-    eastmoney_push2_breaker: bool = True
-    # Hard cap on push2 requests per local day, across processes; 0 = no cap.
-    # Size a deployment from its own ledger, not from another lake's counts.
-    eastmoney_push2_daily_budget: int = 150
-    # Serve every full-market clist caller (instruments list_date, valuation,
-    # fund_flow, the clist bar fallback) from one union-field sweep per
-    # closed market session instead of one sweep each.
-    eastmoney_push2_shared_snapshot: bool = True
     # datacenter-web: breaker trips after this many refusals in a row (403/429/
     # 5xx, a refused/reset/dropped connection; not a slow-report timeout), or at
     # once on "busy" through every backoff. It serves most EastMoney datasets.
@@ -443,7 +422,7 @@ class Config:
     # without a cap. Set a cap from measured usage, not a guess: backfills of the
     # large reports legitimately need thousands.
     eastmoney_datacenter_daily_budget: int = 0
-    # Optional egress-wide cap across push2 and datacenter; 0 = observe only.
+    # Optional egress-wide cap on every guarded EastMoney request; 0 = observe only.
     eastmoney_daily_budget: int = 0
     # Deno binary for the 同花顺 hexin-v token (adapters/ths/hexin.py); None
     # finds it on PATH or in the usual install locations.
@@ -847,11 +826,6 @@ def _optional_date(value) -> date | None:
     return date.fromisoformat(str(value))
 
 
-def push2_paused_by_env() -> bool:
-    """Whether ``CNE_PUSH2_PAUSED`` forces push2 off, ahead of the config file."""
-    return os.environ.get("CNE_PUSH2_PAUSED", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
 _WARNED_LEGACY_ROOTS: set[Path] = set()
 
 
@@ -1097,12 +1071,7 @@ def load_config(path: str | Path) -> Config:
     sources: dict[str, bool] = {}
     source_intervals: dict[str, float] = {}
     eastmoney_proxy: str | None = None
-    eastmoney_direct_fallback = False
     eastmoney_proxy_hosts: tuple[str, ...] = ()
-    eastmoney_push2_paused = False
-    eastmoney_push2_breaker = True
-    eastmoney_push2_daily_budget = 150
-    eastmoney_push2_shared_snapshot = True
     eastmoney_datacenter_breaker = True
     eastmoney_datacenter_breaker_strikes = 3
     eastmoney_news_breaker = True
@@ -1114,10 +1083,6 @@ def load_config(path: str | Path) -> Config:
     datacenter_interval = 1.0
     datacenter_concurrency: object = 2
     ths_js_runtime: str | None = None
-    # push2's own pacing lane (source "eastmoney_push2"): one request in flight,
-    # one every few seconds. A ~60-page sweep takes ~4 minutes this way.
-    push2_interval = 4.0
-    push2_concurrency: object = 1
     eastmoney_timeout_sec = 15.0
     baostock_batch_size = 20
     baostock_batch_rest_seconds = 120.0
@@ -1165,20 +1130,6 @@ def load_config(path: str | Path) -> Config:
                 eastmoney_proxy = str(val["proxy"]).strip() or None
             if name == "eastmoney" and val.get("proxy_hosts") is not None:
                 eastmoney_proxy_hosts = _parse_proxy_hosts(val["proxy_hosts"])
-            if name == "eastmoney" and val.get("direct_fallback") is not None:
-                eastmoney_direct_fallback = bool(val["direct_fallback"])
-            if name == "eastmoney" and val.get("push2_paused") is not None:
-                eastmoney_push2_paused = bool(val["push2_paused"])
-            if name == "eastmoney" and val.get("push2_breaker") is not None:
-                eastmoney_push2_breaker = bool(val["push2_breaker"])
-            if name == "eastmoney" and val.get("push2_daily_budget") is not None:
-                eastmoney_push2_daily_budget = int(val["push2_daily_budget"])
-            if name == "eastmoney" and val.get("push2_shared_snapshot") is not None:
-                eastmoney_push2_shared_snapshot = bool(val["push2_shared_snapshot"])
-            if name == "eastmoney" and val.get("push2_min_interval_seconds") is not None:
-                push2_interval = val["push2_min_interval_seconds"]
-            if name == "eastmoney" and val.get("push2_max_concurrency") is not None:
-                push2_concurrency = val["push2_max_concurrency"]
             if name == "eastmoney" and val.get("datacenter_breaker") is not None:
                 eastmoney_datacenter_breaker = bool(val["datacenter_breaker"])
             if name == "eastmoney" and val.get("datacenter_breaker_strikes") is not None:
@@ -1223,9 +1174,7 @@ def load_config(path: str | Path) -> Config:
                     ths_official_backfill_enabled = bool(val["backfill"])
         else:
             sources[name] = bool(val)
-    # An explicit [sources.eastmoney_push2] or source_concurrency entry wins.
-    source_intervals.setdefault("eastmoney_push2", push2_interval)
-    source_concurrency.setdefault("eastmoney_push2", push2_concurrency)  # type: ignore[arg-type]
+    # An explicit [sources.eastmoney_dc] or source_concurrency entry wins.
     source_intervals.setdefault("eastmoney_dc", datacenter_interval)
     source_concurrency.setdefault("eastmoney_dc", datacenter_concurrency)  # type: ignore[arg-type]
     # 同花顺 data pages (money-flow fallback): one page every 3 s. Its list pages
@@ -1238,10 +1187,6 @@ def load_config(path: str | Path) -> Config:
     source_intervals.setdefault("cni", 1.0)
     source_concurrency.setdefault("sw", 1)
     source_concurrency.setdefault("cni", 1)
-    # The scheduler's late stale-only pass sets this so it never touches push2.
-    if push2_paused_by_env():
-        eastmoney_push2_paused = True
-
     daily_waves: list[WaveConfig] = []
     for wave in raw.get("job", {}).get("daily", {}).get("waves", []):
         daily_waves.append(
@@ -1462,12 +1407,7 @@ def load_config(path: str | Path) -> Config:
         sources=sources,
         source_intervals=source_intervals,
         eastmoney_proxy=eastmoney_proxy,
-        eastmoney_direct_fallback=eastmoney_direct_fallback,
         eastmoney_proxy_hosts=eastmoney_proxy_hosts,
-        eastmoney_push2_paused=eastmoney_push2_paused,
-        eastmoney_push2_breaker=eastmoney_push2_breaker,
-        eastmoney_push2_daily_budget=eastmoney_push2_daily_budget,
-        eastmoney_push2_shared_snapshot=eastmoney_push2_shared_snapshot,
         eastmoney_datacenter_breaker=eastmoney_datacenter_breaker,
         eastmoney_datacenter_breaker_strikes=eastmoney_datacenter_breaker_strikes,
         eastmoney_news_breaker=eastmoney_news_breaker,

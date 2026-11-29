@@ -7,7 +7,7 @@ def source_family(source: str) -> str:
         return text  # independent keyed service, not the public THS website
     if text.startswith("tdx_fin"):
         return "tdx_fin"  # HTTP package server, not the TDX quote protocol
-    for prefix in ("ths", "cninfo", "eastmoney_push2", "eastmoney_dc", "sina"):
+    for prefix in ("ths", "cninfo", "eastmoney_dc", "sina"):
         if text.startswith(prefix):
             return prefix
     if text.startswith("tdx"):

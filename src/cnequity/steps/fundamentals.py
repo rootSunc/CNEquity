@@ -16,9 +16,9 @@ from cnequity.adapters.eastmoney.fundamentals import (
     fetch_financial_statement_items,
     valid_backfill_unit,
 )
-from cnequity.adapters.eastmoney.valuation import fetch_valuation_metrics
 from cnequity.config import Config
 from cnequity.datasets.eastmoney_windows import CHANGE_DATE, NOTICE_DATE
+from cnequity.datasets.valuation_metrics.eastmoney_datacenter import fetch_valuation_metrics
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.symbols import is_all_a_symbol, parse_symbol

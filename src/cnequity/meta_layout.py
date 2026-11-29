@@ -79,7 +79,6 @@ MOVES: dict[str, Path] = {
     "delisted_catalog.json": SOURCE_CACHE / "delisted_catalog.json",
     "history": SOURCE_CACHE / "delisted_catalog_history",
     "ths_board_catalog.json": SOURCE_CACHE / "ths_board_catalog.json",
-    "push2_snapshots": SOURCE_CACHE / "push2_snapshots",
     "historical_st_evidence": SOURCE_CACHE / "historical_st_evidence",
     "delisted_daily_bars_recovery": SOURCE_CACHE / "delisted_daily_bars_recovery",
 }

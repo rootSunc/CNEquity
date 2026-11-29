@@ -14,10 +14,12 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.capital import fetch_fund_flow
 from cnequity.config import Config
 from cnequity.datasets.block_trades.eastmoney import fetch_block_trades
 from cnequity.datasets.dragon_tiger.eastmoney import fetch_dragon_tiger
+from cnequity.datasets.fund_flow.eastmoney_datacenter import (
+    fetch_fund_flow_datacenter as fetch_fund_flow,
+)
 from cnequity.datasets.margin_trading.source import archive_for, fetch_margin_trading
 from cnequity.datasets.northbound_flows.eastmoney import (
     NORTHBOUND_HISTORY_START,
@@ -117,8 +119,8 @@ def step_fund_flow(config: Config, trade_date: date, run_id: str, context: dict)
             config, trade_date, run_id, "fund_flow", fetch_fund_flow, allow_empty=False
         )
     except Exception:
-        # Neither push2 nor (when paused) 千股千评 answered; keep 同花顺's
-        # (different) measure of the day in its own table.
+        # 千股千评 did not answer; keep 同花顺's (different) measure of the
+        # day in its own table.
         from cnequity.steps.ths_fallback import stage_ths_fallback
 
         stage_ths_fallback(config, trade_date, run_id, "fund_flow_ths")

@@ -1,7 +1,7 @@
 """What can stand in for a source that is down.
 
-The measured case these encode: every EastMoney `push2his` host dropped the
-connection from one vantage while `push2` kept serving, so "EastMoney is up"
+The measured case these encode: every EastMoney `push2his` host once dropped
+the connection from one vantage while `push2` kept serving, so "EastMoney is up"
 and "daily_bars has a working history vendor" were different questions.
 """
 
@@ -55,29 +55,28 @@ def test_nothing_probed_is_not_reported_as_healthy():
     assert "没有探测任何端点" in line and "没有需要替换" not in line
 
 
-def test_the_measured_outage_reads_as_one_endpoint_not_one_vendor():
-    """push2his down, push2 serving: EastMoney is impaired for daily_bars, and
-    five independent vendors are still available for it."""
+def test_one_endpoint_down_reads_as_one_endpoint_not_one_vendor():
+    """The K-line host down, the data pages serving: THS is impaired for
+    daily_bars, and the independent vendors are still available for it."""
     report = _report(
-        *(_result(p.key, "down" if p.key == "eastmoney_push2his" else "ok") for p in sub.PROBES)
+        *(_result(p.key, "down" if p.key == "ths_kline" else "ok") for p in sub.PROBES)
     )
     entry = _entry(sub.substitution_report(report), "daily_bars")
     assert entry is not None
     assert entry.stranded is False
-    em = next(v for v in entry.healthy if v.source == "eastmoney")
-    assert em.impaired is True
-    assert em.endpoints_down == ["eastmoney_push2his"]
-    others = {v.source for v in entry.healthy} - {"eastmoney"}
-    assert {"tdx_protocol", "sina", "ths", "baostock", "exchange"} <= others
+    others = {v.source for v in entry.healthy} - {"ths"}
+    assert {"tdx_protocol", "sina", "baostock", "exchange"} <= others
 
 
 def test_commodity_bars_does_not_depend_on_the_host_sina_replaced():
     """The probe table once named EastMoney's history host as the one thing
     serving commodity_bars; the dataset now asks only Sina."""
     report = _report(
-        *(_result(p.key, "down" if p.key == "eastmoney_push2his" else "ok") for p in sub.PROBES)
+        *(_result(p.key, "down" if p.key == "eastmoney_datacenter" else "ok") for p in sub.PROBES)
     )
-    assert _entry(sub.substitution_report(report), "commodity_bars") is None
+    entry = _entry(sub.substitution_report(report), "commodity_bars")
+    # EastMoney is only the registry backup for its historical rows.
+    assert entry is None or (not entry.stranded and "sina" in {v.source for v in entry.healthy})
 
 
 def test_a_declared_backup_counts_even_when_no_probe_names_the_dataset():
@@ -100,7 +99,7 @@ def test_a_single_source_dataset_is_stranded_when_that_source_is_down():
     is absent from the report entirely, which asserts nothing about stranding.
     """
     report = _report(
-        *(_result(p.key, "down" if p.key == "eastmoney_push2" else "ok") for p in sub.PROBES)
+        *(_result(p.key, "down" if p.key == "eastmoney_datacenter" else "ok") for p in sub.PROBES)
     )
     entry = _entry(sub.substitution_report(report), "hot_rank")
     assert entry.stranded is True
@@ -112,12 +111,13 @@ def test_an_unscoped_source_does_not_claim_impairment():
     """Most EastMoney datasets read one host and are indifferent to the other
     two; calling all of them impaired would bury the real cases."""
     report = _report(
-        *(_result(p.key, "down" if p.key == "eastmoney_push2his" else "ok") for p in sub.PROBES)
+        *(_result(p.key, "down" if p.key == "ths_pages" else "ok") for p in sub.PROBES)
     )
     entries = sub.substitution_report(report)
-    # analyst_consensus is EastMoney-only and no probe names it, so the down
-    # history host must not make it look impaired.
-    assert _entry(entries, "analyst_consensus") is None
+    # daily_bars reads THS's K-line host, not its data pages: the down pages
+    # host must not make it look impaired.
+    entry = _entry(entries, "daily_bars")
+    assert entry is None or not any(v.impaired for v in entry.healthy if v.source == "ths")
 
 
 def test_a_source_turned_off_in_config_is_not_reported_as_down(monkeypatch):
@@ -133,7 +133,7 @@ def test_a_source_turned_off_in_config_is_not_reported_as_down(monkeypatch):
 def test_any_non_ok_endpoint_counts_as_failing(status):
     """A blocked or empty endpoint cannot carry the dataset either."""
     report = _report(
-        *(_result(p.key, status if p.key == "eastmoney_push2" else "ok") for p in sub.PROBES)
+        *(_result(p.key, status if p.key == "eastmoney_datacenter" else "ok") for p in sub.PROBES)
     )
     entry = _entry(sub.substitution_report(report), "hot_rank")
     assert entry is not None and entry.stranded is True

@@ -9,8 +9,7 @@ from urllib.parse import urlencode
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.clist import fetch_clist_pages
-from cnequity.adapters.eastmoney.common import _to_float, _to_int
+from cnequity.adapters.eastmoney.common import _to_int
 from cnequity.adapters.eastmoney.em_auth import EastMoneyClient
 from cnequity.adapters.eastmoney.raw import archive_response, configured_archive
 from cnequity.domain.schemas import frame_from_rows
@@ -26,10 +25,6 @@ _HOT_SOURCE_LIMIT = 100
 _NEWS_URL = "https://np-listapi.eastmoney.com/comm/web/getFastNewsList"
 _HOT_MAX_PAGES = 100
 _NEWS_MAX_PAGES = 100
-
-_CONCEPT_FS = "m:90+t:3"
-_INDUSTRY_FS = "m:90+t:2"
-_BOARD_FIELDS = "f12,f14,f2,f3,f15,f16,f17,f5,f6,f8,f62"
 
 
 def _object_rows(raw: object, *, source: str) -> list[dict]:
@@ -185,94 +180,6 @@ def fetch_hot_rank(
     rows = list(rows_by_symbol.values())
     return (
         pl.DataFrame(rows).unique(subset=["symbol", "trade_date"], keep="last")
-        if rows
-        else pl.DataFrame()
-    )
-
-
-def _fetch_board_rows(
-    client: EastMoneyClient,
-    fs: str,
-    board_type: str,
-    *,
-    archive=None,
-    archive_dataset: str | None = None,
-    archive_run_id: str | None = None,
-) -> list[dict]:
-    # Smaller pages: pz=5000 often trips push2 502 mid-universe; 100 is stable.
-    raw = fetch_clist_pages(
-        client,
-        fields=_BOARD_FIELDS,
-        fs=fs,
-        page_size=100,
-        archive=archive,
-        archive_dataset=archive_dataset,
-        archive_run_id=archive_run_id,
-    )
-    missing_codes = sum(1 for item in raw if not str(item.get("f12") or "").strip())
-    if missing_codes:
-        raise RuntimeError(
-            f"EastMoney {board_type} board clist returned {missing_codes} row(s) without f12"
-        )
-    rows: list[dict] = []
-    for item in raw:
-        code = str(item["f12"]).strip()
-        rows.append(
-            {
-                "sector_code": code,
-                "sector_name": str(item.get("f14") or ""),
-                "board_type": board_type,
-                "item": item,
-            }
-        )
-    return rows
-
-
-def fetch_sector_fund_flow(
-    trade_date: date,
-    *,
-    config=None,
-    run_id: str | None = None,
-) -> pl.DataFrame:
-    rows: list[dict] = []
-    client_kwargs = {"config": config} if config is not None else {}
-    archive = configured_archive(
-        config,
-        "sector_fund_flow",
-        run_id=run_id,
-        request_scope=f"snapshot:{trade_date.isoformat()}",
-    )
-    with EastMoneyClient(**client_kwargs) as client:
-        boards = _fetch_board_rows(
-            client,
-            _CONCEPT_FS,
-            "concept",
-            archive=archive,
-            archive_dataset="sector_fund_flow",
-            archive_run_id=run_id,
-        ) + _fetch_board_rows(
-            client,
-            _INDUSTRY_FS,
-            "industry",
-            archive=archive,
-            archive_dataset="sector_fund_flow",
-            archive_run_id=run_id,
-        )
-        for b in boards:
-            item = b["item"]
-            rows.append(
-                {
-                    "sector_code": b["sector_code"],
-                    "sector_name": b["sector_name"],
-                    "board_type": b["board_type"],
-                    "trade_date": trade_date,
-                    "main_net_inflow": _to_float(item.get("f62")),
-                    "change_pct": _to_float(item.get("f3")),
-                    "turnover_pct": _to_float(item.get("f8")),
-                }
-            )
-    return (
-        pl.DataFrame(rows).unique(subset=["sector_code", "trade_date"], keep="last")
         if rows
         else pl.DataFrame()
     )

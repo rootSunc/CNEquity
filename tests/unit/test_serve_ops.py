@@ -1104,7 +1104,7 @@ def test_source_status_counts_requests_keys_and_todays_failures(config, monkeypa
         "b1",
         "failed",
         error_message="proxy down",
-        source_routes={"eastmoney_push2": ["attempted"], "eastmoney_dc": ["fallback", "failed"]},
+        source_routes={"eastmoney": ["attempted"], "eastmoney_dc": ["fallback", "failed"]},
     )
     manifest.start_batch(run_id, "b2", "task", "news_headlines")
     manifest.finish_batch(run_id, "b2", "failed")
@@ -1115,7 +1115,7 @@ def test_source_status_counts_requests_keys_and_todays_failures(config, monkeypa
     assert shown["failures"]["eastmoney_dc"] == {"batches": 1, "datasets": ["news_headlines"]}
     assert shown["failures"]["unknown"] == {"batches": 1, "datasets": ["news_headlines"]}
     assert "eastmoney" not in shown["failures"]
-    assert "push2" in shown["requests"]
+    assert "datacenter" in shown["requests"]
 
 
 def test_a_key_check_probes_once_and_reports_the_verdict(config, monkeypatch):

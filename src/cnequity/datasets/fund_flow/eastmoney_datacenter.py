@@ -71,7 +71,7 @@ def fetch_fund_flow_datacenter(
     run_id: str | None = None,
     now: datetime | None = None,
 ) -> pl.DataFrame:
-    """``fund_flow`` from 千股千评 when push2 is out of reach.
+    """``fund_flow`` for *trade_date* from 千股千评 (the latest session only).
 
     Main, super-large and large match push2; medium and small stay null, since
     the report gives only their sum (the four nets sum to zero).

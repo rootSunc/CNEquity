@@ -694,11 +694,6 @@ msgstr "（部分端点不可达）"
 msgid " (the related steps will degrade without blocking the build)"
 msgstr "（相关步骤会降级，不挡住建湖）"
 
-#: cnequity/diagnostics/source_health.py
-#, python-format
-msgid " (via %s)"
-msgstr "（经 %s）"
-
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid " ({blocked_by} has no receipt covering the current stock pool yet{near})"
@@ -770,11 +765,6 @@ msgstr "# 凭证已打码。"
 
 #: cnequity/diagnostics/source_health.py
 #, python-format
-msgid "%d K-lines"
-msgstr "%d 根 K 线"
-
-#: cnequity/diagnostics/source_health.py
-#, python-format
 msgid "%d bytes of K-lines"
 msgstr "%d 字节 K 线"
 
@@ -807,11 +797,6 @@ msgstr "首分页 %d 行、全板宣称 %d 行（未检查余页）"
 #, python-format
 msgid "%d symbols"
 msgstr "%d 只"
-
-#: cnequity/diagnostics/source_health.py
-#, python-format
-msgid "%d symbols market-wide%s"
-msgstr "全市场 %d 只%s"
 
 #: cnequity/diagnostics/source_health.py
 #, python-format
@@ -2499,18 +2484,6 @@ msgstr "东财"
 msgid "EastMoney datacenter (report API)"
 msgstr "东财 datacenter（报表接口）"
 
-#: cnequity/diagnostics/source_health.py
-msgid "EastMoney hosts share one risk control; a ban takes them out together."
-msgstr "东财系共用一套风控，被封会成片失联。"
-
-#: cnequity/diagnostics/source_health.py
-msgid "EastMoney push2 (live snapshot / clist)"
-msgstr "东财 push2（实时快照 / clist）"
-
-#: cnequity/diagnostics/source_health.py
-msgid "EastMoney push2his (historical K-lines)"
-msgstr "东财 push2his（历史 K 线）"
-
 #: cnequity/ops/scheduler.py
 msgid "Enable / update"
 msgstr "启用 / 更新"
@@ -4138,10 +4111,6 @@ msgstr "契约 JSON 路径（也可以直接作为参数传）。"
 msgid "Pause"
 msgstr "暂停"
 
-#: cnequity/ops/settings.py
-msgid "Pause push2"
-msgstr "暂停 push2"
-
 #: cnequity/cli/quality_cmds.py
 msgid "Per-dataset freshness: coverage range, watermark, and whether it is stale relative to the last trading day."
 msgstr "逐数据集的新鲜度：覆盖区间、水位，以及相对最后交易日是否陈旧。"
@@ -5208,10 +5177,6 @@ msgstr "这里看不出克隆共享的数据块，删除实际释放的空间可
 msgid "Shared risk-control surface: {radius} (the {count} endpoints below go down together)"
 msgstr "共用风控面：{radius}（下面 {count} 个端点会一起挂）"
 
-#: cnequity/diagnostics/source_health.py
-msgid "Shares egress protection with push2; on a refusal the affected sources pause, keep their state, and are re-verified on a small scale after the cooldown."
-msgstr "与 push2 共用出口保护；被拒时暂停受影响源，保留状态并等待冷却后小范围验证。"
-
 #: cnequity/cli/govern_cmds.py
 msgid "Show one versioned profile and its stable scope hash."
 msgstr "展示某个带版本的 profile 及其稳定的 scope hash。"
@@ -5519,10 +5484,6 @@ msgstr "已停止。再次运行 `cne init` 即可续跑，完成的批次会保
 #: cnequity/ops/scheduler.py
 msgid "Stops future scheduled triggers; tasks already running continue."
 msgstr "停止后续定时触发，已在运行的任务继续执行。"
-
-#: cnequity/ops/settings.py
-msgid "Stops push2, push2his and push2delay; no requests are sent. datacenter and other EastMoney hosts continue. This is separate from the EastMoney master switch below."
-msgstr "停掉 push2、push2his 和 push2delay，请求不会发出。datacenter 和其他东财主机继续。这和下面的东财总闸是两个开关。"
 
 #: cnequity/serve/app.py
 msgid "Storage maintenance is running and reads are paused for now; refresh shortly."
@@ -5947,10 +5908,6 @@ msgstr "kline 响应里没有 data 字段"
 #: cnequity/diagnostics/report.py
 msgid "The lake catalog downloads these DuckDB extensions on first publish. If the official DuckDB extension repository is unreachable from your network, first publish or upgrade will fail."
 msgstr "湖目录会在首次发布时下载这些 DuckDB 扩展。若当前网络无法访问 DuckDB 官方扩展源，首次发布或升级将会失败。"
-
-#: cnequity/ops/settings.py
-msgid "The local environment variable CNE_PUSH2_PAUSED is on, so turning off the pause in config has no effect; push2 still sends no requests."
-msgstr "本机环境变量 CNE_PUSH2_PAUSED 开着，关掉配置里的暂停无效，push2 仍然不会发出请求。"
 
 #: cnequity/ops/job.py
 msgid "The lock path in the task record is invalid."
@@ -6912,14 +6869,6 @@ msgstr "可发起取数"
 msgid "cannot be imported"
 msgstr "无法导入"
 
-#: cnequity/diagnostics/source_health.py
-msgid "clist has no usable host"
-msgstr "clist 无可用主机"
-
-#: cnequity/diagnostics/source_health.py
-msgid "clist returned total=0"
-msgstr "clist 返回 total=0"
-
 #: cnequity/diagnostics/report.py
 msgid "cne init --config <config path>"
 msgstr "cne init --config <配置路径>"
@@ -7190,10 +7139,6 @@ msgid "kept for older revisions"
 msgstr "为旧修订保留"
 
 #: cnequity/diagnostics/source_health.py
-msgid "kline returned nothing"
-msgstr "kline 返回空"
-
-#: cnequity/diagnostics/source_health.py
 #, python-format
 msgid "latest PMI release %s"
 msgstr "最新 PMI 发布 %s"
@@ -7306,10 +7251,6 @@ msgstr "海外出口"
 #: cnequity/cli/init_summary.py
 msgid "publish to the lake"
 msgstr "入湖发布"
-
-#: cnequity/ops/preflight.py
-msgid "push2 is paused (config push2_paused); related datasets will degrade or be missing."
-msgstr "push2 已暂停（配置 push2_paused），相关数据集会降级或缺失。"
 
 #: cnequity/cli/init_summary.py
 msgid "quality audit"

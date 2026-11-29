@@ -26,7 +26,6 @@ DEFAULT_LOCK_TIMEOUT_SECONDS = 15.0
 # network adapter into an unpaced request loop.
 DEFAULT_SOURCE_INTERVALS: dict[str, float] = {
     "eastmoney": 0.5,
-    "eastmoney_push2": 4.0,
     "eastmoney_dc": 1.0,
     "ths": 1.0,
     "ths_pages": 3.0,
@@ -54,7 +53,6 @@ DEFAULT_UNKNOWN_SOURCE_INTERVAL_SECONDS = 1.0
 # default; explicit source caps still determine the family limit when present.
 DEFAULT_SOURCE_CONCURRENCY: dict[str, int] = {
     "eastmoney": 4,
-    "eastmoney_push2": 1,
     "eastmoney_dc": 2,
     "ths": 1,
     "cninfo": 2,

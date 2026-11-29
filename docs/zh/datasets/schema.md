@@ -628,7 +628,7 @@
 
 #### fund_flow_ths
 
-同花顺个股资金流，只在 push2 取不到 `fund_flow` 时写入（`steps/ths_fallback.py`）。
+同花顺个股资金流，在东方财富取不到 `fund_flow` 时写入（`steps/ths_fallback.py`）。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
@@ -693,12 +693,12 @@
 |--------|------|-------|
 | symbol | string |  |
 | trade_date | date |  |
-| pe_ttm | float64 | 滚动十二个月市盈率（TTM）；东方财富 push2 行为空 |
+| pe_ttm | float64 | 滚动十二个月市盈率（TTM）；历史上来自东方财富 push2 的行为空 |
 | pb | float64 |  |
 | ps_ttm | float64 |  |
 | total_mv | float64 | 元；口径见 `total_mv_basis` |
 | float_mv | float64 | 元；口径见 `float_mv_basis` |
-| pe_dynamic | float64 | 动态市盈率（最新一期年化，push2 `f9`）；与 `pe_ttm` 口径不同，不可混用 |
+| pe_dynamic | float64 | 动态市盈率（最新一期年化，历史 push2 行的 `f9`）；与 `pe_ttm` 口径不同，不可混用 |
 | total_mv_basis | string | `vendor_reported`、`close_x_share_structure`（收盘价 × 当日有效总股本）或 `close_x_year_end_shares_estimate`（收盘价 × 上一年末总股本，估算）；旧行可空 |
 | float_mv_basis | string | `vendor_reported`、`close_x_turn_implied_shares`（收盘价 × 换手率反推流通股）或 `close_x_turn_implied_shares_repaired`（由旧成交均价口径按收盘价/均价换算）或 `vwap_x_turn_implied_shares`（旧成交均价口径，无一致行情可换算）；旧行可空 |
 | shares_as_of | date | 计算总市值所用股本的生效或统计日期；供应商报告值为空 |
@@ -1053,7 +1053,7 @@ PIT 查询过滤 `announce_date <= as_of`。
 
 #### sector_fund_flow_ths
 
-同花顺行业与概念板块资金流，只在 push2 取不到 `sector_fund_flow` 时写入；板块分类是同花顺的，和东财板块代码不对应。
+同花顺行业与概念板块资金流，`sector_fund_flow` 停止日更后的日常来源；板块分类是同花顺的，和东财板块代码不对应。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|

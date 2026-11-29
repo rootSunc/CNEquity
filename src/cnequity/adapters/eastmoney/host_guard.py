@@ -2,21 +2,18 @@
 
 The ledger follows ``CNE_RATE_LIMIT_ROOT`` so lakes using one egress can
 coordinate. A legacy lake-local ledger is imported once per lake and day.
-Rules are enforced before a request leaves the process:
+Rules are enforced before a request leaves the process, for the datacenter
+host family (push2's were removed with push2, 2026-11-29):
 
-==============  ==========================  ===================================
-rule            push2                       datacenter
-==============  ==========================  ===================================
-pause           ``push2_paused``            —
-breaker trips   first refusal               3 refusals in a row (a success
-                                            resets the count); timeouts are
-                                            not refusals here
-refusal         403/429/5xx, any transport  403/429/5xx, connection refused /
-                error but a local proxy     reset / dropped, "busy" retries
-                                            exhausted
-daily budget    ``push2_daily_budget``      ``datacenter_daily_budget``
-                                            (0 = count only)
-==============  ==========================  ===================================
+==============  ===================================================
+breaker trips   3 refusals in a row (a success resets the count);
+                timeouts are not refusals
+refusal         403/429/5xx, connection refused / reset / dropped,
+                "busy" retries exhausted
+daily budget    ``datacenter_daily_budget`` (0 = count only)
+==============  ===================================================
+
+A vendor-wide ``daily_budget`` caps every guarded EastMoney request.
 
 A tripped breaker closes that host family until midnight, across processes.
 A refused request raises a :class:`EastMoneyHostBlockedError`, an
@@ -62,22 +59,6 @@ class EastMoneyProxyUnreachableError(httpx.ConnectError, httpx.ProxyError):
     """
 
 
-class Push2BlockedError(EastMoneyHostBlockedError):
-    """A push2 request refused locally."""
-
-
-class Push2PausedError(Push2BlockedError):
-    """Refused by ``[sources.eastmoney].push2_paused``."""
-
-
-class Push2BreakerOpenError(Push2BlockedError):
-    """Refused because push2 already refused this IP today."""
-
-
-class Push2BudgetExhaustedError(Push2BlockedError):
-    """Refused because today's push2 request budget is spent."""
-
-
 class DatacenterBlockedError(EastMoneyHostBlockedError):
     """A datacenter request refused locally."""
 
@@ -111,21 +92,6 @@ class _Profile:
         return max(1, int(getattr(config, self.strikes_attr, 3) or 3))
 
 
-PUSH2 = _Profile(
-    name="push2",
-    hosts=(
-        "push2.eastmoney.com",
-        "push2delay.eastmoney.com",
-        "push2his.eastmoney.com",
-        "push2ex.eastmoney.com",
-    ),
-    breaker_attr="eastmoney_push2_breaker",
-    budget_attr="eastmoney_push2_daily_budget",
-    strikes_attr=None,
-    timeouts_are_refusals=True,
-    breaker_error=Push2BreakerOpenError,
-    budget_error=Push2BudgetExhaustedError,
-)
 DATACENTER = _Profile(
     name="datacenter",
     hosts=("datacenter-web.eastmoney.com", "datacenter.eastmoney.com"),
@@ -136,15 +102,11 @@ DATACENTER = _Profile(
     breaker_error=DatacenterBreakerOpenError,
     budget_error=DatacenterBudgetExhaustedError,
 )
-_PROFILES = (PUSH2, DATACENTER)
+_PROFILES = (DATACENTER,)
 
 
 def profile_for(url: str) -> _Profile | None:
     return next((p for p in _PROFILES if p.matches(url)), None)
-
-
-def is_push2_url(url: str) -> bool:
-    return PUSH2.matches(url)
 
 
 def is_datacenter_url(url: str) -> bool:
@@ -251,10 +213,6 @@ def _check_policy(config: Config, url: str, profile: _Profile, state: dict) -> N
             f"EastMoney shared daily budget spent ({vendor['requests']}/{vendor['budget']}); "
             f"not sent: {_host(url)}"
         )
-    if profile is PUSH2 and getattr(config, "eastmoney_push2_paused", False):
-        raise Push2PausedError(
-            f"push2 paused by [sources.eastmoney].push2_paused; not sent: {_host(url)}"
-        )
     tripped = section.get("breaker")
     if tripped:
         raise profile.breaker_error(
@@ -313,7 +271,7 @@ def refusal_reason(
     url: str | None = None,
 ) -> str | None:
     """Why an outcome counts as the host refusing this IP, or None."""
-    profile = profile_for(url) if url else PUSH2
+    profile = profile_for(url) if url else DATACENTER
     if exc is not None:
         if isinstance(exc, EastMoneyHostBlockedError | httpx.ProxyError):
             # Our own refusal, or a dead local proxy: neither is EastMoney talking.
@@ -436,11 +394,6 @@ def trip(config: Config | None, url: str, reason: str) -> None:
     )
 
 
-def breaker_enabled(config: Config | None) -> bool:
-    """Whether the push2 breaker is on (the clist failover policy reads it)."""
-    return config is not None and bool(getattr(config, PUSH2.breaker_attr, True))
-
-
 def status(config: Config) -> dict[str, Any]:
     """Today's ledger, for reporting."""
     # Atomic writes allow a read-only snapshot: status/--plan must not create
@@ -452,7 +405,6 @@ def status(config: Config) -> dict[str, Any]:
         section["budget_remaining"] = (
             max(0, section["budget"] - section["requests"]) if section["budget"] else None
         )
-    state["push2"]["paused"] = bool(getattr(config, "eastmoney_push2_paused", False))
     _vendor_policy(state, config)
     vendor = state["vendor"]
     vendor["budget_remaining"] = (

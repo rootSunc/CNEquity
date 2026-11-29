@@ -133,7 +133,6 @@ class Chain:
         monkeypatch.setattr(bars.gapfill, "_gapfill_complete_symbols_via_exchange", exchange)
         monkeypatch.setattr(bars.gapfill, "_gapfill_fund_keys_via_exchange_dayk", dayk)
         monkeypatch.setattr(bars.sina_bars, "fetch_bars_via_sina", sina)
-        monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars", eastmoney)
         monkeypatch.setattr(bars.gapfill, "_gapfill_missing_keys_via_ths", ths)
         monkeypatch.setattr(bars.gapfill, "_gapfill_missing_keys_via_baostock", baostock)
         monkeypatch.setattr(bars.gapfill, "_learn_suspensions_from_baostock", suspensions)

@@ -174,7 +174,7 @@ def _key_hint(key: str | None) -> str | None:
 
 
 def source_status(config) -> dict:
-    """push2 pause, today's breakers, request counts, keys and failures per source.
+    """Today's breakers, request counts, keys and failures per source.
 
     ``readable`` is false when the breaker ledger cannot be read; the page
     still opens. ``requests`` holds the EastMoney host profiles the ledger
@@ -184,10 +184,8 @@ def source_status(config) -> dict:
     route for which evidence was recorded.
     """
     if config is None:
-        return {"push2_paused": False, "breakers": [], "readable": True}
-    paused = bool(getattr(config, "eastmoney_push2_paused", False))
+        return {"breakers": [], "readable": True}
     shown = {
-        "push2_paused": paused,
         "breakers": [],
         "readable": True,
         "requests": {},
@@ -303,10 +301,6 @@ def hints(config, spec: OpSpec, params: dict) -> list[str]:
                     ).format(daily_run_at=config.daily_run_at)
                 )
     sources = source_status(config)
-    if sources["push2_paused"]:
-        notes.append(
-            _("push2 is paused (config push2_paused); related datasets will degrade or be missing.")
-        )
     if not sources["readable"]:
         notes.append(_("Could not read the source circuit-breaker state."))
     else:
@@ -454,7 +448,6 @@ def occupancy(config, *, storage_busy: bool) -> dict:
         root = lock_directory(config)
         schedulers = [name for name in ("daily", "events") if scheduler_lock_holder(root, name)]
     empty, init, schedule = _settled_state(config, tuple(engines))
-    # push2 pausing is reported once, through ``sources``; the status bar shows it.
     notes: list[str] = []
     return {
         "slot": (

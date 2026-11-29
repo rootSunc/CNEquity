@@ -70,12 +70,12 @@ def test_run_receipt_uses_only_selected_config_values(tmp_path):
 
 def test_route_meter_records_the_fallback_and_the_provider_that_failed():
     with request_meter_scope() as meter:
-        record_http_response(None, "eastmoney_push2", httpx.Response(200), meter=False)
+        record_http_response(None, "eastmoney", httpx.Response(200), meter=False)
         record_request_event(None, "eastmoney_dc", "fallback")
         record_http_response(None, "eastmoney_dc", httpx.Response(503), meter=False)
     assert meter.routes() == {
         "eastmoney_dc": ["attempted", "failed", "fallback"],
-        "eastmoney_push2": ["attempted"],
+        "eastmoney": ["attempted"],
     }
 
 

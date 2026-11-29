@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.config import load_config
-from cnequity.config.loader import push2_paused_by_env
 from cnequity.config.upgrade import _table_span, tomllib
 from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import N_, _, use_language
@@ -39,9 +38,6 @@ NOTE_CHANGED = N_(
 NOTE_UNCHANGED = N_("No changes to save.")
 ACKNOWLEDGEMENT = N_(
     "I confirm saving these settings. Scheduled daily updates, closing catch-up and later commands will use the new values."
-)
-PUSH2_ENV_NOTE = N_(
-    "The local environment variable CNE_PUSH2_PAUSED is on, so turning off the pause in config has no effect; push2 still sends no requests."
 )
 STRUCTURE = N_(
     "The config structure does not support changing these switches automatically; use standard TOML tables."
@@ -120,18 +116,6 @@ _INGEST = (
 )
 
 SETTINGS: tuple[Setting, ...] = (
-    Setting(
-        "push2_paused",
-        "sources",
-        "sources.eastmoney",
-        "push2_paused",
-        "bool",
-        N_("Pause push2"),
-        N_(
-            "Stops push2, push2his and push2delay; no requests are sent. datacenter and other EastMoney hosts continue. This is separate from the EastMoney master switch below."
-        ),
-        False,
-    ),
     Setting(
         "tdx",
         "sources",
@@ -581,13 +565,9 @@ class SettingsService:
             sections.append(
                 {"id": group_id, "title": zh(title), "title_en": en(title), "settings": items}
             )
-        env = push2_paused_by_env()
         return {
             "note": zh(HOME_NOTE),
             "note_en": en(HOME_NOTE),
-            "push2_env_paused": env,
-            "push2_env_note": zh(PUSH2_ENV_NOTE) if env else None,
-            "push2_env_note_en": en(PUSH2_ENV_NOTE) if env else None,
             "sections": sections,
         }
 
@@ -601,7 +581,6 @@ class SettingsService:
                 _("The config file is not UTF-8 and cannot be edited on the page.")
             ) from exc
         edited, changes = revise(text, desired)
-        env = push2_paused_by_env()
         payload = {
             "token": None,
             "changes": _public(changes),
@@ -609,8 +588,6 @@ class SettingsService:
             "note_en": en(NOTE_CHANGED if changes else NOTE_UNCHANGED),
             "acknowledgement": zh(ACKNOWLEDGEMENT) if changes else None,
             "acknowledgement_en": en(ACKNOWLEDGEMENT) if changes else None,
-            "push2_env_note": zh(PUSH2_ENV_NOTE) if env else None,
-            "push2_env_note_en": en(PUSH2_ENV_NOTE) if env else None,
         }
         if not changes:
             return payload

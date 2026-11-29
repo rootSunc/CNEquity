@@ -313,7 +313,7 @@ function consoleApi(home, jobs = []) {
     if (path.startsWith("/api/ops/status")) return home;
     if (path.startsWith("/api/ops/jobs?") || path === "/api/ops/jobs") return jobs;
     if (path === "/api/ops/schedule" || path === "/api/ops/schedule?summary=true") return scheduleState();
-    if (path === "/api/ops/settings") return { note: "保存设置不会启动取数。", sections: [], push2_env_paused: false, push2_env_note: null };
+    if (path === "/api/ops/settings") return { note: "保存设置不会启动取数。", sections: [] };
     if (path.startsWith("/api/ops/backups")) return { root: "/isolated/backups", snapshots: [] };
     throw new Error(path);
   };
@@ -614,14 +614,12 @@ import { renderSettings } from "../src/settings.js";
 function settingsState() {
   return {
     note: "保存设置不会启动取数。",
-    push2_env_paused: true,
-    push2_env_note: "本机环境变量开着，关掉配置无效。",
     sections: [
       {
         id: "sources",
         title: "数据源",
         settings: [
-          { id: "push2_paused", kind: "bool", label: "暂停 push2", help: "停掉 push2", value: false },
+          { id: "eastmoney", kind: "bool", label: "东方财富", help: "数据中心", value: false },
           { id: "tdx", kind: "bool", label: "通达信", help: "日线主源", value: true },
         ],
       },
@@ -656,23 +654,22 @@ test("settings apply only after preview and confirmation", async (t) => {
         token: "once",
         note: "这次不会启动取数。",
         acknowledgement: "我确认保存这些设置。定时日更、收尾补抓和之后的命令都会按新值执行。",
-        changes: [{ label: "暂停 push2", before_label: "关", after_label: "开" }],
+        changes: [{ label: "东方财富", before_label: "关", after_label: "开" }],
       };
     }
     if (path.endsWith("/apply")) return { backup_name: "cnequity.toml.bak-1" };
     throw new Error(path);
   };
   await renderSettings(ctx, { mode: { ops_enabled: true }, csrf_token: "csrf" }, () => true);
-  assert.match(ctx.node("ops-settings").innerHTML, /本机环境变量开着/);
-  ctx.node("setting-push2_paused").checked = true;
+  ctx.node("setting-eastmoney").checked = true;
   ctx.node("setting-tdx").checked = true;
   ctx.node("setting-ingest").value = "all_a_sh_sz";
   await ctx.node("settings-fields").onsubmit({ preventDefault() {} });
   assert.equal(calls.some(([path]) => path.endsWith("/apply")), false);
   assert.deepEqual(calls.find(([path]) => path.endsWith("/preview"))[1], {
-    values: { push2_paused: true, tdx: true, ingest: "all_a_sh_sz" },
+    values: { eastmoney: true, tdx: true, ingest: "all_a_sh_sz" },
   });
-  assert.match(ctx.node("settings-preview").innerHTML, /暂停 push2：关 → 开/);
+  assert.match(ctx.node("settings-preview").innerHTML, /东方财富：关 → 开/);
   assert.match(ctx.node("settings-preview").innerHTML, /定时日更、收尾补抓和之后的命令都会按新值执行/);
   assert.match(ctx.node("settings-preview").innerHTML, /保存这 1 项改动/);
   assert.equal(ctx.node("settings-apply").disabled, false);
@@ -705,7 +702,7 @@ test("read-only settings render disabled controls", async (t) => {
   ctx.api = async () => settingsState();
   await renderSettings(ctx, { mode: { ops_enabled: false } }, () => true);
   assert.match(ctx.node("ops-settings").innerHTML, /type="submit" disabled/);
-  assert.match(ctx.node("ops-settings").innerHTML, /id="setting-push2_paused"[^>]*disabled/);
+  assert.match(ctx.node("ops-settings").innerHTML, /id="setting-eastmoney"[^>]*disabled/);
   assert.match(ctx.node("ops-settings").innerHTML, /当前模式不能修改这些设置/);
 });
 
@@ -713,16 +710,15 @@ test("each source switch shows today's state, requests and failed batches", asyn
   const ctx = page(t);
   ctx.api = async () => settingsState();
   const sources = {
-    push2_paused: true,
     breakers: [],
-    requests: { push2: { requests: 3, budget: 150 } },
+    requests: { datacenter: { requests: 3, budget: 150 } },
     keys: {},
     failures: { tdx_protocol: { batches: 2, datasets: ["daily_bars"] } },
   };
   await renderSettings(ctx, { mode: { ops_enabled: true }, occupancy: { sources } }, () => true);
   const html = ctx.node("ops-settings").innerHTML;
-  assert.match(html, /tone-ok[^<]*<\/i>可用/);
-  assert.match(html, /push2 今日请求 3\/150/);
+  assert.match(html, /id="source-state-eastmoney"[^]*?tone-muted[^<]*<\/i>关闭/);
+  assert.match(html, /datacenter 今日请求 3\/150/);
   assert.match(html, /今日失败 2 批：/);
 });
 
@@ -926,7 +922,7 @@ test("the today panel shows gaps, freshness, and run history with one schedule r
       { id: "backfill.run", title: "回填一个数据集", summary: "回填", available: true, params: [] },
       { id: "daily.stale", title: "补抓落后", available: true, params: [] },
     ],
-    occupancy: { hints: [], lake_empty: false, lake_write_locked: true, schedule: { daily_run_at: "17:30" }, sources: { push2_paused: true, breakers: [] } },
+    occupancy: { hints: [], lake_empty: false, lake_write_locked: true, schedule: { daily_run_at: "17:30" }, sources: { breakers: [] } },
   });
   const asked = [];
   ctx.api = async (path) => {

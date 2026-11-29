@@ -596,7 +596,7 @@ def test_recovered_beijing_names_are_enriched_not_stranded(tmp_path, monkeypatch
     cfg = Config(data_root=tmp_path / "data", sources={"bse": True, "eastmoney": True})
     _patch_board(monkeypatch, _board({"920038.BJ": "森合高科"}))
     monkeypatch.setattr(
-        em_instruments, "fetch_list_date_map", lambda **_: {"920038.BJ": date(2026, 8, 5)}
+        em_instruments, "_baostock_list_dates", lambda *_a, **_k: {"920038.BJ": date(2026, 8, 5)}
     )
     monkeypatch.setattr(
         reference, "fetch_instruments", lambda **_: _live_instruments(["600519.SH"])

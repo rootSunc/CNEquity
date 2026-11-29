@@ -96,13 +96,6 @@ def test_get_nid_refetches_after_expiry(monkeypatch):
     assert em.get_nid() == ""  # empty nid never populates the cache
 
 
-def test_build_eastmoney_headers_push2_domain_no_nid_lookup(monkeypatch):
-    monkeypatch.setattr(em, "get_nid", lambda: pytest.fail("must not be called for push2"))
-    headers = em.build_eastmoney_headers("https://push2.eastmoney.com/api/qt/clist/get")
-    assert headers["Referer"] == em._QUOTE_REFERER
-    assert "Cookie" not in headers
-
-
 def test_build_eastmoney_headers_eastmoney_domain_sets_cookie(monkeypatch):
     monkeypatch.setattr(em, "get_nid", lambda client=None: "nid-xyz")
     headers = em.build_eastmoney_headers("https://datacenter-web.eastmoney.com/api/data/v1/get")
@@ -124,122 +117,6 @@ def test_build_eastmoney_headers_unknown_domain_is_plain():
 # --- push2 ut token ---------------------------------------------------------
 # Every push2 call site relied on the old Chrome-TLS path to add ``ut``; the
 # API rejects requests without it, so these pin the replacement.
-
-
-def test_is_push2_url_matches_kline_and_clist_hosts():
-    assert em.is_push2_url("https://push2his.eastmoney.com/api/qt/stock/kline/get")
-    assert em.is_push2_url("https://91.push2his.eastmoney.com/api/qt/stock/kline/get")
-    assert em.is_push2_url("https://push2.eastmoney.com/api/qt/clist/get")
-    assert not em.is_push2_url("https://datacenter-web.eastmoney.com/api/data/v1/get")
-
-
-def test_apply_push2_token_adds_ut_when_params_absent():
-    assert em.apply_push2_token("https://push2his.eastmoney.com/api/qt/stock/kline/get", None) == {
-        "ut": em._PUSH2_UT
-    }
-
-
-def test_apply_push2_token_merges_into_existing_params():
-    out = em.apply_push2_token(
-        "https://push2his.eastmoney.com/api/qt/stock/kline/get",
-        {"secid": "1.600519"},
-    )
-    assert out == {"secid": "1.600519", "ut": em._PUSH2_UT}
-
-
-def test_apply_push2_token_adds_ut_for_query_string_call_sites():
-    # capital.py builds the fflow kline URL as a formatted query string with no
-    # params dict; httpx merges the returned dict into that query.
-    url = "https://push2his.eastmoney.com/api/qt/stock/fflow/kline/get?secid=1.000001&klt=101"
-    assert em.apply_push2_token(url, None) == {"ut": em._PUSH2_UT}
-
-
-def test_apply_push2_token_respects_caller_supplied_ut():
-    url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
-    assert em.apply_push2_token(url, {"ut": "own-token"}) == {"ut": "own-token"}
-    assert em.apply_push2_token(f"{url}?ut=own-token", None) is None
-
-
-def test_apply_push2_token_leaves_non_push2_urls_alone():
-    assert (
-        em.apply_push2_token("https://datacenter-web.eastmoney.com/api/data/v1/get", None) is None
-    )
-
-
-def test_client_get_sends_ut_on_push2_requests():
-    client = EastMoneyClient(min_interval=0.0)
-    seen: dict = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = str(request.url)
-        return httpx.Response(200, json={"data": None})
-
-    client._client = httpx.Client(transport=httpx.MockTransport(_handler))
-    client.get(
-        "https://push2his.eastmoney.com/api/qt/stock/kline/get",
-        params={"secid": "1.600519"},
-    )
-    client.close()
-    assert f"ut={em._PUSH2_UT}" in seen["url"]
-    assert "secid=1.600519" in seen["url"]
-
-
-def test_client_get_preserves_a_prebuilt_query_string_when_adding_ut():
-    """clist.py builds the whole query itself and passes no ``params``.
-
-    Injecting ``ut`` must not cost the caller's own query. httpx <= 0.27 merged
-    a ``params`` dict into an existing query; 0.28 replaces the query outright,
-    which turned every clist request into ``?ut=...`` and silently under-fetched
-    fund_flow, the ST board, instruments, rotation and valuation.
-    """
-    client = EastMoneyClient(min_interval=0.0)
-    seen: dict = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = str(request.url)
-        return httpx.Response(200, json={"data": None})
-
-    client._client = httpx.Client(transport=httpx.MockTransport(_handler))
-    client.get(
-        "https://push2.eastmoney.com/api/qt/clist/get"
-        "?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f12&fs=m%3A0%2Bt%3A6&fields=f12%2Cf14"
-    )
-    client.close()
-
-    query = httpx.URL(seen["url"]).params
-    assert query.get("ut") == em._PUSH2_UT
-    # The caller's fields survive alongside it.
-    for key, value in (("pn", "1"), ("pz", "100"), ("fid", "f12"), ("fs", "m:0+t:6")):
-        assert query.get(key) == value, f"{key} was dropped from the clist query"
-    assert query.get("fields") == "f12,f14"
-
-
-def test_client_get_merges_ut_into_the_url_not_the_params_kwarg(monkeypatch):
-    """Pin the mechanism, not just the result.
-
-    The behavioral test above passes on httpx <= 0.27 even without the merge,
-    because httpx did it for us. Asserting that nothing is handed to httpx as
-    ``params`` keeps the guard meaningful on whichever version is installed.
-    """
-    client = EastMoneyClient(min_interval=0.0)
-    seen: dict = {}
-
-    def _fake_get(url, headers=None, **kwargs):
-        seen["url"] = url
-        seen["kwargs"] = kwargs
-        resp = MagicMock()
-        resp.status_code = 200
-        return resp
-
-    monkeypatch.setattr(client._client, "get", _fake_get)
-    client.get("https://push2.eastmoney.com/api/qt/clist/get?fs=m%3A0&fields=f12")
-    client.close()
-
-    assert "params" not in seen["kwargs"], "params must be merged into the URL, not forwarded"
-    query = httpx.URL(seen["url"]).params
-    assert query.get("ut") == em._PUSH2_UT
-    assert query.get("fs") == "m:0"
-    assert query.get("fields") == "f12"
 
 
 # --- client plumbing --------------------------------------------------------
@@ -324,33 +201,6 @@ def test_eastmoney_client_get_uses_plain_httpx(monkeypatch):
     resp = client.get("https://datacenter-web.eastmoney.com/api/data/v1/get")
     assert resp.status_code == 200
     assert "User-Agent" in seen["headers"]
-    client.close()
-
-
-def test_eastmoney_client_get_routes_push2his_through_the_same_pool(monkeypatch):
-    client = EastMoneyClient(min_interval=0.0)
-    seen = {}
-
-    def _fake_get(url, headers=None, **kwargs):
-        seen.update(url=url, params=kwargs.get("params"), timeout=kwargs.get("timeout"))
-        resp = MagicMock()
-        resp.status_code = 200
-        return resp
-
-    monkeypatch.setattr(client._client, "get", _fake_get)
-    resp = client.get(
-        "https://push2his.eastmoney.com/api/qt/stock/kline/get",
-        params={"secid": "1.600519"},
-        timeout=30.0,
-    )
-    assert resp.status_code == 200
-    # Caller params and the injected ut both ride in the URL now — see
-    # test_client_get_merges_ut_into_the_url_not_the_params_kwarg.
-    assert seen["params"] is None
-    query = httpx.URL(seen["url"]).params
-    assert query.get("secid") == "1.600519"
-    assert query.get("ut") == em._PUSH2_UT
-    assert seen["timeout"] == 30.0
     client.close()
 
 

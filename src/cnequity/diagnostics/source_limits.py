@@ -182,7 +182,7 @@ def build_source_limits(config) -> dict:
         | set(config.http_workers)
         | set(config.source_workers)
     )
-    names.update({"tdx_protocol", "eastmoney_push2", "eastmoney_dc"})
+    names.update({"tdx_protocol", "eastmoney_dc"})
     # Futures files pace and meter per exchange host, not under the generic
     # config lane. Include those effective lanes so a one-file check is visible
     # in `sources limits` instead of disappearing from the request accounting.
@@ -238,7 +238,7 @@ def build_source_limits(config) -> dict:
         "rate_limit_root": str(config.rate_limit_root),
         "sources": sources,
         "eastmoney": {
-            **{name: guard[name] for name in ("vendor", "push2", "datacenter")},
+            **{name: guard[name] for name in ("vendor", "datacenter")},
             "news": news_pause.status(config),
         },
         "baostock": baostock_status(config),

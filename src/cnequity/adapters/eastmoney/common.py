@@ -9,26 +9,9 @@ from cnequity.domain.symbols import (
     format_symbol,
     infer_exchange_from_code,
     is_all_a_symbol,
-    is_etf_symbol,
 )
 
-ALL_A_FS = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048"
-# EastMoney clist ETF/LOF boards (quote.eastmoney.com fund_etf). Kept separate
-# from ALL_A_FS, which is equity-only, so instruments can fill list_date for
-# ETFs whose board the A-share filter omits.
-ETF_CLIST_FS = "b:MK0021,b:MK0022,b:MK0023,b:MK0024,b:MK0827"
 DATACENTER_BASE = "https://datacenter-web.eastmoney.com/api/data/v1/get"
-PUSH2_CLIST_HOSTS = (
-    "https://push2.eastmoney.com",
-    "https://push2delay.eastmoney.com",
-    # Numbered push2 host serving the ST board; useful when push2 is 502.
-    "https://40.push2.eastmoney.com",
-)
-PUSH2_CLIST = f"{PUSH2_CLIST_HOSTS[0]}/api/qt/clist/get"
-PUSH2HIS_KLINE_HOSTS = (
-    "https://push2his.eastmoney.com",
-    "https://91.push2his.eastmoney.com",
-)
 
 
 def parse_em_ymd(value: str) -> date:
@@ -119,51 +102,6 @@ def symbol_from_em(code: str, market_id: int) -> str | None:
         return None
     exchange = "SH" if market_id == 1 else ("BJ" if market_id == 2 else "SZ")
     if not is_all_a_symbol(code, exchange):
-        return None
-    return format_symbol(code, exchange)
-
-
-def symbol_from_clist(code: str, market_id: int) -> str | None:
-    """Resolve clist ``f12``/``f13`` to a canonical symbol.
-
-    Some EastMoney hosts (e.g. push2delay) return ``f13=0`` for every row;
-    fall back to code-prefix exchange inference in that case.
-    """
-    code = str(code).strip().zfill(6)
-    if len(code) != 6 or not code.isdigit():
-        return None
-    if market_id == 1:
-        exchange = "SH"
-    elif market_id == 2:
-        exchange = "BJ"
-    else:
-        exchange = infer_exchange_from_code(code)
-    if not is_all_a_symbol(code, exchange):
-        return None
-    return format_symbol(code, exchange)
-
-
-def symbol_from_clist_etf(code: str, market_id: int) -> str | None:
-    """Resolve an ETF/LOF clist row (``f12``/``f13``) canonically.
-
-    ETFs are intentionally excluded from ``is_all_a_symbol`` because they do
-    not belong to the all_a research universe. The market id is also sometimes
-    missing on push2delay, so fall back to the ETF code prefix when needed.
-    """
-    code = str(code).strip().zfill(6)
-    if len(code) != 6 or not code.isdigit():
-        return None
-    if market_id == 1:
-        exchange = "SH"
-    elif market_id == 2:
-        exchange = "BJ"
-    elif is_etf_symbol(code, "SH"):
-        exchange = "SH"
-    elif is_etf_symbol(code, "SZ"):
-        exchange = "SZ"
-    else:
-        return None
-    if not is_etf_symbol(code, exchange):
         return None
     return format_symbol(code, exchange)
 

@@ -8,7 +8,6 @@ import polars as pl
 import pytest
 
 from cnequity.adapters.baostock.delisted_bars import _fetch_one
-from cnequity.adapters.eastmoney import bars as em_bars
 from cnequity.adapters.ths.stock_bars import _parse_stock_kline
 from cnequity.datasets.daily_bars import sina as sina_bars
 from cnequity.datasets.daily_bars.tdx import _parse_bar_rows
@@ -107,90 +106,6 @@ def test_tdx_lot_rounded_zero_with_turnover_needs_another_source(volume, amount)
     else:
         assert rows[0]["volume"] == 0
         assert rows[0]["amount"] == 0
-
-
-@pytest.mark.parametrize("amount", ["0", "-", "201.025"])
-def test_eastmoney_zero_lots_only_proves_no_trade_without_positive_turnover(amount, monkeypatch):
-    class Client:
-        def get(self, *args, **kwargs):
-            class Response:
-                def raise_for_status(self):
-                    pass
-
-                def json(self):
-                    return {"data": {"klines": [f"20260908,2.04,2.053,2.053,2.04,0,{amount}"]}}
-
-            return Response()
-
-    monkeypatch.setattr(em_bars, "fetch_clist_pages", lambda client, fields: [{}])
-    monkeypatch.setattr(
-        em_bars,
-        "clist_rows_to_symbols",
-        lambda rows: [
-            (
-                "160806.SZ",
-                {"f17": 2.04, "f15": 2.053, "f16": 2.04, "f2": 2.053, "f5": 0, "f6": amount},
-            )
-        ],
-    )
-    on = date(2026, 9, 8)
-    for frame in (
-        em_bars.fetch_daily_bars(["160806.SZ"], on, on, client=Client()),
-        em_bars.fetch_daily_bars_clist(on, client=Client()),
-    ):
-        if amount == "201.025":
-            assert frame.is_empty()
-        else:
-            assert frame["volume"].to_list() == [0]
-            assert frame["amount"].to_list() == [None if amount == "-" else 0]
-
-
-def test_eastmoney_kline_converts_lots_to_shares():
-    class _Resp:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {
-                "data": {"klines": [f"20240628,{CLOSE},{CLOSE},{CLOSE},{CLOSE},{LOTS},{AMOUNT}"]}
-            }
-
-    class _Client:
-        def get(self, url, params=None):
-            return _Resp()
-
-        def close(self):
-            return None
-
-    df = em_bars.fetch_daily_bars(
-        ["600519.SH"], date(2024, 6, 1), date(2024, 6, 30), client=_Client()
-    )
-    row = df.row(0, named=True)
-    assert row["volume"] == SHARES
-    assert _ratio(row) == pytest.approx(1.0)
-
-
-def test_eastmoney_clist_converts_lots_to_shares(monkeypatch):
-    monkeypatch.setattr(em_bars, "fetch_clist_pages", lambda client, fields: [{}])
-    monkeypatch.setattr(
-        em_bars,
-        "clist_rows_to_symbols",
-        lambda rows: [
-            (
-                "600519.SH",
-                {"f17": CLOSE, "f15": CLOSE, "f16": CLOSE, "f2": CLOSE, "f5": LOTS, "f6": AMOUNT},
-            )
-        ],
-    )
-
-    class _Client:
-        def close(self):
-            return None
-
-    df = em_bars.fetch_daily_bars_clist(date(2024, 6, 28), client=_Client())
-    row = df.row(0, named=True)
-    assert row["volume"] == SHARES
-    assert _ratio(row) == pytest.approx(1.0)
 
 
 def test_sina_passes_shares_through(monkeypatch):

@@ -97,7 +97,7 @@ def _authority_turnover_replacements(stored, fresh, quotes):
 def _peer_turnover_replacements(stored, fresh, peer):
     """Select whole bars using a second price reading for conflicts.
 
-    EastMoney can truncate stock volume to lots and round amounts. Agreement
+    A peer can truncate stock volume to lots and round amounts. Agreement
     tolerances never replace BaoStock's published quantity with an estimate.
     """
     fields = ("open", "high", "low", "close", "volume", "amount")
@@ -174,14 +174,8 @@ def repair_daily_bar_turnover(
         ("rows_checked", "rows_unserved", "rows_disagreeing", "rows_replaced"), 0
     )
     peer_review = run_flags_of(config).turnover_peer_review
-    if peer_review and not (
-        config.sources.get("eastmoney", True)
-        or config.sources.get("exchange", True)
-        or config.tdx_enabled
-    ):
-        raise ValueError(
-            "turnover peer review requires an enabled exchange, TDX or EastMoney source"
-        )
+    if peer_review and not (config.sources.get("exchange", True) or config.tdx_enabled):
+        raise ValueError("turnover peer review requires an enabled exchange or TDX source")
     failed: set[str] = set()
     rows_written = 0
     # Find every defect first, then ask baostock once per stock for the years
@@ -265,10 +259,8 @@ def repair_daily_bar_turnover(
             )
             target = stored.filter(pl.col("symbol").is_in(chunk)).drop("_defect")
             replacement, counts = _turnover_replacements(target, fresh)
-            peer_replacement = fresh.head(0)
             tdx_replacement = fresh.head(0)
             if peer_review and counts["rows_replaced"] < target.height:
-                from cnequity.adapters.eastmoney.bars import fetch_daily_bars
                 from cnequity.datasets.daily_bars.exchange_history import (
                     fetch_exchange_turnover_prices,
                 )
@@ -334,19 +326,9 @@ def repair_daily_bar_turnover(
                     unresolved = unresolved.join(
                         accepted_tdx, on=["symbol", "trade_date"], how="anti"
                     )
-                peer = (
-                    fetch_daily_bars(
-                        unresolved["symbol"].unique().sort().to_list(), lo, hi, config=config
-                    )
-                    if not unresolved.is_empty() and config.sources.get("eastmoney", True)
-                    else fresh.head(0)
-                )
-                extra, peer_replacement = _peer_turnover_replacements(unresolved, fresh, peer)
-                replacement = pl.concat([replacement, extra], how="diagonal_relaxed")
                 accepted = pl.concat(
                     [
                         replacement.select("symbol", "trade_date"),
-                        peer_replacement.select("symbol", "trade_date"),
                         tdx_replacement.select("symbol", "trade_date"),
                     ]
                 )
@@ -364,16 +346,6 @@ def repair_daily_bar_turnover(
                     tdx_replacement,
                     source="tdx_protocol",
                     batch_id=f"turnover-tdx-{batch:04d}",
-                )
-                rows_written += int(out.get("rows_written", 0))
-            if not peer_replacement.is_empty():
-                out = write_fetched(
-                    config,
-                    run_id,
-                    "daily_bars",
-                    peer_replacement,
-                    source="eastmoney",
-                    batch_id=f"turnover-peer-{batch:04d}",
                 )
                 rows_written += int(out.get("rows_written", 0))
             if replacement.is_empty():

@@ -9,7 +9,6 @@ import polars as pl
 import pytest
 from tests.catalog_seed import publish_folders
 
-from cnequity.adapters.eastmoney.bars import fetch_daily_bars_clist
 from cnequity.config import Config, FailoverDatasetSpec
 from cnequity.domain.schemas import with_provenance
 from cnequity.orchestrator.manifest import Manifest
@@ -250,67 +249,6 @@ def test_one_source_empty_is_not_enough_to_certify_no_data(tmp_path, monkeypatch
     assert result["expected_no_data_symbols"] == []
 
 
-def test_sina_rate_limit_falls_through_to_ths_without_eastmoney(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path)
-    cfg.sources.update({"exchange": False, "ths": True, "eastmoney": True})
-    run_id = Manifest(cfg.manifest_path).start_run("backfill")
-    day = date(2026, 7, 21)
-    symbol = "600519.SH"
-    monkeypatch.setattr(
-        "cnequity.steps.bars.sina_bars.fetch_bars_via_sina",
-        lambda *args, **kwargs: {
-            "rows_read": 0,
-            "rows_written": 0,
-            "failed_symbol_names": [symbol],
-            "empty_symbol_names": [],
-            "source_outcomes": {
-                "sina": {
-                    "status": "failed",
-                    "failure_reasons": {"rate_limited": 1, "circuit_open": 1},
-                    "empty_symbols": 0,
-                }
-            },
-        },
-    )
-
-    def push2_kline(*args, **kwargs):
-        pytest.fail("the gap-fill chain must not ask EastMoney's push2 kline")
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars", push2_kline)
-    monkeypatch.setattr(
-        "cnequity.adapters.ths.stock_bars.fetch_stock_bars",
-        lambda *args, **kwargs: [
-            {
-                "symbol": symbol,
-                "trade_date": day,
-                "open": 10.0,
-                "high": 11.0,
-                "low": 9.0,
-                "close": 10.5,
-                "volume": 100,
-                "amount": 1000.0,
-            }
-        ],
-    )
-
-    result = _gapfill_multiday_via_kline(
-        cfg,
-        run_id,
-        symbols=[symbol],
-        start=day,
-        end=day,
-    )
-
-    assert result["complete"] is True
-    assert result["rows_written"] == 1
-    assert "eastmoney" not in result["source_outcomes"]
-    assert result["source_outcomes"]["ths"]["status"] == "success"
-    staged = pl.read_parquet(
-        cfg.staging_root / "daily_bars" / f"run_id={run_id}" / "part-ths-kline-gapfill.parquet"
-    )
-    assert staged["source"].unique().to_list() == ["ths"]
-
-
 def test_interior_gaps_schedule_exact_single_day_retry_batches(tmp_path):
     cfg = _cfg(tmp_path)
     cfg.batch_size = 2
@@ -363,163 +301,6 @@ def test_interior_gaps_schedule_exact_single_day_retry_batches(tmp_path):
     }
 
 
-def test_fetch_daily_bars_clist_stamps_trade_date(monkeypatch):
-    raw = [
-        {
-            "f12": "600519",
-            "f13": 1,
-            "f17": 100.0,
-            "f15": 102.0,
-            "f16": 99.0,
-            "f2": 101.0,
-            "f5": 1000,
-            "f6": 1e6,
-        },
-        {
-            "f12": "600519",
-            "f13": 1,
-            "f17": 100.0,
-            "f15": 102.0,
-            "f16": 99.0,
-            "f2": 101.0,
-            "f5": 1000,
-            "f6": 1e6,
-        },
-        {
-            "f12": "000001",
-            "f13": 0,
-            "f17": 10.0,
-            "f15": 11.0,
-            "f16": 9.0,
-            "f2": 10.5,
-            "f5": 2000,
-            "f6": 2e6,
-        },
-    ]
-
-    class _Client:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.fetch_clist_pages",
-        lambda client, fields: raw,
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.EastMoneyClient",
-        lambda **kwargs: _Client(),
-    )
-    tip = date(2026, 7, 24)
-    df = fetch_daily_bars_clist(tip, symbols={"600519.SH"})
-    assert df.height == 1
-    assert df["symbol"].to_list() == ["600519.SH"]
-    assert df["trade_date"].to_list() == [tip]
-    assert df["open"].to_list() == [100.0]
-    assert df["high"].to_list() == [102.0]
-    assert df["low"].to_list() == [99.0]
-    assert df["close"].to_list() == [101.0]
-
-
-def test_fetch_daily_bars_clist_drops_invalid_ohlcv_instead_of_zero(monkeypatch):
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.fetch_clist_pages",
-        lambda client, fields: [{}],
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.clist_rows_to_symbols",
-        lambda rows: [
-            (
-                "600519.SH",
-                {"f17": "bad", "f15": 102.0, "f16": 99.0, "f2": 101.0, "f5": 1000},
-            )
-        ],
-    )
-
-    class _Client:
-        def close(self):
-            pass
-
-    df = fetch_daily_bars_clist(date(2026, 7, 24), client=_Client())
-    assert df.is_empty()
-
-
-def test_fetch_daily_bars_clist_drops_zero_price_placeholder(monkeypatch):
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.fetch_clist_pages",
-        lambda client, fields: [{}],
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.clist_rows_to_symbols",
-        lambda rows: [
-            (
-                "600519.SH",
-                {"f17": 0.0, "f15": 0.0, "f16": 0.0, "f2": 0.0, "f5": 1000},
-            )
-        ],
-    )
-
-    class _Client:
-        def close(self):
-            pass
-
-    assert fetch_daily_bars_clist(date(2026, 7, 24), client=_Client()).is_empty()
-
-
-def test_fetch_daily_bars_clist_drops_invalid_volume(monkeypatch):
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.fetch_clist_pages",
-        lambda client, fields: [{}],
-    )
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.clist_rows_to_symbols",
-        lambda rows: [
-            (
-                "600519.SH",
-                {
-                    "f17": 100.0,
-                    "f15": 102.0,
-                    "f16": 99.0,
-                    "f2": 101.0,
-                    "f5": 1e300,
-                },
-            )
-        ],
-    )
-
-    class _Client:
-        def close(self):
-            pass
-
-    assert fetch_daily_bars_clist(date(2026, 7, 24), client=_Client()).is_empty()
-
-
-def test_fetch_daily_bars_clist_closes_owned_client_on_failure(monkeypatch):
-    from cnequity.adapters.eastmoney import bars as em_bars
-
-    created = []
-
-    class _OwnedClient:
-        closed = False
-
-        def close(self):
-            self.closed = True
-
-    def _factory(**kwargs):
-        client = _OwnedClient()
-        created.append(client)
-        return client
-
-    monkeypatch.setattr(em_bars, "EastMoneyClient", _factory)
-    monkeypatch.setattr(
-        em_bars,
-        "fetch_clist_pages",
-        lambda client, fields: (_ for _ in ()).throw(RuntimeError("clist down")),
-    )
-    with pytest.raises(RuntimeError, match="clist down"):
-        fetch_daily_bars_clist(date(2026, 7, 24))
-    assert created[0].closed is True
-
-
 def _no_clist(*_args, **_kwargs):
     pytest.fail("a tip gap must not ask EastMoney's push2 clist")
 
@@ -551,7 +332,6 @@ def test_tip_tdx_failure_is_recovered_by_the_chain_not_clist(tmp_path, monkeypat
         window_end=tip.isoformat(),
     )
     manifest.finish_batch(run_id, "tdx-batch-0", "failed", error_message="TDX empty")
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", _no_clist)
     _kline_via_ths(
         monkeypatch, cfg, lambda symbols, start, end, **_k: _bar_frame(list(symbols), tip)
     )
@@ -673,7 +453,6 @@ def test_every_tip_miss_goes_to_the_per_symbol_chain(tmp_path, monkeypatch):
     tip = date(2026, 8, 18)
     expected = ["600519.SH", "161728.SZ"]
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", _no_clist)
     kline_calls: list[list[str]] = []
 
     def kline(symbols, start, end, **kwargs):
@@ -701,44 +480,6 @@ def test_every_tip_miss_goes_to_the_per_symbol_chain(tmp_path, monkeypatch):
     assert sorted(kline_calls) == [[symbol] for symbol in sorted(expected)]
     assert result["rows_written"] == 2
     assert _staged_daily_bar_symbols(cfg, run_id, tip) == set(expected)
-
-
-@pytest.mark.parametrize("paused", [True, False])
-def test_unavailable_clist_keeps_primary_rows_and_continues_recovery(tmp_path, monkeypatch, paused):
-    from cnequity.adapters.eastmoney.host_guard import Push2PausedError
-
-    cfg = _cfg(tmp_path)
-    run_id = Manifest(cfg.manifest_path).start_run("daily:core")
-    tip = date(2026, 8, 18)
-    primary, missing = "600519.SH", "000001.SZ"
-    StagingWriter(cfg.staging_root).write_batch(
-        "daily_bars", run_id, "primary", _bar_frame([primary], tip)
-    )
-
-    def unavailable(*args, **kwargs):
-        raise Push2PausedError("paused locally") if paused else OSError("connection reset")
-
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", unavailable)
-    calls = []
-
-    def recover(symbols, start, end, **kwargs):
-        calls.append(list(symbols))
-        return _bar_frame(list(symbols), tip)
-
-    _kline_via_ths(monkeypatch, cfg, recover)
-    result = _finish_daily_bars(
-        cfg,
-        tip,
-        run_id,
-        start=tip,
-        end=tip,
-        expected_tdx_symbols=[primary, missing],
-        tdx_result={"rows_read": 1, "rows_written": 1, "failed_symbols": [missing]},
-        sina_result=None,
-    )
-    assert calls == [[missing]]
-    assert result["rows_written"] == 2
-    assert _staged_daily_bar_symbols(cfg, run_id, tip) == {primary, missing}
 
 
 def test_historical_tip_retry_uses_kline_not_live_clist(tmp_path, monkeypatch):
@@ -769,7 +510,6 @@ def test_historical_tip_retry_uses_kline_not_live_clist(tmp_path, monkeypatch):
         calls.append(("kline", list(symbols), start, end))
         return _bar_frame(list(symbols), historical)
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", no_clist)
     _kline_via_ths(monkeypatch, cfg, kline)
 
     result = _finish_daily_bars(
@@ -883,10 +623,6 @@ def test_tip_total_loss_still_raises(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     run_id = Manifest(cfg.manifest_path).start_run("daily:core")
     tip = date(2026, 7, 24)
-    monkeypatch.setattr(
-        "cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist",
-        lambda trade_date, symbols=None, client=None, config=None: pl.DataFrame(),
-    )
     with pytest.raises(RuntimeError, match="no usable rows"):
         _finish_daily_bars(
             cfg,
@@ -922,7 +658,6 @@ def test_tip_partial_miss_retains_unknown_key_for_repair(tmp_path, monkeypatch):
         symbols=["600519.SH", "000001.SZ"],
     )
     manifest.finish_batch(run_id, "tdx-partial", "failed", error_message="TDX partial")
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", _no_clist)
     _answers_only(monkeypatch, cfg, {"600519.SH"}, tip)
     result = _finish_daily_bars(
         cfg,
@@ -952,7 +687,6 @@ def test_tip_large_partial_miss_publishes_and_records_gap(tmp_path, monkeypatch)
     run_id = Manifest(cfg.manifest_path).start_run("daily:core")
     tip = date(2026, 7, 24)
     expected = [f"600{i:03d}.SH" for i in range(10)]
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", _no_clist)
     _answers_only(monkeypatch, cfg, {expected[0]}, tip)
     result = _finish_daily_bars(
         cfg,
@@ -1013,7 +747,6 @@ def test_multiday_uses_kline_not_clist(tmp_path, monkeypatch):
         ]
         return pl.DataFrame(rows)
 
-    monkeypatch.setattr("cnequity.adapters.eastmoney.bars.fetch_daily_bars_clist", _clist)
     _kline_via_ths(monkeypatch, cfg, _kline)
     monkeypatch.setattr(
         "cnequity.steps.bars.sina_bars.fetch_bars_via_sina",

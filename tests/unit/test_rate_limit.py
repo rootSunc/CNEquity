@@ -32,7 +32,7 @@ def test_minimal_config_keeps_source_pacing_and_explicit_override(tmp_path):
     limiters = SourceRateLimiters(cfg)
     for source, interval in {
         "cninfo": 1.0,
-        "eastmoney_push2": 4.0,
+        "eastmoney_dc": 1.0,
         "ths_pages": 3.0,
         "baostock": 1.0,
     }.items():
@@ -43,7 +43,7 @@ def test_minimal_config_keeps_source_pacing_and_explicit_override(tmp_path):
         )
     for source, family, cap in (
         ("cninfo", "cninfo", 2),
-        ("eastmoney_push2", "eastmoney_push2", 1),
+        ("eastmoney_dc", "eastmoney_dc", 2),
         ("ths_pages", "ths", 1),
         ("baostock", "baostock", 1),
     ):

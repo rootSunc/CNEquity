@@ -182,14 +182,14 @@ def test_a_fetch_for_another_session_is_refused():
 # ---- the fallback hook ---------------------------------------------------------------------
 
 
-def test_fund_flow_falls_back_to_ths_and_still_reports_the_push2_failure(tmp_path, monkeypatch):
-    from cnequity.adapters.eastmoney.em_auth import Push2PausedError
+def test_fund_flow_falls_back_to_ths_and_still_reports_the_eastmoney_failure(tmp_path, monkeypatch):
+    from cnequity.orchestrator.outcomes import SourceUnavailableError
     from cnequity.steps import capital, ths_fallback
 
-    def _push2(*a, **k):
-        raise Push2PausedError("paused")
+    def _eastmoney(*a, **k):
+        raise SourceUnavailableError("千股千评 unavailable")
 
-    monkeypatch.setattr(capital, "_run_capital_step", _push2)
+    monkeypatch.setattr(capital, "_run_capital_step", _eastmoney)
     monkeypatch.setattr(
         ths, "fetch_fund_flow_ths", lambda d, config=None: pl.DataFrame({"symbol": ["600000.SH"]})
     )
@@ -206,12 +206,12 @@ def test_fund_flow_falls_back_to_ths_and_still_reports_the_push2_failure(tmp_pat
         sources={"eastmoney": True, "ths": True},
         raw_archive_enabled=False,  # this hook test supplies normalized rows only
     )
-    with pytest.raises(Push2PausedError):
+    with pytest.raises(SourceUnavailableError):
         capital.step_fund_flow(cfg, _D, "run-1", {})
     assert written == [("fund_flow_ths", "ths")]
 
 
-@pytest.mark.parametrize("dataset", ["fund_flow_ths", "sector_fund_flow_ths"])
+@pytest.mark.parametrize("dataset", ["fund_flow_ths"])
 @pytest.mark.parametrize("fail_last_page", [False, True])
 def test_ths_fallback_archives_exact_pages_before_publishing(
     tmp_path, monkeypatch, dataset, fail_last_page
@@ -224,19 +224,18 @@ def test_ths_fallback_archives_exact_pages_before_publishing(
     from cnequity.config import WaveConfig
     from cnequity.orchestrator.engine import JobEngine
     from cnequity.query import load
-    from cnequity.steps import capital, rotation
+    from cnequity.steps import capital
     from cnequity.storage.raw_archive import RawPayloadArchive
 
     cfg = Config(data_root=tmp_path / "data", workers=1, max_retries=0)
     parent = dataset.removesuffix("_ths")
 
-    def push2(*args, **kwargs):
+    def eastmoney(*args, **kwargs):
         from cnequity.orchestrator.outcomes import SourceUnavailableError
 
-        raise SourceUnavailableError("push2 unavailable")
+        raise SourceUnavailableError("千股千评 unavailable")
 
-    monkeypatch.setattr(capital, "_run_capital_step", push2)
-    monkeypatch.setattr(rotation, "_step_sector_fund_flow", push2)
+    monkeypatch.setattr(capital, "_run_capital_step", eastmoney)
     monkeypatch.setattr(ths, "require_closed_session", lambda day: None)
     monkeypatch.setattr(ths, "hexin_v", lambda config: "test-token")
     monkeypatch.setattr(ths, "source_request", lambda *args: nullcontext())

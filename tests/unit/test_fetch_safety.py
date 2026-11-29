@@ -109,14 +109,14 @@ def test_extra_request_events_are_scoped_and_reported(tmp_path):
     from cnequity.diagnostics.source_limits import build_source_limits
 
     cfg = Config(data_root=tmp_path / "lake")
-    record_request_event(cfg, "eastmoney_push2", "fallback")
-    record_request_event(cfg, "eastmoney_push2", "retry")
-    assert build_source_limits(cfg)["sources"]["eastmoney_push2"]["request_events_today"] == {
+    record_request_event(cfg, "eastmoney_dc", "fallback")
+    record_request_event(cfg, "eastmoney_dc", "retry")
+    assert build_source_limits(cfg)["sources"]["eastmoney_dc"]["request_events_today"] == {
         "retry": 1,
         "fallback": 1,
     }
     with pytest.raises(ValueError, match="unknown request event"):
-        record_request_event(cfg, "eastmoney_push2", "ordinary")
+        record_request_event(cfg, "eastmoney_dc", "ordinary")
 
 
 def test_optional_response_meter_failure_does_not_hide_refusal(tmp_path, monkeypatch):
@@ -376,12 +376,12 @@ def test_generic_backfill_plan_is_offline_and_does_not_create_lake(tmp_path, mon
 def test_source_limits_reports_shared_budget_without_creating_a_lake(tmp_path, monkeypatch):
     shared = tmp_path / "egress"
     monkeypatch.setenv("CNE_RATE_LIMIT_ROOT", str(shared))
-    cfg = Config(data_root=tmp_path / "lake", eastmoney_push2_daily_budget=4)
+    cfg = Config(data_root=tmp_path / "lake", eastmoney_datacenter_daily_budget=4)
     monkeypatch.setattr("cnequity.cli.quality_cmds._cfg", lambda _: cfg)
     report = CliRunner().invoke(cli, ["sources", "limits"])
     assert report.exit_code == 0, report.output
     payload = json.loads(report.output)
-    assert payload["eastmoney"]["push2"]["budget_remaining"] == 4
+    assert payload["eastmoney"]["datacenter"]["budget_remaining"] == 4
     assert payload["sources"]["tdx_protocol"]["enabled"] is True
     assert payload["latest_run_metrics"] is None
     assert not cfg.data_root.exists()

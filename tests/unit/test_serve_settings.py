@@ -51,7 +51,6 @@ root = "{path_for_toml(tmp_path / "data")}"
 
 [sources.eastmoney]
 enabled = true # primary
-push2_paused = false
 proxy = "{PROXY}"
 min_interval_seconds = 0.5
 
@@ -74,7 +73,6 @@ symbols = ["600519.SH"]
 
 def test_the_whitelist_is_the_page_and_daily_has_no_range():
     assert [spec.id for spec in SETTINGS] == [
-        "push2_paused",
         "tdx",
         "eastmoney",
         "sina_bars",
@@ -159,7 +157,6 @@ def test_preview_does_not_write_and_apply_keeps_secrets(tmp_path):
     assert SECRET not in home.text
     assert API_KEY not in home.text
     assert "secret-proxy" not in home.text
-    assert body["push2_env_note"] is None
     minute = next(
         item
         for section in body["sections"]
@@ -178,13 +175,13 @@ def test_preview_does_not_write_and_apply_keeps_secrets(tmp_path):
     preview = client.post(
         "/api/ops/settings/preview",
         headers=headers,
-        json={"values": _values(body, push2_paused=True, minute_bars=True, ingest="all_a_sh_sz")},
+        json={"values": _values(body, tdx=False, minute_bars=True, ingest="all_a_sh_sz")},
     )
     assert preview.status_code == 200, preview.text
     shown = preview.json()
     assert shown["token"]
     assert "定时日更、收尾补抓和之后的命令都会按新值执行" in shown["acknowledgement"]
-    assert {item["id"] for item in shown["changes"]} == {"push2_paused", "minute_bars", "ingest"}
+    assert {item["id"] for item in shown["changes"]} == {"tdx", "minute_bars", "ingest"}
     assert SECRET not in preview.text
     assert API_KEY not in preview.text
     assert path.read_bytes() == original
@@ -214,17 +211,16 @@ def test_preview_does_not_write_and_apply_keeps_secrets(tmp_path):
     written = path.read_bytes().decode()
     assert "# keep this comment" in written
     assert "enabled = true # primary" in written
-    assert "push2_paused = true" in written
     assert f'token = "{SECRET}"' in written
     assert f'api_key = "{API_KEY}"' in written
     assert PROXY in written
     assert "min_interval_seconds = 0.5" in written
     assert 'scope = "index:000300.SH"' in written
     loaded = tomllib_text(written)
-    assert loaded["sources"]["eastmoney"]["push2_paused"] is True
+    assert loaded["tdx_protocol"]["enabled"] is False
     assert loaded["minute_bars"]["enabled"] is True
     assert loaded["universe"]["ingest"] == "all_a_sh_sz"
-    assert client.app.state.config.eastmoney_push2_paused is True
+    assert client.app.state.config.tdx_enabled is False
     assert client.app.state.config.minute_bars_enabled is True
     assert client.app.state.config.ingest_universe == "all_a_sh_sz"
     assert client.app.state.view.config is client.app.state.config
@@ -235,23 +231,6 @@ def test_preview_does_not_write_and_apply_keeps_secrets(tmp_path):
     )
     assert again.status_code == 422
     assert client.get("/api/ops/jobs").json() == []
-
-
-def test_env_pause_is_reported_without_rewriting_the_file(config, monkeypatch):
-    monkeypatch.setenv("CNE_PUSH2_PAUSED", "1")
-    client = _client(config)
-    home = client.get("/api/ops/settings")
-    assert home.status_code == 200, home.text
-    body = home.json()
-    assert body["push2_env_paused"] is True
-    assert "关掉配置" in body["push2_env_note"]
-    push2 = next(
-        item
-        for section in body["sections"]
-        for item in section["settings"]
-        if item["id"] == "push2_paused"
-    )
-    assert push2["value"] is False
 
 
 def test_a_changed_file_and_unknown_values_are_refused(config):
@@ -285,7 +264,7 @@ def test_a_changed_file_and_unknown_values_are_refused(config):
     typed = client.post(
         "/api/ops/settings/preview",
         headers=headers,
-        json={"values": {**_values(home), "push2_paused": "true"}},
+        json={"values": {**_values(home), "tdx": "true"}},
     )
     assert typed.status_code == 422
     assert path.read_bytes().endswith(b"# edited outside\n")
@@ -299,16 +278,15 @@ def test_inline_and_shorthand_tables_are_not_rewritten(tmp_path):
 root = "{path_for_toml(tmp_path / "data")}"
 
 [sources]
-eastmoney = {{ enabled = true, push2_paused = false, token = "{SECRET}" }}
+eastmoney = {{ enabled = true, token = "{SECRET}" }}
 """
     path.write_text(text, encoding="utf-8")
     current = read_values(text)
-    assert current["push2_paused"] is False
     assert current["eastmoney"] is True
     with pytest.raises(OpsError, match="标准 TOML"):
-        revise(text, {**current, "push2_paused": True})
+        revise(text, {**current, "eastmoney": False})
     shorthand = text.replace(
-        'eastmoney = { enabled = true, push2_paused = false, token = "' + SECRET + '" }',
+        'eastmoney = { enabled = true, token = "' + SECRET + '" }',
         "eastmoney = false",
     )
     assert read_values(shorthand)["eastmoney"] is False
@@ -370,7 +348,7 @@ def test_read_only_and_remote_follow_the_operations_page(config):
 @pytest.mark.usefixtures("chinese_output")
 def test_normalize_rejects_a_partial_body():
     with pytest.raises(OpsError, match="不完整"):
-        normalize({"push2_paused": True})
+        normalize({"tdx": True})
 
 
 def tomllib_text(text: str) -> dict:

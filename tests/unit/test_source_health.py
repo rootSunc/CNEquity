@@ -290,7 +290,7 @@ def test_page_keeps_vantages_side_by_side():
     page = render_page(
         [
             _report("cn", {}),
-            _report("overseas", {"eastmoney_push2his": sh.ProbeStatus.BLOCKED.value}),
+            _report("overseas", {"eastmoney_datacenter": sh.ProbeStatus.BLOCKED.value}),
         ]
     )
     assert "大陆出口" in page and "海外出口" in page

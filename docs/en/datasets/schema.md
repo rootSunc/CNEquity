@@ -635,7 +635,7 @@ Definition notes:
 
 #### fund_flow_ths
 
-THS per-stock fund flow, written only when push2 cannot provide `fund_flow` (`steps/ths_fallback.py`).
+THS per-stock fund flow, written when EastMoney cannot provide `fund_flow` (`steps/ths_fallback.py`).
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -700,12 +700,12 @@ The exchange sources collect Shanghai and Shenzhen separately. When one exchange
 |--------|------|-------|
 | symbol | string |  |
 | trade_date | date |  |
-| pe_ttm | float64 | Trailing-twelve-month P/E (TTM); null for EastMoney push2 rows |
+| pe_ttm | float64 | Trailing-twelve-month P/E (TTM); null for historical EastMoney push2 rows |
 | pb | float64 |  |
 | ps_ttm | float64 |  |
 | total_mv | float64 | CNY; for the basis, see `total_mv_basis` |
 | float_mv | float64 | CNY; for the basis, see `float_mv_basis` |
-| pe_dynamic | float64 | Dynamic P/E (latest period annualized, push2 `f9`); a different basis from `pe_ttm`, do not mix them |
+| pe_dynamic | float64 | Dynamic P/E (latest period annualized, `f9` of historical push2 rows); a different basis from `pe_ttm`, do not mix them |
 | total_mv_basis | string | `vendor_reported`, `close_x_share_structure` (close × total shares in effect that day) or `close_x_year_end_shares_estimate` (close × total shares at the previous year end, an estimate); nullable in old rows |
 | float_mv_basis | string | `vendor_reported`, `close_x_turn_implied_shares` (close × float shares implied by turnover rate), `close_x_turn_implied_shares_repaired` (converted from the old average-trade-price basis by close/average price) or `vwap_x_turn_implied_shares` (old average-trade-price basis, with no consistent quotes to convert); nullable in old rows |
 | shares_as_of | date | Effective or statistics date of the share count used to compute total market value; null for vendor-reported values |
@@ -1060,7 +1060,7 @@ Cached JSON: ``meta/on_demand/stock_news/{symbol}.json``; fetched via ``cne quer
 
 #### sector_fund_flow_ths
 
-THS industry and concept sector fund flow, written only when push2 cannot provide `sector_fund_flow`; the sector classification is THS's own and does not map to EastMoney sector codes.
+THS industry and concept sector fund flow, the daily source since `sector_fund_flow` stopped its daily update; the sector classification is THS's own and does not map to EastMoney sector codes.
 
 | Column | Type | Description |
 |--------|------|-------|

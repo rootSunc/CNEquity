@@ -70,7 +70,7 @@ enabled = false
 
 `[sources.<名称>]` 每段管一个来源或请求通道：`enabled` 和 `min_interval_seconds`（跨进程的请求间隔）是共同的键，东方财富另有分主机的限速、每日预算、熔断和代理设置，Baostock 有批次冷却。模板注释说明了每个键。这些是客户端的保守设置，不是来源承诺的安全配额；不用的来源写 `enabled = false`，不要靠删配置段表示关闭。
 
-`[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线默认用新浪批量行情做同日对照，全市场约 8 次请求，`backup = "eastmoney"` 则改用东方财富 push2）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
+`[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
 
 同一网络出口上有多个湖或多个进程时，设同一个 `CNE_RATE_LIMIT_ROOT`，让它们共用限速、冷却和预算账本。
 
@@ -149,7 +149,6 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 | `CNE_CONFIG` | 配置路径，优先级低于 `--config` |
 | `CNE_LOG_DIR` | 命令日志目录，默认 `{data.root}/logs`。日志文件名为 `cne-<命令>-<UTC 时间>-<进程号>.log` |
 | `CNE_RATE_LIMIT_ROOT` | 共享限速、冷却和预算账本的目录 |
-| `CNE_PUSH2_PAUSED=1` | 在本地暂停东方财富 push2 系请求，与 `[sources.eastmoney] push2_paused` 相同 |
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
 | `CNE_SCHEDULER_LOCK_DIR`、`CNE_LOCK_DIR` | 调度锁目录，默认 `{data.root}/locks` |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |

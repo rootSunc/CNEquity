@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import polars as pl
+import pytest
 
 from cnequity.adapters.tushare import sector_fund_flow as tsf
 from cnequity.config import Config
@@ -107,15 +108,16 @@ def test_backfill_adds_only_boards_the_day_lacks(tmp_path, monkeypatch):
     assert set(staged["source"]) == {"tushare"}
 
 
-def test_a_daily_run_never_reads_tushare_even_with_push2_paused(tmp_path, monkeypatch):
-    """Tushare fills history on request only; a lapsed token must not fail a daily run."""
+def test_a_daily_run_never_reads_tushare(tmp_path, monkeypatch):
+    """Tushare fills history on request only; the daily run has no source left."""
+    from cnequity.orchestrator.outcomes import SourceUnavailableError
     from cnequity.steps import rotation
 
-    cfg = _cfg(tmp_path, eastmoney_push2_paused=True)
+    cfg = _cfg(tmp_path)
 
     def tushare(*_args, **_kwargs):
         raise AssertionError("a daily run asked Tushare")
 
     monkeypatch.setattr(tsf, "fetch_sector_fund_flow", tushare)
-    monkeypatch.setattr(rotation, "_step_sector_fund_flow", lambda *a: {"rows_written": 0})
-    assert rotation.step_sector_fund_flow(cfg, date(2026, 7, 3), "run-d", {}) == {"rows_written": 0}
+    with pytest.raises(SourceUnavailableError, match="no daily source"):
+        rotation.step_sector_fund_flow(cfg, date(2026, 7, 3), "run-d", {})

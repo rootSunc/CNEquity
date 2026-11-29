@@ -14,11 +14,11 @@ from cnequity.domain.datasets import DatasetSpec
 
 
 def test_eastmoney_hosts_share_one_failure_domain():
-    assert source_failure_domains("eastmoney_push2+eastmoney_datacenter") == ("eastmoney",)
+    assert source_failure_domains("eastmoney_dc+eastmoney_datacenter") == ("eastmoney",)
 
 
 def test_backup_gate_requires_disjoint_source_domain():
-    shared = DatasetSpec("x", "L0", primary_source="eastmoney", backup_source="eastmoney_push2")
+    shared = DatasetSpec("x", "L0", primary_source="eastmoney", backup_source="eastmoney_dc")
     independent = DatasetSpec("y", "L0", primary_source="tdx_protocol", backup_source="eastmoney")
 
     failed = evaluate_backup_coverage({"x": shared}, critical_datasets=["x"])

@@ -7,7 +7,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.adapters.eastmoney.bars import fetch_daily_bars_clist
 from cnequity.config import Config, FailoverDatasetSpec
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
 from cnequity.domain.schemas import data_version_for, with_provenance
@@ -57,7 +56,7 @@ def write_backup_snapshot(
 
 
 #: ``batch_id`` of each daily_bars peer's snapshot, by backup source.
-PEER_SNAPSHOT_BATCH = {"sina": "sina-quotes-snapshot", "eastmoney": "em-clist-snapshot"}
+PEER_SNAPSHOT_BATCH = {"sina": "sina-quotes-snapshot"}
 
 
 def _fetch_daily_bars_peer(
@@ -67,8 +66,6 @@ def _fetch_daily_bars_peer(
         from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina_quotes
 
         return fetch_daily_bars_sina_quotes(trade_date, symbols or [], config=config)
-    if backup == "eastmoney":
-        return fetch_daily_bars_clist(trade_date, symbols=symbols, config=config)
     raise ValueError(f"daily_bars has no same-day peer fetcher for backup source {backup!r}")
 
 
@@ -84,8 +81,7 @@ def snapshot_daily_bars_peer(
     """Write the backup source's bars for *trade_date* to source_snapshots (not curated).
 
     The revision gate compares a session's candidate against this snapshot.
-    ``sina`` reads Sina's batch quotes (about eight requests for the market);
-    ``eastmoney`` reads the push2 clist sweep.
+    ``sina`` reads Sina's batch quotes (about eight requests for the market).
     """
     spec = failover_spec(config, "daily_bars")
     if spec is None or not config.sources.get(spec.backup, True):

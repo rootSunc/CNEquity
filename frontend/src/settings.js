@@ -38,7 +38,6 @@ export async function renderSettings(ctx, home, alive, flash = "") {
     .join("");
   host.innerHTML = `<div class="panel-header"><h2>${tr("数据源与取数设置", "Sources and fetch settings")}</h2></div>
     <p class="panel-note">${esc(pick(value, "note") || "")}</p>
-    ${value.push2_env_note ? `<p class="panel-note">${esc(pick(value, "push2_env_note"))}</p>` : ""}
     ${writable ? "" : `<p class="panel-note">${tr("当前模式不能修改这些设置。", "This mode cannot change these settings.")}</p>`}
     ${flash ? `<p class="panel-note" id="settings-saved">${esc(flash)}</p>` : `<p class="panel-note" id="settings-saved" hidden></p>`}
     <form id="settings-fields" class="ops-fields">${sections}
@@ -184,7 +183,6 @@ export async function renderSettings(ctx, home, alive, flash = "") {
         .join("");
       const count = (preview.changes || []).length;
       target.innerHTML = `<p class="panel-note">${esc(pick(preview, "note") || "")}</p>
-        ${preview.push2_env_note ? `<p class="panel-note">${esc(preview.push2_env_note)}</p>` : ""}
         <ul class="ops-list ops-changes">${items}</ul>
         <p class="panel-note">${esc(pick(preview, "acknowledgement"))}</p>
         <div class="action-row"><button class="button button-primary" id="settings-apply" type="button">${tr(`保存这 ${count} 项改动`, `Save these ${count} changes`)}</button></div>
@@ -330,23 +328,16 @@ function sourceState(spec, sources, esc, writable = false) {
   const breakers = sources?.breakers || [];
   let tone = "ok";
   let word = tr("开启", "On");
-  if (spec.id === "push2_paused") {
-    tone = spec.value ? "warn" : "ok";
-    word = spec.value ? tr("已暂停", "Paused") : tr("可用", "Available");
-  } else if (!spec.value) {
+  if (!spec.value) {
     tone = "muted";
     word = tr("关闭", "Off");
   } else if (spec.id === "eastmoney" && breakers.length) {
     tone = "bad";
     word = tr(`今日熔断：${breakers.join("、")}`, `Tripped today: ${breakers.join(", ")}`);
-  } else if (spec.id === "eastmoney" && sources?.push2_paused) {
-    tone = "warn";
-    word = tr("push2 暂停，其余可用", "push2 paused, the rest available");
   }
   const facts = [];
-  if (spec.id === "eastmoney" || spec.id === "push2_paused") {
-    const hosts = Object.entries(sources?.requests || {}).filter(([name]) => (spec.id === "push2_paused" ? name === "push2" : name !== "push2"));
-    for (const [name, item] of hosts) {
+  if (spec.id === "eastmoney") {
+    for (const [name, item] of Object.entries(sources?.requests || {})) {
       facts.push(item.budget
         ? tr(`${name} 今日请求 ${item.requests}/${item.budget}`, `${name} ${item.requests}/${item.budget} requests today`)
         : tr(`${name} 今日请求 ${item.requests}`, `${name} ${item.requests} requests today`));

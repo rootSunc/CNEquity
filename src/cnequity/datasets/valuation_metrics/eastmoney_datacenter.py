@@ -1,10 +1,9 @@
 """Valuation from EastMoney's datacenter report ``RPT_VALUEANALYSIS_DET``.
 
-The same vendor's numbers as the push2 clist snapshot, served from a different
-host: ``datacenter-web.eastmoney.com`` answered this IP throughout the 2026-09
-push2 ban, and it is keyed by ``TRADE_DATE``, so a missed session can be read
-back afterwards instead of being lost with the live snapshot. It carries
-Beijing names too, which baostock does not.
+EastMoney's only valuation source here (push2's clist snapshot was removed
+with push2, 2026-11-29). It is keyed by ``TRADE_DATE``, so a missed session
+can be read back afterwards, and it carries Beijing names too, which baostock
+does not.
 
 Measured 2026-09-26 against the lake's push2 rows for 2026-09-21: ``PB_MRQ``,
 ``PS_TTM``, ``TOTAL_MARKET_CAP`` and ``NOTLIMITED_MARKETCAP_A`` match push2
@@ -122,3 +121,24 @@ def fetch_valuation_datacenter(
         ),
         "valuation_metrics",
     )
+
+
+def fetch_valuation_metrics(
+    trade_date: date,
+    *,
+    client: EastMoneyClient | None = None,
+    config=None,
+) -> pl.DataFrame:
+    """The daily step's read: *trade_date* only, labelled ``eastmoney_datacenter``.
+
+    A session the report has not published yet is a source gap, not an empty
+    day: the planner asks again on the next run.
+    """
+    from cnequity.orchestrator.outcomes import SourceUnavailableError
+
+    rows = fetch_valuation_datacenter(trade_date, client=client, config=config)
+    if rows.is_empty():
+        raise SourceUnavailableError(
+            f"valuation_metrics: datacenter has no valuation for {trade_date.isoformat()} yet"
+        )
+    return rows.with_columns(pl.lit(SOURCE).alias("source"))

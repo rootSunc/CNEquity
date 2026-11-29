@@ -33,7 +33,6 @@
 | 现象 | 原因与处理 |
 |---|---|
 | 请求被拒、超时或连接被重置 | `cne sources limits` 查看冷却与预算，冷却结束后再续跑。需要验证时用 `cne sources probe --only <来源>` 做有限探测 |
-| 东方财富 push2 报 502 或连接被断 | 出口可能被限制。设 `[sources.eastmoney] push2_paused = true` 或 `CNE_PUSH2_PAUSED=1` 停止 push2 请求，其他来源照常；冷却与熔断到期后再解除并探测一次 |
 | Baostock 黑名单或「今日请求已达上限」 | 每天 5 万次、单连接，黑名单冻结时长随当年次数增加。客户端会停在本地并冷却，已取到的标的会保留；冷却结束后重跑同一条命令 |
 | 东方财富数据中心报 `rejected schema` | 来源的列与客户端契约不一致，该组不会发布。保留报表名与错误码，检查是否有修复版本或提交 Issue；不要把它当作空数据 |
 | `daily_bars` 报 `remain absent`，水位不前进 | 窗口内有证券缺了某个交易日，主来源和备用来源都补不上。查 findings 里的 `daily_bars_interior_gap`：缺的是 ETF/LOF 时核对 `[universe].ingest`；只缺当天时等备用来源额度恢复后 `cne run retry`；用 `cne sources substitutes` 核对独立备源 |

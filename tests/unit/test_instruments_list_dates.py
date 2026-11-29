@@ -5,7 +5,6 @@ from datetime import date
 import polars as pl
 import pytest
 
-import cnequity.adapters.eastmoney.instruments as em_instruments
 import cnequity.steps.reference as reference
 from cnequity.config import Config
 from cnequity.storage.state import StateStore
@@ -48,7 +47,6 @@ def lake(tmp_path, monkeypatch):
     import cnequity.adapters.baostock.instruments as bs_instruments
 
     monkeypatch.setattr(bs_instruments, "fetch_instrument_basics", _basics)
-    monkeypatch.setattr(em_instruments, "fetch_list_date_map", lambda **_: {})
     written: dict = {}
 
     def _capture(config, run_id, dataset, df):
@@ -109,8 +107,8 @@ def test_nothing_undated_means_no_vendor_round(lake, monkeypatch):
     assert asked == []
 
 
-def test_exchange_fund_lists_date_funds_before_eastmoney_by_default(lake, monkeypatch):
-    """push2 was the only other answer; the exchanges' own lists come first in any scope."""
+def test_exchange_fund_lists_date_funds_in_any_scope(lake, monkeypatch):
+    """The exchanges' own fund lists date funds even when funds are not ingested."""
     from dataclasses import replace
 
     cfg, snapshot, _asked, written = lake
@@ -130,11 +128,6 @@ def test_exchange_fund_lists_date_funds_before_eastmoney_by_default(lake, monkey
         "cnequity.adapters.exchange.fund_listings.fetch_exchange_fund_listings",
         lambda *_a, **_k: ({"159999.SZ": date(2020, 3, 2)}, []),
     )
-    eastmoney: list[dict] = []
-    monkeypatch.setattr(
-        em_instruments, "fetch_list_date_map", lambda **kwargs: eastmoney.append(kwargs) or {}
-    )
     _run(cfg)
     dated = dict(written["df"].select("symbol", "list_date").iter_rows())
     assert dated["159999.SZ"] == date(2020, 3, 2)
-    assert not any(call.get("etf") for call in eastmoney)
