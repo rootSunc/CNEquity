@@ -258,6 +258,7 @@ def test_sigusr1_dumps_the_stack_of_a_blocked_run():
     assert "stuck_in_this_frame" in stderr
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows names the trigger file, not SIGUSR1")
 def test_heartbeat_says_how_to_dump_stacks_once(caplog, monkeypatch):
     from cnequity import progress
 

@@ -38,6 +38,15 @@ SIDECARS = "sidecars.parquet"
 PACK_FILES = frozenset({PAYLOADS, SIDECARS})
 
 _DAY = re.compile(r"captured_date=(\d{4}-\d{2}-\d{2})\Z")
+
+
+def _allocated_bytes(path: Path) -> int:
+    """Bytes the file occupies. Windows does not report allocated blocks."""
+    info = os.stat(path)
+    blocks = getattr(info, "st_blocks", None)
+    return info.st_size if blocks is None else blocks * 512
+
+
 _ROW_GROUP = 1000
 _ZSTD_LEVEL = 9
 _INDEXES = 16
@@ -233,7 +242,7 @@ def pack_day(directory: Path) -> dict[str, Any]:
         by_kind[kind] = dict(packed_entries(directory, kind))
     for path in loose:
         data = path.read_bytes()
-        report["bytes"] += os.stat(path).st_blocks * 512
+        report["bytes"] += _allocated_bytes(path)
         kind = pack_kind(path.name)
         content = _decoded(path, data) if kind == PAYLOADS else data
         earlier = by_kind[kind].get(path.name)
@@ -257,7 +266,7 @@ def pack_day(directory: Path) -> dict[str, Any]:
     for path in loose:
         path.unlink()
     report["pack_bytes"] = sum(
-        os.stat(directory / kind).st_blocks * 512
+        _allocated_bytes(directory / kind)
         for kind in (PAYLOADS, SIDECARS)
         if (directory / kind).exists()
     )
@@ -300,7 +309,7 @@ def pack_raw_archive(config, *, apply: bool, today: date | None = None) -> dict[
         for day in days:
             loose = _loose(day)
             report["files"] += len(loose)
-            report["bytes_before"] += sum(os.stat(p).st_blocks * 512 for p in loose)
+            report["bytes_before"] += sum(_allocated_bytes(p) for p in loose)
         return report
     # One packer at a time; writers never wait on it (see the module docstring).
     with exclusive_lock(meta / "locks" / "raw-pack.lock", blocking=False):

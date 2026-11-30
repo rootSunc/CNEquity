@@ -1,4 +1,3 @@
-import sys
 from datetime import date, datetime, timezone
 
 import duckdb
@@ -10,6 +9,7 @@ from cnequity.config.errors import ConfigError
 from cnequity.config.resources import resources_for
 from cnequity.domain.http_policy import record_http_response, record_request_event
 from cnequity.domain.request_meter import request_meter_scope
+from cnequity.notify import available as notify_available
 from cnequity.ops import scheduled
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.run_window import mark_done, pending_full_audit
@@ -92,11 +92,10 @@ def test_timer_offers_weekly_audit_after_friday_maintenance(tmp_path, monkeypatc
 
         def preview(self, operation, params):
             assert operation == "daily.maintain"
-            assert params == (
-                {"full_audit_only": True, "notify": True}
-                if sys.platform == "darwin"
-                else {"full_audit_only": True}
-            )
+            expected = {"full_audit_only": True}
+            if notify_available():
+                expected["notify"] = True
+            assert params == expected
             return {"preview_id": "audit", "launch_token": "token", "acknowledgements": []}
 
         def start(self, *args, **kwargs):

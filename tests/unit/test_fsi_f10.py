@@ -308,14 +308,11 @@ def test_the_switch_refuses_an_unknown_collection(tmp_path):
     from cnequity.config.errors import ConfigError
 
     path = tmp_path / "c.toml"
-    path.write_text(
-        f'data_root = "{tmp_path / "d"}"\n[financial_statement_items]\nstatements = "lico"\n'
-    )
+    root = (tmp_path / "d").as_posix()
+    path.write_text(f'data_root = "{root}"\n[financial_statement_items]\nstatements = "lico"\n')
     with pytest.raises(ConfigError):
         load_config(path)
-    path.write_text(
-        f'data_root = "{tmp_path / "d"}"\n[financial_statement_items]\nstatements = "f10"\n'
-    )
+    path.write_text(f'data_root = "{root}"\n[financial_statement_items]\nstatements = "f10"\n')
     assert load_config(path).financial_statements_source == "f10"
 
 

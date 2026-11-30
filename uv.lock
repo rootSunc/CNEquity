@@ -250,7 +250,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "babel", specifier = ">=2.14" },
+    { name = "babel", specifier = ">=2.18,<2.19" },
     { name = "pre-commit", specifier = ">=3.5" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-randomly", specifier = ">=5.0.0" },
