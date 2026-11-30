@@ -210,7 +210,8 @@ def _write(path: Path, entries: dict[str, bytes]) -> None:
         compression_level=_ZSTD_LEVEL,
         row_group_size=_ROW_GROUP,
     )
-    with open(temporary, "rb") as handle:
+    # Windows rejects fsync on a read-only handle (EBADF). r+b does not truncate.
+    with open(temporary, "r+b") as handle:
         os.fsync(handle.fileno())
 
 
