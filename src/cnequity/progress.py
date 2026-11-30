@@ -214,8 +214,11 @@ def dump_if_triggered(path: str, file=None) -> bool:
 
 
 def _watch_stack_trigger(path: str) -> None:
-    while True:
-        time.sleep(_TRIGGER_POLL_SECONDS)
+    # An event, not time.sleep: a test that replaces time.sleep would turn
+    # this loop into a spin, and every call would land in that test's list.
+    # The heartbeat waits the same way.
+    pause = threading.Event()
+    while not pause.wait(_TRIGGER_POLL_SECONDS):
         dump_if_triggered(path)
 
 
