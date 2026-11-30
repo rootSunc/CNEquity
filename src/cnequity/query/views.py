@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -88,6 +89,24 @@ def _view_glob(data_root: str, spec: DatasetSpec) -> tuple[str, bool]:
     )
 
 
+#: The metadata root whose catalog could not be opened when this view build
+#: started. Each dataset's lookup would fail the same way, and on Windows a
+#: few hundred failed opens took longer than the whole build should.
+_UNREADABLE_CATALOG: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
+    "cne_views_unreadable_catalog", default=None
+)
+
+
+def _catalog_unreadable(meta_root: Path) -> bool:
+    from cnequity.storage.revision_records import records_for
+
+    try:
+        records_for(meta_root)
+    except Exception:  # noqa: BLE001 - the same failure _current_pointer would swallow
+        return True
+    return False
+
+
 def _current_pointer(meta_root: Path, dataset: str) -> dict | None:
     """The current revision of *dataset* as the lake records it, without creating anything.
 
@@ -96,6 +115,8 @@ def _current_pointer(meta_root: Path, dataset: str) -> dict | None:
     """
     from cnequity.storage.revisions import RevisionStore
 
+    if _UNREADABLE_CATALOG.get() == meta_root:
+        return None
     try:
         return RevisionStore(meta_root, meta_root.parent / "curated", create=False).current_pointer(
             dataset
@@ -388,8 +409,14 @@ def ensure_duckdb_views(config: Config, *, require_data: bool = False, force: bo
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.lock import file_lock, lake_read
 
+    meta_root = config.data_root / "meta"
     with lake_read(lake_root(config)), file_lock(db_path.with_suffix(".views.lock"), timeout=60):
-        return _build_duckdb_views(config, db_path, require_data=require_data, force=force)
+        unreadable = meta_root if _catalog_unreadable(meta_root) else None
+        token = _UNREADABLE_CATALOG.set(unreadable)
+        try:
+            return _build_duckdb_views(config, db_path, require_data=require_data, force=force)
+        finally:
+            _UNREADABLE_CATALOG.reset(token)
 
 
 def _build_duckdb_views(config: Config, db_path: Path, *, require_data: bool, force: bool) -> Path:

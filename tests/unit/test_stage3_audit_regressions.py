@@ -110,16 +110,22 @@ def test_owed_cells_respect_lake_history_start(tmp_path):
     assert all(day >= date(2026, 10, 14) for _, day in owed)
 
 
-def test_apply_retention_batched_leaves_no_snapshot_lock_files(tmp_path):
+def test_apply_retention_batched_leaves_no_snapshot_lock_files(tmp_path, monkeypatch):
+    # Batches of 4 instead of the default 32: three batches from a dozen
+    # publishes, where 32 needed forty and the test outran CI's timeout.
+    expire = Catalog.expire_snapshots
+    monkeypatch.setattr(
+        Catalog, "expire_snapshots", lambda self, versions: expire(self, versions, batch_size=4)
+    )
     cfg = Config(data_root=tmp_path / "lake")
     init_data_layout(cfg)
-    for i in range(40):
+    for i in range(12):
         publish_rows(cfg, "daily_bars", _bars(date(2024, 6, 28), close=100.0 + i), run_id=f"r-{i}")
 
     with Catalog(lake_root(cfg)) as catalog:
         result = apply_retention(catalog, keep=2, apply=True)
     assert result.applied is True
-    assert result.snapshots_expired >= 35
+    assert result.snapshots_expired >= 9
     assert result.active_readers is False
     lock_dir = lake_root(cfg) / "snapshot-locks"
     assert not lock_dir.exists() or list(lock_dir.iterdir()) == []
