@@ -4,23 +4,21 @@ import runpy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = runpy.run_path(str(ROOT / "scripts/dev/pre_push_workers.py"))
-suite_plan = PLAN["suite_plan"]
+worker_count = runpy.run_path(str(ROOT / "scripts/dev/pre_push_workers.py"))["worker_count"]
 GIB = 1024**3
 
 
-def test_two_suites_on_a_24gb_machine_get_two_workers_each():
-    # Four workers on each of two suites still got one worker killed.
-    assert suite_plan(24 * GIB, 15, 2) == (2, "parallel")
+def test_a_24gb_machine_gets_four_workers():
+    assert worker_count(24 * GIB, 15) == 4
 
 
-def test_a_4gb_machine_runs_the_two_suites_one_after_another():
-    assert suite_plan(4 * GIB, 4, 2) == (1, "serial")
+def test_a_small_machine_still_gets_one_worker():
+    assert worker_count(4 * GIB, 4) == 1
 
 
-def test_one_suite_uses_the_cores_when_memory_allows():
-    assert suite_plan(64 * GIB, 8, 1) == (8, "serial")
+def test_the_cores_cap_the_count_when_memory_allows():
+    assert worker_count(64 * GIB, 8) == 8
 
 
 def test_unknown_memory_uses_a_single_worker():
-    assert suite_plan(0, 15, 2) == (1, "serial")
+    assert worker_count(0, 15) == 1

@@ -1,12 +1,17 @@
 # Pull requests, main, and release validation branches.
 #
+# Test jobs install from uv.lock, so a dependency release cannot turn main red
+# between two identical commits; the weekly workflow runs on the newest
+# releases instead and only warns. The install jobs keep a plain `pip install .`
+# because that is what a user gets.
+#
 # The offline suite takes long enough that running it on every claimed
 # interpreter is mostly wait. It runs on the floor (3.11) and the newest
 # claimed interpreter (3.14), and once more on 3.11 with the oldest declared
 # httpx. 3.12 and 3.13 only have to install: a missing native wheel fails
-# there. Windows and macOS each
-# run the unit suite once on 3.12. Several checks are skipped unless the
-# runner is that operating system: Windows file locks and Task Scheduler XML,
+# there. Windows and macOS each run the unit suite once on 3.12, split across
+# shards. Several checks are skipped unless the runner is that operating
+# system: Windows file locks and Task Scheduler XML,
 # macOS plist lint, clonefile and the open-file-limit fallback.
 #
 # The wheel, the generated docs and the dataset contract are checked on every
@@ -29,6 +34,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # A worker that dies in native code otherwise leaves only "node down".
+  PYTHONFAULTHANDLER: "1"
+  UV_FROZEN: "1"
+
 jobs:
   quality:
     runs-on: ubuntu-latest
@@ -39,15 +49,15 @@ jobs:
           # The contract diff reads the previous release tag out of history.
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
-          cache: pip
+          enable-cache: true
 
       - name: Install
         run: |
-          python -m pip install --upgrade pip
-          pip install -e . --group dev build
+          uv sync
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Lint
         run: |
@@ -75,7 +85,7 @@ jobs:
 
       - name: Public package boundary
         run: |
-          python -m build --sdist --wheel
+          uv build --sdist --wheel
           python scripts/dev/check_public_package.py dist/*.whl dist/*.tar.gz
 
       - uses: actions/setup-node@v4
@@ -108,24 +118,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+          enable-cache: true
 
       - name: Install
         env:
           HTTPX: ${{ matrix.httpx }}
         run: |
-          python -m pip install --upgrade pip
-          pip install -e . --group dev
+          uv sync
           if [ "$HTTPX" != "latest" ]; then
-            pip install "httpx==$HTTPX"
+            uv pip install "httpx==$HTTPX"
           fi
-          python -c "import httpx; print('httpx', httpx.__version__)"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -c "import httpx; print('httpx', httpx.__version__)"
 
       - name: Test
-        run: pytest -q -n auto
+        run: pytest -q -n auto --durations=25
 
   install:
     name: install (${{ matrix.python-version }})
@@ -153,25 +163,34 @@ jobs:
   # Windows is the platform the suite cannot fake: lock files, paths and the
   # default console encoding. One interpreter is enough. The dashboard bundle
   # is checked on Linux; the check is a rebuild diff, not a Windows API.
+  # Three shards: on one runner this job took about 70 minutes and set the
+  # length of every fix cycle. See pytest_collection_modifyitems in
+  # tests/conftest.py for how CNE_TEST_SHARD splits the suite.
   test-windows:
-    name: tests (windows)
+    name: tests (windows, ${{ matrix.shard }}/3)
     runs-on: windows-latest
-    timeout-minutes: 100
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
+      CNE_TEST_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
-          cache: pip
+          enable-cache: true
 
       - name: Install
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -e . --group dev
+          uv sync
+          echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
 
       - name: Install DuckDB extensions
         # Once, before the parallel workers: on a fresh runner they each
@@ -183,29 +202,57 @@ jobs:
         # successful session. Preserve pytest's exit code here so interruption
         # or an internal error cannot pass on a partial "N passed" summary.
         shell: bash
-        run: pytest tests/unit -q -n auto
+        run: pytest tests/unit -q -n auto --durations=25
 
-  # Same unit suite as Windows. The tests that call plutil, clonefile and the
+      # Temporary, until the two crashes below are explained. Under xdist a
+      # worker that dies says only "node down: Not properly terminated", with
+      # no traceback and no exit code. Run alone, without xdist, each test's
+      # process exit code shows how it died: 0xC0000005 is an access violation,
+      # 0xC0000409 a fail-fast abort in native code, 1 an ordinary failure.
+      - name: Crash probe (temporary)
+        if: matrix.shard == 1 && always()
+        continue-on-error: true
+        # PowerShell, not bash: Git Bash cuts an exit code to its low 8 bits.
+        shell: pwsh
+        run: |
+          $env:CNE_TEST_SHARD = ""
+          $tests = @(
+            "tests/unit/test_cli_demo.py::test_sample_init_can_retry_after_an_extension_failure",
+            "tests/unit/test_stage3_audit_regressions.py::test_apply_retention_batched_leaves_no_snapshot_lock_files"
+          )
+          foreach ($test in $tests) {
+            python -X faulthandler -m pytest -p no:xdist -p no:cacheprovider -q $test
+            $code = $LASTEXITCODE
+            "{0} exit={1} (0x{1:X8})" -f $test, $code
+          }
+
+  # Same unit suite as Windows, in two shards. The tests that call plutil, clonefile and the
   # Darwin open-file limit do not run on Linux.
   test-macos:
-    name: tests (macos)
+    name: tests (macos, ${{ matrix.shard }}/2)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CNE_TEST_SHARD: ${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
-          cache: pip
+          enable-cache: true
 
       - name: Install
         run: |
-          python -m pip install --upgrade pip
-          pip install -e . --group dev
+          uv sync
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Test
-        run: pytest tests/unit -q -n auto
+        run: pytest tests/unit -q -n auto --durations=25
 
   secret-scan:
     runs-on: ubuntu-latest

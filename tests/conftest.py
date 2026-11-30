@@ -94,6 +94,39 @@ def pytest_configure(config):
     ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
 
 
+def pytest_collection_modifyitems(config, items):
+    """Narrow the suite for pre-push and for CI shards.
+
+    ``CNE_SKIP_SLOW=1`` leaves out the tests in ``tests/slow_tests.txt``
+    (``scripts/dev/slow_tests.py`` writes it); CI always runs them.
+
+    ``CNE_TEST_SHARD=i/n`` keeps one shard's share, round-robin over
+    collection order, so a slow module is spread across the shards instead of
+    landing on one. Collection order is the same on every runner, so the
+    shards together run every test exactly once.
+    """
+    if os.environ.get("CNE_SKIP_SLOW") == "1":
+        listed = Path(__file__).with_name("slow_tests.txt")
+        slow = {
+            line.strip()
+            for line in listed.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+        config.hook.pytest_deselected(items=[item for item in items if item.nodeid in slow])
+        items[:] = [item for item in items if item.nodeid not in slow]
+    spec = os.environ.get("CNE_TEST_SHARD")
+    if not spec:
+        return
+    index, total = (int(part) for part in spec.split("/"))
+    if not 1 <= index <= total:
+        raise pytest.UsageError(f"CNE_TEST_SHARD={spec!r}: expected i/n with 1 <= i <= n")
+    keep = [item for position, item in enumerate(items) if position % total == index - 1]
+    config.hook.pytest_deselected(
+        items=[item for position, item in enumerate(items) if position % total != index - 1]
+    )
+    items[:] = keep
+
+
 @pytest.hookimpl(hookwrapper=True, trylast=True)
 def pytest_sessionfinish(session, exitstatus):
     """Keep a green Windows suite from exiting 1 in multiprocessing atexit.

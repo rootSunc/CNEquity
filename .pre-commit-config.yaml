@@ -43,7 +43,7 @@ repos:
         pass_filenames: false
       # Installed with `pre-commit install --hook-type pre-push`; see the script.
       - id: unit-tests
-        name: unit tests (checkout interpreter, plus 3.11 if newer)
+        name: fast unit tests (slow tests and other interpreters are left to CI)
         entry: scripts/dev/pre_push.sh
         language: script
         stages: [pre-push]

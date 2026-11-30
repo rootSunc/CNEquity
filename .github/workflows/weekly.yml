@@ -3,6 +3,10 @@
 # A shuffled unit run catches tests that pass only because an earlier test
 # left state behind; running that beside the ordered suite would pay for the
 # suite twice on every change.
+#
+# CI installs from uv.lock. The shuffled run below installs the newest releases
+# instead, so it is also where an upstream release that breaks the suite shows
+# up first, as a warning rather than a red main and a blocked release.
 
 name: Weekly
 

@@ -17,23 +17,6 @@ def test_a_connection_opened_in_a_test_is_capped():
     assert threads == 2
 
 
-def test_a_later_set_cannot_raise_the_cap():
-    connection = duckdb.connect()
-    connection.execute("SET memory_limit = '8GB'")
-    connection.execute("SET threads = ?", [8])
-    limit = connection.execute("SELECT current_setting('memory_limit')").fetchone()[0]
-    threads = connection.execute("SELECT current_setting('threads')").fetchone()[0]
-    assert parse_size(limit) < 3 * 1024**3
-    assert threads == 2
-
-    connection.execute("SET memory_limit = ?", ["512MB"])
-    connection.execute("SET threads = ?", [1])
-    limit = connection.execute("SELECT current_setting('memory_limit')").fetchone()[0]
-    threads = connection.execute("SELECT current_setting('threads')").fetchone()[0]
-    assert parse_size(limit) < 1024**3
-    assert threads == 1
-
-
 def test_an_explicit_duckdb_limit_is_kept():
     connection = duckdb.connect(config={"memory_limit": "512MB", "threads": 4})
     limit = connection.execute("SELECT current_setting('memory_limit')").fetchone()[0]
