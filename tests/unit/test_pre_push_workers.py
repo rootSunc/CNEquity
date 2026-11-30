@@ -9,9 +9,9 @@ suite_plan = PLAN["suite_plan"]
 GIB = 1024**3
 
 
-def test_two_suites_on_a_24gb_machine_get_four_workers_each():
-    # 15 cores and half of them per suite is what killed the workers.
-    assert suite_plan(24 * GIB, 15, 2) == (4, "parallel")
+def test_two_suites_on_a_24gb_machine_get_two_workers_each():
+    # Four workers on each of two suites still got one worker killed.
+    assert suite_plan(24 * GIB, 15, 2) == (2, "parallel")
 
 
 def test_a_4gb_machine_runs_the_two_suites_one_after_another():

@@ -20,10 +20,9 @@ fi
 floor="3.11"
 local_mm="$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || exit 1
 
-# A test connection is capped at 2GB (tests/_subprocess_guard/duckdb_bounds.py).
-# Split that budget across the suites instead of giving each half the cores:
-# on a 15-core 24GB machine half the cores was seven workers per suite, and
-# the OS killed them.
+# scripts/dev/pre_push_workers.py sizes the workers. A connection is capped at
+# 2GB, and each worker is budgeted at twice that: half the cores on this
+# 24GB machine, and then four workers per suite, both got the workers killed.
 run_floor=""
 if [ "$local_mm" != "$floor" ] && command -v uv >/dev/null 2>&1; then
   run_floor=1
