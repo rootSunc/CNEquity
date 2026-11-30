@@ -190,7 +190,8 @@ jobs:
         shell: bash
         run: |
           uv sync
-          echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
+          # A Windows path: the PowerShell steps cannot read Git Bash's /d/a/...
+          cygpath -w "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
 
       - name: Install DuckDB extensions
         # Once, before the parallel workers: on a fresh runner they each

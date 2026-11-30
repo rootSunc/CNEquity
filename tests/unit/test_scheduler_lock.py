@@ -156,3 +156,23 @@ def test_a_mac_keeps_its_identity_when_the_hostname_changes(monkeypatch):
     before = host_identity()
     monkeypatch.setattr(module.socket, "gethostname", lambda: "laptop.office")
     assert host_identity() == before == "mac:1228759C-BF6E-562C-9599-26651563D05C"
+
+
+def test_a_made_up_hardware_address_does_not_change_the_identity(monkeypatch):
+    from cnequity.orchestrator import scheduler_lock as module
+
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    monkeypatch.setattr(module.socket, "gethostname", lambda: "runner")
+    monkeypatch.setattr(module, "_machine_id", lambda: "0123abcd")
+    nodes = iter([0x01_0000_0000_01 | (1 << 40), 0x02_0000_0000_02 | (1 << 40)])
+    monkeypatch.setattr(module.uuid, "getnode", lambda: next(nodes))
+    assert host_identity() == host_identity() == "runner:machine:0123abcd"
+
+
+def test_a_real_hardware_address_keeps_the_existing_identity(monkeypatch):
+    from cnequity.orchestrator import scheduler_lock as module
+
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    monkeypatch.setattr(module.socket, "gethostname", lambda: "server")
+    monkeypatch.setattr(module.uuid, "getnode", lambda: 0x0242AC110002)
+    assert host_identity() == "server:0242ac110002"

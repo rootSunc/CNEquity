@@ -117,7 +117,29 @@ def host_identity() -> str:
         hardware = _platform_uuid()
         if hardware:
             return f"mac:{hardware}"
-    return f"{socket.gethostname()}:{uuid.getnode():012x}"
+    node = uuid.getnode()
+    # With no readable hardware address, getnode() makes up a random node in
+    # every process (the multicast bit marks it). A lock written by one
+    # process would then read as a remote owner's in the next, forever.
+    if node & (1 << 40):
+        machine = _machine_id()
+        if machine:
+            return f"{socket.gethostname()}:machine:{machine}"
+        return socket.gethostname()
+    return f"{socket.gethostname()}:{node:012x}"
+
+
+@functools.cache
+def _machine_id() -> str | None:
+    """The Linux machine ID, fixed for the installation."""
+    for candidate in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            value = Path(candidate).read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value:
+            return value
+    return None
 
 
 def process_start(pid: int) -> str | None:
