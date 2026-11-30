@@ -181,17 +181,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
           enable-cache: true
 
+      # The locked versions, installed into the runner's own interpreter. A
+      # venv's python.exe on Windows is a launcher that starts the real
+      # interpreter as a child, so a test that kills or signals the process it
+      # spawned would reach the launcher and miss the one holding the lock.
       - name: Install
         shell: bash
         run: |
-          uv sync
-          # A Windows path: the PowerShell steps cannot read Git Bash's /d/a/...
-          cygpath -w "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
+          uv export --frozen --group dev --no-emit-project --no-hashes -o "$RUNNER_TEMP/locked.txt"
+          uv pip install --system -r "$RUNNER_TEMP/locked.txt"
+          uv pip install --system --no-deps -e .
 
       - name: Install DuckDB extensions
         # Once, before the parallel workers: on a fresh runner they each
@@ -205,30 +212,8 @@ jobs:
         shell: bash
         run: pytest tests/unit -q -n auto --durations=25
 
-      # Temporary, until the two crashes below are explained. Under xdist a
-      # worker that dies says only "node down: Not properly terminated", with
-      # no traceback and no exit code. Run alone, without xdist, each test's
-      # process exit code shows how it died: 0xC0000005 is an access violation,
-      # 0xC0000409 a fail-fast abort in native code, 1 an ordinary failure.
-      - name: Crash probe (temporary)
-        if: matrix.shard == 1 && always()
-        continue-on-error: true
-        # PowerShell, not bash: Git Bash cuts an exit code to its low 8 bits.
-        shell: pwsh
-        run: |
-          $env:CNE_TEST_SHARD = ""
-          $tests = @(
-            "tests/unit/test_cli_demo.py::test_sample_init_can_retry_after_an_extension_failure",
-            "tests/unit/test_stage3_audit_regressions.py::test_apply_retention_batched_leaves_no_snapshot_lock_files"
-          )
-          foreach ($test in $tests) {
-            python -X faulthandler -m pytest -p no:xdist -p no:cacheprovider -q $test
-            $code = $LASTEXITCODE
-            "{0} exit={1} (0x{1:X8})" -f $test, $code
-          }
-
-  # Same unit suite as Windows, in two shards. The tests that call plutil, clonefile and the
-  # Darwin open-file limit do not run on Linux.
+  # Same unit suite as Windows, in two shards. The tests that call plutil,
+  # clonefile and the Darwin open-file limit do not run on Linux.
   test-macos:
     name: tests (macos, ${{ matrix.shard }}/2)
     runs-on: macos-latest
