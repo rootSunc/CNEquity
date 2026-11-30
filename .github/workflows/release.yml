@@ -1,6 +1,7 @@
 # Publish a tag that is already on main.
 #
-# A publishing tag requires successful CI on main for the same commit. This workflow checks what a green checkout
+# A publishing tag requires successful CI for the same commit, on main or on
+# the release/vX.Y.Z branch it was validated on. This workflow checks what a green checkout
 # does not: the tag matches the package version, the dataset contract is the
 # one being shipped, a clean install of the built wheel can open the offline
 # sample, and that install has no known vulnerable dependency. PyPI and the
@@ -68,18 +69,23 @@ jobs:
             exit 1
           }
 
-      - name: Verify CI passed for this commit on main
+      - name: Verify CI passed for this commit
+        # The commit is already known to be on main (previous step). Its
+        # green run may come from the release/vX.Y.Z branch it was validated
+        # on, so main does not have to wait for a second identical run.
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          conclusion=$(gh api --method GET \
+          passed=$(gh api --method GET \
             "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -F per_page=1 \
-            --jq '.workflow_runs[0].conclusion // "missing or pending"')
-          if [[ "$conclusion" != success ]]; then
-            echo "CI on main for $GITHUB_SHA must pass before publishing (current conclusion: $conclusion)" >&2
+            -f event=push -f head_sha="$GITHUB_SHA" -F per_page=20 \
+            --jq '[.workflow_runs[]
+                   | select(.head_branch == "main" or (.head_branch | startswith("release/v")))
+                   | select(.conclusion == "success")] | length')
+          if [[ "$passed" -lt 1 ]]; then
+            echo "CI on main or a release/v* branch must pass for $GITHUB_SHA before publishing" >&2
             exit 1
           fi
 

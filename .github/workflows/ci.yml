@@ -1,4 +1,4 @@
-# Pull requests, main, and release validation branches.
+# Pull requests, main, and release/vX.Y.Z validation branches.
 #
 # Test jobs install from uv.lock, so a dependency release cannot turn main red
 # between two identical commits; the weekly workflow runs on the newest
@@ -24,7 +24,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'codex/release-*-validation']
+    branches: [main, 'release/v*']
   pull_request:
 
 permissions:
