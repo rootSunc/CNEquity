@@ -11,7 +11,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
@@ -349,6 +349,10 @@ def _owner_is_alive(lease: Mapping[str, object]) -> bool:
     return True
 
 
+#: Slots each thread holds, across limiter objects: (pid, source, ledger).
+_HELD_SLOTS = threading.local()
+
+
 @dataclass
 class SourceConcurrencyLimiter:
     """Cross-process lease semaphore for one upstream source.
@@ -367,7 +371,6 @@ class SourceConcurrencyLimiter:
     state_dir: Path
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS
     stale_seconds: float = _CONCURRENCY_STALE_SECONDS
-    _local: threading.local = field(default_factory=threading.local, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.state_dir = Path(self.state_dir)
@@ -527,12 +530,15 @@ class SourceConcurrencyLimiter:
         # Adapter helpers occasionally compose (for example a retry wrapper
         # around a low-level request helper). Re-entering the same source in
         # one thread must not wait on its own lease at a cap of one. The outer
-        # scope still owns the lease for the whole in-flight operation.
-        key = (os.getpid(), threading.get_ident())
-        active = getattr(self._local, "active", None)
+        # scope still owns the lease for the whole in-flight operation. The
+        # held set is per thread, not per limiter object: callers build a new
+        # limiter per request, and a TDX page taking its slot through one and
+        # connecting through another deadlocked every lane at the cap.
+        key = (os.getpid(), self.name, str(self._state_path))
+        active = getattr(_HELD_SLOTS, "active", None)
         if active is None:
             active = set()
-            self._local.active = active
+            _HELD_SLOTS.active = active
         if key in active:
             yield
             return

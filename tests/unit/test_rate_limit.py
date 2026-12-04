@@ -694,3 +694,15 @@ def test_ledger_write_sweeps_temp_files_abandoned_by_killed_writers(tmp_path, mo
 
     assert not abandoned.exists()
     assert in_flight.exists()
+
+
+def test_a_thread_holding_a_slot_reenters_through_another_limiter(tmp_path):
+    """TDX takes a slot per page, then connects through a second limiter object.
+
+    Re-entry was tracked per limiter object, so the connect waited on a second
+    lease; at the cap every lane did that and the minute-bar sweep hung for hours.
+    """
+    outer = SourceConcurrencyLimiter("tdx_protocol", 1, tmp_path / "rate_limits")
+    inner = SourceConcurrencyLimiter("tdx_protocol", 1, tmp_path / "rate_limits")
+    with outer.slot(), inner.slot(timeout=0.5):
+        pass
