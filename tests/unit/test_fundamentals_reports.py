@@ -513,3 +513,28 @@ def test_unknown_backfill_report_is_an_error_not_a_bad_payload():
 
 def test_statement_types_cover_every_report():
     assert STATEMENT_TYPES == {"income", "indicator", "balance", "cashflow"}
+
+
+def test_reconstructed_rows_with_extra_columns_build_one_frame():
+    """A reconstructed disclosure carries PIT columns the parsed rows do not."""
+    from datetime import date
+
+    from cnequity.datasets.financial_statement_items.eastmoney_legacy import _rows_frame
+
+    parsed = {
+        "symbol": "600519.SH",
+        "report_period": "2026-09-30",
+        "statement_type": "income",
+        "item_code": "revenue",
+        "item_value": 1.0,
+        "announce_date": date(2026, 10, 28),
+    }
+    rebuilt = {
+        **parsed,
+        "announce_date": date(2026, 10, 20),
+        "available_at": None,
+        "source": "eastmoney_backfill",
+    }
+    frame = _rows_frame([parsed] * 800 + [rebuilt])
+    assert frame.height == 801
+    assert {"available_at", "source"} <= set(frame.columns)

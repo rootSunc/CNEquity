@@ -750,4 +750,14 @@ def fetch_financial_statement_items(
     # LICO rows come first: where a statement report repeats one of its items
     # under the same key (a backfill dates both from LICO), the first-announced
     # figure must not be replaced by a restated one.
-    return pl.DataFrame(rows).unique(subset=_PK, keep="first", maintain_order=True)
+    return _rows_frame(rows).unique(subset=_PK, keep="first", maintain_order=True)
+
+
+def _rows_frame(rows: list[dict]) -> pl.DataFrame:
+    """*rows* as one frame over every key any of them has.
+
+    Reconstructed disclosures carry PIT columns (``available_at``, ``source``…)
+    the parsed rows lack; inferring from the first rows alone rejected the
+    later ones ("extra key in dict") and failed the whole daily step.
+    """
+    return pl.DataFrame(rows, infer_schema_length=None)
