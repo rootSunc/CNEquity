@@ -141,19 +141,37 @@ def due_steps(group: ScheduleGroup, trade_date: date) -> list[str]:
     return [step for step in steps if step in keep]
 
 
-def freshness_anchor(config: Any, dataset: str, anchor: date) -> date:
-    """The session *dataset* is expected to be fresh through, given its cadence.
-
-    A history dataset scheduled only in weekly groups is due through the last
-    session any of them ran; one in a daily group (or none) through *anchor*.
-    """
+def _weekly_groups(config: Any, dataset: str) -> list:
+    """The groups scheduling *dataset*, when it is history and all of them are weekly."""
     if _is_snapshot(dataset):
-        return anchor
+        return []
     groups = [
         group
         for group in (getattr(config, "schedule_groups", None) or {}).values()
         if dataset in getattr(group, "steps", [])
     ]
     if not groups or not all(_is_weekly(group) for group in groups):
+        return []
+    return groups
+
+
+def weekly_only(config: Any, dataset: str) -> bool:
+    """Whether *dataset* is a history dataset that only weekly groups fetch.
+
+    Such a dataset that is stale has missed its due run (a crash on the due
+    session), and the next due run is a week away — so the late stale pass
+    catches it up rather than leaving it to that run.
+    """
+    return bool(_weekly_groups(config, dataset))
+
+
+def freshness_anchor(config: Any, dataset: str, anchor: date) -> date:
+    """The session *dataset* is expected to be fresh through, given its cadence.
+
+    A history dataset scheduled only in weekly groups is due through the last
+    session any of them ran; one in a daily group (or none) through *anchor*.
+    """
+    groups = _weekly_groups(config, dataset)
+    if not groups:
         return anchor
     return max(last_due_date(group, anchor) for group in groups)

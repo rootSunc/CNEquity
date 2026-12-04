@@ -383,8 +383,15 @@ def stale_catchup_plan(
     else:
         daily_plan = []
     if snapshots_only:
+        from cnequity.orchestrator.cadence import weekly_only
+
+        # A weekly-only history dataset is stale only once its due run was
+        # missed; waiting for the next one would leave it two weeks behind.
         daily_plan = [
-            item for item in daily_plan if DATASETS[item["dataset"]].fetch_semantics == "snapshot"
+            item
+            for item in daily_plan
+            if DATASETS[item["dataset"]].fetch_semantics == "snapshot"
+            or weekly_only(cfg, item["dataset"])
         ]
     if datasets is not None:
         daily_plan = [item for item in daily_plan if item["dataset"] in datasets]
@@ -1001,7 +1008,7 @@ def datasets_outside_the_daily_waves(cfg) -> list[str]:
     "--snapshots-only",
     is_flag=True,
     help=N_(
-        "With --stale-only: refetch only snapshot datasets; historical datasets are filled by date in the next daily update."
+        "With --stale-only: refetch only snapshot datasets, plus historical datasets of weekly groups that missed their due run; other historical datasets are filled by date in the next daily update."
     ),
 )
 @click.option(

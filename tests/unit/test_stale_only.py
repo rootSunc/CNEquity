@@ -116,6 +116,32 @@ def test_datasets_with_no_data_are_not_called_stale(lake):
     assert "minute_bars" not in stale_fetch_steps(lake, ANCHOR)
 
 
+def test_snapshot_pass_catches_up_a_missed_weekly_run(lake):
+    """A crash on the weekly group's due session must not leave it a week behind."""
+    from cnequity.cli.run_cmds import stale_catchup_plan
+    from cnequity.config.loader import ScheduleGroup
+
+    # ANCHOR (Friday 7-31) is the weekly group's due session; dragon_tiger stopped 7-29.
+    lake.schedule_groups = {
+        "signals": ScheduleGroup(at="17:00", steps=["dragon_tiger"], cadence="weekly"),
+        "core": ScheduleGroup(at="16:00", steps=["block_trades"]),
+    }
+    for name in ("dragon_tiger", "block_trades"):
+        _write(lake, name, BEHIND)
+    plan = stale_catchup_plan(lake, ANCHOR, snapshots_only=True)
+    names = [item["dataset"] for item in plan["daily"]]
+    assert "dragon_tiger" in names
+    assert "valuation_metrics" in names  # a snapshot, as before
+    # A daily group's history dataset is left to the next daily update.
+    assert "block_trades" not in names
+
+
+def test_history_until_ends_what_the_lake_owes(lake):
+    """`[datasets.history_until]` marks the source gone; the last day is not stale."""
+    lake.history_until = {"valuation_metrics": BEHIND}
+    assert "valuation_metrics" not in stale_fetch_steps(lake, ANCHOR)
+
+
 def test_per_dataset_tolerance_is_respected(lake):
     """margin_trading is T+1 tolerant; a one-day lag is not stale."""
     _write(lake, "margin_trading", date(2026, 7, 30))

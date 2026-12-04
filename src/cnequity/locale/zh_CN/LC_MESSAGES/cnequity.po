@@ -6702,8 +6702,8 @@ msgid "With --runs: number of consecutive trading days required (default 20)."
 msgstr "配合 --runs：要求连续多少个交易日（默认 20）。"
 
 #: cnequity/cli/run_cmds.py
-msgid "With --stale-only: refetch only snapshot datasets; historical datasets are filled by date in the next daily update."
-msgstr "配合 --stale-only：只重抓 snapshot 类数据集；历史类留给下一次日更按日期补。"
+msgid "With --stale-only: refetch only snapshot datasets, plus historical datasets of weekly groups that missed their due run; other historical datasets are filled by date in the next daily update."
+msgstr "配合 --stale-only：只重抓 snapshot 类数据集，外加错过了本周应跑日的每周组历史类数据集；其余历史类留给下一次日更按日期补。"
 
 #: cnequity/cli/consume_cmds.py
 #, python-brace-format

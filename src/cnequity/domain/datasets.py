@@ -2786,6 +2786,11 @@ def stale_between(dataset: str, mark, anchor, config=None) -> bool:
     if spec is not None and spec.source_retired_date is not None:
         if mark >= spec.source_retired_date:
             return False
+    # `[datasets.history_until]`: this lake's source for it is gone, and later
+    # days are not owed until a new one is set up.
+    until = (getattr(config, "history_until", None) or {}).get(dataset)
+    if until is not None and mark >= until:
+        return False
     tolerance = spec.max_staleness_days if spec else 1
     if (
         config is not None
