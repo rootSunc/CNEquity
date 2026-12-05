@@ -244,12 +244,16 @@ def main() -> int:
 
     _print("Phase 3", "blocked network during daily_bars (new run)")
     set_backfill(cfg, active=True, start=TRADE_DATE, end=TRADE_DATE, redo="all")
-    real_socket = socket.socket
+    # Patch the class methods, not the name: the TDX client subclasses
+    # ``socket.socket`` at import, so rebinding ``socket.socket`` misses it.
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
 
     def _blocked(*args, **kwargs):
         raise OSError("[Errno 51] Network is unreachable")
 
-    socket.socket = _blocked  # type: ignore[misc]
+    socket.socket.connect = _blocked  # type: ignore[method-assign]
+    socket.socket.connect_ex = _blocked  # type: ignore[method-assign]
     try:
         fail = engine.run_job(
             "smoke:fail",
@@ -257,7 +261,8 @@ def main() -> int:
             steps=["daily_bars", "compact", "audit"],
         )
     finally:
-        socket.socket = real_socket
+        socket.socket.connect = real_connect  # type: ignore[method-assign]
+        socket.socket.connect_ex = real_connect_ex  # type: ignore[method-assign]
 
     fail_id = fail["run_id"]
     summary_fail = Manifest(cfg.manifest_path).run_summary(fail_id)
