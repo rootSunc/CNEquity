@@ -112,9 +112,7 @@ def _is_snapshot(step: str) -> bool:
     from cnequity.domain.datasets import DATASETS
 
     spec = DATASETS.get(step)
-    return step == "futures_minute_bars" or (
-        spec is not None and spec.fetch_semantics == "snapshot"
-    )
+    return spec is not None and spec.fetch_semantics == "snapshot"
 
 
 def due_steps(group: ScheduleGroup, trade_date: date) -> list[str]:

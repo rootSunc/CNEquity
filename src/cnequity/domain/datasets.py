@@ -207,7 +207,7 @@ class DatasetSpec:
         Set it to the last session with real values, not the first without.
         ``northbound_flows`` is 2024-08-16: the exchanges stopped publishing
         daily northbound net flow after that, and every row from 2024-08-19 on
-        carries a null amount (see datasets/northbound_flows/eastmoney.py).
+        carries a null amount. Its step has since been removed; the history stays.
     """
 
     name: str
@@ -1592,30 +1592,6 @@ _SPECS = [
         reconciliation_lookback_days=3,
         reconciliation_lookback_mode="trading_day",
     ),
-    # One-minute bars for a watchlist of contracts. Sina serves only its
-    # latest 1023 bars per contract (about two sessions for a night-trading
-    # product), so this grows forward from the day it is enabled and must run
-    # every session. `row_grain` only: `intraday_frequency` would pull in the
-    # A-share TDX minute machinery, whose session windows and
-    # trade_date == bar_time.date() do not hold for night sessions.
-    DatasetSpec(
-        "futures_minute_bars",
-        enable_switch="futures_minute",
-        support="optional",
-        value_rules=ValueRules(bar_kind="derivative"),
-        unit_contract={
-            "price": "source_native",
-            "volume": "contract_single_sided",
-            "open_interest": "contract_single_sided",
-        },
-        primary_source="sina",
-        tier="L9",
-        partition_col="trade_date",
-        partition_granularity="day",
-        required=False,
-        history_horizon_days=2,
-        row_grain="1m",
-    ),
     DatasetSpec(
         "option_bars",
         enable_switch="futures_options",
@@ -2538,6 +2514,15 @@ def get_dataset(name: str) -> DatasetSpec:
         raise KeyError(f"unknown dataset {name!r}") from None
 
 
+#: Steps removed from the package (2026-12), with why. A config copied from an
+#: older example still lists them; it loads, and is told to drop them.
+RETIRED_STEPS = {
+    "northbound_flows": "the exchanges stopped publishing daily northbound net flow "
+    "after 2024-08-16; the stored history stays queryable",
+    "futures_minute_bars": "Sina keeps only about two sessions of futures minute bars",
+}
+
+
 def curated_dataset_names() -> frozenset[str]:
     return frozenset(s.name for s in DATASETS.values() if s.layer == "curated")
 
@@ -2842,9 +2827,6 @@ _SWITCHES = {
     "futures": lambda c: bool(getattr(c, "futures_enabled", False)),
     "futures_options": lambda c: bool(
         getattr(c, "futures_enabled", False) and getattr(c, "futures_options", True)
-    ),
-    "futures_minute": lambda c: bool(
-        getattr(c, "futures_enabled", False) and getattr(c, "futures_minute_enabled", False)
     ),
     "trade_ticks": lambda c: bool(getattr(c, "trade_ticks_enabled", False)),
     "minute_bars_1m": _minute_frequency("1m"),

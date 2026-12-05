@@ -77,7 +77,6 @@ def test_bar_kind_is_one_of_the_two_rule_sets():
     assert {name for name, kind in kinds.items() if kind == "derivative"} == {
         "futures_bars",
         "option_bars",
-        "futures_minute_bars",
         "futures_continuous",
     }
 

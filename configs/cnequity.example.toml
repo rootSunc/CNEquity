@@ -417,16 +417,6 @@ options = true
 # "official" reads DCE itself and is only worth choosing where
 # `cne sources probe` shows the `dce` probe green.
 dce_route = "sina"
-# One-minute bars (futures_minute_bars), for a watchlist only. Sina keeps the
-# latest 1023 bars per contract — about two sessions for a product that trades
-# at night — so this grows forward from the day it is enabled, has no history
-# before that, and must run every session. Night bars belong to the next
-# trading day. `minute_products` captures each product's two most-held
-# contracts on the latest session; `minute_contracts` names contracts.
-minute_enabled = false
-minute_products = []            # e.g. ["CU.SHF", "M.DCE", "IF.CFE"]
-minute_contracts = []           # e.g. ["SC2612.INE"]
-minute_max_contracts = 100
 
 [failover]
 enabled = true
@@ -627,7 +617,6 @@ soft_fail_max_days = 3
 # A weekly group rests only its history datasets (they catch up by date on the
 # next run); its snapshot datasets (fund_flow, hot_rank, trading_status, …)
 # still run every session, since a missed snapshot day is lost for good.
-# futures_minute_bars also runs every session: its rolling window expires.
 # `core` carries what the [[job.daily.waves]] spine fetches and derives, so the
 # group schedule loses nothing; the finalize steps run in their fixed order
 # after compact. Kept lean on purpose: `audit` reads the whole lake, so
@@ -654,7 +643,7 @@ steps = [
 at = "17:00"
 parallel = true
 steps = [
-  "fund_flow", "northbound_holdings", "northbound_flows", "margin_trading",
+  "fund_flow", "northbound_holdings", "margin_trading",
   "valuation_metrics", "sector_members",
   "compact",
 ]
@@ -705,7 +694,6 @@ at = "18:30"
 parallel = true
 steps = [
   "futures_bars", "option_bars", "futures_contracts", "option_contracts",
-  "futures_minute_bars",
   "compact", "derive_futures_continuous", "derive_option_greeks",
 ]
 

@@ -329,27 +329,6 @@ OPTION_GREEKS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
-# One-minute futures bars for a chosen set of contracts (datasets/futures_minute_bars/
-# sina.py). bar_time is the closing minute, Beijing wall clock; a
-# night-session bar belongs to the next trading day, so here — unlike the
-# equity minute bars — trade_date is not bar_time.date().
-FUTURES_MINUTE_BARS_SCHEMA = {
-    "symbol": pl.Utf8,
-    "exchange": pl.Utf8,
-    "trade_date": pl.Date,
-    "bar_time": pl.Datetime(time_unit="us"),
-    "frequency": pl.Utf8,
-    "open": pl.Float64,
-    "high": pl.Float64,
-    "low": pl.Float64,
-    "close": pl.Float64,
-    "volume": pl.Int64,
-    "open_interest": pl.Int64,
-    "source": pl.Utf8,
-    "data_version": pl.Utf8,
-    "fetched_at": FETCHED_AT_DTYPE,
-}
-
 INSTRUMENTS_SCHEMA = {
     "symbol": pl.Utf8,
     "name": pl.Utf8,
@@ -1472,7 +1451,6 @@ DATASET_SCHEMAS = {
     "option_bars": OPTION_BARS_SCHEMA,
     "futures_continuous": FUTURES_CONTINUOUS_SCHEMA,
     "option_greeks": OPTION_GREEKS_SCHEMA,
-    "futures_minute_bars": FUTURES_MINUTE_BARS_SCHEMA,
     "corporate_actions": CORPORATE_ACTIONS_SCHEMA,
     "adj_factors": ADJ_FACTORS_SCHEMA,
     "financial_statement_items": FINANCIAL_STATEMENT_ITEMS_SCHEMA,
@@ -1564,7 +1542,6 @@ PRIMARY_KEYS = {
     "option_bars": ["symbol", "trade_date"],
     "futures_continuous": ["symbol", "series", "trade_date"],
     "option_greeks": ["symbol", "trade_date"],
-    "futures_minute_bars": ["symbol", "bar_time"],
     "corporate_actions": ["symbol", "ex_date", "action_type"],
     "adj_factors": ["symbol", "trade_date", "adjust_type"],
     # announce_date is part of the key, not an attribute of it: a restatement
@@ -1770,16 +1747,6 @@ def derivative_bar_violations(dataset: str) -> pl.Expr | None:
     stored = set(DATASET_SCHEMAS.get(dataset, ()))
     ohlc = ("open", "high", "low", "close")
     every = pl.all_horizontal([pl.col(c).is_not_null() for c in ohlc])
-    if dataset == "futures_minute_bars":
-        return pl.any_horizontal(
-            [
-                *[pl.col(c).is_not_null() & (pl.col(c) <= 0) for c in ohlc],
-                pl.col("volume").is_null() | (pl.col("volume") < 0),
-                pl.col("open_interest").is_null() | (pl.col("open_interest") < 0),
-                every & (pl.col("high") < pl.max_horizontal("open", "close")),
-                every & (pl.col("low") > pl.min_horizontal("open", "close")),
-            ]
-        )
     settle_floor = pl.col("settle") < 0 if dataset == "option_bars" else pl.col("settle") <= 0
     checks = [
         pl.col("settle").is_not_null() & settle_floor,

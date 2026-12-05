@@ -139,14 +139,3 @@ steps = ["dragon_tiger", "compact"]
     errors = validate_config(cfg)
     assert any("signals.cadence" in e for e in errors)
     assert any("fundamentals.weekday" in e for e in errors)
-
-
-def test_rolling_derivative_minutes_capture_every_session_even_in_weekly_group(tmp_path):
-    group = ScheduleGroup(
-        at="18:30", steps=["futures_bars", "futures_minute_bars", "compact"], cadence="weekly"
-    )
-    day = date(2026, 9, 17)
-    assert due_steps(group, day) == ["futures_minute_bars", "compact"]
-    assert (
-        freshness_anchor(_cfg(tmp_path, {"derivatives": group}), "futures_minute_bars", day) == day
-    )

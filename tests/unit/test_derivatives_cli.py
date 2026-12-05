@@ -69,25 +69,6 @@ def test_2018_ine_plan_counts_separate_official_file(tmp_path):
     assert not (tmp_path / "lake").exists()
 
 
-@pytest.mark.usefixtures("chinese_output")
-def test_minute_symbols_are_supported_but_history_dates_are_not(tmp_path):
-    config = _config(tmp_path)
-    args = [
-        "backfill",
-        "futures_minute_bars",
-        "--config",
-        str(config),
-        "--symbols",
-        "CU2611.SHF",
-        "--plan",
-    ]
-    result = CliRunner().invoke(cli, args)
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["contracts"] == ["CU2611.SHF"]
-    result = CliRunner().invoke(cli, [*args, "--start", "2020-01-01"])
-    assert result.exit_code != 0 and "只能采集近期窗口" in result.output
-
-
 def test_refetch_is_not_silently_ignored_for_contract_tables(tmp_path):
     config = _config(tmp_path)
     result = CliRunner().invoke(

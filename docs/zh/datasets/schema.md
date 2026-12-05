@@ -22,7 +22,7 @@
 | **L6 宏观** | [`macro_indicators`](#macro_indicators) · [`market_breadth`](#market_breadth) |
 | **L7 舆情 / 轮动** | [`popularity_ranks`](#popularity_ranks) · [`strongest_sectors`](#strongest_sectors) · [`investor_qa`](#investor_qa) · [`sentiment_scores`](#sentiment_scores) · [`hot_rank`](#hot_rank) · [`sector_bars`](#sector_bars) · [`sector_fund_flow`](#sector_fund_flow) · [`sector_fund_flow_ths`](#sector_fund_flow_ths) · [`news_headlines`](#news_headlines) · [`flash_news_wire`](#flash_news_wire) · [`economic_calendar`](#economic_calendar) · [`economic_events`](#economic_events) · [`market_holidays`](#market_holidays) |
 | **L8 风险合规** | [`pledge_stats`](#pledge_stats) · [`share_unlock_schedule`](#share_unlock_schedule) · [`regulatory_events`](#regulatory_events) |
-| **L9 衍生品** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`futures_minute_bars`](#futures_minute_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
+| **L9 衍生品** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
 
 <!-- schema-tier-index:end -->
 
@@ -459,29 +459,6 @@
 | fetched_at | timestamp |  |
 
 主键 `(symbol, trade_date)`，按日分区。保存行情、合约、利率、模型代码与输出内容指纹；任一依赖改变、收据缺失或结果过旧均触发重算。`--start/--end` 指定窗口，`--full` 强制全量；局部重算不把其他日期错误标为已更新，也不回拨水位。详见 [衍生品研究指南](query-guide.md#intraday-and-derivatives)。
-
-#### futures_minute_bars
-
-期货 1 分钟线，只覆盖 `[futures] minute_products` / `minute_contracts` 指定的合约。
-
-| 列 | 类型 | 说明 |
-|--------|------|-------|
-| symbol | string | 规范合约符号，同 `futures_bars` |
-| exchange | string | 同 `futures_bars` |
-| trade_date | date | 交易日；**夜盘 bar 归下一交易日**（周五 21:05、周六 00:30 都属于下周一），所以这里 `trade_date` 不等于 `bar_time.date()` |
-| bar_time | timestamp（naive） | K 线**收盘**分钟（09:00 开盘的第一根记为 09:01），北京时间 |
-| frequency | string | `1m` |
-| open | float64 | 未成交的分钟为空 |
-| high | float64 | 未成交的分钟为空 |
-| low | float64 | 未成交的分钟为空 |
-| close | float64 |  |
-| volume | int64 |  |
-| open_interest | int64 |  |
-| source | string |  |
-| data_version | string |  |
-| fetched_at | timestamp |  |
-
-主键 `(symbol, bar_time)`，按日分区。新浪每合约只保留最近 1023 根，只能从开启那天往后积累，必须每个交易日都跑。
 
 #### commodity_bars
 

@@ -29,10 +29,6 @@ _SETTINGS = (
     "futures_enabled",
     "futures_exchanges",
     "futures_options",
-    "futures_minute_enabled",
-    "futures_minute_products",
-    "futures_minute_contracts",
-    "futures_minute_max_contracts",
 )
 #: Stored under its old attribute name so runs recorded before the backfill
 #: window became one value restore the same way.

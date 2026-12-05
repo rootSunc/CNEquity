@@ -798,7 +798,6 @@ def _derivatives_plan(cfg, dataset, start_str, end_str, symbols_str) -> dict:
     from cnequity.datasets.derivatives.dce_sina import candidate_codes
     from cnequity.datasets.derivatives.registry import capabilities, enabled_exchanges, reader
     from cnequity.query.calendar import list_trading_dates
-    from cnequity.steps.derivatives import minute_scope
 
     start = parse_date_option(start_str, "--start")
     end = parse_date_option(end_str, "--end") or shanghai_today()
@@ -808,15 +807,6 @@ def _derivatives_plan(cfg, dataset, start_str, end_str, symbols_str) -> dict:
         _override_scope(
             cfg, dataset, [s.strip().upper() for s in symbols_str.split(",") if s.strip()]
         )
-    if dataset == "futures_minute_bars":
-        symbols = minute_scope(cfg)
-        return {
-            "dataset": dataset,
-            "contracts": symbols,
-            "requests_cold": len(symbols),
-            "limit": "About 1023 recent bars per contract; accumulates only after enabling and cannot be backfilled",
-            "writes": False,
-        }
     kind = "options" if dataset.startswith("option_") else "futures"
     routes = []
     for exchange in enabled_exchanges(cfg):
@@ -1132,28 +1122,6 @@ def _override_scope(cfg, dataset: str, symbols: list[str]) -> None:
     require flipping the config's `enabled` flag first, and the capture steps
     return early when it is false.
     """
-    if dataset == "futures_minute_bars":
-        from cnequity.domain.derivatives import parse_future_code
-
-        for symbol in symbols:
-            code, _sep, exchange = symbol.partition(".")
-            try:
-                contract = parse_future_code(code, exchange, shanghai_today())
-            except ValueError as exc:
-                raise click.ClickException(
-                    _("Invalid futures contract {symbol}: {exc}").format(symbol=symbol, exc=exc)
-                ) from exc
-            if contract.symbol != symbol:
-                raise click.ClickException(
-                    _("Use a standard futures contract code: {symbol}").format(
-                        symbol=contract.symbol
-                    )
-                )
-        cfg.futures_enabled = cfg.futures_minute_enabled = True
-        cfg.futures_minute_contracts = symbols
-        cfg.futures_minute_products = []
-        cfg.futures_minute_max_contracts = max(cfg.futures_minute_max_contracts, len(symbols))
-        return
     block = SCOPED_DATASETS.get(dataset)
     if block is None:
         raise click.ClickException(

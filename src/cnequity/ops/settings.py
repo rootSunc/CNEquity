@@ -100,15 +100,6 @@ def _futures_scope(config) -> str:
     ).format(exchanges=exchanges, options=options, route=config.futures_dce_route)
 
 
-def _futures_minute_scope(config) -> str:
-    products = _listed(config.futures_minute_products, empty=_("no products listed"))
-    contracts = _listed(config.futures_minute_contracts, empty=_("no contracts listed"))
-    return _(
-        "The scope stays in the config file: products {products}, contracts {contracts}, "
-        "limit {limit}."
-    ).format(products=products, contracts=contracts, limit=config.futures_minute_max_contracts)
-
-
 _INGEST = (
     ("all_a", N_("All A-shares")),
     ("all_a_sh_sz", N_("Excluding BSE")),
@@ -254,17 +245,6 @@ SETTINGS: tuple[Setting, ...] = (
         N_("Off by default. When on, the daily update fetches futures and options."),
         False,
         scope=_futures_scope,
-    ),
-    Setting(
-        "futures_minute",
-        "capture",
-        "futures",
-        "minute_enabled",
-        "bool",
-        N_("Futures minute bars"),
-        N_("Off by default. When on, the daily update fetches futures minute bars."),
-        False,
-        scope=_futures_minute_scope,
     ),
     Setting(
         "ingest",

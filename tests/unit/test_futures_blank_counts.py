@@ -16,7 +16,6 @@ import pytest
 
 from cnequity.datasets.derivatives import cffex, czce, dce, gfex, shfe
 from cnequity.datasets.derivatives.dce_sina import _history_rows
-from cnequity.datasets.futures_minute_bars.sina import parse_minutes
 from cnequity.sources.futures_exchange import FuturesPayloadError
 from cnequity.steps.derivatives import _quarantine
 
@@ -88,20 +87,6 @@ def test_a_blank_count_stays_null_and_a_printed_zero_stays_zero(bar):
     assert (blank["volume"], blank["open_interest"], blank["oi_change"]) == (None, None, None)
     assert (zero["volume"], zero["open_interest"], zero["oi_change"]) == (0, 0, 0)
     assert blank["close"] is None and zero["close"] is None
-
-
-def test_sina_minutes_keep_a_blank_count_as_null():
-    frame = parse_minutes(
-        [
-            {"d": "2026-09-22 14:59:00", "c": "110690", "v": "", "p": ""},
-            {"d": "2026-09-22 15:00:00", "c": "110750", "v": "0", "p": "160082"},
-        ],
-        symbol="CU2611.SHF",
-        sessions=[date(2026, 9, 22)],
-    )
-
-    assert frame["volume"].to_list() == [None, 0]
-    assert frame["open_interest"].to_list() == [None, 160082]
 
 
 def test_sina_dce_history_keeps_a_blank_count_as_null():

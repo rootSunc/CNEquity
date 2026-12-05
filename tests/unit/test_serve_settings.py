@@ -86,7 +86,6 @@ def test_the_whitelist_is_the_page_and_daily_has_no_range():
         "minute_bars",
         "trade_ticks",
         "futures",
-        "futures_minute",
         "ingest",
         "ingest_listed_funds",
         "ingest_eligible_etfs",

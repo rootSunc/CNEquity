@@ -329,10 +329,6 @@ class Config:
     futures_dce_route: str = "sina"
     # One-minute bars for a watchlist: `minute_products` takes each product's
     # main and second contract ("CU.SHF"), `minute_contracts` names contracts.
-    futures_minute_enabled: bool = False
-    futures_minute_products: list[str] = field(default_factory=list)
-    futures_minute_contracts: list[str] = field(default_factory=list)
-    futures_minute_max_contracts: int = 100
     # `[research] holdout_start`: evidence inventories (`cne decision-data`)
     # refuse any window reaching this date, keeping an out-of-sample period
     # unseen. Unset, every window is allowed.
@@ -981,6 +977,21 @@ def _warn_retired_dataset_keys(datasets_raw: Mapping) -> None:
             )
 
 
+def _without_retired_steps(steps: list[str], where: str) -> list[str]:
+    from cnequity.domain.datasets import RETIRED_STEPS
+
+    for step in steps:
+        if step in RETIRED_STEPS and ("steps", step) not in _WARNED_RENAMES:
+            _WARNED_RENAMES.add(("steps", step))
+            logger.warning(
+                "%s: step %s was removed (%s); remove it from the config.",
+                where,
+                step,
+                RETIRED_STEPS[step],
+            )
+    return [step for step in steps if step not in RETIRED_STEPS]
+
+
 def _dataset_dates(section, key: str) -> dict[str, date]:
     """``[datasets.<key>]``: dataset name to a date this lake bounds its history by."""
     from cnequity.domain.datasets import DATASETS
@@ -1193,7 +1204,7 @@ def load_config(path: str | Path) -> Config:
             WaveConfig(
                 name=wave["name"],
                 parallel=bool(wave.get("parallel", True)),
-                steps=list(wave.get("steps", [])),
+                steps=_without_retired_steps(list(wave.get("steps", [])), f"wave {wave['name']}"),
             )
         )
 
@@ -1209,7 +1220,7 @@ def load_config(path: str | Path) -> Config:
     for name, group in groups_raw.items():
         schedule_groups[name] = ScheduleGroup(
             at=group.get("at", "16:00"),
-            steps=list(group.get("steps", [])),
+            steps=_without_retired_steps(list(group.get("steps", [])), f"group {name}"),
             parallel=bool(group.get("parallel", True)),
             cadence=str(group.get("cadence", "daily")).strip().lower(),
             weekday=int(group.get("weekday", 5)),
@@ -1492,14 +1503,6 @@ def load_config(path: str | Path) -> Config:
         futures_exchanges=[str(x).strip().upper() for x in futures_raw.get("exchanges", [])],
         futures_options=bool(futures_raw.get("options", True)),
         futures_dce_route=str(futures_raw.get("dce_route", "sina")).strip().lower(),
-        futures_minute_enabled=bool(futures_raw.get("minute_enabled", False)),
-        futures_minute_products=[
-            str(x).strip().upper() for x in futures_raw.get("minute_products", [])
-        ],
-        futures_minute_contracts=[
-            str(x).strip().upper() for x in futures_raw.get("minute_contracts", [])
-        ],
-        futures_minute_max_contracts=int(futures_raw.get("minute_max_contracts", 100)),
         research_holdout_start=_optional_date(raw.get("research", {}).get("holdout_start")),
         failover_enabled=bool(failover_raw.get("enabled", True)),
         failover_backfill_snapshots=bool(failover_raw.get("backfill_snapshots", False)),
@@ -1798,16 +1801,6 @@ def validate_config(cfg: Config) -> list[str]:
                 f"[futures].exchanges: {exchange!r} is not readable by this release "
                 f"(available: {', '.join(SUPPORTED_EXCHANGES)})"
             )
-    if cfg.futures_minute_max_contracts < 1:
-        errors.append("[futures].minute_max_contracts must be >= 1")
-    if (
-        cfg.futures_minute_enabled
-        and not cfg.futures_minute_products
-        and not cfg.futures_minute_contracts
-    ):
-        errors.append(
-            "[futures].minute_enabled = true but minute_products and minute_contracts are empty"
-        )
     if cfg.futures_dce_route not in {"sina", "official", "off"}:
         errors.append(
             f"[futures].dce_route: {cfg.futures_dce_route!r} is not understood "

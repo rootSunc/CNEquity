@@ -709,9 +709,9 @@ def validate_contract(
         current_names = set(DATASETS)
         contract_names = set(datasets)
         for name in sorted(current_names - contract_names):
-            errors.append(f"datasets: missing registered dataset {name!r}")
+            errors.append(f"datasets.{name}: missing registered dataset {name!r}")
         for name in sorted(contract_names - current_names):
-            errors.append(f"datasets: unknown registered dataset {name!r}")
+            errors.append(f"datasets.{name}: unknown registered dataset {name!r}")
         for name in sorted(current_names & contract_names):
             expected = dataset_contract(name)
             actual = datasets[name]

@@ -88,7 +88,6 @@ def test_capital_group_runs_compact_last():
     steps = [
         "fund_flow",
         "northbound_holdings",
-        "northbound_flows",
         "margin_trading",
         "valuation_metrics",
         "sector_members",

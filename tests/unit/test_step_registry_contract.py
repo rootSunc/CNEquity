@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import cnequity.steps  # noqa: F401 — register the built-in steps
-from cnequity.domain.datasets import DATASETS, RESAMPLED_MINUTE_DATASETS
+from cnequity.domain.datasets import DATASETS, RESAMPLED_MINUTE_DATASETS, RETIRED_STEPS
 from cnequity.orchestrator.deps import committed_reads_in_run
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.registry import (
@@ -42,7 +42,8 @@ def test_an_explicit_result_dataset_still_wins():
 
 def test_every_dataset_has_a_producer():
     produced = {dataset for entry in STEP_REGISTRY.values() for dataset in entry.outputs}
-    missing = sorted(set(DATASETS) - produced - set(EXTERNALLY_PRODUCED))
+    # A retired dataset keeps its history and has no producer left.
+    missing = sorted(set(DATASETS) - produced - set(EXTERNALLY_PRODUCED) - set(RETIRED_STEPS))
     assert missing == [], f"no step declares these in `outputs`: {missing}"
     # And the allowlist cannot quietly go stale.
     assert not (produced & set(EXTERNALLY_PRODUCED))

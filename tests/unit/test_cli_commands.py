@@ -2861,21 +2861,12 @@ def test_backfill_symbols_on_an_unscoped_dataset_is_a_clear_error(tmp_path, data
     assert not isinstance(result.exception, UnboundLocalError)
 
 
-def test_backfill_futures_minute_rejects_a_bad_contract_cleanly(tmp_path):
-    result = CliRunner().invoke(
-        cli,
-        [
-            "backfill",
-            "futures_minute_bars",
-            "--symbols",
-            "NOPE.SHF",
-            "--config",
-            _demo_config(tmp_path),
-        ],
-    )
+@pytest.mark.parametrize("dataset", ["futures_minute_bars", "northbound_flows"])
+def test_backfill_of_a_retired_dataset_fails_cleanly(tmp_path, dataset):
+    result = CliRunner().invoke(cli, ["backfill", dataset, "--config", _demo_config(tmp_path)])
 
-    assert result.exit_code == 1
-    assert not isinstance(result.exception, UnboundLocalError)
+    assert result.exit_code != 0
+    assert result.exception is None or isinstance(result.exception, SystemExit)
 
 
 def test_corporate_action_gaps_without_evidence_names_the_command_to_run(tmp_path):

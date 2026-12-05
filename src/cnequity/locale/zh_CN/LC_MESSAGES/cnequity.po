@@ -2929,10 +2929,6 @@ msgstr "基本面"
 msgid "Futures and options"
 msgstr "期货与期权"
 
-#: cnequity/ops/settings.py
-msgid "Futures minute bars"
-msgstr "期货分钟线"
-
 #: cnequity/diagnostics/source_health.py
 msgid "GFEX website (per-contract daily quotes)"
 msgstr "广期所官网（逐合约日行情）"
@@ -3323,11 +3319,6 @@ msgstr "备份名称无效。"
 #: cnequity/ops/catalog.py
 msgid "Invalid directory path."
 msgstr "目录路径无效。"
-
-#: cnequity/cli/backfill_cmds.py
-#, python-brace-format
-msgid "Invalid futures contract {symbol}: {exc}"
-msgstr "非法期货合约 {symbol}: {exc}"
 
 #: cnequity/ops/catalog.py
 msgid "Invalid parameter format."
@@ -3838,10 +3829,6 @@ msgstr "默认关闭。需要你自己的令牌。在这里填写的令牌保存
 #: cnequity/ops/settings.py
 msgid "Off by default. When on, the daily update fetches futures and options."
 msgstr "默认关闭。打开后日更会抓取期货和期权。"
-
-#: cnequity/ops/settings.py
-msgid "Off by default. When on, the daily update fetches futures minute bars."
-msgstr "默认关闭。打开后日更会抓取期货分钟线。"
 
 #: cnequity/ops/settings.py
 msgid "Off by default. When on, the daily update keeps fetching for the current scope."
@@ -6019,11 +6006,6 @@ msgstr "范围仍在配置文件里：交易所 {exchanges}，{options}，大商
 
 #: cnequity/ops/settings.py
 #, python-brace-format
-msgid "The scope stays in the config file: products {products}, contracts {contracts}, limit {limit}."
-msgstr "范围仍在配置文件里：品种 {products}，合约 {contracts}，上限 {limit}。"
-
-#: cnequity/ops/settings.py
-#, python-brace-format
 msgid "The scope stays in the config file: {scope}, frequencies {freqs}{extra}."
 msgstr "范围仍在配置文件里：{scope}，频率 {freqs}{extra}。"
 
@@ -6437,11 +6419,6 @@ msgstr "用法："
 #: cnequity/cli/consume_cmds.py
 msgid "Use Streamable HTTP instead, listening on /mcp. For clients that only accept a remote URL (such as ChatGPT), used with a tunnel."
 msgstr "改用 Streamable HTTP，在 /mcp 上监听。给只接远程 URL 的客户端（如 ChatGPT）配合隧道使用。"
-
-#: cnequity/cli/backfill_cmds.py
-#, python-brace-format
-msgid "Use a standard futures contract code: {symbol}"
-msgstr "请使用标准期货合约代码：{symbol}"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Use issuer implementation announcements only (reviewed list, CNINFO, BSE); unmatched events stay gaps and Baostock is not queried."
@@ -7082,10 +7059,6 @@ msgstr "基金上市日期"
 msgid "futures_continuous must be recomputed in full and does not support --start / --end"
 msgstr "futures_continuous 必须全量重算，不支持 --start / --end"
 
-#: cnequity/orchestrator/backfill_request.py
-msgid "futures_minute_bars can only collect a recent window and cannot request history by --start / --end"
-msgstr "futures_minute_bars 只能采集近期窗口，不能按 --start / --end 请求历史"
-
 #: cnequity/cli/quality_cmds.py
 msgid "gaps inside the range"
 msgstr "区间内缺口"
@@ -7186,10 +7159,6 @@ msgstr "由 CNE_CONFIG 指定"
 msgid "no audit records, quality cannot be proven (add --full to audit now)"
 msgstr "没有审计记录，质量证明不了（加 --full 立即审计）"
 
-#: cnequity/ops/settings.py
-msgid "no contracts listed"
-msgstr "未列合约"
-
 #: cnequity/cli/backfill_cmds.py
 msgid "no daily bars"
 msgstr "无日线"
@@ -7201,10 +7170,6 @@ msgstr "未指定频率"
 #: cnequity/research/packs.py
 msgid "no historical ST receipt covering the whole universe"
 msgstr "没有覆盖整个股票池的历史 ST 收据"
-
-#: cnequity/ops/settings.py
-msgid "no products listed"
-msgstr "未列品种"
 
 #: cnequity/diagnostics/preflight.py
 #, python-format

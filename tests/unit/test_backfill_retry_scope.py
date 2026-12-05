@@ -60,13 +60,10 @@ def _setting(config, name):
         ),
         ("margin_trading", {"margin_trading_source": "eastmoney", "_backfill_workers": 2}),
         (
-            "futures_minute_bars",
+            "futures_bars",
             {
                 "futures_enabled": True,
-                "futures_minute_enabled": True,
-                "futures_minute_contracts": ["CU2407.SHF"],
-                "futures_minute_products": [],
-                "futures_minute_max_contracts": 150,
+                "futures_options": False,
                 "futures_exchanges": ["SHF"],
             },
         ),

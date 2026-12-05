@@ -159,7 +159,6 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | futures_contracts | optional | futures_exchange | by_date | — | — |
 | option_contracts | optional | futures_exchange | by_date | — | — |
 | futures_bars | optional | futures_exchange | by_date | — | 2002-01-07 |
-| futures_minute_bars | optional | sina | by_date | — | 2 trading sessions |
 | option_bars | optional | futures_exchange | by_date | — | 2017-04-19 |
 | futures_continuous | optional | derived | by_date | — | — |
 | option_greeks | optional | derived | by_date | — | — |

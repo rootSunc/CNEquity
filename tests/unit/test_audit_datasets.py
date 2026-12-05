@@ -85,7 +85,6 @@ def test_an_enabled_opt_in_capture_with_no_data_is_reported(tmp_path):
     )
     exists_checks = {f["dataset"] for f in payload["findings"] if f.get("check") == "exists"}
     assert "futures_bars" in exists_checks
-    assert "futures_minute_bars" not in exists_checks  # still off by default
 
 
 def test_audit_on_a_demo_lake_judges_only_the_datasets_it_holds(tmp_path):
@@ -332,7 +331,6 @@ def _market_contract_frame(dataset: str) -> pl.DataFrame:
         ("minute_bars_60m", "volume", -1),
         ("futures_bars", "settle", 0.0),
         ("futures_bars", "high", 9.0),
-        ("futures_minute_bars", "open_interest", -1),
         ("option_bars", "settle", -1.0),
         ("option_bars", "option_type", "unknown"),
         ("option_bars", "delta", 1.01),

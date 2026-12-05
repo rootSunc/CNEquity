@@ -174,7 +174,6 @@ def test_futures_and_options_are_one_tier_beside_the_equity_spine():
         "option_bars",
         "futures_continuous",
         "option_greeks",
-        "futures_minute_bars",
         "commodity_bars",
         "futures_member_positions",
     }
@@ -198,13 +197,16 @@ def test_report_period_datasets_are_partitioned_by_quarter():
 def test_registered_fetch_steps_cover_curated_datasets():
     """Every curated dataset is producible by a registered step."""
     import cnequity.steps  # noqa: F401 — register steps
+    from cnequity.domain.datasets import RETIRED_STEPS
     from cnequity.orchestrator.registry import STEP_REGISTRY
 
     # market_breadth/sentiment_scores are derive-style steps registered under
-    # their dataset names; instruments etc. match step names directly.
-    missing = [name for name in curated_dataset_names() if name not in STEP_REGISTRY]
+    # their dataset names; instruments etc. match step names directly. A
+    # retired dataset keeps its history but has no step left to fetch it.
+    produced = [name for name in curated_dataset_names() if name not in RETIRED_STEPS]
+    missing = [name for name in produced if name not in STEP_REGISTRY]
     assert not missing, f"curated datasets without a registered step: {missing}"
-    invalid = [name for name in curated_dataset_names() if not callable(STEP_REGISTRY[name].fn)]
+    invalid = [name for name in produced if not callable(STEP_REGISTRY[name].fn)]
     assert not invalid, f"curated datasets without a callable fetch step: {invalid}"
 
 
@@ -346,7 +348,6 @@ def test_optional_captures_are_switched_by_their_entry():
     assert {name for name in DATASETS if not is_dataset_enabled(name, off)} == switched
     on = SimpleNamespace(
         futures_enabled=True,
-        futures_minute_enabled=True,
         trade_ticks_enabled=True,
         minute_bars_enabled=True,
         minute_bars_frequencies=("1m", "5m"),

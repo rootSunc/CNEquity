@@ -22,7 +22,7 @@ Core (`core`) datasets are expanded below by default; other tiers (`extended`, `
 | **L6 Macro** | [`macro_indicators`](#macro_indicators) · [`market_breadth`](#market_breadth) |
 | **L7 Sentiment / rotation** | [`popularity_ranks`](#popularity_ranks) · [`strongest_sectors`](#strongest_sectors) · [`investor_qa`](#investor_qa) · [`sentiment_scores`](#sentiment_scores) · [`hot_rank`](#hot_rank) · [`sector_bars`](#sector_bars) · [`sector_fund_flow`](#sector_fund_flow) · [`sector_fund_flow_ths`](#sector_fund_flow_ths) · [`news_headlines`](#news_headlines) · [`flash_news_wire`](#flash_news_wire) · [`economic_calendar`](#economic_calendar) · [`economic_events`](#economic_events) · [`market_holidays`](#market_holidays) |
 | **L8 Risk and compliance** | [`pledge_stats`](#pledge_stats) · [`share_unlock_schedule`](#share_unlock_schedule) · [`regulatory_events`](#regulatory_events) |
-| **L9 Derivatives** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`futures_minute_bars`](#futures_minute_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
+| **L9 Derivatives** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
 
 <!-- schema-tier-index:end -->
 
@@ -466,29 +466,6 @@ This lake's own option implied volatility and Greeks (derived, `derive/option_gr
 | fetched_at | timestamp |  |
 
 Primary key `(symbol, trade_date)`, partitioned daily. Content fingerprints of market data, contracts, rates, model code and output are stored; a change in any dependency, a missing receipt or a stale result triggers recomputation. `--start/--end` specify a window and `--full` forces a full recompute; a partial recompute does not wrongly mark other dates as updated and does not move the watermark back. See the [derivatives research guide](query-guide.md#intraday-and-derivatives) for details.
-
-#### futures_minute_bars
-
-Futures 1-minute bars, covering only the contracts specified by `[futures] minute_products` / `minute_contracts`.
-
-| Column | Type | Description |
-|--------|------|-------|
-| symbol | string | Canonical contract symbol, same as `futures_bars` |
-| exchange | string | Same as `futures_bars` |
-| trade_date | date | Trading day; **night-session bars belong to the next trading day** (Friday 21:05 and Saturday 00:30 both belong to the following Monday), so here `trade_date` does not equal `bar_time.date()` |
-| bar_time | timestamp (naive) | The bar's **closing** minute (the first bar after the 09:00 open is labeled 09:01), Beijing time |
-| frequency | string | `1m` |
-| open | float64 | Null for minutes with no trades |
-| high | float64 | Null for minutes with no trades |
-| low | float64 | Null for minutes with no trades |
-| close | float64 |  |
-| volume | int64 |  |
-| open_interest | int64 |  |
-| source | string |  |
-| data_version | string |  |
-| fetched_at | timestamp |  |
-
-Primary key `(symbol, bar_time)`, partitioned daily. Sina keeps only the most recent 1023 bars per contract, so data can only accumulate forward from the day it is enabled, and it must run every trading day.
 
 #### commodity_bars
 

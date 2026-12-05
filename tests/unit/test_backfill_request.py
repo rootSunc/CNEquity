@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from cnequity.domain.datasets import DATASETS
+from cnequity.domain.datasets import DATASETS, RETIRED_STEPS
 from cnequity.orchestrator.backfill_request import (
     REPAIRS,
     BackfillRequest,
@@ -19,12 +19,23 @@ from cnequity.orchestrator.backfill_request import (
 )
 from cnequity.run_scope import RunFlags
 
+#: Datasets a backfill can still fetch; a retired one keeps only its history.
+FETCHED = sorted(set(DATASETS) - set(RETIRED_STEPS))
+
+
+def test_a_retired_dataset_is_refused_with_its_reason():
+    retired = sorted(set(DATASETS) & set(RETIRED_STEPS))
+    assert retired
+    for dataset in retired:
+        with pytest.raises(BackfillRequestError, match="no longer fetched"):
+            validate(BackfillRequest(dataset))
+
 
 def _declaring(field: str) -> list[str]:
     return [name for name, spec in DATASETS.items() if getattr(spec, field)]
 
 
-@pytest.mark.parametrize("dataset", sorted(DATASETS))
+@pytest.mark.parametrize("dataset", FETCHED)
 def test_source_override_is_whatever_the_spec_declares(dataset):
     allowed = DATASETS[dataset].backfill_source_overrides
     for source in allowed:
@@ -36,14 +47,14 @@ def test_source_override_is_whatever_the_spec_declares(dataset):
     assert (raised.value.param_hint == "--source") == bool(allowed)
 
 
-@pytest.mark.parametrize("dataset", sorted(DATASETS))
+@pytest.mark.parametrize("dataset", FETCHED)
 def test_refetch_and_parallel_dates_follow_the_spec(dataset):
     spec = DATASETS[dataset]
     refetch = BackfillRequest(dataset, refetch=True)
     if spec.backfill_refetch is None:
         with pytest.raises(BackfillRequestError, match="--refetch applies to"):
             validate(refetch)
-    elif dataset not in {"futures_minute_bars"}:
+    else:
         validate(refetch)
     parallel = BackfillRequest(dataset, workers=2)
     if spec.backfill_parallel_dates:

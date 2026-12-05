@@ -21,11 +21,6 @@ from cnequity.datasets.fund_flow.eastmoney_datacenter import (
     fetch_fund_flow_datacenter as fetch_fund_flow,
 )
 from cnequity.datasets.margin_trading.source import archive_for, fetch_margin_trading
-from cnequity.datasets.northbound_flows.eastmoney import (
-    NORTHBOUND_HISTORY_START,
-    NORTHBOUND_LAST_PUBLISHED,
-    fetch_northbound_flows_range,
-)
 from cnequity.datasets.northbound_holdings.eastmoney import (
     fetch_northbound_holdings,
 )
@@ -39,7 +34,6 @@ from cnequity.orchestrator.source_gaps import record_source_gap, source_gap_date
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import (
     BACKFILL_START,
-    incremental_trade_dates,
     list_trading_dates,
 )
 from cnequity.steps.http_common import (
@@ -54,12 +48,6 @@ logger = logging.getLogger(__name__)
 _MARGIN_FLUSH_DAYS = 63  # stage a parquet part roughly every quarter of fetched days
 _MIN_MARGIN_SYMBOLS_PER_DAY = 50
 _NORTHBOUND_SZ_START = date(2016, 12, 5)
-# Stock Connect is closed on HK-only holidays that this codebase has no
-# calendar for (see step_northbound_flows); that mismatch alone is on the
-# order of a few percent of mainland trading days a year. Set well above
-# that so it doesn't mask a real fetch failure, but low enough that a
-# largely-empty response still trips it.
-_NORTHBOUND_GAP_TOLERANCE = 0.15
 _MIN_NORTHBOUND_HOLDING_ROWS_PER_PERIOD = 100
 _MIN_NORTHBOUND_HOLDING_ROWS_PER_CHANNEL = 50
 
@@ -243,109 +231,6 @@ def step_northbound_holdings(config: Config, trade_date: date, run_id: str, cont
             ]
         }
     return result
-
-
-@register_step("northbound_flows", group="capital")
-def step_northbound_flows(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """Northbound flows over the whole outstanding window in one request.
-
-    Deliberately not on ``_run_capital_step``: that helper fetches one day at a
-    time, and this dataset's watermark is frozen at the last session the
-    exchanges published (see ``NORTHBOUND_LAST_PUBLISHED``). Per-day fetching
-    would therefore issue one more request every day, forever, all of them
-    returning nothing.
-    """
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError("northbound_flows: eastmoney source disabled in config")
-
-    if backfill_of(config).active:
-        start = backfill_of(config).start or NORTHBOUND_HISTORY_START
-        end = backfill_of(config).end or trade_date
-    else:
-        dates = incremental_trade_dates(config, "northbound_flows", trade_date)
-        if not dates:
-            return {"rows_read": 0, "rows_written": 0}
-        start, end = dates[0], dates[-1]
-
-    # The report has both a fixed lower bound and a retirement date. Clamp the
-    # request before touching the network: otherwise a retired feed is queried
-    # in full on every daily run after its watermark freezes, and an explicit
-    # pre-2014 backfill spends a request proving that the channel did not exist.
-    start = max(start, NORTHBOUND_HISTORY_START)
-    end = min(end, NORTHBOUND_LAST_PUBLISHED)
-    if start > end:
-        logger.info(
-            "northbound_flows: requested window %s..%s is outside the published range "
-            "%s..%s; skipping source request",
-            start.isoformat(),
-            end.isoformat(),
-            NORTHBOUND_HISTORY_START.isoformat(),
-            NORTHBOUND_LAST_PUBLISHED.isoformat(),
-        )
-        return {
-            "rows_read": 0,
-            "rows_written": 0,
-            "note": "source window is outside northbound flow publication range",
-        }
-
-    df = fetch_northbound_flows_range(start, end, config=config)
-    if df.is_empty():
-        # Expected for any window past the cutoff — not a fetch failure, and
-        # not something to zero-fill. The audit reports the frozen watermark.
-        logger.info(
-            "northbound_flows: no published rows in %s..%s", start.isoformat(), end.isoformat()
-        )
-        return {"rows_read": 0, "rows_written": 0}
-    expected_dates = list_trading_dates(config, start, end)
-    expected = {(day, "SH") for day in expected_dates if day >= NORTHBOUND_HISTORY_START}
-    expected.update((day, "SZ") for day in expected_dates if day >= _NORTHBOUND_SZ_START)
-    required_columns = {"trade_date", "channel"}
-    missing_columns = sorted(required_columns - set(df.columns))
-    if missing_columns:
-        raise SourcePayloadError(
-            "northbound_flows: response is missing required column(s): "
-            + ", ".join(missing_columns)
-        )
-    observed = {
-        (day, channel)
-        for day, channel in df.select(["trade_date", "channel"]).iter_rows()
-        if day is not None and channel is not None
-    }
-    missing = sorted(expected - observed)
-    if missing:
-        # `expected` is built from the mainland trading calendar only: there
-        # is no Hong Kong / Stock Connect holiday calendar in this codebase.
-        # Stock Connect trades only when both mainland exchanges and HKEX are
-        # open, so a mainland trading day that is an HK-only holiday (Good
-        # Friday, HKSAR Establishment Day, etc.) always looks "missing" here
-        # even though the source published a genuinely complete range. That
-        # mismatch is small and well known (a handful of HK-only holidays a
-        # year); tolerate it, but still raise once the gap is far too large
-        # for that explanation to plausibly cover, which is the signature of
-        # a real fetch failure rather than a calendar mismatch.
-        sample = ", ".join(f"{day.isoformat()}/{channel}" for day, channel in missing[:8])
-        gap_ratio = len(missing) / len(expected)
-        if gap_ratio > _NORTHBOUND_GAP_TOLERANCE:
-            record_source_gap(
-                "northbound_flows",
-                (
-                    "northbound_flows: incomplete published range; missing "
-                    f"{len(missing)} of {len(expected)} expected day/channel row(s) "
-                    f"({gap_ratio:.0%}, e.g. {sample})"
-                ),
-                frame=df,
-                dates={day for day, _ in missing},
-            )
-        logger.warning(
-            "northbound_flows: %s of %s expected day/channel row(s) absent from "
-            "%s..%s (e.g. %s); coverage shortfall recorded",
-            len(missing),
-            len(expected),
-            start.isoformat(),
-            end.isoformat(),
-            sample,
-        )
-    return write_fetched(config, run_id, "northbound_flows", df, source="eastmoney")
 
 
 # --- margin_trading source selection -----------------------------------------
