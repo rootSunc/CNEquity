@@ -128,7 +128,6 @@ const DATASETS = {
   option_bars: ["期权日线", "Option bars"],
   futures_continuous: ["期货连续", "Continuous futures"],
   option_greeks: ["期权希腊值", "Option greeks"],
-  futures_minute_bars: ["期货分钟线", "Futures minutes"],
   name_history: ["证券名称史", "Name history"],
   limit_prices: ["涨跌停价", "Limit prices"],
   limit_events: ["涨跌停与炸板", "Limit events"],
