@@ -187,6 +187,16 @@ def test_sessions_recompute_when_their_bars_are_rewritten(tmp_path):
     assert stale_sessions(config) == [date(2026, 9, 23), DAY]
 
 
+def test_recomputing_the_same_greeks_leaves_every_session_current(tmp_path):
+    config = _lake(tmp_path)
+    _derive(config)
+    # Same inputs, a new fetched_at: the published partitions are kept as they
+    # are, and their receipts must describe those rows, not the discarded frame.
+    assert _derive(config, full=True)["sessions"] == 2
+    assert stale_sessions(config) == []
+    assert _derive(config)["rows"] == 0
+
+
 def test_rewriting_an_earlier_window_keeps_the_watermark(tmp_path):
     from cnequity.quality.verify import covered_through
 
