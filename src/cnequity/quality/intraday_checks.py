@@ -35,7 +35,6 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.datasets.minute_bars.source import SESSIONS, bars_per_session
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.datasets import intraday_dataset_names, intraday_datasets
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
@@ -71,9 +70,10 @@ def _scan_intraday(config: Config, dataset: str, start: date, end: date) -> pl.L
     root = config.curated_root / dataset
     if not dataset_has_parquet(root):
         return None
-    return dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=end),
-        dataset,
+    # The key collapse is skipped where the catalog records unique keys: it
+    # sorted every bar in the window (~1.5 GB for a week of minute bars).
+    return scan_parquet_root(
+        root, partition_col="trade_date", start=start, end=end, canonical=dataset
     )
 
 
