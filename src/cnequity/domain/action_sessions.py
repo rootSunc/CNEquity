@@ -17,9 +17,11 @@ def effective_session(
     A halt or market closure can separate the stated date from the first
     tradable session. An event after the last known session has a null result;
     callers decide whether to retain it. Sessions must belong to the same
-    security as the action.
+    security as the action. Repeated session rows are harmless: the as-of
+    join takes the same date from any of them, so they are not made unique
+    first (that hash cost ~1.5 s on the 20M factor sessions).
     """
-    traded = sessions.select("symbol", pl.col(session_col).alias("effective_session")).unique()
+    traded = sessions.select("symbol", pl.col(session_col).alias("effective_session"))
     return actions.sort("symbol", date_col).join_asof(
         traded.sort("symbol", "effective_session"),
         left_on=date_col,

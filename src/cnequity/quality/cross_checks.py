@@ -801,11 +801,17 @@ def adj_factor_coverage_findings(config: Config, trade_date: date) -> list[dict]
         )
         .collect(engine="streaming")
     )
-    spans = bar_summary.join(factor_summary, on="symbol", how="left").with_columns(
-        pl.when(pl.col("_factor_dates").is_null())
-        .then(pl.col("_bar_dates").list.len())
-        .otherwise(pl.col("_bar_dates").list.set_difference(pl.col("_factor_dates")).list.len())
-        .alias("missing_factor_days")
+    spans = (
+        bar_summary.join(factor_summary, on="symbol", how="left")
+        .with_columns(
+            pl.when(pl.col("_factor_dates").is_null())
+            .then(pl.col("_bar_dates").list.len())
+            .otherwise(pl.col("_bar_dates").list.set_difference(pl.col("_factor_dates")).list.len())
+            .alias("missing_factor_days")
+        )
+        # The date lists only feed the count; turning them into Python per
+        # row cost ~3.6 s on the real lake.
+        .drop("_bar_dates", "_factor_dates")
     )
 
     from cnequity.meta_layout import DECISIONS
