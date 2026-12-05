@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import subprocess
 import tarfile
 import time
 from contextlib import closing
@@ -148,7 +149,13 @@ def maintain_env(config, monkeypatch):
         def __init__(self, code):
             self.returncode = code
 
-    def run(argv, **_kwargs):
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        # Only maintain's own `cne` children are faked; the patch is global, so
+        # the catalog's SQLite child must still run when the ledger opens it.
+        if "cnequity" not in argv:
+            return real_run(argv, **kwargs)
         args = argv[argv.index("cnequity") + 1 :]
         calls.append(args)
         return Done(1 if args[0] in failing or " ".join(args[:2]) in failing else 0)
