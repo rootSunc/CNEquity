@@ -47,6 +47,7 @@ from cnequity.quality.cross_checks import (
     valuation_bars_coverage_findings,
 )
 from cnequity.quality.dataset_checks import (
+    FooterLedger,
     audit_curated_dataset,
     check_mixed_partition_granularity,
     check_partition_fragmentation,
@@ -332,6 +333,11 @@ def _lake_findings(
     # for a lake that had done exactly what it promised, so a new user's first
     # health check read as a broken install. Judge what this lake holds.
     demo_lake = getattr(config, "lake_profile", None) in {"demo", "sample"}
+    # The full audit reads every footer anyway; a per-run audit reads only the
+    # footers that changed since one last read cleanly.
+    footers = (
+        None if full else FooterLedger(config.meta_root / "quality" / "readable-footers.parquet")
+    )
     for ds, pcol in PARTITION_COLS.items():
         if scope is not None and ds not in scope:
             continue
@@ -357,6 +363,7 @@ def _lake_findings(
                 stale=ds in stale_datasets,
                 partitions=None if scope is None else scope[ds],
                 resources=resources_for(config, "audit"),
+                footers=footers,
             )
         findings.extend(dataset_findings)
         if any(
@@ -382,6 +389,12 @@ def _lake_findings(
             if fragmented is not None:
                 findings.append(fragmented)
 
+    if footers is not None:
+        try:
+            footers.save()
+        except OSError:
+            # Losing the ledger costs the next audit its footer reads, nothing else.
+            logger.warning("could not save the footer ledger", exc_info=True)
     findings.extend(_unregistered_curated_dirs(config))
     # Derived checks are independent of the curated cross-dataset scans. Keep
     # them visible even when a corrupt curated file forces those broader scans

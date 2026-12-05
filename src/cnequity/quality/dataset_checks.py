@@ -227,12 +227,83 @@ def _validate_parquet_file(path: Path, dataset: str) -> None:
         )
 
 
-def _unreadable_parquet_finding(files: list[Path], dataset: str, root: Path) -> dict | None:
+class FooterLedger:
+    """Files whose Parquet footer last read cleanly, by size and modification time.
+
+    A published file is never rewritten in place, so one whose size and
+    modification time still match has the footer that read cleanly before;
+    a daily audit then pays a ``stat`` for it instead of a footer read
+    (29,000 historical files, about 9 s a day). A replaced, truncated or
+    deleted file no longer matches and is read again. Damage that keeps both
+    (bit rot) is left to the weekly full audit, which reads every file.
+
+    Only the files this audit saw are written back, so the ledger never
+    outgrows the lake.
+    """
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._known: dict[str, tuple[int, int]] = {}
+        self._seen: dict[str, tuple[int, int]] = {}
+        try:
+            known = pl.read_parquet(path)
+            self._known = {
+                row[0]: (row[1], row[2])
+                for row in known.select("path", "size", "mtime_ns").iter_rows()
+            }
+        except Exception:  # noqa: BLE001 - a missing or damaged ledger means "read every footer"
+            self._known = {}
+
+    @staticmethod
+    def _signature(path: Path) -> tuple[int, int] | None:
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return st.st_size, st.st_mtime_ns
+
+    def unchanged(self, path: Path) -> bool:
+        key = str(path)
+        signature = self._signature(path)
+        if signature is None or self._known.get(key) != signature:
+            return False
+        self._seen[key] = signature
+        return True
+
+    def readable(self, path: Path) -> None:
+        signature = self._signature(path)
+        if signature is not None:
+            self._seen[str(path)] = signature
+
+    def save(self) -> None:
+        from cnequity.storage.atomic import write_parquet_atomic
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_parquet_atomic(
+            self.path,
+            pl.DataFrame(
+                {
+                    "path": list(self._seen),
+                    "size": [s for s, _ in self._seen.values()],
+                    "mtime_ns": [m for _, m in self._seen.values()],
+                },
+                schema={"path": pl.Utf8, "size": pl.Int64, "mtime_ns": pl.Int64},
+            ),
+        )
+
+
+def _unreadable_parquet_finding(
+    files: list[Path], dataset: str, root: Path, ledger: FooterLedger | None = None
+) -> dict | None:
     """Check Parquet footers without validating every row in a normal audit."""
     unreadable: list[dict[str, str]] = []
     for path in files:
+        if ledger is not None and ledger.unchanged(path):
+            continue
         try:
             pl.read_parquet_schema(path)
+            if ledger is not None:
+                ledger.readable(path)
         except (OSError, pl.exceptions.PolarsError, ValueError) as exc:
             unreadable.append(
                 {
@@ -647,6 +718,7 @@ def audit_curated_dataset(
     stale: bool = False,
     partitions: frozenset[str] | None = None,
     resources: DuckDBResources | None = None,
+    footers: FooterLedger | None = None,
 ) -> list[dict]:
     """Audit the current partition, or every historical file when ``full``.
 
@@ -664,6 +736,9 @@ def audit_curated_dataset(
     Per-run audits stay bounded to the partition touched today. The explicit
     full-lake health path opts into a file-by-file historical schema scan and
     whole-dataset PK/null checks so old corruption cannot remain invisible.
+
+    ``footers`` lets a per-run audit skip historical footers that read
+    cleanly before and have not changed since (see :class:`FooterLedger`).
     """
     findings: list[dict] = []
     from cnequity.domain.datasets import DATASETS
@@ -820,6 +895,7 @@ def audit_curated_dataset(
             [path for path in root_parquet_files(root) if path not in current_files],
             dataset,
             root,
+            footers,
         )
         if historical_unreadable is not None:
             findings.append(historical_unreadable)
