@@ -9,6 +9,7 @@ revision store, so the catalog can never return older data than the scan.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import date
 from pathlib import Path
@@ -360,20 +361,63 @@ def catalog_partition_values(
         hit = _labels.get(memo)
     if hit is not None:
         return list(hit)
-    import duckdb
+    # A file whose smallest and largest value share one label holds rows of
+    # that label and no other, which the catalog's per-file statistics say
+    # without opening it. Only the other files are read: scanning every file
+    # made this cost grow with the dataset's history.
+    found = set()
+    unread = list(table.files)
+    stats = published_stats(config, dataset, revision_id, column=column)
+    if stats is not None:
+        unread = []
+        for item in stats[0]:
+            low = _stat_label(item.low, kind, granularity)
+            if low is not None and low == _stat_label(item.high, kind, granularity):
+                found.add(low)
+            else:
+                unread.append(item.path)
+    if unread:
+        import duckdb
 
-    con = duckdb.connect()
-    try:
-        resources_for(config, "read").apply(con)
-        source = files_sql(table, con)
-        rows = con.execute(
-            f"SELECT DISTINCT {label} FROM {source} WHERE {name} IS NOT NULL"
-        ).fetchall()
-    finally:
-        con.close()
-    labels = sorted(str(row[0]) for row in rows if row[0] is not None)
+        con = duckdb.connect()
+        try:
+            resources_for(config, "read").apply(con)
+            source = files_sql(table._replace(files=unread), con)
+            rows = con.execute(
+                f"SELECT DISTINCT {label} FROM {source} WHERE {name} IS NOT NULL"
+            ).fetchall()
+        finally:
+            con.close()
+        found.update(str(row[0]) for row in rows if row[0] is not None)
+    labels = sorted(found)
     with _lock:
         if len(_labels) >= _MEMO_LIMIT:
             _labels.clear()
         _labels[memo] = labels
     return list(labels)
+
+
+_ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_PLAIN_KINDS = ("VARCHAR", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT")
+
+
+def _stat_label(value: str | None, kind: str, granularity: str | None) -> str | None:
+    """The partition label of a catalog statistic, as the scan would print it.
+
+    ``None`` when the text cannot be labelled with certainty (a zoned
+    timestamp, a float, an unexpected spelling): that file is then read.
+    """
+    if value is None:
+        return None
+    if kind.startswith(("DATE", "TIMESTAMP")):
+        match = _ISO_DATE.match(value)
+        if match is None or "TIME ZONE" in kind:
+            return None
+        year, month, day = match.groups()
+        return {
+            "day": f"{year}-{month}-{day}",
+            "month": f"{year}-{month}",
+            "year": year,
+            "quarter": f"{year}Q{(int(month) - 1) // 3 + 1}",
+        }.get(granularity or "")
+    return value if kind in _PLAIN_KINDS else None
