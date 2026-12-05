@@ -1450,6 +1450,30 @@ def _payload_date(payload: dict, field: str) -> date | None:
     return date.fromisoformat(str(value)) if value else None
 
 
+def freshness_date(config: Config, dataset: str) -> date | None:
+    """The date ``list_datasets`` judges a watermarked dataset's freshness by.
+
+    Its watermark, else the end of its published coverage: the ``watermark``
+    or ``coverage_end`` of its ``list_datasets`` row, computed without the
+    rest of the inventory. A watermark that cannot be read falls back to the
+    coverage, as it does there.
+    """
+    from cnequity.quality.verify import covered_through
+
+    try:
+        mark = covered_through(config, dataset)
+    except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
+        logger.warning("coverage of %s is unreadable: %s", dataset, exc)
+        mark = None
+    if mark is not None:
+        return mark
+    try:
+        return _catalog_coverage_bounds(config, dataset)[1]
+    except (OSError, pl.exceptions.PolarsError, ValueError) as exc:
+        logger.warning("catalog coverage unavailable for %s: %s", dataset, exc)
+        return None
+
+
 def list_datasets(
     *,
     config: Config | None = None,

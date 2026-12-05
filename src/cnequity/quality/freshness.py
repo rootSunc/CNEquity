@@ -16,6 +16,7 @@ copy, and the copies drifted: a retired source read ``retired`` in one and
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 
 from cnequity.domain.datasets import (
@@ -31,19 +32,26 @@ from cnequity.orchestrator.cadence import freshness_anchor
 from cnequity.storage.key_checks import key_usable
 
 
-def freshness_mark(config, dataset: str, mark: date | None) -> date | None:
+def freshness_mark(
+    config, dataset: str, mark: date | None, answered: Mapping[str, date] | None = None
+) -> date | None:
     """The later of the data watermark and the last day the source answered cleanly.
 
     An event dataset's newest row is its newest event: a quiet window has
     none, so its watermark stops while the lake keeps asking. The days the
-    source answered (empty, or with every row) are on the coverage ledger.
+    source answered (empty, or with every row) are on the coverage ledger;
+    *answered* is ``planned_coverage.last_answered_days`` already read by a
+    caller judging many datasets.
     """
     from cnequity.quality.planned_coverage import last_answered
 
-    try:
-        seen = last_answered(config, dataset)
-    except (OSError, ValueError):
-        seen = None
+    if answered is not None:
+        seen = answered.get(dataset)
+    else:
+        try:
+            seen = last_answered(config, dataset)
+        except (OSError, ValueError):
+            seen = None
     if mark is None or seen is None:
         return mark or seen
     return max(mark, seen)
@@ -65,14 +73,19 @@ def freshness_owed(config, dataset: str) -> bool:
     return True
 
 
-def is_stale(dataset: str, mark, anchor, config=None) -> bool:
-    """Whether *dataset* lags in this lake (see the module docstring)."""
+def is_stale(
+    dataset: str, mark, anchor, config=None, *, answered: Mapping[str, date] | None = None
+) -> bool:
+    """Whether *dataset* lags in this lake (see the module docstring).
+
+    *answered* is passed on to :func:`freshness_mark`.
+    """
     if mark is None or anchor is None:
         return False
     if not freshness_owed(config, dataset):
         return False
     if config is not None and not removed_from_schedule(config, dataset):
-        mark = freshness_mark(config, dataset, mark)
+        mark = freshness_mark(config, dataset, mark, answered)
         anchor = freshness_anchor(config, dataset, anchor)
     return stale_between(dataset, mark, anchor, config)
 

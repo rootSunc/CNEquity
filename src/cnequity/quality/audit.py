@@ -229,32 +229,45 @@ def _stale_dataset_names(config: Config, trade_date: date) -> set[str]:
     partition stops part-way through a period for good, which is not a shrink
     (2026-10-31: sector_fund_flow, removed on 09-21, warned on its September).
 
-    Best effort: a lake too young or too damaged to answer must not stop the
-    audit, so an unreadable inventory means "nothing known to be stale" rather
-    than an exception.
+    Only the watermarked, enabled, owed datasets with published rows are
+    looked at, and only for the one date their freshness is judged by; the
+    full ``list_datasets`` inventory cost the audit 18 s for this.
+
+    Best effort: a dataset too young or too damaged to answer must not stop
+    the audit, so an unreadable one is "not known to be stale" rather than an
+    exception.
     """
     from cnequity.domain.datasets import DATASETS, is_dataset_enabled, removed_from_schedule
-    from cnequity.quality.freshness import is_stale
-    from cnequity.query.reader import list_datasets
+    from cnequity.quality.freshness import freshness_owed, is_stale
+    from cnequity.quality.planned_coverage import last_answered_days
+    from cnequity.query.reader import freshness_date
+    from cnequity.storage.locator import logical_root
 
-    try:
-        rows = list_datasets(config=config).iter_rows(named=True)
-    except Exception:  # noqa: BLE001 — freshness is an input here, not the subject
-        return set()
     anchor = last_trading_day(config, trade_date)
+    try:
+        answered = last_answered_days(config)
+    except (OSError, ValueError):
+        answered = {}
     out: set[str] = set()
-    for row in rows:
-        name = row["dataset"]
-        if name not in DATASETS or not row.get("has_data") or not row.get("watermarked"):
+    for name, spec in DATASETS.items():
+        if not spec.watermark or not is_dataset_enabled(name, config):
             continue
-        if not is_dataset_enabled(name, config):
-            continue
-        if removed_from_schedule(config, name):
-            out.add(name)
-            continue
-        mark = row.get("watermark") or row.get("coverage_end")
-        if mark is not None and is_stale(name, mark, anchor, config):
-            out.add(name)
+        try:
+            if not dataset_has_parquet(
+                logical_root(config, spec), dataset=name, meta_root=config.meta_root
+            ):
+                continue
+            if removed_from_schedule(config, name):
+                out.add(name)
+                continue
+            # Not owed a daily update: never stale, whatever its date says.
+            if not freshness_owed(config, name):
+                continue
+            mark = freshness_date(config, name)
+            if mark is not None and is_stale(name, mark, anchor, config, answered=answered):
+                out.add(name)
+        except Exception:  # noqa: BLE001 — freshness is an input here, not the subject
+            logger.debug("freshness of %s unavailable to the audit", name, exc_info=True)
     return out
 
 
@@ -881,6 +894,7 @@ def lake_health(
     from cnequity.quality.freshness import is_stale
     from cnequity.quality.gate import audit_verdict
     from cnequity.quality.historical_validity import historical_universe_validity
+    from cnequity.quality.planned_coverage import last_answered_days
     from cnequity.query.reader import list_datasets
 
     anchor = last_trading_day(config, trade_date)
@@ -907,6 +921,10 @@ def lake_health(
     with step_scope("audit dataset inventory"):
         catalog = list_datasets(config=config)
     stale: list[str] = []
+    try:
+        answered = last_answered_days(config)
+    except (OSError, ValueError):
+        answered = {}
     empty: list[str] = []
     expected_empty: list[str] = []
     for row in catalog.iter_rows(named=True):
@@ -924,7 +942,7 @@ def lake_health(
         ):
             continue
         mark = row["watermark"] or row["coverage_end"]
-        if is_stale(row["dataset"], mark, anchor, config):
+        if is_stale(row["dataset"], mark, anchor, config, answered=answered):
             stale.append(row["dataset"])
 
     historical_validity = historical_universe_validity(

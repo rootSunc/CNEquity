@@ -2,33 +2,23 @@
 
 from datetime import date
 
-import polars as pl
-
 
 def test_a_dataset_removed_from_the_schedule_counts_as_behind(tmp_path, monkeypatch):
     from cnequity.config import Config
     from cnequity.domain import datasets
     from cnequity.quality import audit
-    from cnequity.query import reader
 
     cfg = Config(data_root=tmp_path / "data")
+    # Only these two have published rows.
     monkeypatch.setattr(
-        reader,
-        "list_datasets",
-        lambda config=None: pl.DataFrame(
-            {
-                "dataset": ["sector_fund_flow", "daily_bars"],
-                "has_data": [True, True],
-                "watermarked": [True, True],
-                "watermark": [date(2026, 9, 21), date(2026, 10, 30)],
-                "coverage_end": [date(2026, 9, 21), date(2026, 10, 30)],
-            }
-        ),
+        audit,
+        "dataset_has_parquet",
+        lambda root, **kw: kw.get("dataset") in {"sector_fund_flow", "daily_bars"},
     )
     monkeypatch.setattr(datasets, "is_dataset_enabled", lambda name, config: True)
     from cnequity.quality import freshness
 
-    monkeypatch.setattr(freshness, "is_stale", lambda name, mark, anchor, config=None: False)
+    monkeypatch.setattr(freshness, "is_stale", lambda name, mark, anchor, config=None, **kw: False)
     monkeypatch.setattr(
         datasets, "removed_from_schedule", lambda config, name: name == "sector_fund_flow"
     )

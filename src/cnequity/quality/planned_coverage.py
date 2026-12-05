@@ -524,14 +524,37 @@ def last_answered(config, dataset: str) -> date | None:
     Only cells kept per day (not per entity) count: a day a fetch walked and
     the sweeps it ran (``:recheck:``), and refreshes of a whole dataset.
     """
+    return last_answered_days(config).get(dataset)
+
+
+def last_answered_days(config) -> dict[str, date]:
+    """:func:`last_answered` for every dataset the ledger holds, from one read.
+
+    Opening the ledger and reading its attempts costs the same for one dataset
+    as for all of them; a caller judging many datasets asks once.
+    """
     with ledger(config) as catalog:
-        rows = cov.attempted(catalog, dataset)
-    days = rows.filter(
-        (pl.col("entity") == "")
-        & pl.col("outcome").is_in(["empty", "complete"])
-        & pl.col("period").str.contains(r"^\d{4}-\d{2}-\d{2}$")
-    )["period"]
-    return None if days.is_empty() else date.fromisoformat(days.max())
+        if not catalog.has_table(cov.ATTEMPTS):
+            return {}
+        rows = catalog.records(cov.ATTEMPTS, "*, snapshot_id")
+    if rows.is_empty():
+        return {}
+    # As ``cov.attempted``: a cell's answer is its latest attempt's, and a row
+    # written before attempts carried an outcome said "empty".
+    outcome = pl.col("outcome").fill_null("empty") if "outcome" in rows.columns else pl.lit("empty")
+    answered = (
+        rows.filter(
+            (pl.col("entity") == "") & pl.col("period").str.contains(r"^\d{4}-\d{2}-\d{2}$")
+        )
+        .with_columns(outcome=outcome)
+        .sort(["asked_at", "snapshot_id"], nulls_last=True, maintain_order=True)
+        .group_by("dataset", "period", maintain_order=True)
+        .agg(pl.col("outcome").last())
+        .filter(pl.col("outcome").is_in(["empty", "complete"]))
+        .group_by("dataset")
+        .agg(pl.col("period").max())
+    )
+    return {dataset: date.fromisoformat(day) for dataset, day in answered.iter_rows()}
 
 
 def unanswered_keys(config, dataset: str, start: date | None, end: date) -> pl.DataFrame:
