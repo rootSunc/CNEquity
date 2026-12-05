@@ -26,9 +26,11 @@ A derived row's ``risk_warning`` is read, in order, from:
    when they differ (a label imposed or lifted mid-halt) or one side is
    missing, it stays null.
 
-Funds are never ST, so theirs is ``False``. Checked on the whole lake
-(2026-11-04), agreeing brackets matched the name history on 99.9% of 450k
+Checked on the whole lake (2026-11-04), agreeing brackets matched the name history on 99.9% of 450k
 halted stock-days but leave the 27k halts with a change mid-way unknown.
+
+Funds get no derived rows: a fund without a print is usually just untraded,
+so fund halts come only from first-hand readings.
 
 Only *interior* gaps are reported. Each symbol's window is clamped to its own
 first and last bar, so a session the bar feed has not delivered yet — today,
@@ -124,12 +126,17 @@ def _suspended_pairs(
     if cal.is_empty():
         return pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
 
+    inst_lf = scan_parquet_root(inst_root, hive=False)
+    if "asset_type" not in inst_lf.collect_schema().names():
+        inst_lf = inst_lf.with_columns(pl.lit(None, dtype=pl.Utf8).alias("asset_type"))
     inst = dedupe_by_primary_key(
-        scan_parquet_root(inst_root, hive=False)
-        .select(["symbol", "list_date", "delist_date"])
-        .collect(),
+        inst_lf.select(["symbol", "list_date", "delist_date", "asset_type"]).collect(),
         "instruments",
     )
+    # A fund with no print was not halted: a thin LOF/ETF simply does not
+    # trade on some days (409 of 772 exchange-proven no-print fund sessions
+    # had been stored as suspended, 2026-12). Fund halts come first-hand only.
+    inst = inst.filter(pl.col("asset_type").fill_null("") != "etf").drop("asset_type")
 
     active = inst.join(sym_range, on="symbol", how="inner").with_columns(
         pl.max_horizontal(pl.col("list_date").fill_null(pl.col("bmin")), pl.col("bmin")).alias(
@@ -178,7 +185,6 @@ def _risk_warning_across_halts(config: Config, pairs: pl.DataFrame) -> pl.Series
     """
     unknown = pl.Series("risk_warning", [None] * pairs.height, dtype=pl.Boolean)
     keyed = pairs.with_row_index("__row").select("__row", "symbol", "trade_date")
-    asset = _asset_types(config, keyed)
     status_root = config.curated_root / "trading_status"
     readings = (
         _first_hand_readings(status_root, keyed) if dataset_has_parquet(status_root) else None
@@ -217,13 +223,6 @@ def _risk_warning_across_halts(config: Config, pairs: pl.DataFrame) -> pl.Series
     if named is not None:
         resolved = resolved.join(named, on="__row", how="left").with_columns(
             pl.coalesce("__named", "risk_warning").alias("risk_warning")
-        )
-    if asset is not None:
-        resolved = resolved.join(asset, on="symbol", how="left").with_columns(
-            pl.when(pl.col("asset_type") == "etf")
-            .then(False)
-            .otherwise(pl.col("risk_warning"))
-            .alias("risk_warning")
         )
     if resolved.height != pairs.height:
         return unknown
@@ -292,18 +291,6 @@ def _first_hand_readings(status_root, keyed: pl.DataFrame) -> pl.DataFrame | Non
         .sort("trade_date")
         .collect()
     )
-
-
-def _asset_types(config: Config, keyed: pl.DataFrame) -> pl.DataFrame | None:
-    inst_root = config.curated_root / "instruments"
-    lf = scan_parquet_root(inst_root, hive=False)
-    if "asset_type" not in lf.collect_schema().names():
-        return None
-    frame = dedupe_by_primary_key(
-        lf.filter(pl.col("symbol").is_in(keyed["symbol"].unique().to_list())).collect(),
-        "instruments",
-    )
-    return frame.select("symbol", "asset_type").unique("symbol", keep="last")
 
 
 def derive_suspension_history(

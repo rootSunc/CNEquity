@@ -5,10 +5,12 @@ from datetime import date
 import pytest
 
 from cnequity.config import Config
+from cnequity.storage.repairs.status_fund_bar_gap import repair_status_fund_bar_gap
 from cnequity.storage.repairs.status_listing_window import repair_status_listing_window
 from cnequity.storage.repairs.status_outages import repair_status_outages
 
 REPAIRS = {
+    "status_fund_bar_gap": repair_status_fund_bar_gap,
     "status_listing_window": repair_status_listing_window,
     "status_outages": lambda cfg, apply: repair_status_outages(
         cfg, start=date(2024, 1, 2), end=date(2024, 1, 10), apply=apply

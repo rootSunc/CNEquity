@@ -816,7 +816,7 @@ def _halt_lake(tmp_path):
         "000002.SZ": "stock",  # ST imposed mid-halt: unknown
         "000003.SZ": "stock",  # clean on both sides: carried as clean
         "000004.SZ": "stock",  # only a restated snapshot after: unknown
-        "510300.SH": "etf",  # funds are never ST
+        "510300.SH": "etf",  # a fund without a print is untraded, not halted
     }
     for day in days:
         _write(
@@ -906,7 +906,7 @@ def _derived_labels(cfg):
 def test_a_halt_carries_risk_warning_only_when_both_sides_agree(tmp_path):
     """2018-06-29: ten *ST names were halted and the lake read them as clean."""
     cfg = _halt_lake(tmp_path)
-    assert _derive_and_publish(cfg) == 15
+    assert _derive_and_publish(cfg) == 12
     by_symbol: dict[str, set] = {}
     for (symbol, _day), value in _derived_labels(cfg).items():
         by_symbol.setdefault(symbol, set()).add(value)
@@ -915,7 +915,6 @@ def test_a_halt_carries_risk_warning_only_when_both_sides_agree(tmp_path):
         "000002.SZ": {None},
         "000003.SZ": {False},
         "000004.SZ": {None},
-        "510300.SH": {False},
     }
 
 
@@ -947,4 +946,5 @@ def test_name_history_dates_a_label_imposed_mid_halt(tmp_path):
     assert {labels[("000004.SZ", date(2024, 6, d))] for d in (25, 26, 27)} == {True}
     # Symbols the history does not list still fall back to their brackets.
     assert {labels[("000001.SZ", date(2024, 6, d))] for d in (25, 26, 27)} == {True}
-    assert {labels[("510300.SH", date(2024, 6, d))] for d in (25, 26, 27)} == {False}
+    # A fund's missing prints are not read as a halt at all.
+    assert not any(symbol == "510300.SH" for symbol, _day in labels)
