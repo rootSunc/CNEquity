@@ -214,6 +214,63 @@ def test_small_disagreement_is_tolerated_as_naming_lag(monkeypatch, tmp_path):
     assert ac.st_labels_vs_exchange(_lake(tmp_path, status=status), TD) == []
 
 
+def _board_snapshot(cfg, flags: dict[str, bool]):
+    from cnequity.storage.source_snapshots import SnapshotStore
+
+    n = len(flags)
+    SnapshotStore(cfg.meta_root).write(
+        "trading_status",
+        pl.DataFrame(
+            {
+                "symbol": list(flags),
+                "trade_date": [TD] * n,
+                "is_trading": [True] * n,
+                "status": ["normal"] * n,
+                "risk_warning": list(flags.values()),
+                "source": ["exchange"] * n,
+                "data_version": ["v1"] * n,
+                "fetched_at": [datetime.now(timezone.utc)] * n,
+            }
+        ),
+        source="exchange",
+        data_version="v1",
+        run_id="run-1",
+        trade_date=TD,
+    )
+
+
+def _no_download(monkeypatch):
+    import cnequity.datasets.trading_status.exchange_names as ex
+
+    def boom(**_kw):
+        raise AssertionError("the exchanges were asked although the run already read the boards")
+
+    monkeypatch.setattr(ex, "fetch_exchange_names_with_status", boom)
+
+
+def test_the_sessions_board_snapshot_answers_without_a_download(monkeypatch, tmp_path):
+    syms = [f"{600000 + i:06d}.SH" for i in range(25)] + [f"{1 + i:06d}.SZ" for i in range(25)]
+    cfg = _lake(tmp_path, status={s: "normal" for s in syms})
+    # Ten designated by the boards, none labelled; a fund row is not a stock.
+    _board_snapshot(cfg, {**{s: i < 10 for i, s in enumerate(syms)}, "510300.SH": False})
+    _no_download(monkeypatch)
+
+    findings = ac.st_labels_vs_exchange(cfg, TD)
+
+    assert findings[0]["designated_not_labeled"] == 10
+    assert findings[0]["shared_universe"] == 50
+
+
+def test_a_board_snapshot_of_one_exchange_falls_back_to_the_listings(monkeypatch, tmp_path):
+    syms, names = _universe(50, st_designated=10)
+    cfg = _lake(tmp_path, status={s: "normal" for s in syms})
+    # Shanghai only: it cannot say Shenzhen agrees, so the listings are read.
+    _board_snapshot(cfg, {s: False for s in syms})
+    _exchange(monkeypatch, names)
+
+    assert ac.st_labels_vs_exchange(cfg, TD)[0]["designated_not_labeled"] == 10
+
+
 def test_unreachable_exchanges_are_silent(monkeypatch, tmp_path):
     import cnequity.datasets.trading_status.exchange_names as ex
 

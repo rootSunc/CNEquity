@@ -1378,6 +1378,26 @@ def _curated_closes(config: Config, trade_date: date, symbols: list[str]) -> dic
     return {r["symbol"]: float(r["close"]) for r in df.iter_rows(named=True)}
 
 
+def _snapshot_sina_closes(config: Config, trade_date: date, symbols: list[str]) -> dict[str, float]:
+    """Closes Sina quoted for *trade_date* that a run already saved, by symbol."""
+    from cnequity.storage.source_snapshots import SnapshotStore
+
+    try:
+        rows = SnapshotStore(config.meta_root).read_session(
+            "daily_bars", source="sina", trade_date=trade_date
+        )
+    except (OSError, pl.exceptions.PolarsError, ValueError):
+        return {}  # an unreadable snapshot only means the closes are fetched
+    if rows.is_empty() or not {"symbol", "trade_date", "close"} <= set(rows.columns):
+        return {}
+    held = rows.filter(
+        pl.col("symbol").is_in(symbols)
+        & (pl.col("trade_date").cast(pl.Date) == pl.lit(trade_date))
+        & (pl.col("close") > 0)
+    )
+    return {sym: float(close) for sym, close in held.select("symbol", "close").iter_rows()}
+
+
 def _sina_closes(symbols: list[str], trade_date: date, *, config=None) -> dict[str, float]:
     import httpx
 
@@ -1427,7 +1447,13 @@ def daily_bars_close_crosscheck_findings(
     fetch = reference_closes or _sina_closes
     try:
         if reference_closes is None:
-            theirs = fetch(symbols, trade_date, config=config)
+            # The daily run already saved Sina's batch quote for the session
+            # (the revision gate's peer): only the symbols it lacks are asked
+            # for, one K-line request each (about 1 s apiece).
+            theirs = _snapshot_sina_closes(config, trade_date, symbols)
+            missing = [sym for sym in symbols if sym not in theirs]
+            if missing:
+                theirs.update(fetch(missing, trade_date, config=config))
         else:
             theirs = fetch(symbols, trade_date)
     except Exception as exc:  # noqa: BLE001 — a dead vendor must not fail the audit

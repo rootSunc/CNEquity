@@ -145,3 +145,56 @@ def test_samples_the_most_traded_symbols(tmp_path):
     assert len(seen) == 12
     assert "600019.SH" in seen, "highest-turnover symbol must be sampled"
     assert "600000.SH" not in seen, "lowest-turnover symbol must not be"
+
+
+def _sina_snapshot(cfg: Config, run_id: str, closes: dict[str, float], fetched: str):
+    from cnequity.storage.source_snapshots import SnapshotStore
+
+    syms = list(closes)
+    n = len(syms)
+    SnapshotStore(cfg.meta_root).write(
+        "daily_bars",
+        pl.DataFrame(
+            {
+                "symbol": syms,
+                "trade_date": [_DAY] * n,
+                "open": list(closes.values()),
+                "high": list(closes.values()),
+                "low": list(closes.values()),
+                "close": list(closes.values()),
+                "volume": [1000] * n,
+                "amount": [1.0e7] * n,
+                "source": ["sina"] * n,
+                "data_version": ["v2"] * n,
+                "fetched_at": [fetched] * n,
+            }
+        ),
+        source="sina",
+        data_version="v2",
+        run_id=run_id,
+        trade_date=_DAY,
+    )
+
+
+def test_saved_sina_quotes_answer_and_only_the_rest_is_fetched(tmp_path, monkeypatch):
+    from cnequity.quality import cross_checks
+
+    cfg = _cfg(tmp_path)
+    _write_bars(cfg, {"600000.SH": 10.0, "600001.SH": 10.0, "600002.SH": 10.0})
+    # The session's whole capture, then a later repair run of one symbol: the
+    # newer run alone would leave the others to the network.
+    _sina_snapshot(cfg, "full", {"600000.SH": 12.0, "600001.SH": 10.0}, "2026-07-06T08:00:00Z")
+    _sina_snapshot(cfg, "repair", {"600001.SH": 10.0}, "2026-07-06T09:00:00Z")
+    asked: list[list[str]] = []
+
+    def fetch(symbols, trade_date, *, config=None):
+        asked.append(list(symbols))
+        return {s: 10.0 for s in symbols}
+
+    monkeypatch.setattr(cross_checks, "_sina_closes", fetch)
+
+    findings = daily_bars_close_crosscheck_findings(cfg, _DAY)
+
+    assert asked == [["600002.SH"]]
+    assert findings[0]["compared"] == 3
+    assert findings[0]["symbols"] == ["600000.SH"]
