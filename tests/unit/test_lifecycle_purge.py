@@ -81,6 +81,13 @@ def test_a_deletion_plan_names_its_versions(lake):
     assert plan["explicit_selection"] is True
 
 
+def test_every_version_reports_the_size_of_its_files(lake):
+    _cfg, store = lake
+    sizes = [o["logical_bytes"] for o in store.inventory()]
+    assert len(sizes) == 5 and all(size > 0 for size in sizes)
+    assert matured(store)["logical_bytes_to_purge"] > 0
+
+
 def test_purge_keeps_current_and_is_idempotent(lake):
     cfg, store = lake
     plan = matured(store)

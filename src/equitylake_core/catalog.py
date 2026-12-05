@@ -675,6 +675,24 @@ class Catalog:
             self._format = str(row[0]) if row else ""
         return self._format or None
 
+    def table_bytes(self, table: str, snapshot: int | None = None) -> int | None:
+        """Total size of *table*'s data files at *snapshot* (latest if ``None``).
+
+        ``None`` when the catalog's own tables have a layout this code does
+        not know (see :meth:`file_stats`). Delete files are not counted.
+        """
+        if self.metadata_format() not in KNOWN_METADATA_FORMATS:
+            return None
+        alive = f"{self._alive('t', snapshot)} AND {self._alive('f', snapshot)}"
+        row = self.con.execute(
+            f"SELECT COALESCE(SUM(f.file_size_bytes), 0) "
+            f"FROM {METADATA}.ducklake_data_file f "
+            f"JOIN {METADATA}.ducklake_table t USING (table_id) "
+            f"WHERE t.table_name = ? AND {alive}",
+            [table],
+        ).fetchone()
+        return int(row[0]) if row else 0
+
     def file_stats(
         self, table: str, column: str | None = None, snapshot: int | None = None
     ) -> list[DataFile] | None:

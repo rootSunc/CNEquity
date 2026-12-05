@@ -407,6 +407,9 @@ class LifecycleStore:
             for dataset, rid, snap, _unique in revision_read_snapshots(catalog):
                 if int(snap) in live_snaps:
                     snap_by_rev[(dataset, rid)] = int(snap)
+            # Measured from the catalog: the revision receipt never carried a
+            # size, so every revision used to report 0 bytes.
+            sizes = {key: catalog.table_bytes(key[0], snap) for key, snap in snap_by_rev.items()}
         items: list[dict] = []
         for dataset in sorted({ds for ds, _ in snap_by_rev}):
             current = records.current.get(dataset)
@@ -434,7 +437,7 @@ class LifecycleStore:
                         "path": f"lake/catalog.sqlite@{snap}",
                         "receipt_digest": None,
                         "directory_identity": None,
-                        "logical_bytes": int(meta.get("total_bytes") or 0),
+                        "logical_bytes": int(sizes.get((ds, rid)) or meta.get("total_bytes") or 0),
                         "exclusive_bytes": 0,
                         "current": bool(current and current.revision_id == rid),
                         "content_changed": meta.get("content_changed") is not False,
