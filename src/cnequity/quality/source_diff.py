@@ -223,7 +223,19 @@ def diff_dataset(
     else:
         primary = pl.DataFrame()
 
-    backup = SnapshotStore(config.meta_root).read_latest(spec.name, source=spec.backup)
+    store = SnapshotStore(config.meta_root)
+    # The session's every run: a full capture is often followed by a small
+    # repair run, and the newest run alone held 1 to 500 of a session's ~7,660
+    # quotes (2026-11-25..12-03), leaving 0 to 21 keys to compare. With no
+    # snapshot for the session, the newest run still tells "never captured"
+    # from "not captured for this date".
+    backup = (
+        pl.DataFrame()
+        if trade_date is None
+        else store.read_session(spec.name, source=spec.backup, trade_date=trade_date)
+    )
+    if backup.is_empty():
+        backup = store.read_latest(spec.name, source=spec.backup)
     if backup.is_empty():
         if not curated_has_data:
             return [

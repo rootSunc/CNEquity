@@ -482,7 +482,8 @@ def test_source_diff_gate_blocks_a_catalog_publish_and_judges_the_session_from_i
     stage("other-month", good, 1805.0)
     passed = step_compact(cfg, june, "other-month", {})
     catalog_read.close_all()
-    assert not passed["context_updates"].get("compact_skipped_datasets")
+    # June is compared with its own snapshot and agrees: nothing to report.
+    assert not passed.get("context_updates", {}).get("compact_skipped_datasets")
     pointer = revisions.current_pointer("daily_bars")
     assert pointer["storage"] == "catalog" and pointer["revision"] == 2
     assert revisions.latest("daily_bars").changed_partitions == ("daily_bars/trade_date=2024-07",)

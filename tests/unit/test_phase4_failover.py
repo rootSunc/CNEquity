@@ -472,3 +472,44 @@ def test_sub_lot_volume_differences_are_not_drift():
     # The two funds differ by 41 and 75 shares (over 10 bps, under a lot);
     # a truncated capture's missing 292,405 shares still counts.
     assert [(f["symbol"], f["field"]) for f in findings] == [("600519.SH", "volume")]
+
+
+def test_source_diff_compares_the_whole_session_not_the_newest_run(tmp_path):
+    day = date(2024, 6, 28)
+    root = tmp_path / "data"
+    curated = root / "curated" / "daily_bars" / f"trade_date={day.isoformat()}"
+    curated.mkdir(parents=True)
+    pl.concat([_bars_df("600519.SH", 1800.0), _bars_df("000001.SZ", 100.0)]).with_columns(
+        source=pl.lit("tdx_protocol")
+    ).write_parquet(curated / "part-0.parquet")
+    store = SnapshotStore(root / "meta")
+    # The session's capture, then a later repair run of one symbol.
+    for run_id, frame, fetched in (
+        ("full", pl.concat([_bars_df("600519.SH", 1802.0), _bars_df("000001.SZ", 100.0)]), "08:00"),
+        ("repair", _bars_df("000001.SZ", 100.0), "09:00"),
+    ):
+        store.write(
+            "daily_bars",
+            frame.with_columns(fetched_at=pl.lit(f"2024-06-28T{fetched}:00+00:00")),
+            source="eastmoney",
+            data_version="v1",
+            run_id=run_id,
+            trade_date=day,
+        )
+    cfg = Config(
+        data_root=root,
+        failover_enabled=True,
+        failover_datasets=[
+            FailoverDatasetSpec(
+                name="daily_bars",
+                primary="tdx_protocol",
+                backup="eastmoney",
+                compare_fields=["close"],
+                price_tolerance_bps=10.0,
+            )
+        ],
+    )
+
+    diffs = diff_dataset(cfg, cfg.failover_datasets[0], trade_date=day)
+
+    assert [d["symbol"] for d in diffs if d.get("check") == "price_drift"] == ["600519.SH"]
