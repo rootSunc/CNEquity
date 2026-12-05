@@ -7,7 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
+from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.market_profile import exchange_start
 from cnequity.domain.symbols import (
     CDR_PREFIXES,
@@ -180,15 +180,13 @@ def st_coverage_start(config: Config) -> date | None:
     """
     root = read_root(config, "trading_status", None)
     try:
-        status = dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                root,
-                partition_col="trade_date",
-                dataset="trading_status",
-                meta_root=config.meta_root,
-                committed=False,
-            ),
-            "trading_status",
+        status = scan_parquet_root(
+            root,
+            partition_col="trade_date",
+            dataset="trading_status",
+            meta_root=config.meta_root,
+            committed=False,
+            canonical="trading_status",
         )
         return (
             status.filter(risk_warning_expr(status.collect_schema().names()))
@@ -271,17 +269,15 @@ def apply_universe_filter(
     status_end = df.get_column(date_col).max()
 
     try:
-        status = dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                read_root(config, "trading_status", read_context),
-                partition_col="trade_date",
-                start=status_start,
-                end=status_end,
-                dataset="trading_status",
-                meta_root=config.meta_root,
-                committed=False,
-            ),
-            "trading_status",
+        status = scan_parquet_root(
+            read_root(config, "trading_status", read_context),
+            partition_col="trade_date",
+            start=status_start,
+            end=status_end,
+            dataset="trading_status",
+            meta_root=config.meta_root,
+            committed=False,
+            canonical="trading_status",
         )
     except FileNotFoundError:
         if strict:

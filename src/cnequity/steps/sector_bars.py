@@ -344,7 +344,6 @@ def resource_sector_bars_ths_official(
         fetch_sector_bars,
         fetch_sector_catalog,
     )
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.domain.market_time import shanghai_today
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.sources.ths_official import SOURCE as THS_SOURCE
@@ -370,9 +369,7 @@ def resource_sector_bars_ths_official(
         root = config.curated_root / "sector_bars"
         if dataset_has_parquet(root):
             known = (
-                dedupe_lazy_by_primary_key(
-                    scan_parquet_root(root, partition_col="trade_date"), "sector_bars"
-                )
+                scan_parquet_root(root, partition_col="trade_date", canonical="sector_bars")
                 .select("sector_code")
                 .unique()
                 .collect()

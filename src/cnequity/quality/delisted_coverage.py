@@ -9,7 +9,6 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.symbols import is_all_a_symbol, is_cdr_symbol, issued_code_space, parse_symbol
 from cnequity.query.parquet_scan import dataset_has_parquet
 from cnequity.query.universe import coverage_end_date
@@ -206,16 +205,14 @@ def _verified_suspended_windows(
     days = set(calendar.filter(pl.col("is_trading"))["trade_date"].to_list())
     if not days:
         return {}
-    status = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            roots[1],
-            partition_col="trade_date",
-            start=start,
-            end=end,
-            symbols=symbols,
-            committed=False,
-        ),
-        "trading_status",
+    status = scan_parquet_root(
+        roots[1],
+        partition_col="trade_date",
+        start=start,
+        end=end,
+        symbols=symbols,
+        committed=False,
+        canonical="trading_status",
     ).collect()
     if not {"source", "is_trading", "status"} <= set(status.columns):
         return {}

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
+from cnequity.domain.canonical import canonical_lazy
 from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.domain.partitions import (
     Partition,
@@ -80,7 +80,7 @@ def dataset_has_parquet(
     )
     # A published revision the lake catalog holds has data whether or not its
     # generation directory is on disk.
-    if _scan_catalog_files(resolved, config_root=meta_root) is not None:
+    if _scan_catalog_files(resolved, config_root=meta_root)[0] is not None:
         return True
     if _current_from_catalog_only(
         resolved, meta_root=meta_root, current=committed and revision is None
@@ -406,7 +406,14 @@ def scan_parquet_root(
     meta_root: Path | None = None,
     revision: int | str | None = None,
     committed: bool = True,
+    canonical: str | None = None,
 ) -> pl.LazyFrame:
+    """A lazy scan of *root*'s rows, filtered by partition range and symbols.
+
+    With *canonical* set to a dataset name, the rows are that dataset's
+    canonical rows: one per primary key. The key collapse is skipped when the
+    lake catalog records that the scanned revision already has unique keys.
+    """
     # Resolve once at scan construction.  A LazyFrame may be collected after a
     # concurrent compact publishes another revision; retaining this concrete
     # generation path makes the whole query internally consistent.
@@ -430,7 +437,7 @@ def scan_parquet_root(
         msg = f"no parquet data under {root}"
         raise FileNotFoundError(msg)
 
-    lf = _scan_catalog_files(root, config_root=meta_root)
+    lf, unique_keys = _scan_catalog_files(root, config_root=meta_root)
     if lf is not None:
         return _filter_scan(
             lf,
@@ -440,6 +447,8 @@ def scan_parquet_root(
             symbols=symbols,
             traded_only=traded_only,
             logical_dataset=logical_dataset,
+            canonical=canonical,
+            unique_keys=unique_keys,
         )
     if _current_from_catalog_only(root, meta_root=meta_root, current=current):
         raise FileNotFoundError(f"the lake catalog does not hold the current revision under {root}")
@@ -497,6 +506,8 @@ def scan_parquet_root(
         symbols=symbols,
         traded_only=traded_only,
         logical_dataset=logical_dataset,
+        canonical=canonical,
+        unique_keys=unique_keys,
     )
 
 
@@ -509,6 +520,8 @@ def _filter_scan(
     symbols: list[str] | None,
     traded_only: bool,
     logical_dataset: str,
+    canonical: str | None = None,
+    unique_keys: bool = False,
 ) -> pl.LazyFrame:
     if partition_col and (start is not None or end is not None):
         schema = lf.collect_schema()
@@ -526,6 +539,8 @@ def _filter_scan(
                 lf = lf.filter(pl.col(partition_col) <= high)
     if symbols and "symbol" in lf.collect_schema().names():
         lf = lf.filter(pl.col("symbol").is_in(symbols))
+    if canonical:
+        lf = canonical_lazy(lf, canonical, unique_keys=unique_keys)
     if traded_only:
         # Filtering each file before the union lets an old positive-volume
         # retry survive beside a newer zero-volume canonical row. Canonicalize
@@ -533,40 +548,50 @@ def _filter_scan(
         # a real print. Legacy files without ``volume`` retain row semantics;
         # their diagonal null volume is handled as a traded row below.
         columns = set(lf.collect_schema().names())
-        if logical_dataset == "daily_bars" and {"symbol", "trade_date"}.issubset(columns):
-            lf = dedupe_lazy_by_primary_key(lf, "daily_bars")
+        if (
+            canonical != "daily_bars"
+            and logical_dataset == "daily_bars"
+            and {"symbol", "trade_date"}.issubset(columns)
+        ):
+            lf = canonical_lazy(lf, "daily_bars", unique_keys=unique_keys)
         if "volume" in columns:
             lf = lf.filter((pl.col("volume") > 0) | pl.col("volume").is_null())
     return lf
 
 
-def _scan_catalog_files(root: Path, *, config_root: Path | None) -> pl.LazyFrame | None:
+def _scan_catalog_files(
+    root: Path, *, config_root: Path | None
+) -> tuple[pl.LazyFrame | None, bool]:
     """Scan the lake catalog's files for this generation, when the catalog holds it.
+
+    Returned with whether the catalog records one row per key for that revision.
 
     The catalog's files carry exactly the generation's rows (checked by the
     sync and by ``Catalog.data_files``), sorted by key, so a filtered scan
     skips row groups the generation's per-partition files could not.
     """
-    from cnequity.query.catalog_read import generation_identity, published_files
+    from cnequity.query.catalog_read import generation_identity, published_files, published_table
 
     identity = generation_identity(Path(root))
     meta = Path(config_root) if config_root is not None else None
     if identity is None:
-        return None
+        return None, False
     if meta is None:
         # ``<data>/meta/revisions/data/<dataset>/<revision>``
         meta = Path(root).parents[3]
-    found = published_files(_ConfigRoots(meta), *identity)
+    roots = _ConfigRoots(meta)
+    found = published_files(roots, *identity)
     if found is None:
-        return None
+        return None, False
     files, schema = found
+    table = published_table(roots, *identity)
     return pl.scan_parquet(
         files,
         schema=schema,
         hive_partitioning=False,
         missing_columns="insert",
         extra_columns="ignore",
-    )
+    ), table is not None and table.unique_keys
 
 
 class _ConfigRoots:

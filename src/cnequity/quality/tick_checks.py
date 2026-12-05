@@ -286,9 +286,8 @@ def daily_reconciliation_findings(
     if not dataset_has_parquet(daily_root):
         return []
 
-    daily_lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(daily_root, partition_col="trade_date", start=start, end=end),
-        "daily_bars",
+    daily_lf = scan_parquet_root(
+        daily_root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
     )
     daily = daily_lf.filter(
         (pl.col("data_version") == DAILY_BARS_SHARES_VERSION) & (pl.col("volume") > 0)

@@ -14,7 +14,6 @@ from cnequity.datasets.trading_calendar.exchange_calendar import (
     calendar_coverage_end,
     calendar_forward_coverage_days,
 )
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.datasets import PARTITION_COLS, curated_dataset_names, is_dataset_enabled
 from cnequity.domain.findings import checked_findings
 from cnequity.domain.holidays_cn import session_expr
@@ -123,9 +122,8 @@ def _index_bars_coverage_findings(config: Config, trade_date: date) -> list[dict
         return findings
 
     cal = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(cal_root, partition_col="trade_date", end=trade_date),
-            "trading_calendar",
+        scan_parquet_root(
+            cal_root, partition_col="trade_date", end=trade_date, canonical="trading_calendar"
         )
         .filter(session_expr())
         .select("trade_date")

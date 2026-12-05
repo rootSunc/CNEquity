@@ -111,10 +111,7 @@ def _suspended_pairs(
     bars = bars_lf.unique().collect()
 
     cal_lf = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(cal_root, partition_col="trade_date"),
-            "trading_calendar",
-        )
+        scan_parquet_root(cal_root, partition_col="trade_date", canonical="trading_calendar")
         .filter(pl.col("is_trading"))
         .select("trade_date")
     )
@@ -241,7 +238,7 @@ def _named_risk_warning(config: Config, keyed: pl.DataFrame) -> pl.DataFrame | N
         return None
     symbols = keyed["symbol"].unique().to_list()
     names = (
-        dedupe_lazy_by_primary_key(scan_parquet_root(root, hive=False), "name_history")
+        scan_parquet_root(root, hive=False, canonical="name_history")
         .filter(pl.col("symbol").is_in(symbols) & pl.col("risk_warning").is_not_null())
         # Two names starting the same day (a same-day correction) are rare; if
         # either carries the label, the day was under a warning.

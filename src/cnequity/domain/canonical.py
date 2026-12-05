@@ -387,3 +387,15 @@ def dedupe_lazy_by_primary_key(lf: pl.LazyFrame, dataset: str) -> pl.LazyFrame:
         ),
         dataset,
     )
+
+
+def canonical_lazy(lf: pl.LazyFrame, dataset: str, *, unique_keys: bool) -> pl.LazyFrame:
+    """The canonical rows of *lf*, skipping the key collapse when keys are already unique.
+
+    With one row per key, sorting and collapsing change nothing but row order,
+    and the sort holds the whole scan in memory. The filters that compare
+    rows across keys still apply.
+    """
+    if not unique_keys:
+        return dedupe_lazy_by_primary_key(lf, dataset)
+    return one_book_per_index_date(one_share_distribution_per_event(lf, dataset), dataset)

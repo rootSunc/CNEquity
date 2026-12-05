@@ -68,7 +68,6 @@ def repair_deep_history_ths_official(
     improve.
     """
     from cnequity.datasets.daily_bars.ths_official import HISTORY_FLOOR, fetch_daily_bars
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import scan_parquet_root
     from cnequity.sources.ths_official import SOURCE as THS_SOURCE
     from cnequity.sources.ths_official import client_from_config
@@ -82,9 +81,8 @@ def repair_deep_history_ths_official(
 
     root = config.curated_root / "daily_bars"
     existing = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="trade_date", start=start, end=end),
-            "daily_bars",
+        scan_parquet_root(
+            root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
         )
         .filter(pl.col("source") == "ths")
         .select("symbol", "trade_date", "open", "high", "low", "close", "volume", "amount")

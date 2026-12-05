@@ -381,7 +381,6 @@ def apply_stock_event_factors(
     """Rebuild full raw histories, then select the requested output slice."""
     from cnequity.derive.adj_factors import _action_terms
     from cnequity.derive.factor_arbitration import _cached_batches, baostock_factor_symbol
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.storage.read_context import read_root
     from cnequity.storage.revisions import RevisionStore
@@ -409,11 +408,13 @@ def apply_stock_event_factors(
         if not symbols:
             return _with_replacements(out, continued), []
     root = read_root(config, "daily_bars", read_context)
-    bars_scan = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            root, partition_col="trade_date", symbols=symbols, traded_only=True, committed=False
-        ),
-        "daily_bars",
+    bars_scan = scan_parquet_root(
+        root,
+        partition_col="trade_date",
+        symbols=symbols,
+        traded_only=True,
+        committed=False,
+        canonical="daily_bars",
     )
     if "pre_close" not in bars_scan.collect_schema().names():
         bars_scan = bars_scan.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
@@ -429,11 +430,12 @@ def apply_stock_event_factors(
         peer = pl.concat(batches) if batches else pl.DataFrame()
     stored_root = read_root(config, "adj_factors", read_context)
     stored = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                stored_root, partition_col="trade_date", symbols=symbols, committed=False
-            ),
-            "adj_factors",
+        scan_parquet_root(
+            stored_root,
+            partition_col="trade_date",
+            symbols=symbols,
+            committed=False,
+            canonical="adj_factors",
         )
         .filter(pl.col("adjust_type") == "hfq")
         .collect()
@@ -561,7 +563,6 @@ def _continue_unchanged(config, scope, terms, symbols, read_context):
 
     Returns ``(symbols to rebuild, replacement frames)``.
     """
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.storage.read_context import read_root
 
@@ -573,11 +574,12 @@ def _continue_unchanged(config, scope, terms, symbols, read_context):
         .group_by("symbol")
         .agg(pl.col("trade_date").min().alias("_first"), pl.col("trade_date").max().alias("_last"))
     )
-    stored = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            stored_root, partition_col="trade_date", symbols=symbols, committed=False
-        ),
-        "adj_factors",
+    stored = scan_parquet_root(
+        stored_root,
+        partition_col="trade_date",
+        symbols=symbols,
+        committed=False,
+        canonical="adj_factors",
     ).filter(pl.col("adjust_type") == "hfq")
     # Every source the symbol's series has ever had, not just its recent ones.
     clean = set(
@@ -602,16 +604,14 @@ def _continue_unchanged(config, scope, terms, symbols, read_context):
     if tips.is_empty():
         return symbols, []
     traded = set(
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                read_root(config, "daily_bars", read_context),
-                partition_col="trade_date",
-                symbols=tips["symbol"].to_list(),
-                start=tips["trade_date"].min(),
-                end=tips["trade_date"].max(),
-                committed=False,
-            ),
-            "daily_bars",
+        scan_parquet_root(
+            read_root(config, "daily_bars", read_context),
+            partition_col="trade_date",
+            symbols=tips["symbol"].to_list(),
+            start=tips["trade_date"].min(),
+            end=tips["trade_date"].max(),
+            committed=False,
+            canonical="daily_bars",
         )
         .filter(pl.col("volume") > 0)
         .select("symbol", "trade_date")

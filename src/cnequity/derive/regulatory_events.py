@@ -26,7 +26,6 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
 logger = logging.getLogger(__name__)
@@ -122,15 +121,13 @@ def derive_regulatory_events(
     root = config.curated_root / "announcement_index"
     if not dataset_has_parquet(root, dataset="announcement_index", meta_root=config.meta_root):
         return RegulatoryDerivation(pl.DataFrame(schema=_EVENT_SCHEMA), 0)
-    frame = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            root,
-            partition_col="announce_date",
-            start=start,
-            end=end,
-            dataset="announcement_index",
-            meta_root=config.meta_root,
-        ),
-        "announcement_index",
+    frame = scan_parquet_root(
+        root,
+        partition_col="announce_date",
+        start=start,
+        end=end,
+        dataset="announcement_index",
+        meta_root=config.meta_root,
+        canonical="announcement_index",
     ).collect()
     return RegulatoryDerivation(regulatory_events_from_announcements(frame), frame.height)

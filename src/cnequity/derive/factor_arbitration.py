@@ -27,7 +27,6 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.symbols import is_baostock_stock
 from cnequity.query.parquet_scan import scan_parquet_root
 from cnequity.storage.atomic import write_json_atomic
@@ -90,11 +89,11 @@ def _level_steps(column: str) -> pl.Expr:
 
 def _lake_factors(config: Config, symbols: list[str]) -> pl.DataFrame:
     return (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                config.derived_root / "adj_factors", partition_col="trade_date", symbols=symbols
-            ),
-            "adj_factors",
+        scan_parquet_root(
+            config.derived_root / "adj_factors",
+            partition_col="trade_date",
+            symbols=symbols,
+            canonical="adj_factors",
         )
         .filter((pl.col("adjust_type") == "hfq") & pl.col("symbol").is_in(symbols))
         .select("symbol", "trade_date", pl.col("factor").alias("sina"))
@@ -207,14 +206,12 @@ def _baostock_factors(
 
 def _price_gaps(config: Config, symbols: list[str]) -> pl.DataFrame:
     """Keep market returns as hints; only native pre_close can prove a step."""
-    scanned = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            config.curated_root / "daily_bars",
-            partition_col="trade_date",
-            traded_only=True,
-            symbols=symbols,
-        ),
-        "daily_bars",
+    scanned = scan_parquet_root(
+        config.curated_root / "daily_bars",
+        partition_col="trade_date",
+        traded_only=True,
+        symbols=symbols,
+        canonical="daily_bars",
     )
     if "pre_close" not in scanned.collect_schema().names():
         scanned = scanned.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))

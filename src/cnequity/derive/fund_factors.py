@@ -147,7 +147,6 @@ def apply_fund_share_factors(
 ) -> tuple[pl.DataFrame, list[dict]]:
     """Rebuild each touched fund from full raw history before selecting its slice."""
     from cnequity.derive.adj_factors import _action_terms
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.storage.instrument_catalog import load_curated_instruments
     from cnequity.storage.read_context import read_root
@@ -181,11 +180,13 @@ def apply_fund_share_factors(
         return out, []
     root = read_root(config, "daily_bars", read_context)
     bars = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                root, partition_col="trade_date", symbols=symbols, traded_only=True, committed=False
-            ),
-            "daily_bars",
+        scan_parquet_root(
+            root,
+            partition_col="trade_date",
+            symbols=symbols,
+            traded_only=True,
+            committed=False,
+            canonical="daily_bars",
         )
         .select("symbol", "trade_date", "close")
         .collect()

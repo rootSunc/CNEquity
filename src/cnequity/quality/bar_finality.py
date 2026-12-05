@@ -7,7 +7,6 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.trading_status import SESSION_FINAL_AT
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
@@ -17,7 +16,7 @@ def daily_bar_finality_findings(config: Config, end: date) -> list[dict]:
     root = config.curated_root / "daily_bars"
     if not dataset_has_parquet(root):
         return []
-    bars = scan_parquet_root(root, partition_col="trade_date", end=end)
+    bars = scan_parquet_root(root, partition_col="trade_date", end=end, canonical="daily_bars")
     schema = bars.collect_schema()
     if not {"symbol", "trade_date", "volume", "fetched_at"}.issubset(schema.names()):
         return []  # Missing/invalid fields belong to the schema checks.
@@ -32,8 +31,7 @@ def daily_bar_finality_findings(config: Config, end: date) -> list[dict]:
         return []
     local = fetched.dt.convert_time_zone(SHANGHAI_ZONE)
     suspect = (
-        dedupe_lazy_by_primary_key(bars, "daily_bars")
-        .filter(
+        bars.filter(
             (pl.col("volume") > 0)
             & (local.dt.date() == pl.col("trade_date"))
             & (local.dt.time() < SESSION_FINAL_AT)

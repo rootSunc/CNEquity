@@ -16,7 +16,6 @@ from cnequity.datasets.adj_factors.sina import (
     fetch_adj_factor_series,
 )
 from cnequity.domain.action_sessions import effective_session
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.findings import finding
 from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import with_provenance
@@ -448,7 +447,7 @@ def _delisted_symbols(config: Config) -> set[str]:
     root = config.curated_root / "instruments"
     if not dataset_has_parquet(root):
         return set()
-    instruments = dedupe_lazy_by_primary_key(scan_parquet_root(root), "instruments").collect()
+    instruments = scan_parquet_root(root, canonical="instruments").collect()
     if "symbol" not in instruments.columns or "delist_date" not in instruments.columns:
         return set()
     return set(
@@ -565,9 +564,7 @@ def _uncovered_symbols(config: Config) -> set[str]:
     candidates = {s for s in uncovered["symbol"].to_list() if not _is_cdr(s)}
     inst_root = config.curated_root / "instruments"
     if dataset_has_parquet(inst_root):
-        instruments = dedupe_lazy_by_primary_key(
-            scan_parquet_root(inst_root), "instruments"
-        ).collect()
+        instruments = scan_parquet_root(inst_root, canonical="instruments").collect()
         if "asset_type" in instruments.columns:
             priced = set(
                 instruments.filter(pl.col("asset_type").is_in(["stock", "etf", "lof"]))[
@@ -644,7 +641,7 @@ def _stale_cache_symbols(config: Config, through: date) -> set[str]:
     if not written:
         return set()
     latest = (
-        dedupe_lazy_by_primary_key(scan_parquet_root(root), "corporate_actions")
+        scan_parquet_root(root, canonical="corporate_actions")
         .filter(pl.col("ex_date") <= through)
         .group_by("symbol")
         .agg(pl.col("ex_date").max())
@@ -1166,11 +1163,14 @@ def _action_terms(
     root = read_root(config, "corporate_actions", read_context)
     if not dataset_has_parquet(root, committed=False):
         return _EMPTY_ACTION_TERMS.clone()
-    actions = dedupe_lazy_by_primary_key(
-        scan_parquet_root(
-            root, partition_col="ex_date", start=start, end=end, symbols=symbols, committed=False
-        ),
-        "corporate_actions",
+    actions = scan_parquet_root(
+        root,
+        partition_col="ex_date",
+        start=start,
+        end=end,
+        symbols=symbols,
+        committed=False,
+        canonical="corporate_actions",
     ).collect()
     if actions.is_empty() or not {"symbol", "ex_date"}.issubset(actions.columns):
         return _EMPTY_ACTION_TERMS.clone()
@@ -1260,7 +1260,7 @@ def _drop_pre_exchange_actions(config: Config, terms: pl.DataFrame) -> pl.DataFr
     root = config.curated_root / "instruments"
     listing = pl.DataFrame(schema={"symbol": pl.Utf8, "list_date": pl.Date})
     if dataset_has_parquet(root):
-        frame = dedupe_lazy_by_primary_key(scan_parquet_root(root), "instruments").collect()
+        frame = scan_parquet_root(root, canonical="instruments").collect()
         if "list_date" in frame.columns:
             listing = frame.select("symbol", "list_date").unique("symbol")
     return (
@@ -1780,9 +1780,7 @@ def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataF
     instruments_root = config.curated_root / "instruments"
     listing = pl.DataFrame(schema={"symbol": pl.Utf8, "list_date": pl.Date})
     if dataset_has_parquet(instruments_root):
-        frame = dedupe_lazy_by_primary_key(
-            scan_parquet_root(instruments_root), "instruments"
-        ).collect()
+        frame = scan_parquet_root(instruments_root, canonical="instruments").collect()
         if "list_date" in frame.columns:
             listing = frame.select("symbol", "list_date").unique("symbol")
     starts = (
@@ -1792,14 +1790,12 @@ def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataF
         .select("symbol", "_start")
     )
     bars = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(
-                config.curated_root / "daily_bars",
-                partition_col="trade_date",
-                symbols=symbols,
-                traded_only=True,
-            ),
-            "daily_bars",
+        scan_parquet_root(
+            config.curated_root / "daily_bars",
+            partition_col="trade_date",
+            symbols=symbols,
+            traded_only=True,
+            canonical="daily_bars",
         )
         .select("symbol", "trade_date", "close")
         .collect()

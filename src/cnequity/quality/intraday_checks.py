@@ -203,9 +203,8 @@ def daily_reconciliation_findings(
     if not dataset_has_parquet(daily_root):
         return []
 
-    daily_lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(daily_root, partition_col="trade_date", start=start, end=end),
-        "daily_bars",
+    daily_lf = scan_parquet_root(
+        daily_root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
     )
     daily = daily_lf.filter(
         (pl.col("data_version") == DAILY_BARS_SHARES_VERSION) & (pl.col("volume") > 0)
@@ -356,9 +355,8 @@ def missing_session_findings(
             }
         ]
     expected = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="trade_date", start=start, end=end),
-            "daily_bars",
+        scan_parquet_root(
+            root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
         )
         .filter(pl.col("symbol").is_in(symbols) & (pl.col("volume") > 0))
         .select("symbol", "trade_date")

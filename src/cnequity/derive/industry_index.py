@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
+from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.partitions import partition_value_expr
@@ -78,9 +78,8 @@ def _membership(config: Config) -> pl.DataFrame:
             }
         )
     df = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="as_of_date", hive=False),
-            "industry_members",
+        scan_parquet_root(
+            root, partition_col="as_of_date", hive=False, canonical="industry_members"
         )
         .filter(pl.col("source") == "sw")
         .select("symbol", "industry_code", "as_of_date")

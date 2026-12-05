@@ -79,7 +79,7 @@ def _stock_symbols(config: Config) -> set[str]:
     root = config.curated_root / "instruments"
     if not dataset_has_parquet(root):
         return set()
-    frame = dedupe_lazy_by_primary_key(scan_parquet_root(root), "instruments").collect()
+    frame = scan_parquet_root(root, canonical="instruments").collect()
     return set(frame.filter(pl.col("asset_type").is_in(_STOCK_TYPES))["symbol"].to_list())
 
 

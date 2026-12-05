@@ -24,7 +24,6 @@ from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.query.parquet_scan import (
     dataset_has_parquet,
-    dedupe_lazy_by_primary_key,
     scan_parquet_root,
 )
 
@@ -81,9 +80,12 @@ def unexplained_factor_steps(
         return _EMPTY.clone()
     anchor, first = window[0], window[1]
     factors = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(factors_root, partition_col="trade_date", start=anchor, end=upto),
-            "adj_factors",
+        scan_parquet_root(
+            factors_root,
+            partition_col="trade_date",
+            start=anchor,
+            end=upto,
+            canonical="adj_factors",
         )
         .filter(pl.col("adjust_type") == "hfq")
         .select("symbol", "trade_date", "factor")

@@ -34,7 +34,6 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_profile import block_trade_bars_expr
 from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
@@ -82,9 +81,8 @@ def daily_bars_volume_unit_findings(
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=trade_date),
-        "daily_bars",
+    lf = scan_parquet_root(
+        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
     )
     cols = lf.collect_schema().names()
     if not {"volume", "amount", "close", "source"}.issubset(cols):
@@ -173,9 +171,8 @@ def _net_of_beijing_block_trades(
     if beijing.is_empty() or not dataset_has_parquet(root):
         return broken
     blocks = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="trade_date", start=start, end=end),
-            "block_trades",
+        scan_parquet_root(
+            root, partition_col="trade_date", start=start, end=end, canonical="block_trades"
         )
         .filter(block_trade_bars_expr())
         .group_by("symbol", "trade_date")
@@ -249,9 +246,8 @@ def daily_bars_implied_price_findings(
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=trade_date),
-        "daily_bars",
+    lf = scan_parquet_root(
+        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
     )
     cols = lf.collect_schema().names()
     if not {"symbol", "trade_date", "volume", "amount", "low", "high", "source"}.issubset(cols):
@@ -391,9 +387,8 @@ def daily_bars_amount_completeness_findings(
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=trade_date),
-        "daily_bars",
+    lf = scan_parquet_root(
+        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
     )
     cols = lf.collect_schema().names()
     if not {"amount", "source"}.issubset(cols):
@@ -478,9 +473,8 @@ def daily_bars_turnover_defect_findings(
     if not dataset_has_parquet(root):
         return []
     start = None if full else trade_date - timedelta(days=lookback_days)
-    lf = dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=trade_date),
-        "daily_bars",
+    lf = scan_parquet_root(
+        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
     )
     if not {"amount", "volume", "high", "low", "source"}.issubset(lf.collect_schema().names()):
         return []
@@ -553,9 +547,8 @@ def valuation_ratio_unit_findings(config: Config, trade_date: date) -> list[dict
         return []
     columns = ("pe_ttm", "pb", "ps_ttm")
     frame = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="trade_date", end=trade_date),
-            "valuation_metrics",
+        scan_parquet_root(
+            root, partition_col="trade_date", end=trade_date, canonical="valuation_metrics"
         )
         .select("source", *columns)
         .collect()

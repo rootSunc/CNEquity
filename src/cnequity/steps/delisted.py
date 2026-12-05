@@ -37,7 +37,6 @@ import httpx
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.rate_limit import (
     sina_retry,
 )
@@ -1081,9 +1080,8 @@ def repair_delisted_instruments(
                 "symbol", "last_bar"
             )
             tail_counts = (
-                dedupe_lazy_by_primary_key(
-                    scan_parquet_root(bars_root, partition_col="trade_date", hive=False),
-                    "daily_bars",
+                scan_parquet_root(
+                    bars_root, partition_col="trade_date", hive=False, canonical="daily_bars"
                 )
                 .filter(pl.col("symbol").is_in(candidates))
                 .join(last_bar_by_symbol.lazy(), on="symbol", how="inner")

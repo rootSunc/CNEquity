@@ -1744,16 +1744,14 @@ def _borrowable_announce_dates(
     single date. ``income`` is preferred because it is the statement with full
     coverage over the gap years; ``indicator`` fills in behind it.
     """
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
     root = config.curated_root / "financial_statement_items"
     if not dataset_has_parquet(root):
         return {}
     frame = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="report_period"),
-            "financial_statement_items",
+        scan_parquet_root(
+            root, partition_col="report_period", canonical="financial_statement_items"
         )
         .filter(
             pl.col("statement_type").is_in(["income", "indicator"])
@@ -2042,7 +2040,6 @@ def _tdx_fin_revenue_rows(
         operating_income,
         previous_period,
     )
-    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.steps.fsi_peer import _cached_package
 
@@ -2056,9 +2053,8 @@ def _tdx_fin_revenue_rows(
         return empty
     prior_income = operating_income(prior, prior_content)
     stored = (
-        dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col="report_period"),
-            "financial_statement_items",
+        scan_parquet_root(
+            root, partition_col="report_period", canonical="financial_statement_items"
         )
         .filter(
             (pl.col("report_period") == prior)
