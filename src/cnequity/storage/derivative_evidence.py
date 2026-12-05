@@ -11,7 +11,6 @@ import hashlib
 import json
 import time
 from datetime import date
-from functools import lru_cache
 from pathlib import Path
 
 import polars as pl
@@ -19,6 +18,21 @@ import polars as pl
 from cnequity.storage.atomic import write_json_atomic
 
 VERSION = 1
+#: What the readers' parse produces. Bump it, or one reader's entry in
+#: ``PARSER_VERSIONS``, only when the rows parsed from the same file change;
+#: a refactor that moves or reformats code leaves receipts valid.
+PARSER_VERSION = 1
+#: Per (dataset, exchange) overrides, so one reader's change reparses only it.
+PARSER_VERSIONS: dict[tuple[str, str], int] = {}
+# Before 2026-12 the receipt named a hash of the parser source files, which
+# moved with every refactor. These two were taken after the last change to
+# parsed output (blank cells kept null, 2026-11-09) and parse as version 1.
+V1_SOURCE_HASHES = frozenset(
+    {
+        "93769323ce13ddb74ceb3b4c61a2b975bcd31ac261cf6e04bee167a4d83262a4",
+        "bc3870bd7e8634cf5182907208acc0262c112384a6b46f76cc842ea2a10c820a",
+    }
+)
 # Recorded immediately before the 2026 CZCE expiry-row / HTTP 567 repair.
 # The only bar parser changed in that repair is CZCE options. Existing row
 # identities still have to match before a receipt can be reused.
@@ -48,34 +62,14 @@ def read_json(path: Path) -> dict:
         return {}
 
 
-def fingerprint(root: Path) -> str:
-    """Content identity, independent of revision paths and preserved mtimes."""
-    digest = hashlib.sha256()
-    files = [root] if root.is_file() else sorted(root.glob("**/*.parquet"))
-    for path in files:
-        digest.update(path.name.encode())
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-    return digest.hexdigest()
+def parser_version(dataset: str, exchange: str) -> str:
+    """The receipt label of the parser that reads *dataset* from *exchange*."""
+    return f"v{PARSER_VERSIONS.get((dataset, exchange), PARSER_VERSION)}"
 
 
-@lru_cache(maxsize=1)
-def parser_identity() -> str:
-    package = Path(__file__).parents[1]
-    files = sorted(
-        path
-        for path in (package / "datasets" / "derivatives").glob("*.py")
-        # This reader never parses daily bars. Its independent changes must
-        # not invalidate daily receipts and trigger a historical redownload.
-        if path.name != "shfe_archive.py"
-    )
-    files += [
-        package / "sources" / "futures_exchange.py",
-        package / "domain" / "schemas.py",
-        package / "domain" / "derivatives.py",
-    ]
-    return hashlib.sha256("".join(fingerprint(path) for path in files).encode()).hexdigest()
+def _parser_current(dataset: str, exchange: str, parser: object) -> bool:
+    current = parser_version(dataset, exchange)
+    return parser == current or (current == "v1" and parser in V1_SOURCE_HASHES)
 
 
 def row_identity(frame: pl.DataFrame) -> str:
@@ -100,7 +94,7 @@ def record_session(
 ) -> None:
     receipt = {
         "version": VERSION,
-        "parser": parser_identity(),
+        "parser": parser_version(dataset, exchange),
         "captured_at": time.time(),
         "date": day.isoformat(),
         "exchange": exchange,
@@ -131,7 +125,7 @@ def session_matches(config, dataset: str, day: date, exchange: str, frame: pl.Da
         receipt.get("version") == VERSION
         and receipt.get("state") in {"captured", "committed"}
         and (
-            receipt.get("parser") == parser_identity()
+            _parser_current(dataset, exchange, receipt.get("parser"))
             or (
                 not needs_ine_2018_route
                 and (
