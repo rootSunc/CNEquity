@@ -79,7 +79,7 @@ for _credential_env in ("TUSHARE_TOKEN", "HITHINK_FINANCE_API_KEY"):
 
 
 def pytest_configure(config):
-    """Keep Windows ProcessPoolExecutor teardown from aborting the suite.
+    """Arm strict lease checks; keep Windows pool teardown from aborting the suite.
 
     A spawned worker that exits on Windows can inject ``CTRL_C_EVENT`` into
     the parent's console group. pytest then raises ``KeyboardInterrupt``
@@ -87,6 +87,9 @@ def pytest_configure(config):
     tests, with every earlier test already green. Ignoring the console
     signal is the usual workaround (CPython issue 33725).
     """
+    from tests import lease_guard
+
+    lease_guard.install()
     if sys.platform != "win32":
         return
     import ctypes

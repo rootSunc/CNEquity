@@ -233,6 +233,10 @@ class RateLimiter:
 _CONCURRENCY_SCHEMA_VERSION = 1
 _CONCURRENCY_POLL_SECONDS = 0.02
 _CONCURRENCY_STALE_SECONDS = 3600.0
+# A full cap where no lease has been granted for this long is stuck, not busy:
+# the longest single request any adapter allows is a few minutes. Waiting on
+# it forever turned a deadlock into a silent hang (issue #67).
+_CONCURRENCY_STALL_SECONDS = 600.0
 # Leases whose release could not be persisted. The owning thread stays alive,
 # so the owner check alone would count them toward the cap until exit.
 _ORPHANED_LEASE_TOKENS: set[str] = set()
@@ -351,6 +355,83 @@ def _owner_is_alive(lease: Mapping[str, object]) -> bool:
 
 #: Slots each thread holds, across limiter objects: (pid, source, ledger).
 _HELD_SLOTS = threading.local()
+#: Slots held by the thread that started or submitted work to this one. Only
+#: filled when a test installs the thread hooks (``tests/lease_guard.py``).
+_INHERITED_SLOTS = threading.local()
+#: Raise on a lease taken inside another lease instead of warning once.
+_STRICT_LEASES = False
+_WARNED_NESTING: set[tuple[str, str]] = set()
+
+
+class LeaseStalled(TimeoutError):
+    """Every lease of a full source cap has been held, unchanged, too long."""
+
+
+class LeaseNesting(RuntimeError):
+    """A lease was requested while this thread, or its parent, held another."""
+
+
+def set_strict_lease_checks(strict: bool) -> None:
+    """Make lease nesting raise :class:`LeaseNesting` (the test suite does)."""
+    global _STRICT_LEASES
+    _STRICT_LEASES = bool(strict)
+
+
+def held_slots() -> frozenset[tuple[int, str, str]]:
+    """The leases this thread holds, plus those inherited from its parent."""
+    own = getattr(_HELD_SLOTS, "active", None) or set()
+    inherited = getattr(_INHERITED_SLOTS, "held", None) or frozenset()
+    return frozenset(own) | inherited
+
+
+@contextmanager
+def inherit_slots(held: frozenset[tuple[int, str, str]]) -> Iterator[None]:
+    """Run the block as work started by a thread that held *held*."""
+    previous = getattr(_INHERITED_SLOTS, "held", None)
+    _INHERITED_SLOTS.held = held | (previous or frozenset())
+    try:
+        yield
+    finally:
+        _INHERITED_SLOTS.held = previous
+
+
+def _check_nesting(key: tuple[int, str, str]) -> None:
+    """A lease covers one network operation: nothing inside it takes another.
+
+    Two shapes deadlock. A thread started under a lease that asks for the same
+    one waits on its own parent (TDX discovery at a cap of one, issue #67);
+    the same-thread re-entry guard cannot see it. A lease of one source taken
+    inside another's orders the two, and the opposite order elsewhere waits
+    in a cycle. The inherited case is only known when the test hooks run, and
+    then always raises; the cross-source case warns once outside tests.
+    """
+    own = getattr(_HELD_SLOTS, "active", None) or set()
+    inherited = getattr(_INHERITED_SLOTS, "held", None) or frozenset()
+    if key in inherited and key not in own:
+        raise LeaseNesting(
+            f"{key[1]}: a thread started while its parent held this lease asked for it; "
+            "the parent waits on that thread, so at a cap of one neither moves"
+        )
+    for held in sorted(own | inherited):
+        if held[1] == key[1]:
+            continue
+        message = f"{key[1]} lease requested while holding the {held[1]} lease"
+        if _STRICT_LEASES:
+            raise LeaseNesting(message)
+        if (held[1], key[1]) not in _WARNED_NESTING:
+            _WARNED_NESTING.add((held[1], key[1]))
+            logger.warning("%s; a lease must cover a single request", message)
+
+
+def _holders(leases: list[dict[str, object]], now: float) -> str:
+    me = os.getpid()
+    parts = []
+    for lease in leases:
+        pid = lease.get("pid")
+        where = "this process" if pid == me else f"pid {pid}"
+        age = now - float(lease.get("created_at", now) or now)
+        parts.append(f"{where} thread {lease.get('thread_id')} for {age:.0f}s")
+    return "; ".join(parts)
 
 
 @dataclass
@@ -371,6 +452,7 @@ class SourceConcurrencyLimiter:
     state_dir: Path
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS
     stale_seconds: float = _CONCURRENCY_STALE_SECONDS
+    stall_seconds: float = _CONCURRENCY_STALL_SECONDS
 
     def __post_init__(self) -> None:
         self.state_dir = Path(self.state_dir)
@@ -491,6 +573,15 @@ class SourceConcurrencyLimiter:
                             "leases": leases,
                         },
                     )
+                newest = max(float(item["created_at"]) for item in leases) if leases else now
+                stalled = 0 < self.stall_seconds <= now - newest
+                holders = _holders(leases, now) if stalled else ""
+            if stalled:
+                raise LeaseStalled(
+                    f"{self.name}: all {limit} concurrency slot(s) held with none granted for "
+                    f"{now - newest:.0f}s ({holders}); a request is stuck or waits on its own "
+                    "caller. Ledger: " + str(self._state_path)
+                )
             if deadline is not None and time.perf_counter() >= deadline:
                 raise TimeoutError(f"timed out acquiring {self.name} concurrency slot")
             time.sleep(_CONCURRENCY_POLL_SECONDS)
@@ -542,6 +633,7 @@ class SourceConcurrencyLimiter:
         if key in active:
             yield
             return
+        _check_nesting(key)
         token = self.acquire(timeout=timeout, metrics=metrics)
         active.add(key)
         try:

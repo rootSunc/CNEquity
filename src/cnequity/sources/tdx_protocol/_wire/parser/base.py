@@ -2,6 +2,7 @@
 import abc
 import datetime
 import struct
+import time
 import zlib
 
 from cnequity.sources.tdx_protocol._wire.logger import logger
@@ -111,6 +112,27 @@ class BaseParser:
     def setup(self):
         pass
 
+    def _recv(self, size):
+        """``recv`` that also honours the socket's whole-request deadline.
+
+        ``cnequity.sources.tdx.request_deadline`` sets ``request_deadline``;
+        the socket timeout alone bounds each read, not the exchange.
+        """
+        deadline = getattr(self.client, "request_deadline", None)
+        if deadline is None:
+            return self.client.recv(size)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("TDX response exceeded its request deadline")
+        previous = self.client.gettimeout()
+        if previous is not None and previous <= remaining:
+            return self.client.recv(size)
+        self.client.settimeout(remaining)
+        try:
+            return self.client.recv(size)
+        finally:
+            self.client.settimeout(previous)
+
     def call_api(self):
         """
 
@@ -156,7 +178,7 @@ class BaseParser:
         else:
             # 接收数据
             logger.debug("send rsp_header_len:" + str(self.rsp_header_len))
-            head_buf = self.client.recv(self.rsp_header_len)
+            head_buf = self._recv(self.rsp_header_len)
 
             # 长度符合
             if len(head_buf) == self.rsp_header_len:
@@ -174,7 +196,7 @@ class BaseParser:
 
                 while True:
                     # 接收数据包
-                    buf = self.client.recv(zip_size)
+                    buf = self._recv(zip_size)
                     len_buf = len(buf)
 
                     self.client.recv_pkg_num += 1

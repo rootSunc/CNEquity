@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import struct
 import threading
+import time
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 
 from equitylake_core.source import FetchError, Policy, Request, Response
 
@@ -83,9 +85,14 @@ class Session:
         if body is None:
             raise ValueError(f"a TDX request carries its packet as the body: {url}")
         try:
+            # Connect before taking the lease: a connect can run server
+            # discovery, whose probe threads take this same lease. Held here,
+            # at a cap of one they waited on it forever (issue #67).
+            quotes = self._client()
             with source_request_slot_spec(self.rate_limit, metrics=self.metrics):
                 wait_spec(self.rate_limit)
-                wire = send(self._client(), body)
+                with request_deadline(quotes, timeout):
+                    wire = send(quotes, body)
         except (LockIOError, LockUnavailable):
             raise
         except Exception as exc:  # noqa: BLE001 — a socket in an unknown state is not reused
@@ -116,6 +123,26 @@ class Session:
 
     def __exit__(self, *exc_info) -> None:
         self.close()
+
+
+@contextmanager
+def request_deadline(quotes, timeout: float | None) -> Iterator[None]:
+    """Bound the whole exchange on *quotes*' socket to *timeout* seconds.
+
+    The socket's own timeout bounds each read, so a server that trickles a
+    byte every few seconds never trips it. The wire parser checks this
+    deadline before every read instead.
+    """
+    wire_client = getattr(quotes, "_client", quotes)
+    sock = getattr(wire_client, "client", None)
+    if timeout is None or sock is None:
+        yield
+        return
+    sock.request_deadline = time.monotonic() + max(float(timeout), 0.0)
+    try:
+        yield
+    finally:
+        sock.request_deadline = None
 
 
 def send(quotes, packet: bytes) -> bytes:
