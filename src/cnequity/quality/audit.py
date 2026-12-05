@@ -278,6 +278,24 @@ def _collect_lake_findings(
     their structural findings could only cancel out. Cross-dataset checks
     always run.
     """
+    from equitylake_core.catalog import pinned_snapshots
+
+    # Every check asks the catalog for its latest snapshot, thousands of times
+    # per audit, only to confirm nothing moved (about 2.5 ms each). Pinned, the
+    # whole audit also judges one consistent snapshot.
+    with pinned_snapshots():
+        return _lake_findings(config, trade_date, context, full=full, offline=offline, scope=scope)
+
+
+def _lake_findings(
+    config: Config,
+    trade_date: date,
+    context: dict | None,
+    *,
+    full: bool,
+    offline: bool,
+    scope: Mapping[str, frozenset[str] | None] | None,
+) -> list[dict]:
     findings: list[dict] = []
     context = context or {}
 

@@ -1002,3 +1002,26 @@ def test_a_lake_without_a_retired_dataset_lacks_nothing(tmp_path):
     )
     assert retired == []
     assert [f["check"] for f in fetched] == ["exists"]
+
+
+def test_one_audit_reads_one_catalog_snapshot(tmp_path, monkeypatch):
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.quality import audit as audit_module
+    from equitylake_core import catalog as core_catalog
+
+    cfg = Config(data_root=tmp_path / "data")
+    publish_rows(cfg, "daily_bars", pl.DataFrame([_bar_row("600519.SH", date(2024, 6, 28))]))
+    held: list[dict] = []
+    real = audit_module._lake_findings
+
+    def spy(*args, **kwargs):
+        held.append(core_catalog._PINNED.get())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(audit_module, "_lake_findings", spy)
+
+    audit_module._collect_lake_findings(cfg, date(2024, 6, 28))
+
+    # Every catalog read in the audit answered from one snapshot lookup.
+    assert len(held) == 1 and held[0] is not None and len(held[0]) == 1
