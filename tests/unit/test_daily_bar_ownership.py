@@ -332,3 +332,35 @@ def test_undated_equities_are_probed_while_undated_funds_stay_held():
     assert result.placeholder == ["589430.SH"]
     assert result.generic == ["600519.SH"]
     assert result.expected_no_data == []
+
+
+@pytest.mark.parametrize(
+    ("status", "is_trading"), [(None, None), ("board", True)], ids=["no-status", "board-normal"]
+)
+def test_a_lake_with_no_traded_bar_probes_its_undated_funds(status, is_trading):
+    """Nothing can show a fund code never started, so it is asked once, not fetched as listed."""
+    day = date(2026, 12, 2)
+    symbols = ["158002.SZ", "159915.SZ", "000001.SZ"]
+    spans = {
+        "158002.SZ": (None, None, "etf"),
+        "159915.SZ": (date(2011, 12, 9), None, "etf"),
+        "000001.SZ": (None, None, "stock"),
+    }
+    board = (
+        None
+        if status is None
+        else pl.DataFrame(
+            {"symbol": symbols, "trade_date": [day] * 3, "is_trading": [is_trading] * 3}
+        )
+    )
+    kwargs = {"trading_status": board, "trading_sessions": [day]}
+
+    new_lake = classify_daily_bar_ownership(
+        symbols, spans, day, day, probe_undated_funds=True, **kwargs
+    )
+    assert new_lake.probe == ["158002.SZ"]
+    assert sorted(new_lake.generic) == ["000001.SZ", "159915.SZ"]
+
+    named = classify_daily_bar_ownership(symbols, spans, day, day, **kwargs)
+    assert named.probe == []
+    assert "158002.SZ" in named.generic

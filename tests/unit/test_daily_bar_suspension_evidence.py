@@ -103,3 +103,26 @@ def test_missing_observation_column_does_not_upgrade_derived_or_carried_evidence
         {"symbol": [SYMBOL], "trade_date": DAYS[:1], "is_trading": [False], "source": [source]}
     )
     assert independent_suspension_keys(status).is_empty()
+
+
+def test_a_published_no_trade_day_a_range_fetch_omits_is_not_a_gap(tmp_path, monkeypatch):
+    """TDX's range answer skips a thin fund's no-trade day the tip run published."""
+    cfg = Config(data_root=tmp_path / "lake")
+    fund = "160142.SZ"
+    staged = cfg.staging_root / "daily_bars" / "run_id=run" / "batch.parquet"
+    staged.parent.mkdir(parents=True)
+    pl.DataFrame({"symbol": [fund, SYMBOL], "trade_date": DAYS[1:] * 2}).write_parquet(staged)
+    published = cfg.curated_root / "daily_bars" / f"trade_date={DAYS[0]}" / "part-0.parquet"
+    published.parent.mkdir(parents=True)
+    pl.DataFrame({"symbol": [fund], "volume": [0]}).write_parquet(published)
+    monkeypatch.setattr(bars.staging, "list_trading_dates", lambda *a: DAYS)
+    monkeypatch.setattr(
+        bars.bar_scope,
+        "_instrument_spans",
+        lambda *a: {fund: (DAYS[0], None, "etf"), SYMBOL: (DAYS[0], None, "stock")},
+    )
+    monkeypatch.setattr(bars.staging, "load_curated_trading_status", lambda *a, **k: None)
+
+    missing = bars.staging._staged_daily_bar_missing_keys(cfg, "run", [fund, SYMBOL], *DAYS)
+
+    assert missing == {(SYMBOL, DAYS[0])}

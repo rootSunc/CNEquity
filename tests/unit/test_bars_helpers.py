@@ -425,6 +425,20 @@ def test_named_symbols_are_never_classified_as_pre_listing_placeholders(monkeypa
     assert bars.bar_scope._placeholder_bar_universe(named, spans) is None
 
 
+def test_only_a_full_sweep_of_a_lake_without_traded_bars_probes_undated_funds(monkeypatch):
+    spans = {"158002.SZ": (None, None, "etf")}
+    universe: set[str] = set()
+    monkeypatch.setattr("cnequity.steps.bars.bar_scope.load_bar_universe", lambda config: universe)
+    swept = SimpleNamespace(_backfill_symbols=None)
+    named = SimpleNamespace(_backfill_symbols=["158002.SZ"])
+
+    assert bars.bar_scope._probe_undated_funds(swept, spans, None) is True
+    assert bars.bar_scope._probe_undated_funds(named, spans, None) is False
+    assert bars.bar_scope._probe_undated_funds(swept, spans, {"600519.SH"}) is False
+    universe.add("600519.SH")
+    assert bars.bar_scope._probe_undated_funds(swept, spans, None) is False
+
+
 def test_every_backfill_end_reader_means_the_same_session(tmp_path, monkeypatch):
     """One meaning for `_backfill_end`, or a Saturday means "Friday" in one
     step and "a session with no rows" in the next. The completeness gate reads

@@ -142,6 +142,19 @@ def _placeholder_bar_universe(
     return universe or None
 
 
+def _probe_undated_funds(
+    config: Config,
+    spans: dict[str, tuple[date | None, date | None, str | None]],
+    bar_universe: set[str] | None,
+) -> bool:
+    """Whether undated funds are probed: a full sweep of a lake with no traded bar."""
+    if bar_universe is not None or backfill_of(config).symbol_list():
+        return False
+    if not any(list_date is None for list_date, _delist_date, _asset in spans.values()):
+        return False
+    return not load_bar_universe(config)
+
+
 def _ownership_context(
     config: Config,
     ownership: DailyBarOwnership,

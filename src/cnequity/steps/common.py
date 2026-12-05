@@ -806,6 +806,10 @@ def _hold_undated(out: DailyBarOwnership, symbol: str, asset_type: str | None) -
     (out.probe if asset_type in {"stock", "cdr"} else out.placeholder).append(symbol)
 
 
+def _new_lake_undated_fund(list_date: date | None, asset_type: str | None, enabled: bool) -> bool:
+    return enabled and list_date is None and asset_type in {"etf", "lof"}
+
+
 def _never_started(symbol: str, list_date: date | None, bar_universe: set[str] | None) -> bool:
     """No listing date, and no traded bar in the lake's entire history."""
     return list_date is None and bar_universe is not None and symbol not in bar_universe
@@ -825,6 +829,7 @@ def classify_daily_bar_ownership(
     trading_sessions: Iterable[date] | None = None,
     negative_evidence: Iterable[dict] | None = None,
     no_print_keys: set[tuple[str, date]] | None = None,
+    probe_undated_funds: bool = False,
 ) -> DailyBarOwnership:
     """Route symbols using explicit metadata and evidence, never a ratio.
 
@@ -841,6 +846,12 @@ def classify_daily_bar_ownership(
     per-symbol fallback and out of the expected key set, without claiming its
     absence was proven. An equity is a ``probe``: asked for once, because a
     late list_date looks exactly the same and hides a real listing.
+
+    ``probe_undated_funds`` is for a lake with no traded bar yet, where no
+    code can be shown never to have started. An undated fund is then probed
+    like an equity rather than fetched as listed: TDX answers a pre-listing
+    fund code with flat zero-volume bars, which a fresh smoke lake published
+    for 79 such codes and then owed every earlier session as a gap (2026-12).
     """
     from cnequity.domain.symbols import is_etf_symbol, parse_symbol
     from cnequity.domain.trading_status import independent_suspension_keys
@@ -935,6 +946,8 @@ def classify_daily_bar_ownership(
                 # coverage obligation, even if an old negative cache exists.
                 if len(span) >= 3 and asset_type is None:
                     out.unknown.append(normalized)
+                elif _new_lake_undated_fund(list_date, asset_type, probe_undated_funds):
+                    out.probe.append(normalized)
                 elif _never_started(normalized, list_date, normalized_bar_universe):
                     # Except when the security has not started trading. The
                     # status board publishes `is_trading` for a whole universe
@@ -969,6 +982,8 @@ def classify_daily_bar_ownership(
             # routed safely: treating it as an equity would either miss a
             # dedicated fallback or certify the wrong no-data reason.
             out.unknown.append(normalized)
+        elif _new_lake_undated_fund(list_date, asset_type, probe_undated_funds):
+            out.probe.append(normalized)
         elif _never_started(normalized, list_date, normalized_bar_universe):
             # Likely an issued-but-not-yet-listed code, but a delayed list_date
             # enrichment is indistinguishable here: the only list_date source

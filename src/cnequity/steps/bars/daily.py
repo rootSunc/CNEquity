@@ -71,6 +71,7 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
         bar_scope._reject_unfinished_daily_bar_window(config, end)
         spans = bar_scope._instrument_spans(config)
         bar_universe = bar_scope._placeholder_bar_universe(config, spans)
+        probe_funds = bar_scope._probe_undated_funds(config, spans, bar_universe)
         metadata = instrument_metadata(config)
         evidence = load_negative_evidence(config, "daily_bars", metadata=metadata)
         remaining: list[tuple[str, list[str], date, date]] = []
@@ -123,6 +124,7 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
                 spec_start,
                 spec_end,
                 bar_universe=bar_universe,
+                probe_undated_funds=probe_funds,
                 trading_status=status,
                 trading_sessions=sessions,
                 negative_evidence=evidence,
@@ -335,12 +337,14 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
         symbols = list(dict.fromkeys([*symbols, *(row["symbol"] for row in discovered)]))
     redo = backfill_of(config).redo if backfill_of(config).active else "gaps"
     metadata = instrument_metadata(config)
+    bar_universe = bar_scope._placeholder_bar_universe(config, spans)
     ownership = classify_daily_bar_ownership(
         symbols,
         spans,
         start,
         end,
-        bar_universe=bar_scope._placeholder_bar_universe(config, spans),
+        bar_universe=bar_universe,
+        probe_undated_funds=bar_scope._probe_undated_funds(config, spans, bar_universe),
         trading_status=load_curated_trading_status(
             config,
             start=start,
