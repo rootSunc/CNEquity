@@ -170,3 +170,62 @@ def test_a_cached_file_captured_on_its_newest_session_is_fetched_again(tmp_path,
 
     assert calls == [1]
     assert rows[0]["text"] == "20261202,final"
+
+
+def test_the_repair_refetches_only_contradicted_bars_and_keeps_confirmed_ones(
+    tmp_path, monkeypatch
+):
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.datasets.daily_bars import ths
+
+    cfg = Config(data_root=tmp_path / "lake")
+    stored = pl.DataFrame(
+        {
+            "symbol": ["002900.SZ", "300166.SZ"],
+            "trade_date": [_DAY, _DAY],
+            "open": [10.50, 10.52],
+            "high": [10.50, 12.15],
+            "low": [10.50, 10.52],
+            "close": [10.50, 11.76],
+            "volume": [1_780_900, 140_514_940],
+            "amount": [1.0e7, 1.6e9],
+            "source": ["ths", "ths"],
+            "data_version": ["v2", "v2"],
+            "fetched_at": ["2026-12-02T10:34:14+00:00"] * 2,
+        }
+    )
+    publish_rows(cfg, "daily_bars", stored)
+    _sina(cfg, {"002900.SZ": (10.95, 44_177_030), "300166.SZ": (11.76, 140_514_940)})
+    asked = []
+
+    def fetch(symbol, start, end, *, config=None):
+        asked.append(symbol)
+        return [
+            {
+                "symbol": symbol,
+                "trade_date": _DAY,
+                "open": 10.50,
+                "high": 11.43,
+                "low": 10.09,
+                "close": 10.95,
+                "volume": 44_177_030,
+                "amount": 4.7e8,
+            }
+        ]
+
+    monkeypatch.setattr(ths, "fetch_stock_bars", fetch)
+
+    result = gapfill.repair_unfinished_ths_bars(cfg, _DAY, _DAY, "run-1", None)
+
+    assert asked == ["002900.SZ"]
+    staged = pl.read_parquet(
+        cfg.staging_root / "daily_bars" / "run_id=run-1" / "part-ths-bar-repair.parquet"
+    )
+    assert staged.select("symbol", "close", "volume").rows() == [("002900.SZ", 10.95, 44_177_030)]
+    finding = result["context_updates"]["audit_findings"][0]
+    assert (finding["rows_contradicted"], finding["rows_replaced"], finding["rows_left"]) == (
+        1,
+        1,
+        0,
+    )

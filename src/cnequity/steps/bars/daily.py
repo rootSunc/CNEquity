@@ -20,6 +20,7 @@ from cnequity.steps.bars import (
     amounts,
     bar_scope,
     finish,
+    gapfill,
     sina_bars,
     tip_fetch,
     turnover,
@@ -275,6 +276,11 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
 
     if run_flags_of(config).turnover_repair:
         return turnover.repair_daily_bar_turnover(
+            config, start, end, run_id, backfill_of(config).symbol_list()
+        )
+
+    if run_flags_of(config).ths_bar_repair:
+        return gapfill.repair_unfinished_ths_bars(
             config, start, end, run_id, backfill_of(config).symbol_list()
         )
 

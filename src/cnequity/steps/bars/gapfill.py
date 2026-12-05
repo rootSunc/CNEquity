@@ -332,7 +332,7 @@ _THS_MIN_VOLUME_SHARE = 0.99
 
 
 def _confirmed_ths_rows(
-    config: Config, rows: list[dict]
+    config: Config, rows: list[dict], *, today: date | None = None
 ) -> tuple[list[dict], list[tuple[str, date]]]:
     """THS rows the session's Sina quotes agree with, and the keys set aside.
 
@@ -344,7 +344,7 @@ def _confirmed_ths_rows(
     from cnequity.storage.source_snapshots import SnapshotStore
 
     store = SnapshotStore(config.meta_root)
-    today = shanghai_today()
+    today = today or shanghai_today()
     quotes: dict[date, dict[str, tuple[float, float]]] = {}
     kept: list[dict] = []
     dropped: list[tuple[str, date]] = []
@@ -381,6 +381,89 @@ def _confirmed_ths_rows(
         else:
             dropped.append((row["symbol"], day))
     return kept, sorted(dropped)
+
+
+def repair_unfinished_ths_bars(
+    config: Config,
+    start: date,
+    end: date,
+    run_id: str,
+    symbols: list[str] | None,
+) -> dict:
+    """Replace stored THS bars that the session's Sina quotes contradict.
+
+    Before the gap-fill checked them, THS bars fetched hours after the close
+    could still stop mid-session. Each one the saved Sina quotes contradict is
+    fetched from THS again and replaced only when the new bar passes the same
+    check; the rest keep their stored value and are counted.
+    """
+    from cnequity.datasets.daily_bars.ths import fetch_stock_bars
+    from cnequity.query.parquet_scan import collect_parquet_root
+
+    stored = collect_parquet_root(
+        config.curated_root / "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=end,
+        symbols=symbols,
+    )
+    stored = (
+        dedupe_by_primary_key(stored, "daily_bars").filter(pl.col("source") == "ths")
+        if not stored.is_empty()
+        else stored
+    )
+    rows = stored.select("symbol", "trade_date", "close", "volume").to_dicts()
+    # Every stored session is past, so only a contradicting quote sets a row aside.
+    _, contradicted = _confirmed_ths_rows(config, rows, today=date.max)
+    by_symbol: dict[str, set[date]] = {}
+    for symbol, day in contradicted:
+        by_symbol.setdefault(symbol, set()).add(day)
+    fresh: list[dict] = []
+    failed: dict[str, str] = {}
+    for symbol, days in sorted(by_symbol.items()):
+        try:
+            fetched = fetch_stock_bars(symbol, min(days), max(days), config=config)
+        except Exception as exc:  # noqa: BLE001 — one symbol's failure keeps its stored bar
+            failed[symbol] = type(exc).__name__
+            logger.warning("THS bar repair failed for %s: %s", symbol, exc)
+            continue
+        fresh.extend(row for row in fetched if row["trade_date"] in days)
+    confirmed, still_wrong = _confirmed_ths_rows(config, fresh, today=date.max)
+    frame = pl.DataFrame(confirmed) if confirmed else pl.DataFrame()
+    written = _stage_daily_gap_batch(
+        config,
+        run_id,
+        batch_id="ths-bar-repair",
+        source="ths",
+        frame=frame,
+        symbols=sorted(by_symbol),
+        start=start,
+        end=end,
+    )
+    left = len(contradicted) - len(confirmed)
+    findings = [
+        {
+            "dataset": "daily_bars",
+            "severity": "warning" if left else "info",
+            "check": "daily_bars_ths_bar_repair",
+            "message": (
+                f"{len(contradicted)} stored THS bar(s) contradicted by Sina; replaced "
+                f"{len(confirmed)}, left {left} (still unconfirmed {len(still_wrong)}, "
+                f"failed symbols {len(failed)})"
+            ),
+            "rows_checked": len(rows),
+            "rows_contradicted": len(contradicted),
+            "rows_replaced": len(confirmed),
+            "rows_left": left,
+            "failed_symbols": sorted(failed),
+        }
+    ]
+    return {
+        "rows_read": len(fresh),
+        "rows_written": written,
+        "context_updates": {"audit_findings": findings},
+        **({"status": "warning"} if left else {}),
+    }
 
 
 def _gapfill_missing_keys_via_ths(

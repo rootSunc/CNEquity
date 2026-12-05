@@ -190,6 +190,7 @@ class RunFlags:
     tdx_amount_repair: bool = False
     turnover_repair: bool = False
     turnover_peer_review: bool = False
+    ths_bar_repair: bool = False
     #: ``cne backfill sector_bars --force``: reset the checkpoint once.
     sector_bars_force: bool = False
     valuation_fill_em_outage: bool = False
@@ -213,6 +214,7 @@ LEGACY_RUN_FLAG_ATTRS: dict[str, str] = {
     "_tdx_amount_repair": "tdx_amount_repair",
     "_turnover_repair": "turnover_repair",
     "_turnover_peer_review": "turnover_peer_review",
+    "_ths_bar_repair": "ths_bar_repair",
     "_sector_bars_force": "sector_bars_force",
     "_valuation_fill_em_outage": "valuation_fill_em_outage",
     "_derivatives_refresh": "derivatives_refresh",

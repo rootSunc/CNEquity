@@ -4596,6 +4596,18 @@ msgid "Replace complete index snapshots using their actual file dates; retain ol
 msgstr "按文件实际日期替换完整指数快照，保留旧版本。"
 
 #: cnequity/cli/repair_cmds.py
+msgid ""
+"Replace stored THS daily_bars rows that the session's saved Sina quotes contradict.\n"
+"\n"
+"THS can serve a bar that stops mid-session hours after the close. Each contradicted bar is\n"
+"fetched again and replaced only when it now matches Sina's close and volume."
+msgstr ""
+"替换已存的、与当天存下的新浪行情对不上的同花顺 daily_bars 行。\n"
+"\n"
+"同花顺在收盘后几个小时内可能仍给出停在盘中的日线。每一行对不上的日线都会重新获取，\n"
+"只有新取到的收盘价和成交量与新浪一致时才替换。"
+
+#: cnequity/cli/repair_cmds.py
 msgid "Replace verified whole rows and publish a retained revision."
 msgstr "核验后替换整行并发布新版本，保留旧版。"
 

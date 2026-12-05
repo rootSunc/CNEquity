@@ -67,6 +67,7 @@ REPAIRS: dict[str, RepairMode] = {
     "bar-amounts": RepairMode("daily_bars", "tdx-amount-repair", {"tdx_amount_repair": True}),
     "bar-turnover": RepairMode("daily_bars", "turnover-repair", {"turnover_repair": True}),
     "bse-tip": RepairMode("daily_bars", "bse-tip-repair", {"bse_tip_repair": True}),
+    "ths-bars": RepairMode("daily_bars", "ths-bar-repair", {"ths_bar_repair": True}),
     "valuation-outage": RepairMode(
         "valuation_metrics", "fill-em-outage", {"valuation_fill_em_outage": True}
     ),

@@ -16,6 +16,7 @@ _REPAIR_FLAGS = {
     "tdx_amount_repair": "tdx_amount_repair",
     "turnover_repair": "turnover_repair",
     "turnover_peer_review": "turnover_peer_review",
+    "ths_bar_repair": "ths_bar_repair",
 }
 _SETTINGS = (
     "ingest_universe",

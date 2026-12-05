@@ -291,6 +291,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
         "仅 --apply 时",
         "默认只读预览；--apply 请求 Baostock（--peer-review 另请求交易所历史、通达信与东财）整行替换成交额异常的沪深股票日线",
     ),
+    "repair ths-bars": (
+        "仅 --apply 时",
+        "默认只读预览；--apply 对与当天新浪行情对不上的同花顺日线重新请求同花顺，新取的与新浪一致才整行替换",
+    ),
     "repair bse-tip-turnover": (
         "仅 --apply 时",
         "默认只读预览；--apply 请求北交所行情板，只补最近一个交易日的成交额",
