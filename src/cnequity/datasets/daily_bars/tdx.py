@@ -40,7 +40,7 @@ from cnequity.domain.numeric import finite_int64
 from cnequity.domain.units import lots_to_shares
 from cnequity.sources import tdx
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
-from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request
+from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, Retry
 
 logger = logging.getLogger(__name__)
 
@@ -199,9 +199,12 @@ class DailyBars:
         backfill: bool = False,
         on_page: Callable[[], None] | None = None,
         metrics: dict | None = None,
+        on_unreadable: Callable[[], None] | None = None,
     ):
         self.start, self.end, self.backfill = start, end, backfill
         self.on_page, self.metrics = on_page, metrics
+        #: Called before an unreadable page is asked again (``Session.replace_server``).
+        self.on_unreadable = on_unreadable
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
         from cnequity.sources.tdx_protocol.history_window import window_pages
@@ -213,7 +216,18 @@ class DailyBars:
                 self.metrics["requests"] = int(self.metrics.get("requests", 0)) + 1
                 self.metrics["pages"] = int(self.metrics.get("pages", 0)) + 1
             page = page_request(symbol, offset)
-            frame = fetcher.fetch(page)
+
+            def readable(body: bytes) -> None:
+                # A degraded server answers a count with no bars behind it.
+                # Ask again elsewhere rather than on the same connection.
+                try:
+                    records(page, body)
+                except FetchError as exc:
+                    if self.on_unreadable is not None:
+                        self.on_unreadable()
+                    raise Retry(str(exc)) from None
+
+            frame = fetcher.fetch(page, check=readable)
             return page, frame, pl.DataFrame(records(page, frame))
 
         try:
@@ -303,7 +317,14 @@ def fetch_daily_bars(
     if allow_mock:
         return _fail_or_mock(DATASET, _MOCK_SHORT_CIRCUIT, True, _mock_bars(symbols, start, end))
     session = tdx.Session(config, rate_limit=rate_limit, metrics=metrics)
-    walk = DailyBars(start, end, backfill=backfill, on_page=on_heartbeat, metrics=metrics)
+    walk = DailyBars(
+        start,
+        end,
+        backfill=backfill,
+        on_page=on_heartbeat,
+        metrics=metrics,
+        on_unreadable=session.replace_server,
+    )
     fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive_for(config))
     # One sending thread, so the batch keeps one connection (``Session`` holds
     # one per thread) and a symbol's walk can be waited on with a deadline.

@@ -19,6 +19,7 @@ class _FakeWire:
 
     def connect(self, host, port, time_out=10):
         self.calls.append(("connect", host, port, time_out))
+        return self  # the wire client returns itself on success, False on failure
 
     def close(self):
         self.closed = True

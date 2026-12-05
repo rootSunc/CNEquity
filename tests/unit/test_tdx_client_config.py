@@ -112,10 +112,13 @@ def test_pick_reachable_server_raises_when_none_live(monkeypatch):
         tdx._pick_reachable_server(None)
 
 
-def test_serves_data_true_when_bars_return(monkeypatch):
+def test_serves_data_true_when_a_full_page_returns(monkeypatch):
+    asked = {}
+
     class _Client:
         def bars(self, *args, **kwargs):
-            return [{"close": 1.0}]
+            asked.update(kwargs)
+            return [{"close": 1.0}] * kwargs["offset"]
 
         def close(self):
             self.closed = True
@@ -125,6 +128,24 @@ def test_serves_data_true_when_bars_return(monkeypatch):
         staticmethod(lambda **kwargs: _Client()),
     )
     assert tdx._serves_data("1.2.3.4", 7709, timeout=5) is True
+    assert asked["offset"] == tdx._TDX_PROBE_BARS == 800
+
+
+def test_serves_data_false_when_the_page_comes_back_short(monkeypatch):
+    """Seen live: one bar answered, every 800-bar page empty but for its count."""
+
+    class _Short:
+        def bars(self, *args, **kwargs):
+            return [{"close": 1.0}] if kwargs["offset"] == 1 else []
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        "cnequity.sources.tdx_protocol.quotes.Quotes.factory",
+        staticmethod(lambda **kwargs: _Short()),
+    )
+    assert tdx._serves_data("1.2.3.4", 7709, timeout=5) is False
 
 
 def test_serves_data_false_on_empty_or_error(monkeypatch):

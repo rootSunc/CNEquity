@@ -42,6 +42,9 @@ class TdxSourceError(RuntimeError):
 _TDX_SERVER_CACHE: tuple[str, int] | None = None
 _TDX_TCP_TIMEOUT = 1.5
 _TDX_PROBE_SYMBOL = "000001"  # SSE composite; market=1
+# One daily_bars page (``datasets.daily_bars.tdx.PAGE_SIZE``); the composite
+# has decades of history, so a healthy server always fills it.
+_TDX_PROBE_BARS = 800
 _TDX_MAX_CANDIDATES = 16
 _TDX_PROBE_CONCURRENCY = 8  # parallel probes; first live responder wins
 _TDX_FETCH_ATTEMPTS = 3  # server rotations before a bar fetch fails loud
@@ -82,8 +85,11 @@ def _serves_data(host: str, port: int, timeout: int) -> bool:
     client = None
     try:
         client = Quotes.factory(server=(host, int(port)), timeout=timeout, heartbeat=False)
-        rows = client.bars(_TDX_PROBE_SYMBOL, market=1, start=0, offset=1)
-        return bool(rows)
+        # A full page, not one bar: a server was seen answering one bar while
+        # every 800-bar page came back as a count with no bars, so it passed
+        # the probe and then failed every daily_bars symbol.
+        rows = client.bars(_TDX_PROBE_SYMBOL, market=1, start=0, offset=_TDX_PROBE_BARS)
+        return len(rows or []) == _TDX_PROBE_BARS
     except Exception:
         return False
     finally:

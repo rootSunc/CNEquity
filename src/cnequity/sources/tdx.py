@@ -100,6 +100,18 @@ class Session:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
         return Response(200, wire)
 
+    def replace_server(self) -> None:
+        """Drop this thread's connection and forget the cached server.
+
+        For an answer that arrived but cannot be read: the server is up and
+        degraded, so the next attempt must re-run discovery, not reconnect
+        to it.
+        """
+        from cnequity.sources.tdx_protocol.client import reset_tdx_server_cache
+
+        self._drop()
+        reset_tdx_server_cache()
+
     def open(self) -> None:
         """Connect the calling thread now, so a source that is down fails before any request."""
         self._client()

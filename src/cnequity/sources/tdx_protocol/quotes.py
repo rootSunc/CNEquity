@@ -67,7 +67,11 @@ class Quotes:
     ) -> Quotes:
         host, port = server
         client = TdxWireClient(multithread=multithread, heartbeat=heartbeat)
-        client.connect(host, int(port), time_out=timeout)
+        # The wire client reports a failed connect by returning False, not by
+        # raising. Ignored, a dead cached server looked connected: every
+        # request on it then timed out, and nothing ever chose another server.
+        if not client.connect(host, int(port), time_out=timeout):
+            raise ConnectionError(f"TDX server {host}:{port} did not accept a connection")
         return cls(client, (host, int(port)))
 
     def close(self) -> None:
