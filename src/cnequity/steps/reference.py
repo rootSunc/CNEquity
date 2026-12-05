@@ -1113,12 +1113,14 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
     # is a per-symbol sweep and stays where it is affordable: the `--backfill`
     # path below. See issue #3.
     # Per session: (day, exchange boards, EastMoney, carried forward, dated
-    # symbols left without a row, undated codes left without a row).
-    coverage: list[tuple[date, int, int, int, int, int]] = []
+    # symbols left without a row, undated codes left without a row, funds
+    # no board listed, left to the day's bars).
+    coverage: list[tuple[date, int, int, int, int, int, int]] = []
     source_errors: list[str] = []
     board_failures: list[str] = []
     cached_snapshot: pl.DataFrame | None = None
     list_dates: dict[str, date | None] | None = None
+    asset_types: dict[str, str | None] = {}
 
     def _cached_status(day: date) -> pl.DataFrame | None:
         """Carry each symbol's last first-hand status forward, or None.
@@ -1295,7 +1297,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
         nearly the whole market; EastMoney is asked only for the remainder and
         is skipped outright while push2 is paused. Each row names its owner.
         """
-        nonlocal cached_snapshot, list_dates
+        nonlocal cached_snapshot, list_dates, asset_types
         day_symbols = _live_symbols(day)
         if not day_symbols:
             # Every name in the universe had already delisted by this session.
@@ -1380,12 +1382,24 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
 
             meta = instrument_metadata(config)
             list_dates = dict(zip(meta["symbol"], meta["list_date"], strict=True))
+            if "asset_type" in meta.columns:
+                asset_types = dict(zip(meta["symbol"], meta["asset_type"], strict=True))
         # An undated code that no board lists is a placeholder or not listed
         # yet (89 of the 97 on 2026-10-27), not a security missing its status.
         # A code instruments does not know at all is counted as listed.
         undated = sum(1 for sym in unanswered if sym in list_dates and list_dates[sym] is None)
-        coverage.append((day, boards, vendor, carried, len(unanswered) - undated, undated))
-        if carried or len(unanswered) > undated:
+        # A thinly traded fund drops off the boards on the days it does not
+        # trade (seven LOF/ETFs, 2026-11). Its bars settle it after compact: a
+        # print becomes a `derived_traded` row, a zero-volume day owes none,
+        # and a missing bar is daily_bars' own coverage gap.
+        funds = sum(
+            1
+            for sym in unanswered
+            if asset_types.get(sym) == "etf" and not (sym in list_dates and list_dates[sym] is None)
+        )
+        missing = len(unanswered) - undated - funds
+        coverage.append((day, boards, vendor, carried, missing, undated, funds))
+        if carried or missing:
             logger.warning(
                 "trading_status %s: %d from the exchange boards, %d from EastMoney, %d carried "
                 "forward, %d listed symbol(s) without a row",
@@ -1393,7 +1407,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
                 boards,
                 vendor,
                 carried,
-                len(unanswered) - undated,
+                missing,
             )
         return out
 
@@ -1435,7 +1449,8 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
     carried_total = sum(row[3] for row in coverage)
     degraded = bool(board_failures) or unanswered > 0
     undated_total = sum(row[5] for row in coverage)
-    if coverage and (carried_total or unanswered or undated_total or board_failures):
+    funds_total = sum(row[6] for row in coverage)
+    if coverage and (carried_total or unanswered or undated_total or funds_total or board_failures):
         findings.append(
             {
                 "dataset": "trading_status",
@@ -1444,7 +1459,8 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
                 "message": (
                     f"{carried_total} symbol-day(s) carried forward from an earlier reading; "
                     f"{unanswered} listed symbol-day(s) have no status row; "
-                    f"{undated_total} undated code-day(s) no board lists"
+                    f"{undated_total} undated code-day(s) no board lists; "
+                    f"{funds_total} fund-day(s) left to the day's bars"
                     + (
                         f"; {len(board_failures)} exchange board(s) failed"
                         if board_failures
@@ -1459,8 +1475,9 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
                         "carried_forward": carried,
                         "without_row": missing,
                         "undated_without_row": undated,
+                        "funds_left_to_bars": funds,
                     }
-                    for day, boards, vendor, carried, missing, undated in coverage
+                    for day, boards, vendor, carried, missing, undated, funds in coverage
                 ],
                 "errors": (board_failures + source_errors)[:3],
             }

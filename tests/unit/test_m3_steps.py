@@ -376,6 +376,7 @@ def test_trading_status_outage_writes_no_row_for_symbols_without_evidence(cfg, m
             "carried_forward": 1,
             "without_row": 1,
             "undated_without_row": 0,
+            "funds_left_to_bars": 0,
         }
     ]
     assert result["status"] == "warning"
