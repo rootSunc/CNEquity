@@ -323,6 +323,66 @@ def _gapfill_fund_keys_via_exchange_dayk(
     }
 
 
+# A THS bar for a session still being settled can stop mid-session: on
+# 2026-12-02 its year files served 144 bars at 18:00 Shanghai with a fraction of
+# the day's volume (worst close 897 bps off); the same files were final hours
+# later. Sina's after-close quotes for the session settle it.
+_THS_CLOSE_TOLERANCE = 0.001
+_THS_MIN_VOLUME_SHARE = 0.99
+
+
+def _confirmed_ths_rows(
+    config: Config, rows: list[dict]
+) -> tuple[list[dict], list[tuple[str, date]]]:
+    """THS rows the session's Sina quotes agree with, and the keys set aside.
+
+    A row with a Sina quote must match its close and carry its volume. A row
+    without one is kept for a past session and set aside for today's, which
+    nothing can vouch for yet.
+    """
+    from cnequity.domain.market_time import shanghai_today
+    from cnequity.storage.source_snapshots import SnapshotStore
+
+    store = SnapshotStore(config.meta_root)
+    today = shanghai_today()
+    quotes: dict[date, dict[str, tuple[float, float]]] = {}
+    kept: list[dict] = []
+    dropped: list[tuple[str, date]] = []
+    for row in rows:
+        day = row["trade_date"]
+        if day not in quotes:
+            try:
+                frame = store.read_session("daily_bars", source="sina", trade_date=day)
+            except Exception:  # noqa: BLE001 — unreadable quotes are no quotes
+                frame = pl.DataFrame()
+            quotes[day] = (
+                {
+                    symbol: (float(close), float(volume or 0))
+                    for symbol, close, volume in frame.select(
+                        "symbol", "close", "volume"
+                    ).iter_rows()
+                    if close
+                }
+                if {"symbol", "close", "volume"} <= set(frame.columns)
+                else {}
+            )
+        quote = quotes[day].get(row["symbol"])
+        if quote is None:
+            ok = day < today
+        else:
+            close, volume = quote
+            ok = (
+                row.get("close") is not None
+                and abs(row["close"] / close - 1) <= _THS_CLOSE_TOLERANCE
+                and float(row.get("volume") or 0) >= _THS_MIN_VOLUME_SHARE * volume
+            )
+        if ok:
+            kept.append(row)
+        else:
+            dropped.append((row["symbol"], day))
+    return kept, sorted(dropped)
+
+
 def _gapfill_missing_keys_via_ths(
     config: Config,
     run_id: str,
@@ -378,6 +438,7 @@ def _gapfill_missing_keys_via_ths(
             continue
         rows.extend(selected)
 
+    rows, unconfirmed = _confirmed_ths_rows(config, rows)
     frame = pl.DataFrame(rows) if rows else pl.DataFrame()
     written = _stage_daily_gap_batch(
         config,
@@ -391,6 +452,21 @@ def _gapfill_missing_keys_via_ths(
     )
     status = "success" if written else ("failed" if failed else "empty")
     findings: list[dict] = []
+    if unconfirmed:
+        findings.append(
+            {
+                "dataset": "daily_bars",
+                "severity": "warning",
+                "check": "daily_bars_ths_unfinished",
+                "message": (
+                    f"THS served {len(unconfirmed)} bar(s) the session's Sina quotes do not "
+                    "confirm; left missing for a later run instead of storing a bar that "
+                    "may stop mid-session"
+                ),
+                "keys": [f"{symbol}@{day.isoformat()}" for symbol, day in unconfirmed[:20]],
+                "count": len(unconfirmed),
+            }
+        )
     if written or failed or empty:
         findings.append(
             {

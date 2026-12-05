@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from cnequity.domain.http_policy import record_cache_reuse
-from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.market_time import SHANGHAI_TZ, shanghai_today
 from cnequity.file_lock import exclusive_lock
 from cnequity.storage.atomic import write_json_atomic
 
@@ -44,7 +44,8 @@ def cached_year_rows(
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))
-                age = datetime.now(timezone.utc) - datetime.fromisoformat(saved["captured_at"])
+                captured = datetime.fromisoformat(saved["captured_at"])
+                age = datetime.now(timezone.utc) - captured
                 text = saved["text"]
                 if (
                     saved["url"] == url
@@ -53,14 +54,23 @@ def cached_year_rows(
                     and hashlib.sha256(text.encode("utf-8")).hexdigest() == saved["sha256"]
                 ):
                     rows = parse(text)
-                    if rows and all(row["trade_date"].year == year for row in rows):
+                    captured_day = captured.astimezone(SHANGHAI_TZ).date()
+                    if (
+                        rows
+                        and all(row["trade_date"].year == year for row in rows)
+                        and all(row["trade_date"] < captured_day for row in rows)
+                    ):
                         record_cache_reuse(config, "ths", cache_name)
                         return rows
             except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
                 logger.warning("THS cached year %s invalid; refreshing: %s", url, exc)
         text = fetch()
         rows = parse(text)
-        if rows and all(row["trade_date"].year == year for row in rows):
+        # Today's row can still be mid-session hours after the close (THS
+        # served partial 2026-12-02 bars at 18:00 Shanghai), so a file that
+        # holds it is used once and never reused from the cache.
+        settled = all(row["trade_date"] < shanghai_today() for row in rows)
+        if rows and settled and all(row["trade_date"].year == year for row in rows):
             try:
                 write_json_atomic(
                     path,
