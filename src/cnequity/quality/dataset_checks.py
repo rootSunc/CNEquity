@@ -677,6 +677,11 @@ def audit_curated_dataset(
     )
 
     if not root.exists() and not dataset_has_parquet(root):
+        from cnequity.domain.datasets import RETIRED_STEPS
+
+        if dataset in RETIRED_STEPS:
+            # Nothing can fetch it any more; a lake without its history lacks nothing.
+            return findings
         findings.append(
             {
                 "dataset": dataset,

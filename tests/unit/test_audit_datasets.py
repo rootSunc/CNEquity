@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.datasets import PARTITION_COLS, is_dataset_enabled
+from cnequity.domain.datasets import PARTITION_COLS, RETIRED_STEPS, is_dataset_enabled
 from cnequity.domain.schemas import (
     DATASET_SCHEMAS,
     MOCK_SOURCE,
@@ -55,9 +55,11 @@ def test_audit_checks_all_partition_col_datasets(tmp_path):
         (cfg.meta_root / "quality" / "findings" / f"{run_id}.json").read_text(encoding="utf-8")
     )
     exists_checks = {f["dataset"] for f in payload["findings"] if f.get("check") == "exists"}
-    # Opt-in captures never switched on (futures, ticks, minute bars) have
-    # nothing to be missing; every other registered dataset is judged.
-    assert exists_checks == {ds for ds in PARTITION_COLS if is_dataset_enabled(ds, cfg)}
+    # Opt-in captures never switched on (futures, ticks) and retired datasets
+    # have nothing to be missing; every other registered dataset is judged.
+    assert exists_checks == {
+        ds for ds in PARTITION_COLS if is_dataset_enabled(ds, cfg) and ds not in RETIRED_STEPS
+    }
     assert "futures_bars" not in exists_checks and "trade_ticks" not in exists_checks
     # Optional snapshot datasets must not fail lake health alone.
     optional_exists = [
@@ -986,3 +988,17 @@ def test_recorded_step_findings_carry_a_legacy_code_as_check(tmp_path):
     findings = recorded_step_findings(cfg, "run-1")
 
     assert [f["check"] for f in findings] == ["sector_bars_sweep_incomplete", "row_count"]
+
+
+def test_a_lake_without_a_retired_dataset_lacks_nothing(tmp_path):
+    cfg = Config(data_root=tmp_path / "data")
+    trade_date = date(2024, 6, 28)
+
+    retired = audit_curated_dataset(
+        "northbound_flows", "trade_date", cfg.curated_root / "northbound_flows", trade_date
+    )
+    fetched = audit_curated_dataset(
+        "daily_bars", "trade_date", cfg.curated_root / "daily_bars", trade_date
+    )
+    assert retired == []
+    assert [f["check"] for f in fetched] == ["exists"]
