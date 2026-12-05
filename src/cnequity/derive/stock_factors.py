@@ -403,6 +403,11 @@ def apply_stock_event_factors(
     if terms.is_empty():
         return out, []
     symbols = sorted(set(symbols) & set(terms["symbol"].to_list()))
+    continued: list[pl.DataFrame] = []
+    if start is None and end is None:
+        symbols, continued = _continue_unchanged(config, scope, terms, symbols, read_context)
+        if not symbols:
+            return _with_replacements(out, continued), []
     root = read_root(config, "daily_bars", read_context)
     bars_scan = dedupe_lazy_by_primary_key(
         scan_parquet_root(
@@ -417,7 +422,7 @@ def apply_stock_event_factors(
         bar_columns.append("source")
     bars = bars_scan.select(bar_columns).collect()
     if bars.is_empty():
-        return out, []
+        return _with_replacements(out, continued), []
     share_counts = _reform_share_counts(config, symbols, read_context)
     if peer is None:
         batches, _ = _cached_batches(config, bars["trade_date"].max())
@@ -509,14 +514,161 @@ def apply_stock_event_factors(
             .rename({"factor": "_stock_factor"})
         )
         replacements.append(selected)
+    return _with_replacements(out, [*continued, *replacements]), findings
+
+
+def _with_replacements(out: pl.DataFrame, replacements: list[pl.DataFrame]) -> pl.DataFrame:
+    """*out* with each replaced row's factor, its vendor now this module's source."""
     if not replacements:
-        return out, findings
-    return out.join(
-        pl.concat(replacements), on=["symbol", "trade_date", "adjust_type"], how="left"
-    ).with_columns(
-        pl.coalesce("_stock_factor", "factor").alias("factor"),
-        pl.when(pl.col("_stock_factor").is_not_null())
-        .then(pl.lit(SOURCE))
-        .otherwise(pl.col("_vendor") if "_vendor" in out.columns else pl.col("source"))
-        .alias("_vendor"),
-    ).drop("_stock_factor"), findings
+        return out
+    return (
+        out.join(pl.concat(replacements), on=["symbol", "trade_date", "adjust_type"], how="left")
+        .with_columns(
+            pl.coalesce("_stock_factor", "factor").alias("factor"),
+            pl.when(pl.col("_stock_factor").is_not_null())
+            .then(pl.lit(SOURCE))
+            .otherwise(pl.col("_vendor") if "_vendor" in out.columns else pl.col("source"))
+            .alias("_vendor"),
+        )
+        .drop("_stock_factor")
+    )
+
+
+#: How far back a symbol's stored tip may lie. A symbol whose last stored
+#: session is older (a long halt, a new listing) is rebuilt in full.
+_TIP_LOOKBACK = timedelta(days=45)
+
+
+def _continue_unchanged(config, scope, terms, symbols, read_context):
+    """Split *symbols* into those to rebuild and the rows that follow from stored history.
+
+    A daily derive used to rebuild every symbol that ever had an action from
+    its whole bar and factor history: ~5,000 symbols, ~30 s and 4 GB a day,
+    to learn the same corrections again. A symbol's new sessions can only
+    differ from its stored series through an event they contain. Without one,
+    the rebuild changes no stored level, and :func:`_continue_published` keeps
+    the new rows on the stored level, so each new factor is the stored tip
+    times the vendor's own step since it:
+    ``tip * vendor(day) / vendor(tip)``.
+
+    That holds when the tip is a traded session in the same week (an ex-date inside a halt
+    takes effect on the session trading resumes, which may lie past the
+    tip), the stored series comes only from the vendor and this module, and
+    the vendor's original series is cached. Every other symbol is returned
+    for the full rebuild, as is every symbol of a scoped repair. Only a tip
+    this module wrote carries a correction forward; on a vendor tip the
+    rebuild would leave the new rows as they are.
+
+    Returns ``(symbols to rebuild, replacement frames)``.
+    """
+    from cnequity.domain.canonical import dedupe_lazy_by_primary_key
+    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.storage.read_context import read_root
+
+    stored_root = read_root(config, "adj_factors", read_context)
+    if not symbols or not dataset_has_parquet(stored_root, committed=False):
+        return symbols, []
+    new = (
+        scope.filter(pl.col("symbol").is_in(symbols))
+        .group_by("symbol")
+        .agg(pl.col("trade_date").min().alias("_first"), pl.col("trade_date").max().alias("_last"))
+    )
+    stored = dedupe_lazy_by_primary_key(
+        scan_parquet_root(
+            stored_root, partition_col="trade_date", symbols=symbols, committed=False
+        ),
+        "adj_factors",
+    ).filter(pl.col("adjust_type") == "hfq")
+    # Every source the symbol's series has ever had, not just its recent ones.
+    clean = set(
+        stored.group_by("symbol")
+        .agg(pl.col("source").is_in(["sina", SOURCE]).all().alias("_clean"))
+        .filter("_clean")
+        .collect()["symbol"]
+        .to_list()
+    )
+    first = new["_first"].min()
+    tips = (
+        stored.filter(pl.col("trade_date").is_between(first - _TIP_LOOKBACK, new["_last"].max()))
+        .select("symbol", "trade_date", "factor", "source")
+        .collect()
+        .join(new, on="symbol")
+        .filter(pl.col("trade_date") < pl.col("_first"))
+        .sort("trade_date")
+        .group_by("symbol", maintain_order=True)
+        .last()
+        .filter(pl.col("symbol").is_in(sorted(clean)))
+    )
+    if tips.is_empty():
+        return symbols, []
+    traded = set(
+        dedupe_lazy_by_primary_key(
+            scan_parquet_root(
+                read_root(config, "daily_bars", read_context),
+                partition_col="trade_date",
+                symbols=tips["symbol"].to_list(),
+                start=tips["trade_date"].min(),
+                end=tips["trade_date"].max(),
+                committed=False,
+            ),
+            "daily_bars",
+        )
+        .filter(pl.col("volume") > 0)
+        .select("symbol", "trade_date")
+        .collect()
+        .join(tips.select("symbol", "trade_date"), on=["symbol", "trade_date"])["symbol"]
+        .to_list()
+    )
+    eventful = set(
+        terms.join(tips.select("symbol", "trade_date", "_last"), on="symbol")
+        .filter(
+            (pl.col("ex_date") > pl.col("trade_date")) & (pl.col("ex_date") <= pl.col("_last"))
+        )["symbol"]
+        .to_list()
+    )
+    # The first derive of each week rebuilds everything: a correction that new
+    # evidence now proves for an older event cannot change a continued row
+    # (see :func:`_continue_published`), but it is reported so it gets repaired.
+    same_week = set(
+        tips.filter(pl.col("trade_date").dt.truncate("1w") == pl.col("_last").dt.truncate("1w"))[
+            "symbol"
+        ].to_list()
+    )
+    rebuild = set(symbols) - ((traded & same_week) - eventful)
+    replacements = []
+    continued = sorted((traded & same_week) - eventful)
+    for tip in tips.filter(pl.col("symbol").is_in(continued)).iter_rows(named=True):
+        symbol = tip["symbol"]
+        if tip["source"] != SOURCE:
+            continue
+        original = (
+            config.meta_root / "adj_factors_cache" / f"{symbol.replace('.', '_')}_hfq.parquet"
+        )
+        if not original.exists():
+            rebuild.add(symbol)
+            continue
+        vendor = pl.read_parquet(original).select("trade_date", "factor").sort("trade_date")
+        rows = scope.filter(pl.col("symbol") == symbol).sort("trade_date")
+        at = pl.concat(
+            [pl.DataFrame({"trade_date": [tip["trade_date"]]}), rows.select("trade_date")]
+        ).join_asof(vendor, on="trade_date", strategy="backward")
+        base = at["factor"][0]
+        if base is None or not base > 0 or at["factor"][1:].is_null().any():
+            rebuild.add(symbol)
+            continue
+        continued = rows.select(
+            "symbol", "trade_date", "adjust_type", pl.col("factor").alias("_original")
+        ).with_columns(
+            # The vendor's own unchanged level keeps the stored one exactly:
+            # ``tip * x / x`` can land one ulp away and would read as a step.
+            pl.when(at["factor"][1:] == base)
+            .then(pl.lit(tip["factor"]))
+            .otherwise(tip["factor"] * (at["factor"][1:] / base))
+            .alias("_stock_factor")
+        )
+        replacements.append(
+            continued.filter(
+                (pl.col("_stock_factor") / pl.col("_original") - 1.0).abs() > 1e-12
+            ).drop("_original")
+        )
+    return sorted(rebuild), replacements
