@@ -64,6 +64,14 @@ class Adjustment(Protocol):
         """For ``total_return``: *joined* (bars with ``factor``) with payouts folded in."""
         ...
 
+    def views(self, dataset: str) -> Sequence[str]:
+        """DuckDB statements defining *dataset*'s adjusted views and table macros.
+
+        They read the dataset's view and the views of ``inputs``; empty when
+        the market offers none for it.
+        """
+        ...
+
 
 class Universe(Protocol):
     def members(self, dataset: str, start: date, end: date) -> pl.DataFrame:

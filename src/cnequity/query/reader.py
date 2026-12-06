@@ -40,6 +40,7 @@ from cnequity.domain.universe_profiles import (
     UniverseProfileError,
     resolve_universe_profile,
 )
+from cnequity.query.market import market_adjustment
 from cnequity.query.parquet_scan import (
     collect_parquet_root,
     dataset_has_parquet,
@@ -49,7 +50,7 @@ from cnequity.query.parquet_scan import (
 from cnequity.query.universe import apply_universe_filter
 from cnequity.storage.locator import logical_root
 from cnequity.storage.read_context import ReadContext
-from equitylake_core.market import Adjustment, AdjustmentUnavailable, Read
+from equitylake_core.market import AdjustmentUnavailable, Read
 
 logger = logging.getLogger(__name__)
 
@@ -735,21 +736,6 @@ def _hfq_anchor_factors(
         .last()
         .select(["symbol", pl.col("factor").alias("hfq_anchor")])
     )
-
-
-_adjustment: Adjustment | None = None
-
-
-def register_adjustment(adjustment: Adjustment) -> None:
-    """Set how ``adjust=`` prices are made; the market's query package registers it."""
-    global _adjustment
-    _adjustment = adjustment
-
-
-def market_adjustment() -> Adjustment:
-    if _adjustment is None:
-        raise ReaderError("no market adjustment registered; import the market's query package")
-    return _adjustment
 
 
 def _market_read(

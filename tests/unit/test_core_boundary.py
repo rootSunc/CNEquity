@@ -67,6 +67,7 @@ CORE: tuple[str, ...] = (
     "cnequity.query.parquet_scan",
     "cnequity.query.reader",
     "cnequity.query.views",
+    "cnequity.query.market",
     # Policy with no market in it: partition naming, pacing, findings, row order.
     "cnequity.domain.partitions",
     "cnequity.domain.rate_limit",

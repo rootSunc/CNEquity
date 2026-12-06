@@ -9,13 +9,13 @@ from cnequity.domain.universe_profiles import (
     scope_hash,
     show_universe_profile,
 )
+from cnequity.query.market import register_adjustment
 from cnequity.query.profile import ProfileError, load_profile
 from cnequity.query.reader import (
     dataset_schema,
     list_datasets,
     load,
     read_scope,
-    register_adjustment,
     resolve_config,
     scan,
 )
