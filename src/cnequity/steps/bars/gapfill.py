@@ -328,6 +328,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
 # the day's volume (worst close 897 bps off); the same files were final hours
 # later. Sina's after-close quotes for the session settle it.
 _THS_CLOSE_TOLERANCE = 0.001
+_THS_DEAD_STREAK = 12
 _THS_MIN_VOLUME_SHARE = 0.99
 
 
@@ -503,7 +504,20 @@ def _gapfill_missing_keys_via_ths(
     rows: list[dict] = []
     empty: list[str] = []
     failed: dict[str, str] = {}
-    for symbol, required_dates in sorted(by_symbol.items()):
+    streak = 0
+    queue = sorted(by_symbol.items())
+    for index, (symbol, required_dates) in enumerate(queue):
+        if streak >= _THS_DEAD_STREAK:
+            # THS stopped answering; the rest stay missing for the retry run
+            # instead of each waiting out its own connection failure.
+            left = [name for name, _ in queue[index:]]
+            failed.update(dict.fromkeys(left, "CircuitOpen"))
+            logger.warning(
+                "THS final fallback: stopping after %d consecutive failures; %d symbol(s) left",
+                streak,
+                len(left),
+            )
+            break
         try:
             fetched = fetch_stock_bars(
                 symbol,
@@ -513,8 +527,10 @@ def _gapfill_missing_keys_via_ths(
             )
         except Exception as exc:  # noqa: BLE001 — final fallback is isolated per symbol
             failed[symbol] = type(exc).__name__
+            streak += 1
             logger.warning("THS final daily-bar fallback failed for %s: %s", symbol, exc)
             continue
+        streak = 0
         selected = [row for row in fetched if (symbol, row.get("trade_date")) in missing_keys]
         if not selected:
             empty.append(symbol)

@@ -229,3 +229,23 @@ def test_the_repair_refetches_only_contradicted_bars_and_keeps_confirmed_ones(
         1,
         0,
     )
+
+
+def test_the_fallback_stops_once_ths_stops_answering(tmp_path, monkeypatch):
+    from cnequity.datasets.daily_bars import ths
+
+    cfg = Config(data_root=tmp_path / "lake", sources={"ths": True})
+    asked = []
+
+    def fetch(symbol, start, end, *, config=None):
+        asked.append(symbol)
+        raise OSError("ConnectError: network down")
+
+    monkeypatch.setattr(ths, "fetch_stock_bars", fetch)
+    keys = {(f"{600000 + n}.SH", _DAY) for n in range(30)}
+    result = gapfill._gapfill_missing_keys_via_ths(
+        cfg, "r1", missing_keys=keys, start=_DAY, end=_DAY
+    )
+    assert len(asked) == gapfill._THS_DEAD_STREAK
+    assert len(result["failed_symbols"]) == 30
+    assert result["rows_written"] == 0
