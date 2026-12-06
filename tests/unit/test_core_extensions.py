@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
 import pytest
@@ -15,8 +14,6 @@ from equitylake_core.extensions import (
     ensure_extension,
     ensure_extensions,
 )
-
-CORE_ROOT = Path(__file__).resolve().parents[2] / "src" / "equitylake_core"
 
 
 class FakeConnection:
@@ -124,19 +121,3 @@ def test_a_name_that_is_not_an_identifier_is_refused():
 def test_all_catalog_extensions_are_ensured():
     con = FakeConnection(installed=set(CATALOG_EXTENSIONS))
     assert ensure_extensions(con) == dict.fromkeys(CATALOG_EXTENSIONS, "installed")
-
-
-def test_the_core_imports_no_market_package():
-    """EquityLake Core is the dependency, never the dependent."""
-    offenders = []
-    for path in sorted(CORE_ROOT.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and not node.level:
-                names = [node.module or ""]
-            offenders += [
-                f"{path.name}: {name}" for name in names if name.split(".")[0] == "cnequity"
-            ]
-    assert not offenders, offenders

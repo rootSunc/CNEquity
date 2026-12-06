@@ -31,6 +31,7 @@ import sys
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / "cnequity"
+CORE_ROOT = PACKAGE_ROOT.parent / "equitylake_core"
 BASELINE = Path(__file__).with_name("core_boundary_baseline.txt")
 
 # Modules another market would take as they are. A package name covers every
@@ -236,6 +237,22 @@ def test_the_baseline_only_shrinks():
     assert not gone, (
         f"these entries no longer occur; delete them from {BASELINE.name}:\n  " + "\n  ".join(gone)
     )
+
+
+def test_the_core_imports_no_market_package():
+    """EquityLake Core is the dependency, never the dependent."""
+    offenders = []
+    for path in sorted(CORE_ROOT.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module or ""]
+            offenders += [
+                f"{path.name}: {name}" for name in names if name.split(".")[0] == "cnequity"
+            ]
+    assert not offenders, offenders
 
 
 if __name__ == "__main__":

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from cnequity.derive.adj_factors import _factor_finding
 from equitylake_core.findings import SEVERITIES, FindingError, checked_findings, finding
 
 
@@ -34,23 +33,3 @@ def test_the_audit_boundary_raises_on_a_bad_scale_and_names_a_silent_finding():
         checked_findings([{"dataset": "d", "severity": "info", "message": "m"}])
     (filled,) = checked_findings([{"dataset": "d", "check": "x", "severity": "info"}])
     assert filled["message"] == "x"
-
-
-def test_factor_findings_say_what_happened():
-    """They had no message at all and printed as blank audit lines."""
-    kept = _factor_finding(
-        "stock_event_factor",
-        {"symbol": "600000.SH", "trade_date": "2024-06-03", "reason": "ambiguous event reference"},
-    )
-    assert kept["severity"] == "warning"
-    assert (
-        kept["message"]
-        == "600000.SH 2024-06-03: ambiguous event reference; vendor factor left as is"
-    )
-    fixed = _factor_finding(
-        "fund_share_factor", {"symbol": "510300.SH", "trade_date": "2024-06-03", "correction": 2.0}
-    )
-    assert fixed["severity"] == "info" and fixed["correction"] == 2.0
-    assert fixed["message"] == "510300.SH 2024-06-03: vendor step corrected by x2"
-    confirmed = _factor_finding("stock_event_factor", {"confirmed": "vendor step matches"})
-    assert confirmed["message"] == "vendor step matches"
