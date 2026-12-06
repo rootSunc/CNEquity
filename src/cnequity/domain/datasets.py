@@ -472,6 +472,9 @@ class DatasetSpec:
     read_also: ReadAlso | None = None
     # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
     as_of_rows: Callable[[pl.DataFrame, date], pl.DataFrame] | None = None
+    # Coverage starts and ends at rows that are a print (the ``traded_only``
+    # scan): an edge session can hold nothing but zero-volume placeholders.
+    coverage_traded_only: bool = False
     # The catalog reports coverage only up to the last session before the first
     # missing one. For derived dense series, where a hole means the derive has
     # not caught up; not for fetched bars, whose history has real closures.
@@ -1345,6 +1348,7 @@ _SPECS = [
         cells_settle_days=3,
         adjustable=True,
         universe_filter=True,
+        coverage_traded_only=True,
         total_return=True,
         # data_version v2: `volume` is 股 for every source. v1 rows are 手 from
         # tdx_protocol and sina, 股 from ths and baostock — see

@@ -307,8 +307,8 @@ def _dataset_root(config: Config, dataset: str) -> Path:
     raise ReaderError(f"unknown dataset {dataset!r}")
 
 
-def _day_has_traded_bar(config: Config, day: date) -> bool:
-    """Whether one daily-bar session contains a real print.
+def _day_has_traded_bar(config: Config, dataset: str, day: date) -> bool:
+    """Whether one session of *dataset* contains a real print.
 
     Coverage only needs the first and last such session. Opening every
     partition footer to answer that question is what made the dashboard's
@@ -317,12 +317,12 @@ def _day_has_traded_bar(config: Config, day: date) -> bool:
     try:
         found = (
             scan_parquet_root(
-                _dataset_root(config, "daily_bars"),
-                partition_col="trade_date",
+                _dataset_root(config, dataset),
+                partition_col=DATASETS[dataset].partition_col,
                 start=day,
                 end=day,
                 traded_only=True,
-                dataset="daily_bars",
+                dataset=dataset,
                 meta_root=config.meta_root,
             )
             .limit(1)
@@ -366,17 +366,22 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     if parts and spec.query_date_col != spec.partition_col and not root_files:
         return parts[0].start, parts[-1].end
     if parts and all(part.start == part.end for part in parts) and not root_files:
-        if dataset != "daily_bars":
+        if not spec.coverage_traded_only:
             return parts[0].start, parts[-1].end
         # An empty or all-zero day must not extend coverage, but the days in
         # between are not needed to name the two endpoints.
         start = next(
-            (part.start for part in parts if _day_has_traded_bar(config, part.start)), None
+            (part.start for part in parts if _day_has_traded_bar(config, dataset, part.start)),
+            None,
         )
         if start is None:
             return None, None
         end = next(
-            (part.start for part in reversed(parts) if _day_has_traded_bar(config, part.start)),
+            (
+                part.start
+                for part in reversed(parts)
+                if _day_has_traded_bar(config, dataset, part.start)
+            ),
             None,
         )
         return start, end
@@ -390,7 +395,7 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
             root,
             partition_col=spec.partition_col,
             hive=day_hive,
-            traded_only=dataset == "daily_bars",
+            traded_only=spec.coverage_traded_only,
             dataset=dataset,
             meta_root=config.meta_root,
         )
@@ -581,7 +586,7 @@ def _read_dataset(
     # legitimately contain retired, future-listed, and unavailable quote
     # rows; those rows are outside an ``all_a`` query and must not make a
     # scoped research read fail before the scope can remove them.
-    if universe and dataset == "daily_bars":
+    if universe and DATASETS[dataset].universe_filter:
         df = apply_universe_filter(
             df,
             config,
@@ -596,7 +601,8 @@ def _read_dataset(
             dropped = df.filter(~usable).height
             if dropped:
                 logger.warning(
-                    "daily_bars: dropped %d non-positive-price placeholder row(s) from universe=%s",
+                    "%s: dropped %d non-positive-price placeholder row(s) from universe=%s",
+                    dataset,
                     dropped,
                     universe,
                 )
@@ -1119,7 +1125,8 @@ def load(
                 read_context=read_context,
                 include_otc=include_otc,
             )
-        if resolved_profile is not None and dataset == "daily_bars":
+        # load() refused a profile above unless the dataset takes a universe filter.
+        if resolved_profile is not None:
             _require_profile_delisting_evidence(cfg, df, resolved_profile, read_context)
 
         if spec.as_of_rows is not None and as_of_d is not None:

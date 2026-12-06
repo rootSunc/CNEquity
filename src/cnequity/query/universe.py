@@ -109,7 +109,7 @@ def _date_bound(
     if not found.groups:
         return None
     root = read_root(config, dataset, read_context)
-    traded = dataset == "daily_bars" and date_col == "trade_date"
+    traded = DATASETS[dataset].coverage_traded_only and date_col == DATASETS[dataset].query_date_col
     pick = pl.col(date_col).max() if latest else pl.col(date_col).min()
 
     def scan(start: date | None = None, end: date | None = None) -> date | None:
