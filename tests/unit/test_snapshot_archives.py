@@ -215,3 +215,51 @@ def test_naming_a_missing_snapshot_is_an_error_not_a_traceback(_catalog, tmp_pat
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "Traceback" not in result.output
     assert expected in result.output
+
+
+def test_a_snapshot_carries_the_meta_folders_its_datasets_declare(_catalog, tmp_path):
+    """adj_factors declares Sina's factor cache: it travels with the snapshot
+    and comes back on restore, so the restored lake does not refetch it."""
+    import json
+
+    from tests.catalog_seed import publish_rows
+
+    root = tmp_path / "lake"
+    config = Config(data_root=root)
+    day = date(2026, 8, 28)
+    publish_rows(
+        config,
+        "adj_factors",
+        pl.DataFrame(
+            {
+                "symbol": ["600000.SH"],
+                "trade_date": [day],
+                "adjust_type": ["hfq"],
+                "factor": [1.5],
+                "source": ["sina"],
+            }
+        ),
+    )
+    StateStore(root / "meta").set_date("adj_factors", day)
+    cache = config.meta_root / "adj_factors_cache"
+    cache.mkdir(parents=True)
+    pl.DataFrame({"trade_date": [day], "factor": [1.5]}).write_parquet(
+        cache / "600000_SH_hfq.parquet"
+    )
+    store = SnapshotStore(config, tmp_path / "snapshots")
+    manifest_path = store.create("base", ["adj_factors"])
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["runtime_state"]["adj_factors_cache"] == {
+        "mode": "included",
+        "files": 1,
+        "rebuild_from": "derived/adj_factors",
+    }
+    carried = [f for f in manifest["files"] if f["path"].startswith("meta/adj_factors_cache/")]
+    assert [(f["dataset"], f["path"]) for f in carried] == [
+        ("adj_factors", "meta/adj_factors_cache/600000_SH_hfq.parquet")
+    ]
+    assert store.verify("base").passed
+
+    restored = store.restore("base", tmp_path / "restored")
+    assert (restored / "meta/adj_factors_cache/600000_SH_hfq.parquet").is_file()

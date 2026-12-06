@@ -491,6 +491,10 @@ class DatasetSpec:
     # Receipt metadata a new revision inherits from the previous one when its
     # writer does not restate it: facts about the dataset, not about one run.
     carried_receipt_metadata: tuple[str, ...] = ()
+    # Folders under ``meta/`` a snapshot of this dataset carries with it: a
+    # source's own state that is not stored rows but would cost a refetch to
+    # lose. Their top-level parquet files are copied.
+    snapshot_meta_dirs: tuple[str, ...] = ()
 
     @property
     def pit(self) -> bool:
@@ -2370,6 +2374,8 @@ _SPECS = [
         # The reviewed source overrides and event proofs describe the dataset,
         # not one derive run.
         carried_receipt_metadata=("factor_source_overrides", "factor_event_proofs"),
+        # Sina's sparse factor series per security, read by every derive.
+        snapshot_meta_dirs=("adj_factors_cache",),
         tier="L1",
         layer="derived",
         partition_col="trade_date",

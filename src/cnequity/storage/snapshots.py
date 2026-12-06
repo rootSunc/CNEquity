@@ -952,51 +952,51 @@ class SnapshotStore:
                         stored = temp / "data" / layer / dataset / label / stored_name
                         copies.append(_planned_copy(source_file, stored, dataset, layer))
 
-            # Adjustment-factor HTTP responses are a hot, sparse cache rather
-            # than the query-facing derived table.  It is cheap to include it
-            # when an adjustment snapshot is requested and doing so turns a
-            # restored lake into a warm lake immediately.  Older snapshots
-            # did not carry this directory; restore below can rebuild it from
-            # the aligned ``derived/adj_factors`` rows instead.
-            if "adj_factors" in selected:
-                cache_source = self.config.meta_root / "adj_factors_cache"
-                cache_entries, unsafe = (
-                    _tree_files_no_follow(cache_source, reject_hardlinks=True)
-                    if cache_source.is_dir()
-                    else (set(), set())
-                )
-                if unsafe:
-                    raise ValueError(
-                        f"adjustment cache contains unsupported link or special file(s): "
-                        f"{', '.join(sorted(unsafe)[:8])}"
+            # A dataset's declared meta folders: source state rather than the
+            # query-facing table, cheap to carry, and it turns a restored lake
+            # into a warm one. With none to copy, restore may rebuild it from
+            # the dataset's rows (``_rebuild_runtime_state``).
+            for dataset in selected:
+                spec = DATASETS[dataset]
+                for cache_dir in spec.snapshot_meta_dirs:
+                    cache_source = self.config.meta_root / cache_dir
+                    cache_entries, unsafe = (
+                        _tree_files_no_follow(cache_source, reject_hardlinks=True)
+                        if cache_source.is_dir()
+                        else (set(), set())
                     )
-                cache_files = sorted(
-                    cache_source / relative
-                    for relative in map(Path, cache_entries)
-                    if relative.suffix == ".parquet" and len(relative.parts) == 1
-                )
-                copied_cache = 0
-                for source_file in cache_files:
-                    _reject_link_or_non_regular(source_file, hardlink=True)
-                    relative = Path("meta") / "adj_factors_cache" / source_file.name
-                    stored = temp / relative
-                    stored.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source_file, stored)
-                    records.append(
-                        SnapshotFile(
-                            dataset="adj_factors",
-                            layer="meta",
-                            path=relative.as_posix(),
-                            size_bytes=stored.stat().st_size,
-                            sha256=_sha256(stored),
+                    if unsafe:
+                        raise ValueError(
+                            f"{cache_dir} contains unsupported link or special file(s): "
+                            f"{', '.join(sorted(unsafe)[:8])}"
                         )
+                    cache_files = sorted(
+                        cache_source / relative
+                        for relative in map(Path, cache_entries)
+                        if relative.suffix == ".parquet" and len(relative.parts) == 1
                     )
-                    copied_cache += 1
-                runtime_state["adj_factors_cache"] = {
-                    "mode": "included" if copied_cache else "rebuildable",
-                    "files": copied_cache,
-                    "rebuild_from": "derived/adj_factors",
-                }
+                    copied_cache = 0
+                    for source_file in cache_files:
+                        _reject_link_or_non_regular(source_file, hardlink=True)
+                        relative = Path("meta") / cache_dir / source_file.name
+                        stored = temp / relative
+                        stored.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source_file, stored)
+                        records.append(
+                            SnapshotFile(
+                                dataset=dataset,
+                                layer="meta",
+                                path=relative.as_posix(),
+                                size_bytes=stored.stat().st_size,
+                                sha256=_sha256(stored),
+                            )
+                        )
+                        copied_cache += 1
+                    runtime_state[cache_dir] = {
+                        "mode": "included" if copied_cache else "rebuildable",
+                        "files": copied_cache,
+                        "rebuild_from": f"{spec.layer}/{dataset}",
+                    }
 
             # Critical source payload archives are part of a portable baseline
             # for the datasets that requested them. Keep the exact compressed
