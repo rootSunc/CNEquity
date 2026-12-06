@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import polars as pl
 
-from cnequity.domain.action_evidence import clear_invalid_payment_evidence
 from cnequity.domain.canonical import dedupe_by_primary_key, merge_group
 from cnequity.domain.datasets import PIT_DATASET_NAMES, granularity_for_dataset
 from cnequity.domain.partitions import Granularity, partition_value_expr
@@ -33,86 +32,6 @@ from cnequity.storage.changes import summarize_changes
 from cnequity.storage.revisions import refuse_lake_folder_write, sha256_file
 
 logger = logging.getLogger(__name__)
-
-
-def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame:
-    """Keep an old successful staging batch from resurrecting invalid statuses."""
-    from cnequity.domain.trading_status import (
-        DELISTED_SOURCE,
-        impossible_delistings,
-        split_before_listing,
-    )
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-
-    instruments = curated_root / "instruments"
-    if rows.is_empty() or not dataset_has_parquet(instruments):
-        return rows
-    spans = scan_parquet_root(instruments, hive=False).collect()
-    for column in ("list_date", "delist_date"):
-        if column not in spans.columns:
-            spans = spans.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
-    spans = dedupe_by_primary_key(spans, "instruments").select("symbol", "list_date", "delist_date")
-    impossible = impossible_delistings(spans)
-    flagged = rows.join(spans.select("symbol", "delist_date"), on="symbol", how="left")
-    invalid = (pl.col("source") == DELISTED_SOURCE) & (
-        pl.col("delist_date").is_null()
-        | (pl.col("trade_date") < pl.col("delist_date"))
-        | pl.col("symbol").is_in(sorted(impossible))
-    )
-    kept = flagged.filter(~invalid).drop("delist_date")
-    candidates = kept.join(spans.select("symbol", "list_date"), on="symbol").filter(
-        pl.col("trade_date") < pl.col("list_date")
-    )
-    late = kept.join(spans.select("symbol", "delist_date"), on="symbol").filter(
-        pl.col("is_trading") & (pl.col("trade_date") > pl.col("delist_date"))
-    )
-    if not candidates.is_empty() or not late.is_empty():
-        affected = sorted(set(candidates["symbol"]) | set(late["symbol"]))
-        bars = curated_root / "daily_bars"
-        if dataset_has_parquet(bars):
-            first = (
-                scan_parquet_root(
-                    bars,
-                    partition_col="trade_date",
-                    traded_only=True,
-                    symbols=affected,
-                )
-                .group_by("symbol")
-                .agg(
-                    pl.col("trade_date").min().alias("first_traded"),
-                    pl.col("trade_date").max().alias("last_traded"),
-                )
-                .collect()
-            )
-            spans = spans.join(first, on="symbol", how="left")
-        else:
-            spans = spans.with_columns(
-                pl.lit(None, dtype=pl.Date).alias("first_traded"),
-                pl.lit(None, dtype=pl.Date).alias("last_traded"),
-            )
-        kept, _ = split_before_listing(kept, spans)
-        retired = spans.filter(
-            pl.col("delist_date").is_not_null()
-            & ~pl.col("symbol").is_in(sorted(impossible))
-            & (pl.col("last_traded").is_null() | (pl.col("last_traded") <= pl.col("delist_date")))
-        ).select("symbol", pl.col("delist_date").alias("_delist"))
-        kept = (
-            kept.join(retired, on="symbol", how="left")
-            .filter(
-                ~(
-                    pl.col("is_trading").fill_null(False)
-                    & pl.col("_delist").is_not_null()
-                    & (pl.col("trade_date") > pl.col("_delist"))
-                )
-            )
-            .drop("_delist")
-        )
-    if kept.height < rows.height:
-        logger.warning(
-            "trading_status: dropped %d staged row(s) outside the listed life",
-            rows.height - kept.height,
-        )
-    return kept
 
 
 def _dedupe_storage(frame: pl.DataFrame, dataset: str) -> pl.DataFrame:
@@ -692,22 +611,18 @@ def _partition_values(df: pl.DataFrame, partition_col: str, granularity: Granula
     return df.select(partition_value_expr(pl.col(partition_col), granularity)).to_series()
 
 
-def _clear_invalid_payments(curated_root: Path, frame: pl.DataFrame) -> pl.DataFrame:
-    # A payment before the ex-date is a source typo, not a fact, so a new row
-    # never stores one.  Only staged rows are cleaned: rewriting the committed
-    # side here would hide the change from the diff below and a stored typo
-    # would never be republished without it.
-    return clear_invalid_payment_evidence(frame)
+@dataclass(frozen=True)
+class StagedRows:
+    """A dataset's own cleaning of a run's staged rows before the merge.
 
+    ``clean(curated_root, frame) -> frame`` runs before the primary-key dedupe;
+    a frame it leaves empty publishes nothing. It must be row-local or keyed on
+    the primary key unless ``whole_run``: partition-wise compact applies it per
+    partition otherwise.
+    """
 
-#: Dataset-specific cleaning of a run's staged rows, applied before the
-#: primary-key dedupe of ``compact_dataset``. ``(curated_root, frame) -> frame``.
-#: Every entry must be row-local or keyed on the primary key unless the dataset
-#: is in ``_WHOLE_RUN_DATASETS``: partition-wise compact applies it per partition.
-_STAGED_ROW_HOOKS: dict[str, Callable[[Path, pl.DataFrame], pl.DataFrame]] = {
-    "trading_status": _guard_staged_status,
-    "corporate_actions": _clear_invalid_payments,
-}
+    clean: Callable[[Path, pl.DataFrame], pl.DataFrame]
+    whole_run: bool = False
 
 
 #: Staged bytes of one dataset in one run at or above which compact merges one
@@ -716,12 +631,10 @@ _STAGED_ROW_HOOKS: dict[str, Callable[[Path, pl.DataFrame], pl.DataFrame]] = {
 #: ``None`` disables partition-wise merging.
 STREAMING_COMPACT_MIN_BYTES: int | None = 256 * 1024 * 1024
 
-# Datasets whose pre-merge step needs the whole run at once: trading_status's
-# staging guard reloads ``instruments`` on every call and is applied once.
-_WHOLE_RUN_DATASETS = frozenset({"trading_status"})
 
-
-def _partitionwise_eligible(dataset: str, partition_col: str | None) -> bool:
+def _partitionwise_eligible(
+    dataset: str, partition_col: str | None, staged_rows: StagedRows | None = None
+) -> bool:
     """Whether merging per partition is provably the same as merging the run.
 
     Every pre-merge step is row-local or keyed on the primary key, so it may
@@ -731,7 +644,7 @@ def _partitionwise_eligible(dataset: str, partition_col: str | None) -> bool:
     ``announce_date``), a re-dated row must still collapse across partitions,
     which only a whole-run merge does.
     """
-    if partition_col is None or dataset in _WHOLE_RUN_DATASETS:
+    if partition_col is None or (staged_rows is not None and staged_rows.whole_run):
         return False
     return partition_col in PRIMARY_KEYS.get(dataset, [])
 
@@ -769,6 +682,7 @@ def compact_dataset(
     partitionwise_min_bytes: int | None = -1,
     *,
     out_root: Path,
+    staged_rows: StagedRows | None = None,
 ) -> int:
     """Merge staging batches into curated partitions, dedupe by PK.
 
@@ -786,6 +700,9 @@ def compact_dataset(
     *partitionwise_min_bytes* overrides it, ``None`` disables it). The rows
     written are the same either way; only the order of ``change_log`` entries
     can differ (partition order instead of first appearance).
+
+    *staged_rows* is the dataset's own cleaning of the staged rows, if any
+    (``storage/staged_rows.staged_rows_for``).
     """
     if granularity is None:
         granularity = granularity_for_dataset(dataset)
@@ -818,13 +735,11 @@ def compact_dataset(
         # (e.g. fetched_at str → timestamp) must be normalized before concat.
         return sanitize_dataset_rows(validate_dataframe(pl.read_parquet(path), dataset), dataset)
 
-    staged_rows_hook = _STAGED_ROW_HOOKS.get(dataset)
-
     def _prepare(frame: pl.DataFrame) -> pl.DataFrame:
         """Clean, deduplicate and complete the staged rows before the merge."""
-        if staged_rows_hook is not None:
-            frame = staged_rows_hook(curated_root, frame)
-            if frame.is_empty() and dataset == "trading_status":
+        if staged_rows is not None:
+            frame = staged_rows.clean(curated_root, frame)
+            if frame.is_empty():
                 return frame
         if pk:
             frame = _dedupe_storage(frame, dataset)
@@ -869,7 +784,7 @@ def compact_dataset(
     )
     if (
         threshold is not None
-        and _partitionwise_eligible(dataset, partition_col)
+        and _partitionwise_eligible(dataset, partition_col, staged_rows)
         and sum(Path(f).stat().st_size for f in files) >= threshold
         and all(partition_col in pl.read_parquet_schema(f) for f in files)
     ):
@@ -886,7 +801,7 @@ def compact_dataset(
 
     combined = pl.concat([_read_staged(f) for f in files], how="diagonal_relaxed")
     combined = _prepare(combined)
-    if combined.is_empty() and dataset == "trading_status":
+    if combined.is_empty() and staged_rows is not None:
         return 0
 
     if partition_col not in combined.columns:

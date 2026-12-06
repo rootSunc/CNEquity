@@ -251,6 +251,7 @@ def publish_staged(
     from cnequity.storage.lake_record import require_writable_lake
     from cnequity.storage.lake_write import DatasetPublish, LakeWrite
     from cnequity.storage.parquet import StagingWriter, compact_dataset
+    from cnequity.storage.staged_rows import staged_rows_for
 
     require_writable_lake(config)
     contract = dataset_contract(dataset)
@@ -274,6 +275,7 @@ def publish_staged(
                 changed_files=changed,
                 base_root=checkout.root,
                 out_root=checkout.layer_root,
+                staged_rows=staged_rows_for(dataset),
             )
             files = [path for found in checkout.changed().values() for path in found]
             if not files:

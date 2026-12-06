@@ -20,6 +20,7 @@ from cnequity.progress import sweep_progress
 from cnequity.steps.compact_hooks import hooks_for
 from cnequity.storage import StagingWriter, compact_dataset
 from cnequity.storage.instruments import compact_instruments
+from cnequity.storage.staged_rows import staged_rows_for
 
 logger = logging.getLogger(__name__)
 
@@ -507,6 +508,7 @@ def _compact_datasets(
                 change_log=change_log,
                 staging_files=selected_files,
                 out_root=out_root,
+                staged_rows=staged_rows_for(ds),
             )
             if rows:
                 compacted.add(ds)

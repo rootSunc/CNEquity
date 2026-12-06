@@ -1,0 +1,115 @@
+"""This market's cleaning of staged rows before they are merged into the lake."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import polars as pl
+
+from cnequity.domain.action_evidence import clear_invalid_payment_evidence
+from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.storage.parquet import StagedRows
+
+logger = logging.getLogger(__name__)
+
+
+def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame:
+    """Keep an old successful staging batch from resurrecting invalid statuses."""
+    from cnequity.domain.trading_status import (
+        DELISTED_SOURCE,
+        impossible_delistings,
+        split_before_listing,
+    )
+    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+
+    instruments = curated_root / "instruments"
+    if rows.is_empty() or not dataset_has_parquet(instruments):
+        return rows
+    spans = scan_parquet_root(instruments, hive=False).collect()
+    for column in ("list_date", "delist_date"):
+        if column not in spans.columns:
+            spans = spans.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
+    spans = dedupe_by_primary_key(spans, "instruments").select("symbol", "list_date", "delist_date")
+    impossible = impossible_delistings(spans)
+    flagged = rows.join(spans.select("symbol", "delist_date"), on="symbol", how="left")
+    invalid = (pl.col("source") == DELISTED_SOURCE) & (
+        pl.col("delist_date").is_null()
+        | (pl.col("trade_date") < pl.col("delist_date"))
+        | pl.col("symbol").is_in(sorted(impossible))
+    )
+    kept = flagged.filter(~invalid).drop("delist_date")
+    candidates = kept.join(spans.select("symbol", "list_date"), on="symbol").filter(
+        pl.col("trade_date") < pl.col("list_date")
+    )
+    late = kept.join(spans.select("symbol", "delist_date"), on="symbol").filter(
+        pl.col("is_trading") & (pl.col("trade_date") > pl.col("delist_date"))
+    )
+    if not candidates.is_empty() or not late.is_empty():
+        affected = sorted(set(candidates["symbol"]) | set(late["symbol"]))
+        bars = curated_root / "daily_bars"
+        if dataset_has_parquet(bars):
+            first = (
+                scan_parquet_root(
+                    bars,
+                    partition_col="trade_date",
+                    traded_only=True,
+                    symbols=affected,
+                )
+                .group_by("symbol")
+                .agg(
+                    pl.col("trade_date").min().alias("first_traded"),
+                    pl.col("trade_date").max().alias("last_traded"),
+                )
+                .collect()
+            )
+            spans = spans.join(first, on="symbol", how="left")
+        else:
+            spans = spans.with_columns(
+                pl.lit(None, dtype=pl.Date).alias("first_traded"),
+                pl.lit(None, dtype=pl.Date).alias("last_traded"),
+            )
+        kept, _ = split_before_listing(kept, spans)
+        retired = spans.filter(
+            pl.col("delist_date").is_not_null()
+            & ~pl.col("symbol").is_in(sorted(impossible))
+            & (pl.col("last_traded").is_null() | (pl.col("last_traded") <= pl.col("delist_date")))
+        ).select("symbol", pl.col("delist_date").alias("_delist"))
+        kept = (
+            kept.join(retired, on="symbol", how="left")
+            .filter(
+                ~(
+                    pl.col("is_trading").fill_null(False)
+                    & pl.col("_delist").is_not_null()
+                    & (pl.col("trade_date") > pl.col("_delist"))
+                )
+            )
+            .drop("_delist")
+        )
+    if kept.height < rows.height:
+        logger.warning(
+            "trading_status: dropped %d staged row(s) outside the listed life",
+            rows.height - kept.height,
+        )
+    return kept
+
+
+def _clear_invalid_payments(curated_root: Path, frame: pl.DataFrame) -> pl.DataFrame:
+    # A payment before the ex-date is a source typo, not a fact, so a new row
+    # never stores one.  Only staged rows are cleaned: rewriting the committed
+    # side here would hide the change from the diff below and a stored typo
+    # would never be republished without it.
+    return clear_invalid_payment_evidence(frame)
+
+
+#: This market's cleaning of a run's staged rows (see ``StagedRows``).
+STAGED_ROWS: dict[str, StagedRows] = {
+    # The guard reloads ``instruments`` on every call: applied once per run.
+    "trading_status": StagedRows(_guard_staged_status, whole_run=True),
+    "corporate_actions": StagedRows(_clear_invalid_payments),
+}
+
+
+def staged_rows_for(dataset: str) -> StagedRows | None:
+    """*dataset*'s cleaning of staged rows, for ``compact_dataset(staged_rows=...)``."""
+    return STAGED_ROWS.get(dataset)

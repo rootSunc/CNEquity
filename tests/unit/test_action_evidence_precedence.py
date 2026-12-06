@@ -174,9 +174,9 @@ def test_payment_before_ex_date_is_not_evidence(tmp_path, monkeypatch):
 
     # ... and one already stored is republished once a cleared row arrives.
     legacy = Config(data_root=tmp_path / "legacy")
-    import cnequity.storage.parquet as parquet
+    import cnequity.storage.staged_rows as staged_rows
 
-    monkeypatch.setattr(parquet, "clear_invalid_payment_evidence", lambda frame: frame)
+    monkeypatch.setattr(staged_rows, "clear_invalid_payment_evidence", lambda frame: frame)
     _publish(legacy, "legacy-typo", [typo])
     monkeypatch.undo()
     assert _published(legacy)[key]["payment_date"] == date(2015, 7, 6)

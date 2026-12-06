@@ -30,6 +30,7 @@ from cnequity.domain.trading_status import (
     evidence_rank_sql,
 )
 from cnequity.storage.parquet import StagingWriter, compact_dataset
+from cnequity.storage.staged_rows import staged_rows_for
 
 DAY = date(2024, 6, 27)
 # 15:30 and 16:30 Asia/Shanghai on the session itself.
@@ -200,13 +201,21 @@ def test_derived_rows_survive_the_next_compact(tmp_path):
             ]
         ),
     )
-    assert compact_dataset(staging, curated, "trading_status", "run-1", out_root=curated) == 1
+    guard = staged_rows_for("trading_status")
+    assert (
+        compact_dataset(
+            staging, curated, "trading_status", "run-1", out_root=curated, staged_rows=guard
+        )
+        == 1
+    )
 
     # The next day's ordinary EastMoney sweep restates the same session.
     writer.write_batch(
         "trading_status", "run-2", "batch-0", _frame([_status_row("eastmoney", RESTATED)])
     )
-    compact_dataset(staging, curated, "trading_status", "run-2", out_root=curated)
+    compact_dataset(
+        staging, curated, "trading_status", "run-2", out_root=curated, staged_rows=guard
+    )
 
     published = pl.read_parquet(
         curated / "trading_status" / "trade_date=2024-06" / "part-merged.parquet"

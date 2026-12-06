@@ -196,6 +196,7 @@ def compact_into_lake(config, dataset: str, run_id: str, **kwargs) -> int:
     from cnequity.storage.lake_record import start_on_catalog
     from cnequity.storage.lake_write import DatasetPublish, LakeWrite
     from cnequity.storage.parquet import StagingWriter, compact_dataset
+    from cnequity.storage.staged_rows import staged_rows_for
 
     Path(config.meta_root).mkdir(parents=True, exist_ok=True)
     start_on_catalog(config)
@@ -227,6 +228,7 @@ def compact_into_lake(config, dataset: str, run_id: str, **kwargs) -> int:
                 base_root=checkout.root,
                 staging_files=staged,
                 out_root=checkout.layer_root,
+                staged_rows=staged_rows_for(dataset),
                 **kwargs,
             )
         if checkout.changed():

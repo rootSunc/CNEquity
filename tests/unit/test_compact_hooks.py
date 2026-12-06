@@ -7,12 +7,12 @@ import re
 
 from cnequity.domain.datasets import DATASETS
 from cnequity.steps import compact_hooks, finalize
-from cnequity.storage import parquet
+from cnequity.storage import staged_rows
 
 
 def test_hooks_name_registered_datasets():
     assert set(compact_hooks.COMPACT_HOOKS) <= set(DATASETS)
-    assert set(parquet._STAGED_ROW_HOOKS) <= set(DATASETS)
+    assert set(staged_rows.STAGED_ROWS) <= set(DATASETS)
 
 
 def test_unregistered_datasets_get_no_hooks():
@@ -32,9 +32,8 @@ def test_the_publish_loop_names_no_dataset_but_instruments():
 
 def test_staged_row_hooks_are_safe_per_partition():
     """A hook that needs the whole run must opt the dataset out of partition-wise merging."""
-    for dataset in parquet._STAGED_ROW_HOOKS:
-        whole_run = dataset in parquet._WHOLE_RUN_DATASETS
-        assert whole_run or dataset in {
+    for dataset, staged in staged_rows.STAGED_ROWS.items():
+        assert staged.whole_run or dataset in {
             "valuation_metrics",
             "index_constituents",
             "corporate_actions",

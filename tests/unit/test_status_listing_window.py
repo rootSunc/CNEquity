@@ -127,6 +127,7 @@ def test_apply_keeps_session_records_and_real_delistings(lake):
 
 def test_a_successful_old_staging_batch_cannot_resurrect_deleted_statuses(lake, settle):
     from cnequity.storage.parquet import StagingWriter, compact_dataset
+    from cnequity.storage.staged_rows import staged_rows_for
 
     settle.on_working_tree()
     repair_status_listing_window(lake, apply=True)
@@ -145,7 +146,12 @@ def test_a_successful_old_staging_batch_cannot_resurrect_deleted_statuses(lake, 
     store = RevisionStore(lake.meta_root, lake.curated_root, lake.derived_root)
     base = store.current_root("trading_status")
     compact_dataset(
-        lake.staging_root, lake.curated_root, "trading_status", "old-run", base_root=base
+        lake.staging_root,
+        lake.curated_root,
+        "trading_status",
+        "old-run",
+        base_root=base,
+        staged_rows=staged_rows_for("trading_status"),
     )
     current = pl.concat(
         [pl.read_parquet(p) for p in (lake.curated_root / "trading_status").rglob("*.parquet")]
@@ -162,7 +168,7 @@ def test_a_successful_old_staging_batch_cannot_resurrect_deleted_statuses(lake, 
 def test_staged_normal_status_after_retirement_requires_a_contradicting_quote(
     lake, traded_after_retirement, settle
 ):
-    from cnequity.storage.parquet import _guard_staged_status
+    from cnequity.storage.staged_rows import _guard_staged_status
 
     settle.on_working_tree()
     if traded_after_retirement:

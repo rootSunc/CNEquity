@@ -16,6 +16,7 @@ from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.storage import StagingWriter
 from cnequity.storage import parquet as parquet_module
 from cnequity.storage.parquet import _partitionwise_eligible, compact_dataset
+from cnequity.storage.staged_rows import staged_rows_for
 
 # Spans months, a quarter and a year boundary so every granularity splits.
 DAYS = [date(2024, 1, 2) + timedelta(days=37 * i) for i in range(6)] + [
@@ -206,7 +207,7 @@ def test_the_spill_directory_is_removed(tmp_path):
     ["announcement_index", "news_headlines", "regulatory_events", "trading_status"],
 )
 def test_datasets_needing_the_whole_run_are_not_eligible(dataset):
-    assert not _partitionwise_eligible(dataset, PARTITION_COLS[dataset])
+    assert not _partitionwise_eligible(dataset, PARTITION_COLS[dataset], staged_rows_for(dataset))
 
 
 def test_small_runs_keep_the_whole_run_merge(tmp_path, monkeypatch):
