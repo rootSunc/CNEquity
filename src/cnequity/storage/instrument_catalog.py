@@ -8,22 +8,21 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import dataset_has_parquet
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.query.parquet_scan import has_dataset
+from cnequity.storage.read_context import ReadContext
 
 
 def load_curated_instruments(
     config: Config, read_context: ReadContext | None = None
 ) -> pl.DataFrame | None:
     """Read the merge-style instrument catalog across all surviving shards."""
-    root = read_root(config, "instruments", read_context)
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, "instruments", context=read_context):
         return None
     from cnequity.domain.canonical import dedupe_by_primary_key
-    from cnequity.query.parquet_scan import collect_parquet_root
+    from cnequity.query.parquet_scan import scan_dataset
 
     try:
-        frame = collect_parquet_root(root, hive=False, committed=False)
+        frame = scan_dataset(config, "instruments", context=read_context, hive=False).collect()
     except FileNotFoundError:
         return None
     return dedupe_by_primary_key(frame, "instruments")
@@ -91,21 +90,21 @@ def load_curated_trading_status(
     ``normal``.  A corrupt or absent status root therefore returns ``None``
     and leaves the symbol in the strict unknown bucket.
     """
-    root = read_root(config, "trading_status", read_context)
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, "trading_status", context=read_context):
         return None
     try:
         from cnequity.domain.canonical import dedupe_by_primary_key
-        from cnequity.query.parquet_scan import collect_parquet_root
+        from cnequity.query.parquet_scan import scan_dataset
 
-        frame = collect_parquet_root(
-            root,
+        frame = scan_dataset(
+            config,
+            "trading_status",
+            context=read_context,
             partition_col="trade_date",
             start=start,
             end=end,
             symbols=symbols,
-            committed=False,
-        )
+        ).collect()
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
         logger.warning("trading_status scan failed; status evidence unavailable: %s", exc)
         return None
@@ -153,24 +152,24 @@ def _with_announced_halts(
     )
     from cnequity.domain.trading_status import trusted_evidence_expr
     from cnequity.query.calendar import list_trading_dates
-    from cnequity.query.parquet_scan import collect_parquet_root
+    from cnequity.query.parquet_scan import scan_dataset
 
     if read_context is not None and "announcement_index" not in read_context.roots:
         # The caller pinned a read without notices; mixing in a newer one
         # would break the consistency the pin exists for.
         return status
-    root = read_root(config, "announcement_index", read_context)
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, "announcement_index", context=read_context):
         return status
     try:
-        notices = collect_parquet_root(
-            root,
+        notices = scan_dataset(
+            config,
+            "announcement_index",
+            context=read_context,
             partition_col="announce_date",
             start=start - timedelta(days=LOOKBACK_DAYS),
             end=end + timedelta(days=LOOKBACK_DAYS),
             symbols=symbols,
-            committed=False,
-        )
+        ).collect()
         sessions = list_trading_dates(
             config, start - timedelta(days=LOOKBACK_DAYS), end + timedelta(days=LOOKBACK_DAYS)
         )
@@ -217,21 +216,14 @@ def load_bar_universe(config: Config) -> set[str]:
     Returns an empty set when no bars exist yet; callers must treat that as
     "cannot reconcile" and skip filtering rather than dropping every row.
     """
-    bars_root = config.curated_root / "daily_bars"
     # Canonicalize the daily-bar identity before applying the volume contract.
     # Filtering each file first lets an old positive retry keep a symbol in the
     # valuation universe beside a newer zero-volume canonical row. The shared
     # scanner preserves row-based semantics for legacy files without volume.
-    from cnequity.query.parquet_scan import scan_parquet_root
+    from cnequity.query.parquet_scan import scan_dataset
 
     try:
-        scan = scan_parquet_root(
-            bars_root,
-            partition_col="trade_date",
-            traded_only=True,
-            dataset="daily_bars",
-            meta_root=config.meta_root,
-        )
+        scan = scan_dataset(config, "daily_bars", partition_col="trade_date", traded_only=True)
     except FileNotFoundError:
         return set()
     if "symbol" not in scan.collect_schema().names():

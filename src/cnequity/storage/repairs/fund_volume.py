@@ -18,7 +18,7 @@ from cnequity.datasets.daily_bars.fund_volume import (
 from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import data_version_for, with_provenance
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -30,16 +30,14 @@ DATASET = "daily_bars"
 KEYS = ["symbol", "trade_date"]
 
 
-def _targets(context):
+def _targets(config, context):
     catalog = (
-        scan_parquet_root(context.roots["instruments"], committed=False)
+        scan_dataset(config, "instruments", context=context)
         .filter(pl.col("asset_type").is_in(["etf", "lof"]) & pl.col("list_date").is_not_null())
         .select("symbol", "list_date", "delist_date")
         .collect()
     )
-    scan = scan_parquet_root(
-        context.roots[DATASET], committed=False, symbols=catalog["symbol"].to_list()
-    )
+    scan = scan_dataset(config, DATASET, context=context, symbols=catalog["symbol"].to_list())
     # Discover only candidate keys first; canonicalize all observations for
     # those keys before deciding whether a defect still exists. Sorting every
     # healthy historical fund bar under the publication lock is unnecessary.
@@ -51,9 +49,10 @@ def _targets(context):
     )
     if keys.is_empty():
         return scan.limit(0).collect().join(catalog, on="symbol")
-    candidates = scan_parquet_root(
-        context.roots[DATASET],
-        committed=False,
+    candidates = scan_dataset(
+        config,
+        DATASET,
+        context=context,
         symbols=keys["symbol"].unique().to_list(),
         partition_col="trade_date",
         start=keys["trade_date"].min(),
@@ -147,7 +146,7 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
     if refresh_sources and not config.sources.get("exchange", True):
         raise ValueError("exchange source disabled")
     context = ReadContext.capture(config, (DATASET, "instruments"), {})
-    targets = _targets(context)
+    targets = _targets(config, context)
     symbols = (
         targets.filter(
             pl.col("symbol").str.ends_with(".SH") | pl.col("symbol").str.ends_with(".SZ")
@@ -264,7 +263,7 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
     with planned_on(config):
         store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
         live = ReadContext.capture(config, (DATASET, "instruments"), {})
-        live_targets = _targets(live)
+        live_targets = _targets(config, live)
         matching = _matching(live_targets, incoming, peer)
         report.update(
             targets=live_targets.height,

@@ -7,7 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.datasets.daily_bars.fund_quotes import report_no_print_symbols
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
@@ -64,8 +64,6 @@ def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -
             logger.debug("fund no-print cache not written: %s", exc)
     if not keys:
         return set()
-    from cnequity.storage.read_context import read_root
-
     instruments = load_curated_instruments(config, read_context)
     if instruments is None or not {"asset_type", "list_date", "delist_date"} <= set(
         instruments.columns
@@ -86,15 +84,15 @@ def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -
         )
         .select("symbol", "trade_date")
     )
-    root = read_root(config, "daily_bars", read_context)
-    if dataset_has_parquet(root, committed=False) and not valid.is_empty():
-        actual = scan_parquet_root(
-            root,
+    if has_dataset(config, "daily_bars", context=read_context) and not valid.is_empty():
+        actual = scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
             partition_col="trade_date",
             start=valid["trade_date"].min(),
             end=valid["trade_date"].max(),
             symbols=valid["symbol"].unique().to_list(),
-            committed=False,
         )
         columns = actual.collect_schema().names()
         printed = pl.col("volume") > 0 if "volume" in columns else pl.lit(True)
@@ -113,8 +111,6 @@ def quiet_fund_keys(config, *, start=None, end=None, read_context=None) -> set:
     for its session, so it is not owed a bar; a stock's is not, since a stock
     that does not trade is suspended and trading status says so.
     """
-    from cnequity.storage.read_context import read_root
-
     instruments = load_curated_instruments(config, read_context)
     if instruments is None or not {"asset_type", "list_date", "delist_date"} <= set(
         instruments.columns
@@ -123,17 +119,17 @@ def quiet_fund_keys(config, *, start=None, end=None, read_context=None) -> set:
     funds = instruments.filter(
         pl.col("asset_type").is_in(["etf", "lof"]) & pl.col("list_date").is_not_null()
     ).select("symbol", "list_date", "delist_date")
-    root = read_root(config, "daily_bars", read_context)
-    if funds.is_empty() or not dataset_has_parquet(root, committed=False):
+    if funds.is_empty() or not has_dataset(config, "daily_bars", context=read_context):
         return set()
     try:
-        rows = scan_parquet_root(
-            root,
+        rows = scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
             partition_col="trade_date",
             start=start,
             end=end,
             symbols=funds["symbol"].unique().to_list(),
-            committed=False,
         )
         columns = rows.collect_schema().names()
     except FileNotFoundError:  # no bars in the window: nothing quiet to excuse

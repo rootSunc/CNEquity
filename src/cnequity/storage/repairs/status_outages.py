@@ -31,9 +31,9 @@ from cnequity.domain.trading_status import (
     last_first_hand_status,
     split_before_listing,
 )
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
-from cnequity.storage.repairs.publish import publish_repair, repair_root, scan_published
+from cnequity.storage.repairs.publish import publish_repair, scan_published
 from cnequity.storage.repairs.status_listing_window import listing_spans
 from cnequity.storage.revisions import RevisionStore
 
@@ -141,9 +141,8 @@ def _repair_planned(config: Config, *, start: date, end: date, apply: bool) -> d
     from cnequity.query.calendar import list_trading_dates
 
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
-    base = repair_root(config, store, "trading_status", register=apply)
     report: dict = {"applied": False, "start": start.isoformat(), "end": end.isoformat()}
-    if base is None:
+    if not has_dataset(config, "trading_status"):
         report["note"] = "no trading_status data; nothing to repair"
         return report
     sessions = list_trading_dates(config, start - _SEARCH_SPAN, end)
@@ -151,7 +150,9 @@ def _repair_planned(config: Config, *, start: date, end: date, apply: bool) -> d
         report["note"] = "no exchange sessions in the window"
         return report
     history = (
-        scan_parquet_root(base, partition_col="trade_date", start=sessions[0], end=end)
+        scan_dataset(
+            config, "trading_status", partition_col="trade_date", start=sessions[0], end=end
+        )
         .filter(pl.col("trade_date").is_between(sessions[0], end))
         .collect()
     )

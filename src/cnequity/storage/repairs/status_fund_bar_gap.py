@@ -13,9 +13,9 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.trading_status import DERIVED_BAR_GAP_SOURCE
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
-from cnequity.storage.repairs.publish import publish_repair, repair_root, scan_published
+from cnequity.storage.repairs.publish import publish_repair, scan_published
 from cnequity.storage.revisions import RevisionStore
 
 DATASET = "trading_status"
@@ -39,14 +39,13 @@ def repair_status_fund_bar_gap(config: Config, *, apply: bool = False) -> dict:
 
 def _repair_planned(config: Config, *, apply: bool) -> dict:
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
-    base = repair_root(config, store, DATASET, register=apply)
     report: dict = {"applied": False, "rows": 0}
-    if base is None:
+    if not has_dataset(config, DATASET):
         report["note"] = "no trading_status data; nothing to repair"
         return report
     funds = sorted(fund_symbols(config))
     plan = (
-        scan_parquet_root(base, partition_col="trade_date")
+        scan_dataset(config, DATASET, partition_col="trade_date")
         .filter((pl.col("source") == DERIVED_BAR_GAP_SOURCE) & pl.col("symbol").is_in(funds))
         .select(_KEY)
         .unique()

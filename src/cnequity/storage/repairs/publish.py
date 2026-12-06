@@ -5,8 +5,8 @@ ten repairs imported. Because ``RevisionStore.commit`` read a change made only
 of deleted partitions as "unchanged", it also rewrote an untouched partition to
 force the publish; ``commit`` now takes the deleted partitions directly.
 
-A repair reads the published rows where they are (``repair_root``), and the
-publish reads one partition at a time from the lake catalog and checks out
+A repair reads the published rows by name (``query.parquet_scan.scan_dataset``),
+and the publish reads one partition at a time from the lake catalog and checks out
 only the partitions it changes.
 """
 
@@ -26,33 +26,16 @@ from cnequity.storage.revisions import RevisionStore
 logger = logging.getLogger(__name__)
 
 
-def repair_root(
-    config: Config, store: RevisionStore, dataset: str, *, register: bool
-) -> Path | None:
-    """The root a repair scans for *dataset*'s published rows, or ``None`` without data.
-
-    Scan it with ``scan_parquet_root``: it may name a revision that has no
-    directory, so it must not be walked.
-    """
-    from cnequity.query.parquet_scan import dataset_has_parquet
-    from cnequity.storage.read_context import read_root
-
-    root = Path(read_root(config, dataset))
-    return root if dataset_has_parquet(root, committed=False) else None
-
-
 def scan_published(config: Config, dataset: str, **filters) -> pl.LazyFrame | None:
     """A scan of *dataset*'s published rows wherever they live, or ``None`` without data.
 
-    *filters* are ``scan_parquet_root``'s (``partition_col``, ``symbols``, ...).
+    *filters* are ``scan_dataset``'s (``partition_col``, ``symbols``, ...).
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = Path(read_root(config, dataset))
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, dataset):
         return None
-    return scan_parquet_root(root, committed=False, **filters)
+    return scan_dataset(config, dataset, **filters)
 
 
 class PartitionRewrite:

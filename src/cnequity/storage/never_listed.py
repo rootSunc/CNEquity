@@ -15,9 +15,9 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.atomic import write_json_atomic
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.storage.read_context import ReadContext
 
 RECORD = "sw_never_listed.json"
 #: A security never listed has no record in any of these.
@@ -67,13 +67,12 @@ def never_listed(
         if not left:
             break
         try:
-            root = read_root(config, dataset, context)
+            if not has_dataset(config, dataset, context=context):
+                continue
         except FileNotFoundError:
             continue
-        if not dataset_has_parquet(root, committed=False):
-            continue
         seen = (
-            scan_parquet_root(root, committed=False, symbols=sorted(left))
+            scan_dataset(config, dataset, context=context, symbols=sorted(left))
             .filter(pl.col("symbol").is_in(sorted(left)))
             .select("symbol")
             .unique()

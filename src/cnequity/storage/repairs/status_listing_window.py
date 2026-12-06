@@ -36,9 +36,9 @@ from cnequity.domain.trading_status import (
     impossible_delistings,
     split_before_listing,
 )
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
-from cnequity.storage.repairs.publish import publish_repair, repair_root, scan_published
+from cnequity.storage.repairs.publish import publish_repair, scan_published
 from cnequity.storage.revisions import RevisionStore
 
 DATASET = "trading_status"
@@ -142,12 +142,11 @@ def repair_status_listing_window(config: Config, *, apply: bool = False) -> dict
 
 def _repair_planned(config: Config, *, apply: bool) -> dict:
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
-    base = repair_root(config, store, DATASET, register=apply)
     report: dict = {"applied": False, "rows": 0}
-    if base is None:
+    if not has_dataset(config, DATASET):
         report["note"] = "no trading_status data; nothing to repair"
         return report
-    rows = scan_parquet_root(base, partition_col="trade_date").select(_KEY).collect()
+    rows = scan_dataset(config, DATASET, partition_col="trade_date").select(_KEY).collect()
     spans = instrument_spans(store, config)
     candidates = rows.join(spans.select("symbol", "list_date", "delist_date"), on="symbol").filter(
         (pl.col("trade_date") < pl.col("list_date"))

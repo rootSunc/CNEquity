@@ -23,7 +23,7 @@ from cnequity.datasets.payment_dates.cninfo import _get, _stock_directory
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_all_a_symbol
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -47,10 +47,10 @@ _FACT_FIELDS = [
 ]
 
 
-def _novel_originals(rows, root):
-    if rows.is_empty() or not dataset_has_parquet(root, committed=False):
+def _novel_originals(config, rows, context):
+    if rows.is_empty() or not has_dataset(config, DATASET, context=context):
         return rows
-    existing = scan_parquet_root(root, committed=False)
+    existing = scan_dataset(config, DATASET, context=context)
     if not set(_FACT_FIELDS + ["observed_at"]) <= set(existing.collect_schema().names()):
         return rows
     known = (
@@ -164,11 +164,10 @@ def repair_financial_originals(
         config, (DATASET, "instruments") if all_stocks else (DATASET,), {}
     )
     if all_stocks:
-        catalog = context.roots["instruments"]
-        if not dataset_has_parquet(catalog, committed=False):
+        if not has_dataset(config, "instruments", context=context):
             raise ValueError("all_stocks requires an instrument catalogue")
         symbols = (
-            scan_parquet_root(catalog, committed=False)
+            scan_dataset(config, "instruments", context=context)
             .filter(pl.col("asset_type").is_in(["stock", "cdr"]))
             .select("symbol")
             .unique()
@@ -181,11 +180,10 @@ def repair_financial_originals(
             raise ValueError(f"not a supported stock symbol: {symbol}")
     if refresh_sources and not config.sources.get("cninfo", False):
         raise ValueError("cninfo source disabled")
-    root = context.roots[DATASET]
     done = set()
-    if not reparse and dataset_has_parquet(root, committed=False):
+    if not reparse and has_dataset(config, DATASET, context=context):
         done = set(
-            scan_parquet_root(root, committed=False)
+            scan_dataset(config, DATASET, context=context)
             .filter((pl.col("source") == "cninfo_original") & pl.col("symbol").is_in(symbols))
             .select("symbol", "report_period")
             .unique()
@@ -305,7 +303,7 @@ def repair_financial_originals(
             except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:
                 failures.append({"symbol": symbol, "year": year, "error": str(exc)})
     parsed_rows = pl.concat(frames) if frames else None
-    incoming = _novel_originals(parsed_rows, root) if parsed_rows is not None else None
+    incoming = _novel_originals(config, parsed_rows, context) if parsed_rows is not None else None
     report = {
         "applied": False,
         "rows": incoming.height if incoming is not None else 0,
@@ -327,7 +325,7 @@ def repair_financial_originals(
     with planned_on(config):
         store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
         context = ReadContext.capture(config, (DATASET,), {})
-        incoming = _novel_originals(parsed_rows, context.roots[DATASET])
+        incoming = _novel_originals(config, parsed_rows, context)
         report["rows"] = incoming.height
         if incoming.is_empty():
             report["note"] = "original facts already present; observation times preserved"

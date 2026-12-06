@@ -26,11 +26,7 @@ from cnequity.derive.stock_factors import apply_stock_event_factors
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import with_provenance
 from cnequity.quality.cross_checks import factor_action_contradictions
-from cnequity.query.parquet_scan import (
-    dataset_has_parquet,
-    root_parquet_files,
-    scan_parquet_root,
-)
+from cnequity.query.parquet_scan import has_dataset, root_parquet_files, scan_dataset
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.lake_write import planned_on
@@ -45,12 +41,13 @@ KEYS = ["symbol", "trade_date", "adjust_type"]
 ALGORITHM = "factor-repair-v1"
 
 
-def _scan(context, dataset, column, symbols=None):
-    root = context.roots[dataset]
-    if not dataset_has_parquet(root, committed=False):
+def _scan(config, context, dataset, column, symbols=None):
+    if not has_dataset(config, dataset, context=context):
         return pl.DataFrame()
     return dedupe_by_primary_key(
-        scan_parquet_root(root, partition_col=column, symbols=symbols, committed=False).collect(),
+        scan_dataset(
+            config, dataset, context=context, partition_col=column, symbols=symbols
+        ).collect(),
         dataset,
     )
 
@@ -90,7 +87,11 @@ def _requested_symbols(config, context, explicit):
     instruments = load_curated_instruments(config, context)
     if instruments is not None and "asset_type" in instruments.columns:
         funds = instruments.filter(pl.col("asset_type").is_in(["etf", "lof"]))["symbol"].to_list()
-        actions = _scan(context, "corporate_actions", "ex_date", funds) if funds else pl.DataFrame()
+        actions = (
+            _scan(config, context, "corporate_actions", "ex_date", funds)
+            if funds
+            else pl.DataFrame()
+        )
         if not actions.is_empty():
             wanted.update(
                 actions.filter(pl.col("action_type") != "cash_dividend")["symbol"].to_list()
@@ -242,7 +243,7 @@ def repair_adj_factors(
         requested_context = context
         requested = _requested_symbols(config, context, symbols)
         names, _, _, _ = _chunk(config, context, requested, symbols, max_symbols)
-        bars = _scan(context, "daily_bars", "trade_date", names)
+        bars = _scan(config, context, "daily_bars", "trade_date", names)
         if not bars.is_empty():
             from cnequity.datasets.adj_factors.baostock import (
                 fetch_adjust_factor_events_baostock_many,
@@ -295,8 +296,8 @@ def repair_adj_factors(
         if not names:
             return report
         identities = _identities(config, context, names)
-        before = _scan(context, "adj_factors", "trade_date", names)
-        bars = _scan(context, "daily_bars", "trade_date", names)
+        before = _scan(config, context, "adj_factors", "trade_date", names)
+        bars = _scan(config, context, "daily_bars", "trade_date", names)
         if bars.is_empty():
             report["reason"] = "no daily bars in scope"
             return report

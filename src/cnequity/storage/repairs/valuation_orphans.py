@@ -13,10 +13,10 @@ import logging
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.instrument_catalog import load_bar_universe
 from cnequity.storage.lake_write import planned_on
-from cnequity.storage.repairs.publish import publish_repair, repair_root
+from cnequity.storage.repairs.publish import publish_repair
 from cnequity.storage.revisions import RevisionStore
 
 logger = logging.getLogger(__name__)
@@ -46,18 +46,15 @@ def _purge_valuation_orphan_symbols_planned(config: Config) -> dict:
         return {**nothing, "note": "no daily_bars; skipped"}
 
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
-    # Read the published rows where they are.
-    base = repair_root(config, store, _DATASET, register=False)
-    if base is None:
+    if not has_dataset(config, _DATASET):
         return nothing
-    scan = scan_parquet_root(base, partition_col=_PARTITION_COL)
+    scan = scan_dataset(config, _DATASET, partition_col=_PARTITION_COL)
     val_syms = set(scan.select("symbol").unique().collect()["symbol"].to_list())
     orphans = sorted(val_syms - bar_universe)
     if not orphans:
         return nothing
     removed = scan.filter(pl.col("symbol").is_in(orphans)).select(pl.len()).collect().item()
 
-    base = repair_root(config, store, _DATASET, register=True)
     published = publish_repair(
         config,
         store,
