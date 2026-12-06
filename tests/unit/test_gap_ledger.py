@@ -72,5 +72,3 @@ def test_a_damaged_state_file_fails_loud_instead_of_reading_as_no_watermark(stor
     (store.root / "margin_trading.json").write_text(damage, encoding="utf-8")
     with pytest.raises(ValueError):
         store.get_date("margin_trading")
-    with pytest.raises(ValueError):
-        store.get_missing_dates("margin_trading")

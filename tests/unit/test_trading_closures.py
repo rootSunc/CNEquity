@@ -32,7 +32,6 @@ from cnequity.steps.common import (
     last_session_on_or_before,
     walk_day_backfill,
 )
-from cnequity.storage.state import StateStore
 
 WINDOW = (date(2025, 9, 29), date(2025, 10, 10))
 CLOSED = [date(2025, 10, d) for d in (1, 2, 3, 6, 7, 8)]
@@ -77,7 +76,6 @@ def test_backfill_across_a_closure_never_requests_or_owes_a_closed_day(tmp_path,
     assert out["days_fetched"] == len(SESSIONS)
     assert out["days_empty"] == 0
     assert out.get("status", "success") == "success"
-    assert StateStore(cfg.meta_root).get_missing_dates("market_breadth") == set()
 
 
 @pytest.mark.parametrize("calendar", CALENDARS)

@@ -322,10 +322,9 @@ def test_a_snapshot_takes_the_revision_from_the_catalog_not_a_stale_state_copy(t
     cfg = Config(data_root=tmp_path / "lake")
     revision = _write_bars(cfg)
     state = StateStore(cfg.meta_root)
-    payload = state.get_payload("daily_bars")
     # A copy an older release left in the state file, one revision off.
-    payload["revision"] = revision.revision + 1
-    state._write_payload(state._path("daily_bars"), payload)
+    with state.transaction("daily_bars") as payload:
+        payload["revision"] = revision.revision + 1
 
     store = SnapshotStore(cfg, tmp_path / "snapshots")
     store.create("catalog", ["daily_bars"])

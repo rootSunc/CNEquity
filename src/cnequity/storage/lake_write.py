@@ -965,7 +965,7 @@ def _sync_recorder(dataset: str, receipt: DatasetRevision, where: str, files: li
         else:
             unique = _table_keys_unique(catalog, dataset)
         _ensure_sync_table(catalog)
-        _record_sync(catalog, dataset, receipt.revision_id, {}, unique)
+        _record_sync(catalog, dataset, receipt.revision_id, unique)
         return None
 
     return record

@@ -5,8 +5,16 @@ from pathlib import Path
 from cnequity.storage.state import StateStore
 
 
-def _update_max_worker(meta_root: str, day: int) -> None:
-    StateStore(Path(meta_root)).update_max_date("daily_bars", date(2024, 6, day))
+def _raise_to(store: StateStore, day: date) -> None:
+    """A locked read-modify-write: keep the later of the stored date and *day*."""
+    with store.transaction("daily_bars") as payload:
+        held = payload.get("last_success_trade_date")
+        if held is None or day > date.fromisoformat(held):
+            payload["last_success_trade_date"] = day.isoformat()
+
+
+def _raise_to_worker(meta_root: str, day: int) -> None:
+    _raise_to(StateStore(Path(meta_root)), date(2024, 6, day))
 
 
 def test_state_store_roundtrip(tmp_path):
@@ -16,27 +24,26 @@ def test_state_store_roundtrip(tmp_path):
     assert store.get_date("daily_bars") == date(2024, 6, 28)
 
 
-def test_state_store_update_max(tmp_path):
+def test_state_store_transaction_keeps_the_later_date(tmp_path):
     store = StateStore(tmp_path / "meta")
-    store.update_max_date("daily_bars", date(2024, 6, 1))
-    store.update_max_date("daily_bars", date(2024, 6, 28))
-    store.update_max_date("daily_bars", date(2024, 6, 15))
+    for day in (1, 28, 15):
+        _raise_to(store, date(2024, 6, day))
     assert store.get_date("daily_bars") == date(2024, 6, 28)
 
 
-def test_state_store_update_max_concurrent_threads(tmp_path):
+def test_state_store_transaction_concurrent_threads(tmp_path):
     store = StateStore(tmp_path / "meta")
     days = list(range(1, 29))
     with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(lambda d: store.update_max_date("daily_bars", date(2024, 6, d)), days))
+        list(pool.map(lambda d: _raise_to(store, date(2024, 6, d)), days))
     assert store.get_date("daily_bars") == date(2024, 6, 28)
 
 
-def test_state_store_update_max_concurrent_processes(tmp_path):
+def test_state_store_transaction_concurrent_processes(tmp_path):
     meta_root = tmp_path / "meta"
     StateStore(meta_root).set_date("daily_bars", date(2024, 6, 1))
     with ProcessPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(_update_max_worker, str(meta_root), day) for day in range(2, 29)]
+        futures = [pool.submit(_raise_to_worker, str(meta_root), day) for day in range(2, 29)]
         for fut in futures:
             fut.result()
     store = StateStore(meta_root)

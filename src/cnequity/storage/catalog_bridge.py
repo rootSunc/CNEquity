@@ -1,15 +1,13 @@
-"""Bring the revision store's committed datasets into the lake catalog, and prove they match.
+"""The lake catalog's record tables, and its retention, export and archived revisions.
 
-The catalog (``equitylake_core.catalog``) is where datasets will be published.
-Until publishing moves there, this module copies each dataset's committed
-generation into it and compares the two copies row for row. It reads the
-revision store and never writes to it; the catalog lives in its own
-directory beside ``curated/`` and ``meta/``.
+Beside each published table the catalog (``equitylake_core.catalog``) keeps
+small records: the revision each dataset is at and whether its keys are
+unique, every revision's snapshot, and where retention moved a kept
+revision's reads.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
@@ -44,31 +42,18 @@ def lake_root(config) -> Path:
     return Path(config.data_root) / LAKE_DIR
 
 
-def _scan(glob: str) -> str:
-    return f"read_parquet({quote_literal(glob)}, union_by_name = true, hive_partitioning = false)"
+# --- record tables ------------------------------------------------------------------
 
 
-# --- keeping the catalog in step with the revision store ---------------------------
-
-
-SYNC_FILES_TABLE = "_sync_files"
 #: Where retention moved a kept revision's reads: a later snapshot holding the
 #: same rows of that dataset, kept in place of the one the revision was recorded at.
 READS_TABLE = "_revision_reads"
-#: The record an earlier release kept: the same rows, each carrying its file list.
-LEGACY_SYNC_TABLE = "_revision_sync"
 
 
 def _ensure_sync_table(catalog: Catalog) -> None:
-    if not catalog.has_table(SYNC_TABLE) and catalog.has_table(LEGACY_SYNC_TABLE):
-        # Writing a fresh record beside the old one would hide every dataset in it.
-        raise RuntimeError("the lake's sync records were not prepared before this write")
     catalog.execute(
         f"CREATE TABLE IF NOT EXISTS {SYNC_TABLE} "
         "(dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN)"
-    )
-    catalog.execute(
-        f"CREATE TABLE IF NOT EXISTS {SYNC_FILES_TABLE} (dataset VARCHAR, files VARCHAR)"
     )
 
 
@@ -79,17 +64,9 @@ def prepare_record_tables(catalog: Catalog) -> None:
     a tiny file per write, and every reader pays for all of them. Called
     outside a transaction, once per writer: the catalog cannot set this for a
     table the transaction made.
-
-    The sync record used to carry each generation's file list (hundreds of
-    kilobytes for a large dataset) in the row every reader looks up, in a
-    table of data files. Its rows are moved here once, in one transaction
-    with dropping it: the lists into a table only the sync from generations
-    reads.
     """
-    legacy = catalog.has_table(LEGACY_SYNC_TABLE)
     for table, columns in (
         (SYNC_TABLE, "dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN"),
-        (SYNC_FILES_TABLE, "dataset VARCHAR, files VARCHAR"),
         # The columns a reader looks a revision up by; a publish adds the rest.
         (
             REVISIONS_TABLE,
@@ -106,23 +83,6 @@ def prepare_record_tables(catalog: Catalog) -> None:
     for name, kind in RECEIPT_COLUMNS:
         if name not in have:
             catalog.execute(f"ALTER TABLE {REVISIONS_TABLE} ADD COLUMN {name} {kind}")
-    if not legacy:
-        return
-    described = {row[0] for row in catalog.execute(f"DESCRIBE {LEGACY_SYNC_TABLE}").fetchall()}
-    unique = "unique_keys" if "unique_keys" in described else "NULL"
-    rows = catalog.execute(
-        f"SELECT dataset, revision_id, files, {unique} FROM {LEGACY_SYNC_TABLE}"
-    ).fetchall()
-    with catalog.transaction(message="keep sync records in the catalog database"):
-        catalog.execute(f"DELETE FROM {SYNC_TABLE}")
-        catalog.execute(f"DELETE FROM {SYNC_FILES_TABLE}")
-        for dataset, revision_id, files, flag in rows:
-            catalog.execute(
-                f"INSERT INTO {SYNC_TABLE} VALUES (?, ?, ?)", [dataset, revision_id, flag]
-            )
-            if files and files != "{}":
-                catalog.execute(f"INSERT INTO {SYNC_FILES_TABLE} VALUES (?, ?)", [dataset, files])
-        catalog.execute(f"DROP TABLE {LEGACY_SYNC_TABLE}")
 
 
 class _Records(NamedTuple):
@@ -159,16 +119,9 @@ def _records(catalog: Catalog) -> _Records | None:
         return kept[1]
     tables = set(catalog.tables())
     synced: dict[str, tuple[str, bool | None]] = {}
-    state = (
-        SYNC_TABLE
-        if SYNC_TABLE in tables
-        else (LEGACY_SYNC_TABLE if LEGACY_SYNC_TABLE in tables else None)
-    )
-    if state is not None:
-        columns = {row[0] for row in catalog.execute(f"DESCRIBE {state}").fetchall()}
-        unique = "unique_keys" if "unique_keys" in columns else "NULL"
+    if SYNC_TABLE in tables:
         for dataset, revision_id, flag in catalog.execute(
-            f"SELECT dataset, revision_id, {unique} FROM {state}"
+            f"SELECT dataset, revision_id, unique_keys FROM {SYNC_TABLE}"
         ).fetchall():
             synced[dataset] = (revision_id, flag)
     snapshots: dict[tuple[str, str], tuple[int, bool]] = {}
@@ -200,10 +153,8 @@ def _records(catalog: Catalog) -> _Records | None:
 
 
 def _state_table(catalog: Catalog) -> str | None:
-    """The table holding the sync record: the old one until a writer has moved it."""
-    if catalog.has_table(SYNC_TABLE):
-        return SYNC_TABLE
-    return LEGACY_SYNC_TABLE if catalog.has_table(LEGACY_SYNC_TABLE) else None
+    """The table holding each dataset's current revision, once a writer has made it."""
+    return SYNC_TABLE if catalog.has_table(SYNC_TABLE) else None
 
 
 def synced_revision_id(catalog: Catalog, dataset: str) -> str | None:
@@ -229,23 +180,6 @@ def synced_revision_ids(catalog: Catalog) -> dict[str, str]:
     return dict(catalog.execute(f"SELECT dataset, revision_id FROM {table}").fetchall())
 
 
-def synced_revision(catalog: Catalog, dataset: str) -> tuple[str, dict[str, str]] | None:
-    """The revision the catalog table was last brought to, with that revision's files."""
-    revision_id = synced_revision_id(catalog, dataset)
-    if revision_id is None:
-        return None
-    if _state_table(catalog) == LEGACY_SYNC_TABLE:
-        source = LEGACY_SYNC_TABLE
-    else:
-        source = SYNC_FILES_TABLE if catalog.has_table(SYNC_FILES_TABLE) else None
-    files = (
-        catalog.execute(f"SELECT files FROM {source} WHERE dataset = ?", [dataset]).fetchone()
-        if source
-        else None
-    )
-    return revision_id, json.loads(files[0]) if files and files[0] else {}
-
-
 def keys_unique(catalog: Catalog, dataset: str) -> bool | None:
     """Whether the catalog table has one row per primary key; ``None`` when not yet checked."""
     records = _records(catalog)
@@ -255,30 +189,15 @@ def keys_unique(catalog: Catalog, dataset: str) -> bool | None:
     table = _state_table(catalog)
     if table is None:
         return None
-    try:
-        row = catalog.execute(
-            f"SELECT unique_keys FROM {table} WHERE dataset = ?", [dataset]
-        ).fetchone()
-    except Exception:  # a catalog synced before the flag existed
-        return None
+    row = catalog.execute(
+        f"SELECT unique_keys FROM {table} WHERE dataset = ?", [dataset]
+    ).fetchone()
     return row[0] if row else None
 
 
-def _record_sync(
-    catalog: Catalog,
-    dataset: str,
-    revision_id: str,
-    files: dict[str, str],
-    unique: bool | None = None,
-) -> None:
+def _record_sync(catalog: Catalog, dataset: str, revision_id: str, unique: bool | None) -> None:
     catalog.execute(f"DELETE FROM {SYNC_TABLE} WHERE dataset = ?", [dataset])
     catalog.execute(f"INSERT INTO {SYNC_TABLE} VALUES (?, ?, ?)", [dataset, revision_id, unique])
-    catalog.execute(f"DELETE FROM {SYNC_FILES_TABLE} WHERE dataset = ?", [dataset])
-    if files:
-        catalog.execute(
-            f"INSERT INTO {SYNC_FILES_TABLE} VALUES (?, ?)",
-            [dataset, json.dumps(files, sort_keys=True)],
-        )
 
 
 # A whole-table key check groups every row; past this size it does not fit in
@@ -521,7 +440,7 @@ def export_dataset(
                 clauses.append(f"CAST({name} AS DATE) >= DATE {quote_literal(str(start))}")
             if end is not None:
                 clauses.append(f"CAST({name} AS DATE) <= DATE {quote_literal(str(end))}")
-        revision = synced_revision(catalog, dataset)
+        revision_id = synced_revision_id(catalog, dataset)
         # One snapshot for the revision identity, schema, count and copy.
         rows = catalog.export_parquet(
             dataset,
@@ -536,7 +455,7 @@ def export_dataset(
         "rows": rows,
         "files": len(files),
         "bytes": sum(path.stat().st_size for path in files),
-        "revision_id": revision[0] if revision else None,
+        "revision_id": revision_id,
         "snapshot": snapshot,
         "path": str(target),
     }

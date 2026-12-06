@@ -22,7 +22,6 @@ from cnequity.storage.layout import init_data_layout
 from cnequity.storage.lifecycle import LifecycleStore
 from cnequity.storage.revisions import apply_configured_revision_retention
 from cnequity.storage.snapshots import SnapshotStore
-from cnequity.storage.state import StateStore
 from equitylake_core import coverage as cov
 from equitylake_core.catalog import Catalog, copy_catalog
 from equitylake_core.coverage import Coverage
@@ -72,22 +71,6 @@ def _instruments(symbol: str = "600519.SH", list_date: date = date(2001, 8, 27))
         ),
         "instruments",
     )
-
-
-def test_get_missing_dates_expands_multiday_ranges(tmp_path):
-    store = StateStore(tmp_path / "meta")
-    path = tmp_path / "meta" / "state" / "fund_flow.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"missing_ranges": [{"start": "2026-10-12", "end": "2026-10-15"}]}),
-        encoding="utf-8",
-    )
-    assert store.get_missing_dates("fund_flow") == {
-        date(2026, 10, 12),
-        date(2026, 10, 13),
-        date(2026, 10, 14),
-        date(2026, 10, 15),
-    }
 
 
 def test_owed_cells_respect_lake_history_start(tmp_path):

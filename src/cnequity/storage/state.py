@@ -1,9 +1,4 @@
-"""Small JSON records under a directory of ``meta/``, one file per name, each under its lock.
-
-The default directory is ``meta/state/``, which an older lake still has: the
-``attempts-ledger`` migration reads its coverage fields from there once
-(:meth:`StateStore.get_missing_dates`, :meth:`StateStore.get_outstanding_keys`).
-"""
+"""Small JSON records under a directory of ``meta/``, one file per name, each under its lock."""
 
 from __future__ import annotations
 
@@ -12,7 +7,7 @@ import os
 import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import IO
 
@@ -29,26 +24,6 @@ class StateStore:
 
     def _path(self, dataset: str) -> Path:
         return self.root / f"{dataset}.json"
-
-    def get_payload(self, dataset: str) -> dict:
-        """Return a copy of the complete state payload for *dataset*.
-
-        Watermarks are only one part of dataset identity.  Consumers that cache
-        query results also need the committed dataset revision so a repair to an
-        old partition invalidates their cache even when the maximum covered date
-        does not move.
-        """
-        with self._dataset_lock(dataset):
-            return dict(self._read_payload(self._path(dataset)))
-
-    def get_revision(self, dataset: str) -> int | None:
-        """Return the latest committed monotonic revision, when present."""
-        value = self.get_payload(dataset).get("revision")
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"state field {dataset}.revision must be a positive integer")
-        return value
 
     def _lock_path(self, dataset: str) -> Path:
         return self.root / f"{dataset}.lock"
@@ -118,39 +93,6 @@ class StateStore:
             payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             self._write_payload(path, payload)
 
-    def update_max_date(
-        self,
-        dataset: str,
-        candidate: date,
-        *,
-        field: str = "last_success_trade_date",
-    ) -> None:
-        path = self._path(dataset)
-        with self._dataset_lock(dataset):
-            payload = self._read_payload(path)
-            current_raw = payload.get(field)
-            current = date.fromisoformat(str(current_raw)) if current_raw else None
-            if current is None or candidate > current:
-                payload[field] = candidate.isoformat()
-                payload["updated_at"] = datetime.now(timezone.utc).isoformat()
-                self._write_payload(path, payload)
-
-    def clear_date(
-        self,
-        dataset: str,
-        *,
-        field: str = "last_success_trade_date",
-    ) -> None:
-        """Remove a date watermark while preserving other dataset state."""
-        path = self._path(dataset)
-        with self._dataset_lock(dataset):
-            payload = self._read_payload(path)
-            if field not in payload:
-                return
-            payload.pop(field, None)
-            payload["updated_at"] = datetime.now(timezone.utc).isoformat()
-            self._write_payload(path, payload)
-
     def get_string_set(self, dataset: str, field: str) -> set[str]:
         """Read a set-like string field from a dataset state payload."""
         with self._dataset_lock(dataset):
@@ -173,35 +115,3 @@ class StateStore:
                 payload.pop(field, None)
             payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             self._write_payload(path, payload)
-
-    def get_missing_dates(self, dataset: str) -> set[date]:
-        """An older lake's failed by-date requests (``missing_ranges``)."""
-        rows = self.get_payload(dataset).get("missing_ranges", [])
-        if not isinstance(rows, list):
-            raise ValueError(f"state field {dataset}.missing_ranges must be a list")
-        days: set[date] = set()
-        for row in rows:
-            start = date.fromisoformat(str(row["start"]))
-            end = date.fromisoformat(str(row.get("end") or row["start"]))
-            if end < start:
-                start, end = end, start
-            for offset in range((end - start).days + 1):
-                days.add(start + timedelta(days=offset))
-        return days
-
-    # Read once, from an older lake, by the ``attempts-ledger`` migration.
-    def get_outstanding_keys(self, dataset: str) -> list[dict]:
-        """An older lake's keys a tolerated gap left unfilled (``outstanding_keys``)."""
-        with self._dataset_lock(dataset):
-            payload = self._read_payload(self._path(dataset))
-        rows = payload.get("outstanding_keys")
-        return list(rows) if isinstance(rows, list) else []
-
-
-def _utc_now(value: datetime | None = None) -> datetime:
-    """Return an aware UTC clock value suitable for state comparisons."""
-    if value is None:
-        return datetime.now(timezone.utc)
-    if value.tzinfo is None:
-        raise ValueError("negative evidence clock must be timezone-aware")
-    return value.astimezone(timezone.utc)
