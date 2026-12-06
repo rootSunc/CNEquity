@@ -484,7 +484,7 @@ def emit_json(payload, **dumps_options) -> None:
     click.echo(json.dumps(payload, **dumps_options))
     target = os.environ.get("CNE_RESULT_PATH")
     if target:
-        from cnequity.storage.atomic import write_json_atomic
+        from equitylake_core.files import write_json_atomic
 
         write_json_atomic(Path(target), payload, default=str, ensure_ascii=False)
 

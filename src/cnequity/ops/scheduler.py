@@ -20,7 +20,7 @@ from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
 from cnequity.orchestrator.scheduler_lock import lock_directory
-from cnequity.storage.atomic import replace_with_retry
+from equitylake_core.files import replace_with_retry
 
 
 def state_dir(config) -> Path:

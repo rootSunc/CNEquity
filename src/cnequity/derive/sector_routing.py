@@ -16,7 +16,7 @@ from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.market_time import shanghai_today
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 ROUTING_DATASET = "sector_ohlc_routing"
 OHLC_TDX = "tdx_protocol"

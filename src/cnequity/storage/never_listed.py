@@ -16,8 +16,8 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.files import write_json_atomic
 
 RECORD = "sw_never_listed.json"
 #: A security never listed has no record in any of these.

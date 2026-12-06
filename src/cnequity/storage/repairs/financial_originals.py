@@ -24,12 +24,12 @@ from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.read_context import ReadContext
 from cnequity.storage.repairs.publish import publish_staged
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 QUERY_URL = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
 PDF_ROOT = "https://static.cninfo.com.cn/"

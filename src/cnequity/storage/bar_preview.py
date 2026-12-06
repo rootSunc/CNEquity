@@ -13,7 +13,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.storage.atomic import write_parquet_atomic
+from equitylake_core.files import write_parquet_atomic
 
 
 def preview_root(config) -> Path:

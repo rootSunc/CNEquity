@@ -27,7 +27,7 @@ from pathlib import Path
 
 from cnequity.config import Config
 from cnequity.file_lock import LockUnavailable, exclusive_lock
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 IS_WINDOWS = sys.platform == "win32"
 

@@ -19,7 +19,7 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.steps.http_common import write_fetched
-from cnequity.storage.atomic import replace_with_retry
+from equitylake_core.files import replace_with_retry
 
 # Board kline history depth for `cne backfill sector_bars` (~1y+ slack).
 _SECTOR_BARS_BACKFILL_DAYS = 400

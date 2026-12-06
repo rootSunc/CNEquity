@@ -838,11 +838,6 @@ msgstr "%s 批次 %s 失败：%s"
 msgid "%s futures file has no contracts"
 msgstr "%s 期货文件无合约"
 
-#: cnequity/file_replace.py
-#, python-format
-msgid "%s is in use by another program and still cannot be replaced after %d attempts. Common causes: Jupyter/DuckDB/polars is reading this data, File Explorer has the folder open, or antivirus/sync software is scanning it. Close the program holding it and run again"
-msgstr "%s 正被其他程序占用，重试 %d 次后仍无法替换。常见原因：Jupyter/DuckDB/polars 正在读取这份数据、资源管理器打开了该目录，或杀毒/同步软件正在扫描。关闭占用的程序后重跑即可"
-
 #: cnequity/diagnostics/report.py
 #, python-format
 msgid "%s lake migration(s) not yet checked on this lake"
@@ -4609,11 +4604,6 @@ msgstr "核验后替换整行并发布新版本，保留旧版。"
 #: cnequity/cli/repair_cmds.py
 msgid "Replace whole membership history within the reviewed range; retain official dated weights and old revisions."
 msgstr "替换已核验区间的完整成分历史，保留官方带日期权重及旧版本。"
-
-#: cnequity/storage/atomic.py
-#, python-format
-msgid "Replacing %s failed and the original could not be restored; it is kept intact at %s. Close the program holding it, then rename it back to %s to recover"
-msgstr "替换 %s 失败，且未能还原原数据；原数据完整保存在 %s。关闭占用的程序后，把它改名回 %s 即可恢复"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Replay official listing events for an additional date; repeatable and usable before a stock has daily bars."

@@ -17,7 +17,6 @@ from cnequity.datasets.financial_statement_items.cninfo_originals import (
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.pit import classify_pit_rows
 from cnequity.domain.schemas import DATASET_SCHEMAS
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.financial_originals import (
     DATASET,
@@ -28,6 +27,7 @@ from cnequity.storage.repairs.financial_originals import (
     repair_financial_originals,
 )
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 TEXT = """公司代码：600519 公司简称：sample
 2016年年度报告

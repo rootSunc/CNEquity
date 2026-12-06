@@ -6,7 +6,6 @@ from datetime import date
 import pytest
 
 from cnequity.config import Config
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore, digest
 from cnequity.storage.lifecycle.snapshot import (
     DEPENDENCIES_PATH,
@@ -14,6 +13,7 @@ from cnequity.storage.lifecycle.snapshot import (
     read_dependencies,
 )
 from cnequity.storage.snapshots import SnapshotStore
+from equitylake_core.files import write_json_atomic
 
 
 @pytest.fixture(autouse=True)

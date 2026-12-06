@@ -19,7 +19,7 @@ import polars as pl
 from cnequity.datasets.derivatives.shfe_archive import iter_archive
 from cnequity.query.parquet_scan import dataset_files, scan_parquet_files
 from cnequity.steps.common import write_simple
-from cnequity.storage.atomic import replace_with_retry, write_json_atomic
+from equitylake_core.files import replace_with_retry, write_json_atomic
 
 _MAX_ARCHIVE_BYTES = 1_000_000_000
 _MISSING_FIELDS = {

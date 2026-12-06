@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from cnequity.config.keyed_sources import KEYED_SOURCES
-from cnequity.file_replace import replace_with_retry
+from equitylake_core.files import replace_with_retry
 
 # The credential attribute on ``Config`` for each paid source.
 KEY_ATTRS = {keyed.id: keyed.attr for keyed in KEYED_SOURCES.values()}

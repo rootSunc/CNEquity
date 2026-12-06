@@ -27,14 +27,14 @@ from cnequity.domain.contracts import contract_fingerprint, dataset_contract
 from cnequity.domain.datasets import DATASETS
 from cnequity.file_lock import lake_mutation_lock
 from cnequity.progress import sweep_progress
-from cnequity.storage.atomic import (
+from cnequity.storage.lake_record import read_lake
+from cnequity.storage.provenance import runtime_lineage
+from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
+from equitylake_core.files import (
     replace_with_retry,
     swap_with_backup,
     write_json_atomic,
 )
-from cnequity.storage.lake_record import read_lake
-from cnequity.storage.provenance import runtime_lineage
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 
 logger = logging.getLogger(__name__)
 

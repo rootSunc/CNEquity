@@ -11,7 +11,6 @@ from pathlib import Path
 from cnequity.config import Config
 from cnequity.file_lock import exclusive_lock, lake_lock_root, lake_mutation_lock
 from cnequity.orchestrator.manifest import Manifest
-from cnequity.storage.atomic import replace_with_retry, write_json_atomic
 from cnequity.storage.lifecycle import (
     LifecycleError,
     LifecycleStore,
@@ -27,6 +26,7 @@ from cnequity.storage.staging_cleanup import (
     run_ready_for_staging_cleanup,
     staging_run_paths,
 )
+from equitylake_core.files import replace_with_retry, write_json_atomic
 from equitylake_core.lock import lake_maintenance
 
 logger = logging.getLogger(__name__)

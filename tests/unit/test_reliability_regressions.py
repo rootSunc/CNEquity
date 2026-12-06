@@ -27,9 +27,9 @@ import pytest
 
 from cnequity.config import Config
 from cnequity.run_scope import set_backfill
-from cnequity.storage import atomic as atomic_mod
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 from cnequity.storage.state import StateStore
+from equitylake_core import files as atomic_mod
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 
 def _ok_login():

@@ -48,7 +48,7 @@ from cnequity.domain.http_policy import SourceCoolingDown, record_http_response
 from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.rate_limit import source_request
 from cnequity.i18n import N_, Message, _
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

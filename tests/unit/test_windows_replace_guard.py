@@ -2,7 +2,7 @@
 
 Windows denies ``os.replace``/``os.rename`` over a file another handle has
 open (an unlocked reader, AV, the search indexer, a sync client). New code
-should go through ``storage.atomic.replace_with_retry`` or
+should go through ``equitylake_core.files.replace_with_retry`` or
 ``write_json_atomic``/``write_parquet_atomic``; a two-step directory swap
 uses ``swap_with_backup``.
 """
@@ -15,17 +15,19 @@ from pathlib import Path
 
 import cnequity
 
-PACKAGE_ROOT = Path(cnequity.__file__).resolve().parent
+# Both packages: the core and the market built on it.
+SRC_ROOT = Path(cnequity.__file__).resolve().parents[1]
+PACKAGES = ("cnequity", "equitylake_core")
 
 ALLOWED_DIRECT_REPLACES = {
     # The retry helpers themselves.
-    "file_replace.py": 1,
+    "equitylake_core/files.py": 1,
 }
 
 
 def _direct_replace_counts() -> Counter[str]:
     counts: Counter[str] = Counter()
-    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+    for path in sorted(p for pkg in PACKAGES for p in (SRC_ROOT / pkg).rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             func = getattr(node, "func", None)
@@ -36,7 +38,7 @@ def _direct_replace_counts() -> Counter[str]:
                 and isinstance(func.value, ast.Name)
                 and func.value.id == "os"
             ):
-                counts[path.relative_to(PACKAGE_ROOT).as_posix()] += 1
+                counts[path.relative_to(SRC_ROOT).as_posix()] += 1
     return counts
 
 
@@ -49,7 +51,7 @@ def test_no_new_direct_os_replace_outside_retry_helpers():
     }
     assert not grown, (
         "Direct os.replace/os.rename fails on Windows while another handle has "
-        f"the destination open; use storage.atomic.replace_with_retry: {grown}"
+        f"the destination open; use equitylake_core.files.replace_with_retry: {grown}"
     )
 
 

@@ -56,7 +56,7 @@ def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -
         except (OSError, ValueError, KeyError, TypeError, RawArchiveError) as exc:
             logger.warning("Ignoring unusable fund no-print proof %s: %s", path.name, exc)
     if fresh_cache != cache:
-        from cnequity.storage.atomic import write_json_atomic
+        from equitylake_core.files import write_json_atomic
 
         try:
             write_json_atomic(cache_path, fresh_cache)

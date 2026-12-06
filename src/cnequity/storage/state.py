@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO
 
 from cnequity.file_lock import exclusive_lock
-from cnequity.storage.atomic import replace_with_retry
+from equitylake_core.files import replace_with_retry
 
 
 class StateStore:

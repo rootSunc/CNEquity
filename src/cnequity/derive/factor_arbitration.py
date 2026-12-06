@@ -29,7 +29,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.symbols import is_baostock_stock
 from cnequity.query.parquet_scan import scan_dataset
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

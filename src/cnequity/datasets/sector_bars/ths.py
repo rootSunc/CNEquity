@@ -36,7 +36,7 @@ from cnequity.domain.numeric import finite_int64
 from cnequity.sources import ths as transport
 from cnequity.sources.ths import ThsError, ThsNotFoundError
 from cnequity.sources.ths_year_cache import cached_year_rows
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 if TYPE_CHECKING:
     from collections.abc import Callable

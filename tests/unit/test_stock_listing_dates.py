@@ -13,10 +13,10 @@ from cnequity.datasets.instruments.cninfo_listings import (
     parse_listing_calendar,
 )
 from cnequity.domain.schemas import DATASET_SCHEMAS
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.stock_listing_dates import repair_stock_listing_dates
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 
 def calendar(day="2026-09-23", code="920025", plate="012046"):

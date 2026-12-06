@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.orchestrator.manifest import Manifest
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 
 @dataclass(frozen=True)

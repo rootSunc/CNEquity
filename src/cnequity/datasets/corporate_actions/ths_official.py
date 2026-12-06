@@ -45,7 +45,7 @@ import polars as pl
 from cnequity.domain.http_policy import record_http_response
 from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.rate_limit import source_request
-from cnequity.storage.atomic import replace_with_retry
+from equitylake_core.files import replace_with_retry
 
 if TYPE_CHECKING:
     from cnequity.sources.ths_official import ThsOfficialClient

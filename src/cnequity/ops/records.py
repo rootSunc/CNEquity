@@ -21,7 +21,7 @@ from cnequity.file_lock import is_locked
 from cnequity.i18n import N_, _
 from cnequity.orchestrator.scheduler_lock import pid_alive
 from cnequity.serve.display import en, local, zh
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 # Windows can deny an open that lands on the instant the job process replaces
 # the record. Retry briefly instead of failing a poll or a cancel.

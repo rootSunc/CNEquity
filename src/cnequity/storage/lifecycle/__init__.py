@@ -25,11 +25,11 @@ from typing import Any
 
 from cnequity.config.retention import DEFAULT_KEEP_GENERATIONS, revision_keep
 from cnequity.file_lock import lake_mutation_lock
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.revisions import (
     _reject_symlink_path,
     sha256_file,
 )
+from equitylake_core.files import write_json_atomic
 
 _TOKEN = re.compile(r"[a-zA-Z0-9_-]+\Z")
 

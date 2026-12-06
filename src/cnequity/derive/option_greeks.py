@@ -436,8 +436,8 @@ def _derive_option_greeks(
     frame = validate_dataframe(
         with_provenance(frame, source="derived", data_version="v1"), "option_greeks"
     )
-    from cnequity.storage.atomic import write_json_atomic
     from cnequity.storage.published import frame_day_digests
+    from equitylake_core.files import write_json_atomic
 
     for (day,), group in frame.partition_by("trade_date", as_dict=True).items():
         label = f"trade_date={day.isoformat()}"

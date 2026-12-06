@@ -18,11 +18,11 @@ from cnequity.domain.http_policy import record_http_response
 from cnequity.domain.market_time import last_closed_session, shanghai_now
 from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import data_version_for, with_provenance
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.publish import PartitionRewrite
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 from equitylake_core.partitions import partition_value
 
 

@@ -776,7 +776,7 @@ def test_cne_demo_intraday_offline(tmp_path, monkeypatch):
     )
 
     def fake_calendar(config, trade_date, run_id, context):
-        from cnequity.storage.atomic import write_parquet_atomic
+        from equitylake_core.files import write_parquet_atomic
 
         rows = []
         d = date(2024, 5, 1)

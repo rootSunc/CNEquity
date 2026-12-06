@@ -89,7 +89,7 @@ def _quarantine(
     if bad.is_empty():
         return frame
     if config is not None:
-        from cnequity.storage.atomic import write_parquet_atomic
+        from equitylake_core.files import write_parquet_atomic
 
         write_parquet_atomic(
             config.meta_root
@@ -493,7 +493,7 @@ def _reference(config: Config, bars: pl.LazyFrame, findings: list[dict], dataset
             )
             continue
         if not frame.is_empty():
-            from cnequity.storage.atomic import write_parquet_atomic
+            from equitylake_core.files import write_parquet_atomic
 
             reference_day = frame["as_of"].max() if "as_of" in frame.columns else day
             write_parquet_atomic(

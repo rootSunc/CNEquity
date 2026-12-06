@@ -19,9 +19,9 @@ from cnequity.datasets.daily_bars.fund_quotes import (
 from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.market_time import shanghai_today
 from cnequity.file_lock import lake_mutation_lock
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
+from equitylake_core.files import write_json_atomic
 
 
 def _owed_fund_sessions(config) -> list[dict]:

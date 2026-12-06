@@ -8,7 +8,6 @@ from threading import Barrier, Event, Lock
 
 import pytest
 
-from cnequity import file_replace
 from cnequity.config import Config
 from cnequity.domain.rate_limit import (
     RateLimiter,
@@ -18,6 +17,7 @@ from cnequity.domain.rate_limit import (
     wait_source,
 )
 from cnequity.file_lock import LockUnavailable
+from equitylake_core import files as file_replace
 
 INTERVAL = 0.1
 

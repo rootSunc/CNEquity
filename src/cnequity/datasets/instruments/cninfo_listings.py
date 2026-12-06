@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 
 from cnequity.domain.symbols import is_all_a_symbol
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive
+from equitylake_core.files import write_json_atomic
 
 IPO_CALENDAR_URL = "https://www.cninfo.com.cn/new/ipoSpecialArea/queryIPOEvent"
 

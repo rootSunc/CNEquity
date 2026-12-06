@@ -22,9 +22,9 @@ from cnequity.quality.factor_policy import advisory_factor_findings, factor_advi
 from cnequity.quality.gate import contradictions
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.sqlite_readonly import connect_readonly
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.locator import logical_root
 from cnequity.storage.revisions import is_lake_meta
+from equitylake_core.files import write_json_atomic
 
 # Coverage gaps (absent observations) remain audit findings and explicit
 # quality gates may reject them; they do not invalidate independent

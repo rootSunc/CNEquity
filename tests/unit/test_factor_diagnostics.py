@@ -7,7 +7,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.quality.factor_diagnostics import _path, factor_read_quality
 from cnequity.query.parquet_scan import _scan_parquet_paths
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 
 def test_read_diagnostics_do_not_borrow_from_a_newer_factor_revision(tmp_path):

@@ -22,8 +22,8 @@ from datetime import datetime
 from pathlib import Path
 
 from cnequity.meta_layout import LAKE_DIR, MANIFEST_FILE, METADATA_BACKUP_PATHS, REVISION_DATA
-from cnequity.storage.atomic import replace_with_retry
 from equitylake_core.catalog import CATALOG_FILE, backup_sqlite
+from equitylake_core.files import replace_with_retry
 
 #: Where the lake catalog's database goes in the archive.
 CATALOG_ARCNAME = (Path(LAKE_DIR) / CATALOG_FILE).as_posix()

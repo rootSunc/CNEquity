@@ -266,8 +266,8 @@ def derive_minute_resample(
     watermark is kept: the input and output digests track individual sessions.
     """
     from cnequity.domain.schemas import validate_dataframe, with_provenance
-    from cnequity.storage.atomic import write_json_atomic
     from cnequity.storage.published import frame_day_digests
+    from equitylake_core.files import write_json_atomic
 
     frequency = FREQUENCY_BY_DATASET[dataset]
     inputs = _input_days(config)

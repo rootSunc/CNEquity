@@ -277,7 +277,7 @@ class FooterLedger:
             self._seen[str(path)] = signature
 
     def save(self) -> None:
-        from cnequity.storage.atomic import write_parquet_atomic
+        from equitylake_core.files import write_parquet_atomic
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         write_parquet_atomic(

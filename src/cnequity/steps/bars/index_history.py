@@ -441,7 +441,7 @@ def _append_diff(path: Path, frame: pl.DataFrame) -> None:
     reader holding the previous footer sees as a corrupt file, and which
     would silently damage any generation that hardlinks this path.
     """
-    from cnequity.storage.atomic import write_parquet_atomic
+    from equitylake_core.files import write_parquet_atomic
 
     if frame.is_empty():
         return

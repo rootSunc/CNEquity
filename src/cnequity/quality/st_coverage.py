@@ -31,8 +31,8 @@ from cnequity.query.parquet_scan import (
     scan_dataset,
     scan_parquet_files,
 )
-from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.files import replace_with_retry
 
 ST_EVIDENCE_VERSION = 2
 ST_COVERAGE_CLAIM = "historical_st_evidence"

@@ -23,8 +23,8 @@ from cnequity.domain.symbols import is_cdr_symbol, parse_symbol
 from cnequity.meta_layout import DECISIONS
 from cnequity.progress import sweep_progress
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.storage.atomic import write_parquet_atomic
 from cnequity.storage.state import StateStore
+from equitylake_core.files import write_parquet_atomic
 from equitylake_core.findings import finding
 
 logger = logging.getLogger(__name__)

@@ -43,7 +43,7 @@ from cnequity.query.parquet_scan import (
     has_dataset,
     scan_dataset,
 )
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

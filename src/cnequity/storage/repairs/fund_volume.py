@@ -19,12 +19,12 @@ from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.query.parquet_scan import scan_dataset
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.read_context import ReadContext
 from cnequity.storage.repairs.publish import publish_staged
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 DATASET = "daily_bars"
 KEYS = ["symbol", "trade_date"]

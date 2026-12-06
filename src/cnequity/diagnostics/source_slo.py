@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.diagnostics.source_health import HealthReport, ProbeStatus
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 CORE_DATASETS = frozenset(
     {

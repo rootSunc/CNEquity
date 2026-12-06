@@ -122,7 +122,7 @@ class StorageMaintenance:
         import json
         import os
 
-        from cnequity.file_replace import replace_with_retry
+        from equitylake_core.files import replace_with_retry
 
         path = self._disk_path()
         try:

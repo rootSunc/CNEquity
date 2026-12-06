@@ -15,7 +15,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from cnequity.file_replace import publish_once
+from equitylake_core.files import publish_once
 
 _REVIEWED = {
     ("600025.SH", date(2019, 7, 5)): {

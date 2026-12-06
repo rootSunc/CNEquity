@@ -250,7 +250,7 @@ def pack_day(directory: Path) -> dict[str, Any]:
             continue
         target = directory / kind
         temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        from cnequity.file_replace import replace_with_retry
+        from equitylake_core.files import replace_with_retry
 
         _write(target, entries)
         try:

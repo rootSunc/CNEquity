@@ -17,11 +17,11 @@ from cnequity.datasets.daily_bars.fund_quotes import (
     sse_parameters,
 )
 from cnequity.steps.common import classify_daily_bar_ownership
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.fund_no_print import approved_no_print_keys
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs import fund_no_print as repair_module
 from cnequity.storage.repairs.fund_no_print import repair_fund_no_print
+from equitylake_core.files import write_json_atomic
 
 DAY = date(2026, 9, 28)
 SYMBOL = "160515.SZ"

@@ -430,7 +430,6 @@ def test_quarantined_ine_row_remains_owed_after_accepted_rows_publish(cfg):
 
 def test_pre_ine_route_receipt_requires_refresh_only_for_2018_shf_futures(cfg):
     from cnequity.domain.schemas import with_provenance
-    from cnequity.storage.atomic import write_json_atomic
     from cnequity.storage.derivative_evidence import (
         PRE_2004_ARCHIVE_PARSER,
         PRE_INE_2018_ROUTE_PARSER,
@@ -439,6 +438,7 @@ def test_pre_ine_route_receipt_requires_refresh_only_for_2018_shf_futures(cfg):
         record_session,
         session_matches,
     )
+    from equitylake_core.files import write_json_atomic
 
     for day, exchange, valid in [
         (date(2018, 3, 26), "SHF", False),

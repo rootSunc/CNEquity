@@ -40,7 +40,7 @@ from cnequity.sources.tushare import (
     probe_permissions,
     tushare_enabled,
 )
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

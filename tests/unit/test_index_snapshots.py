@@ -9,10 +9,10 @@ from tests.catalog_seed import commit_tree, revision_rows
 from cnequity.config import Config
 from cnequity.datasets.index_constituents.index_snapshots import CSI_ROOT, parse_index_snapshot
 from cnequity.domain.schemas import DATASET_SCHEMAS
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.index_snapshots import repair_index_snapshots
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 
 def workbook(*, weight=True, duplicate=False, wrong_index=False, count=50, total=100, offset=0):

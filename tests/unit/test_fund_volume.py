@@ -17,10 +17,10 @@ from cnequity.datasets.daily_bars.fund_volume import (
 )
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.query import load
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.fund_volume import repair_fund_volume
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import write_json_atomic
 
 DAY = date(2017, 4, 6)
 SYMBOL = "511950.SH"

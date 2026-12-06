@@ -35,7 +35,7 @@ from cnequity.domain.http_policy import (
     record_request_event,
 )
 from cnequity.domain.rate_limit import source_request
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 __all__ = [
     "SOURCE",

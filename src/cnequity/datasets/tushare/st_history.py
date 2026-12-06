@@ -45,7 +45,7 @@ from cnequity.query.parquet_scan import (
     has_dataset,
     scan_dataset,
 )
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 __all__ = ["TUSHARE_ST_DIRECT_FLOOR", "TUSHARE_ST_HISTORY_FLOOR", "fetch_st_history"]
 

@@ -90,8 +90,8 @@ from cnequity.steps.common import (
     load_curated_instruments,
     load_symbols,
 )
-from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.files import replace_with_retry
 
 logger = logging.getLogger(__name__)
 

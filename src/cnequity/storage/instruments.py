@@ -12,9 +12,9 @@ import polars as pl
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import INSTRUMENTS_SCHEMA, validate_dataframe
 from cnequity.domain.symbols import is_subscription_placeholder
-from cnequity.storage.atomic import replace_with_retry, write_parquet_atomic
 from cnequity.storage.parquet import StagingWriter
 from cnequity.storage.revisions import refuse_lake_folder_write
+from equitylake_core.files import replace_with_retry, write_parquet_atomic
 
 # Refuse delist inference when too many symbols vanish from a snapshot — usually
 # a partial TDX fetch, not a mass delisting event.

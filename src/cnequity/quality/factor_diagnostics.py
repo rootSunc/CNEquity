@@ -10,8 +10,8 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.files import write_json_atomic
 
 
 def _path(config, revision: str) -> Path:

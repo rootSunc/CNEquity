@@ -78,8 +78,8 @@ from cnequity.query.universe import (
     st_coverage_start,
     trading_status_coverage_start,
 )
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.locator import logical_root
+from equitylake_core.files import write_json_atomic
 from equitylake_core.findings import checked_findings
 
 logger = logging.getLogger(__name__)

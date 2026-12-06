@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.meta_layout import LAKE_RECORD, LEGACY_STATE, STORAGE_RECORD
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 LAKE_FILE = LAKE_RECORD
 #: Where it lived before 0.25 (``meta/state/``); moved on the first read.

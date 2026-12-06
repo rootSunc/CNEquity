@@ -23,7 +23,7 @@ from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.market_profile import BJ, exchange_start
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 logger = logging.getLogger(__name__)
 

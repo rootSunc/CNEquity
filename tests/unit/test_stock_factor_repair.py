@@ -386,7 +386,7 @@ def test_refresh_failure_keeps_cached_and_other_supported_repairs_available(tmp_
 def test_explicit_scope_does_not_replace_historical_cursor(tmp_path, monkeypatch):
     import json
 
-    from cnequity.storage.atomic import write_json_atomic
+    from equitylake_core.files import write_json_atomic
 
     cfg = _lake(tmp_path)
     path = cfg.meta_root / "quality" / "factor_repairs" / "cursor.json"

@@ -26,9 +26,9 @@ from cnequity.domain.schemas import (
     sanitize_dataset_rows,
     validate_dataframe,
 )
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 from cnequity.storage.changes import summarize_changes
 from cnequity.storage.revisions import refuse_lake_folder_write, sha256_file
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 from equitylake_core.partitions import Granularity, partition_value_expr
 
 logger = logging.getLogger(__name__)

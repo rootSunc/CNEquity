@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from cnequity import file_replace
-from cnequity.storage.atomic import fsync_dir, fsync_file, replace_with_retry
 from cnequity.storage.state import StateStore
+from equitylake_core import files as file_replace
+from equitylake_core.files import fsync_dir, fsync_file, replace_with_retry
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX read-only descriptors")

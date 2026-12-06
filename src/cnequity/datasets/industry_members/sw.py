@@ -24,7 +24,7 @@ from cnequity.domain.http_policy import record_cache_reuse
 from cnequity.domain.industry_levels import LEVEL_COLUMNS, sw_level_columns
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from cnequity.file_lock import exclusive_lock
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

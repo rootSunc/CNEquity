@@ -26,9 +26,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from cnequity.storage.atomic import publish_once, write_json_atomic
 from cnequity.storage.raw_pack import PACK_FILES, SIDECARS, is_packed, packed, packed_entries
 from cnequity.storage.raw_pack import stored_stat as _stored_stat
+from equitylake_core.files import publish_once, write_json_atomic
 
 _SENSITIVE_KEY = re.compile(
     r"(?:token|secret|password|passwd|authorization|cookie|proxy|api[_-]?key|access[_-]?key|signature|credential)",

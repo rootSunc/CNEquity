@@ -27,7 +27,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.derive.industry_taxonomy import SW_2021_FROM
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 CROSSWALK = "industry_crosswalk"
 LEFT, RIGHT = "sw", "eastmoney"

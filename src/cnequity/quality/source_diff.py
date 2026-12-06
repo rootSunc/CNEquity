@@ -11,8 +11,8 @@ import polars as pl
 from cnequity.config import Config, FailoverDatasetSpec
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.source_snapshots import SnapshotStore
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

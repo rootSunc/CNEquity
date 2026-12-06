@@ -38,9 +38,7 @@ BASELINE = Path(__file__).with_name("core_boundary_baseline.txt")
 CORE: tuple[str, ...] = (
     # Process and file utilities.
     "cnequity.file_lock",
-    "cnequity.file_replace",
-    # Publication: atomic writes, generations, receipts, watermarks, raw archive.
-    "cnequity.storage.atomic",
+    # Publication: generations, receipts, watermarks, raw archive.
     "cnequity.storage.revisions",
     "cnequity.storage.state",
     "cnequity.storage.raw_archive",

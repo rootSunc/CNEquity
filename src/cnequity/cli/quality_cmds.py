@@ -40,7 +40,7 @@ from cnequity.quality.audit import run_audit
 from cnequity.quality.gate import audit_verdict, is_core
 from cnequity.query.calendar import last_trading_day
 from cnequity.query.parquet_scan import scan_dataset
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 
 def _gate_groups(raw: str | None) -> set[str] | None:

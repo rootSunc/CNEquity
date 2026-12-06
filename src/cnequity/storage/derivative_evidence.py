@@ -15,7 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 VERSION = 1
 #: What the readers' parse produces. Bump it, or one reader's entry in

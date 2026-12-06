@@ -17,9 +17,9 @@ from pathlib import Path
 import httpx
 
 from cnequity.config.keyed_sources import KEYED_SOURCES
-from cnequity.file_replace import replace_with_retry
 from cnequity.i18n import _
 from cnequity.storage.key_checks import configured_key, last_check, save_check
+from equitylake_core.files import replace_with_retry
 
 PAID_SOURCES = tuple(KEYED_SOURCES)
 

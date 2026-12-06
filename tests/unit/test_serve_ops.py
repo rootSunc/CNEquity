@@ -1011,7 +1011,7 @@ def test_derive_names_are_the_ones_without_apply():
 
 def test_job_record_write_retries_transient_windows_replace_denial(tmp_path, monkeypatch):
     """The panel polls a record while the job process rewrites it."""
-    import cnequity.storage.atomic as atomic
+    import equitylake_core.files as atomic
     from cnequity.serve.ops.records import atomic_write, read_record, update_record
 
     real_replace = atomic.os.replace
@@ -1023,7 +1023,7 @@ def test_job_record_write_retries_transient_windows_replace_denial(tmp_path, mon
             raise PermissionError(5, "Access is denied")
         real_replace(src, dst)
 
-    import cnequity.file_replace as file_replace
+    import equitylake_core.files as file_replace
 
     monkeypatch.setattr(file_replace, "_REPLACE_BACKOFF_SEC", 0.0)
     monkeypatch.setattr(atomic.os, "replace", _flaky_replace)

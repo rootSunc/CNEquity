@@ -292,7 +292,7 @@ def _maybe_cache_news(config: Config, payload: dict) -> None:
     path = cache_dir / f"{symbol.replace('.', '_')}.json"
     if path.exists():
         return
-    from cnequity.storage.atomic import write_json_atomic
+    from equitylake_core.files import write_json_atomic
 
     write_json_atomic(path, payload, ensure_ascii=False, indent=2)
 

@@ -21,7 +21,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 TAXONOMY = "industry_taxonomy"
 #: First snapshot under Shenwan 2021 codes; 66% of stocks changed code on it.

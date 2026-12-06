@@ -382,8 +382,8 @@ def _quarantine_probe_placeholders(
     """
     from uuid import uuid4
 
-    from cnequity.storage.atomic import write_parquet_atomic
     from cnequity.storage.parquet import StagingWriter
+    from equitylake_core.files import write_parquet_atomic
 
     writer = StagingWriter(config.staging_root)
     window = (

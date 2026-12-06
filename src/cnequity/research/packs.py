@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.i18n import N_, _, localize
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 PACK_ORDER = ("market", "fundamentals", "universe")
 

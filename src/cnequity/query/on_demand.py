@@ -10,7 +10,7 @@ from pathlib import Path
 from cnequity.config import Config
 from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.sources.eastmoney_client import EastMoneyClient
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

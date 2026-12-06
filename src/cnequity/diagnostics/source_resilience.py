@@ -27,7 +27,7 @@ from typing import Any
 
 from cnequity.diagnostics.source_slo import CORE_DATASETS
 from cnequity.domain.datasets import DATASETS, DatasetSpec
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 DEPENDENCY_REPORT_FORMAT = "cnequity.source-dependency"
 DEPENDENCY_REPORT_VERSION = 1

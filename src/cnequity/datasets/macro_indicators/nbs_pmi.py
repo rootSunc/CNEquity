@@ -31,7 +31,7 @@ from datetime import date, datetime, timezone
 
 from cnequity.domain.http_policy import record_cache_reuse
 from cnequity.file_lock import exclusive_lock
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 

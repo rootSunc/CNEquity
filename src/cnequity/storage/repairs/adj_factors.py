@@ -27,12 +27,12 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import with_provenance
 from cnequity.quality.cross_checks import factor_action_contradictions
 from cnequity.query.parquet_scan import dataset_files, has_dataset, scan_dataset
-from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.read_context import ReadContext
 from cnequity.storage.repairs.publish import publish_staged
 from cnequity.storage.revisions import RevisionStore, sha256_file
+from equitylake_core.files import write_json_atomic
 
 DEPENDENCIES = (*ADJ_FACTOR_INPUTS, "adj_factors")
 logger = logging.getLogger(__name__)

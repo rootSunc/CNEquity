@@ -64,7 +64,7 @@ def test_state_store_string_set_roundtrip(tmp_path):
 
 def test_state_store_retries_transient_windows_replace_denial(tmp_path, monkeypatch):
     """A reader holding the watermark open briefly must not fail the commit."""
-    import cnequity.storage.atomic as atomic
+    import equitylake_core.files as atomic
 
     real_replace = atomic.os.replace
     denials = {"left": 2}
@@ -75,7 +75,7 @@ def test_state_store_retries_transient_windows_replace_denial(tmp_path, monkeypa
             raise PermissionError(5, "Access is denied")
         real_replace(src, dst)
 
-    import cnequity.file_replace as file_replace
+    import equitylake_core.files as file_replace
 
     monkeypatch.setattr(file_replace, "_REPLACE_BACKOFF_SEC", 0.0)
     monkeypatch.setattr(atomic.os, "replace", _flaky_replace)

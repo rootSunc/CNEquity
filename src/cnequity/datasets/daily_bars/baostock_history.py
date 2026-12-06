@@ -10,7 +10,7 @@ from cnequity.domain.http_policy import record_cache_reuse
 from cnequity.domain.rate_limit import source_request
 from cnequity.file_lock import exclusive_lock
 from cnequity.sources.baostock.session import check_result
-from cnequity.storage.atomic import write_json_atomic
+from equitylake_core.files import write_json_atomic
 
 FIELDS = "date,code,open,high,low,close,volume,amount,turn,tradestatus,peTTM,pbMRQ,psTTM,isST"
 _COLUMNS = FIELDS.split(",")

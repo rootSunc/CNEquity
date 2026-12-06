@@ -16,8 +16,8 @@ from pathlib import Path
 
 from cnequity.domain.request_meter import record_source_route
 from cnequity.file_lock import exclusive_lock
-from cnequity.file_replace import replace_with_retry
 from cnequity.progress import step_scope, wait_scope
+from equitylake_core.files import replace_with_retry
 
 DEFAULT_LOCK_TIMEOUT_SECONDS = 15.0
 # Pacing for a source no table names: never an unpaced request loop.

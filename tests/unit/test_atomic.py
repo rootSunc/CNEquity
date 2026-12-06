@@ -10,9 +10,9 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity import file_replace
-from cnequity.storage import atomic as atomic_mod
-from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
+from equitylake_core import files as atomic_mod
+from equitylake_core import files as file_replace
+from equitylake_core.files import write_json_atomic, write_parquet_atomic
 
 
 def _tiny_df() -> pl.DataFrame:

@@ -125,7 +125,7 @@ def check_circuit(url: str, *, config=None, source: str = SOURCE) -> None:
 
 
 def check_response(resp, url: str, *, config=None, source: str = SOURCE) -> None:
-    from cnequity.storage.atomic import write_json_atomic
+    from equitylake_core.files import write_json_atomic
 
     code = resp.status_code
     html = resp.content.lstrip().lower().startswith((b"<!doctype html", b"<html"))
@@ -188,8 +188,8 @@ def fetch_bytes(
     from contextlib import nullcontext
 
     from cnequity.file_lock import exclusive_lock
-    from cnequity.storage.atomic import write_json_atomic
     from cnequity.storage.derivative_evidence import read_json
+    from equitylake_core.files import write_json_atomic
 
     if as_of is not None:
         from cnequity.domain.market_time import shanghai_today
