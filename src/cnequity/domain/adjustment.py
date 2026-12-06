@@ -193,6 +193,55 @@ def _with_carried_suspension_factors(
     )
 
 
+def _hfq_ctes(bars: str, since: str | None = None) -> str:
+    """SQL CTEs ``hfq`` (stored positive hfq factors) and ``carried``.
+
+    The SQL twin of :func:`_with_carried_suspension_factors`: a zero-volume
+    bar of *bars* with no stored factor takes the latest positive factor on or
+    before its date. With *since* (a macro's start date), that factor may be at
+    most ``_SUSPENDED_FACTOR_LOOKBACK_DAYS`` older than the window, as
+    ``load`` reads it; without it the whole history is in reach. Callers join
+    ``carried`` beside ``hfq`` and take whichever is set: it holds a handful of
+    rows, where a union with ``hfq`` doubled the cost of a full scan.
+    """
+    floor = (
+        ""
+        if since is None
+        else f"AND ({since} IS NULL OR trade_date >= CAST({since} AS DATE) - "
+        f"INTERVAL {_SUSPENDED_FACTOR_LOOKBACK_DAYS} DAY)"
+    )
+    return f"""hfq AS (
+                SELECT symbol, trade_date, factor
+                FROM adj_factors
+                WHERE adjust_type = '{STORED_ADJUST_TYPE}' AND factor > 0 AND isfinite(factor)
+            ),
+            placeholders AS (
+                -- A lake whose bars have no volume column has no placeholders.
+                SELECT b.symbol, b.trade_date
+                FROM (
+                    SELECT symbol, trade_date, volume
+                    FROM (
+                        SELECT * FROM {bars}
+                        UNION ALL BY NAME
+                        SELECT NULL::BIGINT AS volume WHERE FALSE
+                    )
+                ) b
+                ANTI JOIN hfq s ON s.symbol = b.symbol AND s.trade_date = b.trade_date
+                WHERE b.volume = 0
+            ),
+            reachable AS (
+                -- Only the placeholders' symbols: an ASOF join sorts its right
+                -- side, and all factors took 1.5 s on a whole lake.
+                SELECT * FROM hfq
+                WHERE symbol IN (SELECT symbol FROM placeholders) {floor}
+            ),
+            carried AS (
+                SELECT p.symbol, p.trade_date, r.factor
+                FROM placeholders p
+                ASOF JOIN reachable r ON p.symbol = r.symbol AND p.trade_date >= r.trade_date
+            )"""
+
+
 class ExchangeAdjustment:
     """Stored hfq factors, carried across suspensions; fund payouts for total return."""
 
@@ -243,13 +292,9 @@ class ExchangeAdjustment:
 # bounded qfq query must use the table macro below, whose anchor is scoped
 # to its explicit [start_date, end_date] window.
 # adj_* keeps its historical qfq meaning; adj_is_exact mirrors the Python API.
-_DAILY_BARS_ADJ = """
+_DAILY_BARS_ADJ = f"""
         CREATE OR REPLACE VIEW daily_bars_adj AS
-        WITH hfq AS (
-            SELECT symbol, trade_date, factor
-            FROM adj_factors
-            WHERE adjust_type = 'hfq'
-        ),
+        WITH {_hfq_ctes("daily_bars")},
         bar_anchors AS (
             SELECT symbol, MAX(trade_date) AS anchor_date
             FROM daily_bars
@@ -264,19 +309,21 @@ _DAILY_BARS_ADJ = """
         )
         SELECT
             b.*,
-            h.factor IS NOT NULL AS adj_is_exact,
-            b.open  * COALESCE(h.factor, 1.0) AS hfq_open,
-            b.high  * COALESCE(h.factor, 1.0) AS hfq_high,
-            b.low   * COALESCE(h.factor, 1.0) AS hfq_low,
-            b.close * COALESCE(h.factor, 1.0) AS hfq_close,
-            b.open  * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_open,
-            b.high  * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_high,
-            b.low   * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_low,
-            b.close * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_close,
-            b.close * COALESCE(h.factor / a.hfq_anchor, 1.0) AS adj_close
+            COALESCE(h.factor, c.factor) IS NOT NULL AS adj_is_exact,
+            b.open  * COALESCE(h.factor, c.factor, 1.0) AS hfq_open,
+            b.high  * COALESCE(h.factor, c.factor, 1.0) AS hfq_high,
+            b.low   * COALESCE(h.factor, c.factor, 1.0) AS hfq_low,
+            b.close * COALESCE(h.factor, c.factor, 1.0) AS hfq_close,
+            b.open  * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_open,
+            b.high  * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_high,
+            b.low   * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_low,
+            b.close * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_close,
+            b.close * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS adj_close
         FROM daily_bars b
         LEFT JOIN hfq h
           ON b.symbol = h.symbol AND b.trade_date = h.trade_date
+        LEFT JOIN carried c
+          ON b.symbol = c.symbol AND b.trade_date = c.trade_date
         LEFT JOIN anchors a
           ON b.symbol = a.symbol
         """
@@ -284,7 +331,7 @@ _DAILY_BARS_ADJ = """
 # DuckDB views cannot see the outer query's WHERE clause, so a static
 # qfq column cannot be correct for a historical sub-window.  This macro
 # is the SQL equivalent of load(..., adjust='qfq', start=..., end=...).
-_DAILY_BARS_QFQ = """
+_DAILY_BARS_QFQ = f"""
         CREATE OR REPLACE MACRO daily_bars_qfq(start_date, end_date) AS TABLE (
             WITH bars AS (
                 SELECT *
@@ -292,40 +339,38 @@ _DAILY_BARS_QFQ = """
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
             ),
+            {_hfq_ctes("bars", "start_date")},
             bar_anchors AS (
                 SELECT symbol, MAX(trade_date) AS anchor_date
                 FROM bars
                 GROUP BY symbol
             ),
-            hfq AS (
-                SELECT f.symbol, f.trade_date, f.factor
-                FROM adj_factors f
-                JOIN bar_anchors b
-                  ON f.symbol = b.symbol AND f.trade_date <= b.anchor_date
-                WHERE f.adjust_type = 'hfq'
-            ),
             anchors AS (
                 SELECT h.symbol, h.factor AS hfq_anchor
                 FROM hfq h
+                JOIN bar_anchors b
+                  ON h.symbol = b.symbol AND h.trade_date <= b.anchor_date
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY h.symbol ORDER BY h.trade_date DESC
                 ) = 1
             )
             SELECT
                 b.*,
-                h.factor IS NOT NULL AS adj_is_exact,
-                b.open  * COALESCE(h.factor, 1.0) AS hfq_open,
-                b.high  * COALESCE(h.factor, 1.0) AS hfq_high,
-                b.low   * COALESCE(h.factor, 1.0) AS hfq_low,
-                b.close * COALESCE(h.factor, 1.0) AS hfq_close,
-                b.open  * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_open,
-                b.high  * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_high,
-                b.low   * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_low,
-                b.close * COALESCE(h.factor / a.hfq_anchor, 1.0) AS qfq_close,
-                b.close * COALESCE(h.factor / a.hfq_anchor, 1.0) AS adj_close
+                COALESCE(h.factor, c.factor) IS NOT NULL AS adj_is_exact,
+                b.open  * COALESCE(h.factor, c.factor, 1.0) AS hfq_open,
+                b.high  * COALESCE(h.factor, c.factor, 1.0) AS hfq_high,
+                b.low   * COALESCE(h.factor, c.factor, 1.0) AS hfq_low,
+                b.close * COALESCE(h.factor, c.factor, 1.0) AS hfq_close,
+                b.open  * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_open,
+                b.high  * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_high,
+                b.low   * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_low,
+                b.close * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS qfq_close,
+                b.close * COALESCE(COALESCE(h.factor, c.factor) / a.hfq_anchor, 1.0) AS adj_close
             FROM bars b
             LEFT JOIN hfq h
               ON b.symbol = h.symbol AND b.trade_date = h.trade_date
+            LEFT JOIN carried c
+              ON b.symbol = c.symbol AND b.trade_date = c.trade_date
             LEFT JOIN anchors a
               ON b.symbol = a.symbol
         )
@@ -335,7 +380,7 @@ _DAILY_BARS_QFQ = """
 # with fund cash distributions reinvested at the close before each
 # ex-date. Stocks read as hfq. Window-scoped like daily_bars_qfq, because
 # each fund's level is anchored on its first bar in scope.
-_DAILY_BARS_TOTAL_RETURN = """
+_DAILY_BARS_TOTAL_RETURN = f"""
         CREATE OR REPLACE MACRO daily_bars_total_return(start_date, end_date) AS TABLE (
             WITH bars AS (
                 SELECT *
@@ -343,6 +388,7 @@ _DAILY_BARS_TOTAL_RETURN = """
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
             ),
+            {_hfq_ctes("bars", "start_date")},
             funds AS (
                 SELECT DISTINCT symbol FROM instruments WHERE asset_type = 'etf'
             ),
@@ -371,13 +417,14 @@ _DAILY_BARS_TOTAL_RETURN = """
             stepped AS (
                 SELECT
                     b.*,
-                    h.factor AS _hfq,
+                    COALESCE(h.factor, c.factor) AS _hfq,
                     LAG(b.close) OVER (PARTITION BY b.symbol ORDER BY b.trade_date) AS _prev,
                     p.cash AS _cash
                 FROM bars b
-                LEFT JOIN adj_factors h
+                LEFT JOIN hfq h
                   ON b.symbol = h.symbol AND b.trade_date = h.trade_date
-                 AND h.adjust_type = 'hfq'
+                LEFT JOIN carried c
+                  ON b.symbol = c.symbol AND b.trade_date = c.trade_date
                 LEFT JOIN effective_payouts p
                   ON b.symbol = p.symbol AND b.trade_date = p.effective_session
             ),

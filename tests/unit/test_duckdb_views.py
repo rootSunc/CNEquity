@@ -576,3 +576,67 @@ def test_central_bank_series_codes_are_unique():
 
     codes = [s.indicator_code for s in CENTRAL_BANK_RATES]
     assert len(codes) == len(set(codes))
+
+
+def test_sql_adjustment_carries_the_factor_onto_suspended_bars_like_load(tmp_path):
+    """A zero-volume bar with no stored factor takes the last one, in SQL as in load()."""
+    from cnequity.query.reader import load
+
+    data_root = tmp_path / "data"
+    (data_root / "curated" / "daily_bars").mkdir(parents=True)
+    (data_root / "derived" / "adj_factors").mkdir(parents=True)
+    days = [date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28), date(2024, 7, 1)]
+    stamp = {"source": ["test"] * 4, "data_version": ["v1"] * 4}
+    pl.DataFrame(
+        {
+            "symbol": ["600519.SH"] * 4,
+            "trade_date": days,
+            "open": [10.0, 10.0, 11.0, 12.0],
+            "high": [10.0, 10.0, 11.0, 12.0],
+            "low": [10.0, 10.0, 11.0, 12.0],
+            "close": [10.0, 10.0, 11.0, 12.0],
+            # Suspended on 06-27; 07-01 traded but has no factor and stays inexact.
+            "volume": [1000, 0, 800, 50],
+            "amount": [1.0, 0.0, 1.0, 1.0],
+            **stamp,
+            "fetched_at": [datetime(2024, 7, 2, tzinfo=timezone.utc)] * 4,
+        }
+    ).write_parquet(data_root / "curated" / "daily_bars" / "part.parquet")
+    pl.DataFrame(
+        {
+            "symbol": ["600519.SH"] * 2,
+            "trade_date": [days[0], days[2]],
+            "adjust_type": ["hfq"] * 2,
+            "factor": [2.0, 4.0],
+            "source": ["test"] * 2,
+            "data_version": ["v1"] * 2,
+            "fetched_at": [datetime(2024, 7, 2, tzinfo=timezone.utc)] * 2,
+        }
+    ).write_parquet(data_root / "derived" / "adj_factors" / "part.parquet")
+    cfg = Config(data_root=data_root)
+    db = _views(cfg)
+
+    def python(adjust, start, end):
+        frame = load("daily_bars", start=start, end=end, adjust=adjust, config=cfg)
+        frame = frame.sort("trade_date")
+        return list(zip(frame["adj_is_exact"], frame["adj_close"].round(9), strict=True))
+
+    with duckdb.connect(str(db), read_only=True) as con:
+
+        def sql(query):
+            return [(bool(e), round(c, 9)) for e, c in con.execute(query).fetchall()]
+
+        view = sql("SELECT adj_is_exact, hfq_close FROM daily_bars_adj ORDER BY trade_date")
+        window = sql(
+            "SELECT adj_is_exact, qfq_close FROM daily_bars_qfq(DATE '2024-06-26', "
+            "DATE '2024-06-28') ORDER BY trade_date"
+        )
+        inside = sql(
+            "SELECT adj_is_exact, qfq_close FROM daily_bars_qfq(DATE '2024-06-27', "
+            "DATE '2024-06-27') ORDER BY trade_date"
+        )
+
+    assert view == [(True, 20.0), (True, 20.0), (True, 44.0), (False, 12.0)]
+    assert view == python("hfq", None, None)
+    assert window == python("qfq", "2024-06-26", "2024-06-28")
+    assert inside == python("qfq", "2024-06-27", "2024-06-27") == [(True, 10.0)]
