@@ -14,7 +14,7 @@ from cnequity.datasets.financial_statement_items.eastmoney_legacy import _REPORT
 from cnequity.datasets.financial_statement_items.tdx_fin import FIELD_MAP
 from cnequity.datasets.financial_statement_items.ths_official import _ENDPOINTS
 from cnequity.domain import financial_items as fi
-from cnequity.domain.canonical import EVIDENCE_RULES, evidence_rank_sql
+from cnequity.domain.canonical import evidence_rank_sql, evidence_rule
 from cnequity.domain.pit import classify_pit_rows, revision_id_for_row
 from cnequity.domain.schemas import SchemaValidationError, validate_dataframe
 
@@ -141,7 +141,7 @@ def _evidence_frame() -> pl.DataFrame:
 def test_evidence_falls_back_to_the_source_and_both_forms_agree():
     import duckdb
 
-    rule = EVIDENCE_RULES[DATASET]
+    rule = evidence_rule(DATASET)
     frame = _evidence_frame()
     polars_values = frame.select(rule.polars(frame.schema).alias("e"))["e"].to_list()
     assert polars_values == [3, 2, 1, 1, 3]

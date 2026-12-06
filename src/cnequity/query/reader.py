@@ -14,8 +14,8 @@ from cnequity.config import Config, load_config
 from cnequity.derive.adj_factors import STORED_ADJUST_TYPE
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import (
+    authoritative_rows_only,
     dedupe_by_primary_key,
-    one_book_per_index_date,
 )
 from cnequity.domain.datasets import (
     DATASETS,
@@ -616,7 +616,7 @@ def _read_dataset(
             return retain_pit_vintages(df, dataset)
         if from_catalog is not None and from_catalog.unique_keys and not previewed:
             # The catalog already holds one row per key: nothing to dedupe.
-            return one_book_per_index_date(df, dataset)
+            return authoritative_rows_only(df, dataset)
         return dedupe_by_primary_key(df, dataset)
     return df
 

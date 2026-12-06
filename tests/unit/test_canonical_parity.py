@@ -14,7 +14,8 @@ import duckdb
 import polars as pl
 import pytest
 
-from cnequity.domain.canonical import EVIDENCE_RULES, dedupe_by_primary_key
+from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.domain.datasets import DATASETS
 from cnequity.domain.schemas import DATASET_SCHEMAS, PRIMARY_KEYS, validate_dataframe
 from cnequity.query.views import _view_select_sql
 
@@ -232,9 +233,9 @@ def test_a_winners_own_previous_close_is_kept(tmp_path):
     )
 
 
-@pytest.mark.parametrize("dataset", sorted(EVIDENCE_RULES))
+@pytest.mark.parametrize("dataset", sorted(n for n, s in DATASETS.items() if s.evidence_rule))
 def test_every_evidence_rule_has_both_forms(dataset):
     """A rule present in one read path only would be a silent divergence."""
-    rule = EVIDENCE_RULES[dataset]
+    rule = DATASETS[dataset].evidence_rule
     schema = pl.Schema(DATASET_SCHEMAS[dataset])
     assert (rule.polars(schema) is None) == (rule.sql(schema.names()) is None)

@@ -12,7 +12,7 @@ from uuid import uuid4
 import polars as pl
 
 from cnequity.domain.action_evidence import clear_invalid_payment_evidence
-from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.domain.canonical import dedupe_by_primary_key, merge_group
 from cnequity.domain.datasets import PIT_DATASET_NAMES, granularity_for_dataset
 from cnequity.domain.partitions import Granularity, partition_value_expr
 from cnequity.domain.pit import (
@@ -492,16 +492,11 @@ def merge_group_keys(dataset: str) -> list[str]:
     """Columns whose equal values must share a file for dedupe to be correct.
 
     Usually the primary key: storage dedupe never compares rows of different
-    keys, and PIT vintages share their business key. ``index_constituents``
-    picks one source per index book, so a whole (index, date) book is one group.
-    ``corporate_actions`` drops a combined 送转 row that another source splits,
-    so a whole (symbol, ex-date) event is one group.
+    keys, and PIT vintages share their business key. A dataset whose merge
+    judges rows of different keys together declares a wider ``merge_group``
+    (one index book, one corporate event).
     """
-    if dataset == "index_constituents":
-        return ["index_symbol", "as_of_date"]
-    if dataset == "corporate_actions":
-        return ["symbol", "ex_date"]
-    return list(PRIMARY_KEYS.get(dataset, []))
+    return merge_group(dataset)
 
 
 def _row_count(path: Path) -> int:

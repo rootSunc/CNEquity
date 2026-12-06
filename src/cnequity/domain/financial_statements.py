@@ -10,7 +10,7 @@ Schema v2 adds three nullable columns to ``financial_statement_items``:
   to read it off the ``source`` name.
 
 A row written before v2 has all three null. Its evidence still follows from
-its source exactly as it always did (``domain/canonical._fsi_polars``:
+its source exactly as it always did (``domain/evidence_rules._fsi_polars``:
 ``cninfo_original`` 3, a backfill/reconstruct/snapshot source 1, else 2), so
 the lake reads the same before and after the change.
 """

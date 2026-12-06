@@ -1,13 +1,3 @@
-cnequity.domain.canonical -> imports cnequity.domain.action_evidence
-cnequity.domain.canonical -> imports cnequity.domain.trading_status
-cnequity.domain.canonical -> names dataset corporate_actions
-cnequity.domain.canonical -> names dataset daily_bars
-cnequity.domain.canonical -> names dataset financial_statement_items
-cnequity.domain.canonical -> names dataset index_constituents
-cnequity.domain.canonical -> names dataset instruments
-cnequity.domain.canonical -> names dataset trading_status
-cnequity.domain.canonical -> names vendor cni
-cnequity.domain.canonical -> names vendor cninfo
 cnequity.orchestrator.engine -> imports cnequity.derive
 cnequity.orchestrator.engine -> imports cnequity.domain.market_time
 cnequity.orchestrator.engine -> imports cnequity.steps
@@ -42,13 +32,11 @@ cnequity.query.views -> names dataset corporate_actions
 cnequity.query.views -> names dataset daily_bars
 cnequity.query.views -> names dataset economic_calendar
 cnequity.query.views -> names dataset flash_news_wire
-cnequity.query.views -> names dataset index_constituents
 cnequity.query.views -> names dataset instruments
 cnequity.query.views -> names dataset news_headlines
 cnequity.storage.parquet -> imports cnequity.domain.action_evidence
 cnequity.storage.parquet -> imports cnequity.domain.trading_status
 cnequity.storage.parquet -> names dataset corporate_actions
 cnequity.storage.parquet -> names dataset daily_bars
-cnequity.storage.parquet -> names dataset index_constituents
 cnequity.storage.parquet -> names dataset instruments
 cnequity.storage.parquet -> names dataset trading_status

@@ -15,7 +15,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.config.resources import resources_for
-from cnequity.domain.canonical import OFFICIAL_INDEX_SOURCES, source_rank_sql
+from cnequity.domain.canonical import carried_evidence, merge_group, source_rank_sql
 from cnequity.domain.canonical import evidence_rank_sql as canonical_evidence_sql
 from cnequity.domain.datasets import DATASETS, DatasetSpec
 from cnequity.domain.market_profile import OTC_SCOPED_DATASETS, otc_quote_sql
@@ -181,7 +181,7 @@ def _canonical_order_sql(name: str, columns: set[str] | dict[str, str]) -> str:
 
     Mirrors :func:`cnequity.domain.canonical.dedupe_by_primary_key`. The
     datasets whose evidence class outranks recency take their SQL from the
-    same ``EVIDENCE_RULES`` entry as the Polars reader.
+    spec's ``evidence_rule`` as the Polars reader.
     """
     order_by: list[str] = []
     evidence = canonical_evidence_sql(name, columns)
@@ -237,7 +237,7 @@ def _view_select_sql(
     if unique_keys:
         # One row per key already: the carry-forward rules below only ever
         # move values between rows that share a key, so they have no work.
-        return _one_book_per_index_date_sql(name, f"SELECT * FROM {source}", columns)
+        return _authoritative_rows_sql(name, f"SELECT * FROM {source}", columns)
     if not primary_key or (
         columns is not None
         and (
@@ -248,30 +248,29 @@ def _view_select_sql(
         return f"SELECT * FROM {source}"
     partition_by = ", ".join(primary_key)
     order_by = _canonical_order_sql(name, columns or set())
-    payment_keys = primary_key + ["cash_dividend", "bonus_ratio", "transfer_ratio"]
-    if name == "corporate_actions" and set(
-        payment_keys + ["payment_date", "payment_source"]
-    ) <= set(columns or ()):
-        # Python carries the nearest preceding valid payment evidence within
-        # identical economic terms. Descending order reverses its ascending
-        # forward-fill, so the equivalent SQL frame looks forward. Select the
-        # winner BEFORE enrichment: adding a date must not re-rank the rows.
+    carried = carried_evidence(name)
+    carry_keys = primary_key + list(carried.terms) if carried is not None else []
+    if carried is not None and set(carry_keys + list(carried.columns)) <= set(columns or ()):
+        # Python carries the nearest preceding valid evidence within identical
+        # terms. Descending order reverses its ascending forward-fill, so the
+        # equivalent SQL frame looks forward. Select the winner BEFORE
+        # enrichment: adding a date must not re-rank the rows.
+        own = carried.columns[0]
+        replaced = ",\n                ".join(
+            f"CASE WHEN {own} IS NOT NULL THEN {c} ELSE __carried_evidence.{c} END AS {c}"
+            for c in carried.columns
+        )
+        packed = ", ".join(f"{c} := {c}" for c in carried.columns)
         return f"""
-            SELECT * EXCLUDE (__payment_evidence) REPLACE (
-                CASE WHEN payment_date IS NOT NULL THEN payment_date
-                     ELSE __payment_evidence.payment_date END AS payment_date,
-                CASE WHEN payment_date IS NOT NULL THEN payment_source
-                     ELSE __payment_evidence.payment_source END AS payment_source
+            SELECT * EXCLUDE (__carried_evidence) REPLACE (
+                {replaced}
             ) FROM (
                 SELECT *, first_value(
-                    CASE WHEN payment_date IS NOT NULL AND payment_date >= ex_date
-                         THEN struct_pack(payment_date := payment_date,
-                                          payment_source := payment_source)
-                    END IGNORE NULLS
+                    CASE WHEN {carried.valid_sql} THEN struct_pack({packed}) END IGNORE NULLS
                 ) OVER (
-                    PARTITION BY {", ".join(payment_keys)} ORDER BY {order_by}
+                    PARTITION BY {", ".join(carry_keys)} ORDER BY {order_by}
                     ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING
-                ) AS __payment_evidence
+                ) AS __carried_evidence
                 FROM {source}
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY {partition_by} ORDER BY {order_by}
@@ -301,21 +300,25 @@ def _view_select_sql(
             f"PARTITION BY {partition_by} ORDER BY {order_by}"
             ") = 1"
         )
-    return _one_book_per_index_date_sql(name, canonical, columns)
+    return _authoritative_rows_sql(name, canonical, columns)
 
 
-def _one_book_per_index_date_sql(name: str, canonical: str, columns) -> str:
-    """Mirrors domain/canonical.one_book_per_index_date: an official book
-    replaces, rather than merges with, a vendor's on the same index-date."""
-    if name != "index_constituents" or not {"source", "index_symbol", "as_of_date"} <= set(
-        columns or ()
+def _authoritative_rows_sql(name: str, canonical: str, columns) -> str:
+    """Mirrors domain/canonical.authoritative_rows_only: an authoritative
+    source's rows replace, rather than merge with, the rest of their group."""
+    spec = DATASETS.get(name)
+    group = merge_group(name)
+    if (
+        spec is None
+        or not spec.authoritative_sources
+        or not {"source", *group} <= set(columns or ())
     ):
         return canonical
-    official = ", ".join(_sql_literal(item) for item in OFFICIAL_INDEX_SOURCES)
+    official = ", ".join(_sql_literal(item) for item in spec.authoritative_sources)
     return (
         f"SELECT * FROM ({canonical}) "
         f"QUALIFY source IN ({official}) OR NOT bool_or(source IN ({official})) "
-        "OVER (PARTITION BY index_symbol, as_of_date)"
+        f"OVER (PARTITION BY {', '.join(group)})"
     )
 
 

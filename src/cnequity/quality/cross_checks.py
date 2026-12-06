@@ -2827,7 +2827,7 @@ def index_constituents_peer_findings(config: Config) -> list[dict]:
     no B shares and lagged the SSE Composite's ST exclusions on 2026-10-26.
     Info unless an index's overlap falls below ``INDEX_PEER_MIN_OVERLAP``.
     """
-    from cnequity.domain.canonical import OFFICIAL_INDEX_SOURCES
+    from cnequity.domain.evidence_rules import OFFICIAL_INDEX_SOURCES
     from cnequity.storage.source_snapshots import SnapshotStore
 
     peer = SnapshotStore(config.meta_root).read_latest("index_constituents", source="eastmoney")

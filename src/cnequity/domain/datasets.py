@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
+from cnequity.domain import evidence_rules
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.partitions import Granularity, partition_value
 
@@ -30,6 +31,7 @@ from cnequity.domain.pit import (  # noqa: F401
     PitMode,
     PitQuality,
 )
+from cnequity.domain.row_rules import CarriedEvidence, EvidenceRule
 from cnequity.domain.value_rules import NO_RULES, ValueRules
 from cnequity.i18n import N_
 
@@ -495,6 +497,24 @@ class DatasetSpec:
     # source's own state that is not stored rows but would cost a refetch to
     # lose. Their top-level parquet files are copied.
     snapshot_meta_dirs: tuple[str, ...] = ()
+    # Which of several observations of one key wins, and what else a merge
+    # keeps (``domain/canonical``, the storage merge, the DuckDB views).
+    #
+    # The versioned name of the rule, recorded with every compaction. Change
+    # the version when changing precedence, not for a new observation.
+    canonical_policy: str = "observation_recency_v1"
+    # An authority ordering that outranks recency (a later fetch is normally
+    # a correction; where it can be a worse answer, this says which wins).
+    evidence_rule: EvidenceRule | None = None
+    # Evidence the winning row inherits from an earlier one of the same terms.
+    carried_evidence: CarriedEvidence | None = None
+    # Columns whose equal values must share a file for the merge to be right;
+    # empty means the primary key. Wider when rows of different keys are
+    # judged together (one source's book, one corporate event).
+    merge_group: tuple[str, ...] = ()
+    # Sources whose rows, where any exists in a ``merge_group``, replace
+    # rather than merge with every other source's rows in that group.
+    authoritative_sources: tuple[str, ...] = ()
 
     @property
     def pit(self) -> bool:
@@ -674,6 +694,7 @@ _SPECS = [
     # path to a survivorship-free universe.
     DatasetSpec(
         "instruments",
+        canonical_policy="instrument_identity_merge_v1",
         support="core",
         primary_source="tdx_protocol",
         backup_source="baostock",
@@ -1264,6 +1285,8 @@ _SPECS = [
     ),
     DatasetSpec(
         "trading_status",
+        canonical_policy="trading_status_evidence_v1",
+        evidence_rule=evidence_rules.TRADING_STATUS_EVIDENCE,
         support="core",
         value_rules=ValueRules(non_null=("is_trading", "status")),
         backfill_symbols_in_window=True,
@@ -1297,6 +1320,8 @@ _SPECS = [
     # L1 bars
     DatasetSpec(
         "daily_bars",
+        canonical_policy="positive_turnover_quantity_v1",
+        evidence_rule=evidence_rules.BAR_QUANTITY_EVIDENCE,
         cells_by="symbol",
         cells_count="volume > 0 OR volume IS NULL",
         # No stock bar has been seen arriving days late (2026-09..11), but the
@@ -1643,6 +1668,11 @@ _SPECS = [
     # L2 corporate events
     DatasetSpec(
         "corporate_actions",
+        canonical_policy="corporate_action_evidence_v1",
+        evidence_rule=evidence_rules.CORPORATE_ACTION_EVIDENCE,
+        carried_evidence=evidence_rules.PAYMENT_EVIDENCE,
+        # A combined 送转 row is judged against the split rows of the same event.
+        merge_group=("symbol", "ex_date"),
         support="core",
         unit_contract={
             "cash_dividend": "CNY/share",
@@ -1712,6 +1742,8 @@ _SPECS = [
     # L3 fundamentals
     DatasetSpec(
         "financial_statement_items",
+        canonical_policy="issuer_original_evidence_v1",
+        evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE,
         support="core",
         unit_contract={"item_value": "source_native"},
         # v2: `consolidation`, `vintage_kind`, `evidence` (null on older rows);
@@ -2059,6 +2091,12 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_constituents",
+        canonical_policy="dated_index_weight_evidence_v1",
+        evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,
+        # An official book replaces, rather than merges with, a vendor's on the
+        # same index-date.
+        merge_group=("index_symbol", "as_of_date"),
+        authoritative_sources=evidence_rules.OFFICIAL_INDEX_SOURCES,
         cells="latest",
         support="core",
         value_rules=ValueRules(
