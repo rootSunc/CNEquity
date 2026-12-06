@@ -3,7 +3,7 @@
   <h1>CNEquity · A local data foundation for China-market research</h1>
   <p>No registration or token · Adjustment and PIT built in · Delisted stocks kept · Row-level provenance · MCP-native</p>
 
-CNEquity is an open-source local data lake for China A-share market data: Shanghai, Shenzhen, and Beijing prices, corporate events, financials, and futures/options data, for quant research, quantitative trading, and backtesting. 86 datasets publish atomically into a DuckLake catalog over local Parquet, with coverage-ledger incremental resume and MCP so an AI agent can query A-shares directly.
+CNEquity is an open-source local data lake for China A-share market data: Shanghai, Shenzhen, and Beijing prices, corporate events, financials, and futures/options data, for quant research, quantitative trading, and backtesting. 85 datasets publish atomically into a DuckLake catalog over local Parquet, with coverage-ledger incremental resume and MCP so an AI agent can query A-shares directly.
 
 [![CI](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/cnequity?logo=pypi&logoColor=white)](https://pypi.org/project/cnequity/)
@@ -84,7 +84,7 @@ Then run `cne run daily` once a day to stay current. For deeper history (`cne in
 
 ## Data coverage
 
-**86 datasets** (78 collected, 8 derived), organized into L0–L9. Support levels, keys, history starts, and sources are in the [dataset catalog](docs/en/datasets/catalog.md) and [fields and units](docs/en/datasets/schema.md).
+**85 datasets** (77 collected, 8 derived), organized into L0–L9. Support levels, keys, history starts, and sources are in the [dataset catalog](docs/en/datasets/catalog.md) and [fields and units](docs/en/datasets/schema.md).
 
 | Tier | Research use | Representative datasets |
 |---|---|---|
@@ -92,7 +92,7 @@ Then run `cne run daily` once a day to stay current. For deeper history (`cne in
 | L1 | Market data | Daily, index, and convertible-bond bars, price limits, adjustment factors, optional minutes and trade snapshots, delisting events |
 | L2 | Corporate events | Corporate actions, announcement index, earnings forecasts and disclosure schedule, insider trades, share repurchases, bond calls and conversions |
 | L3 | Fundamentals | Financials, business segments, valuations, share structure, holder counts and top holders, executive pay, consensus and broker forecasts |
-| L4 | Capital and flows | Northbound flows and top-10 turnover, margin trading, dragon-tiger lists, hot-money rosters and trades, limit-up ladders, chip distribution, block trades, fund flows |
+| L4 | Capital and flows | Northbound holdings and top-10 turnover (daily northbound net flow history through 2024-08-16), margin trading, dragon-tiger lists, hot-money rosters and trades, limit-up ladders, chip distribution, block trades, fund flows |
 | L5 | Industry structure | Index constituents, industry and sector membership, industry index |
 | L6 | Macro | Macro indicators, market breadth |
 | L7 | News and rotation | News, wires, investor Q&A, sentiment, popularity and strongest sectors, sector prices and flows, economic calendar |

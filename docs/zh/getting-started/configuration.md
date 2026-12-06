@@ -159,3 +159,5 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 |---|---|
 | `[storage].publish` | 0.25.0 起所有写入都发布进湖目录；保留它不会报错 |
 | `[datasets].planned`、`[datasets].planner_only` | 试验期的设置，0.25.0 起覆盖规划总是生效；保留只会告警 |
+| `[futures]` 下的 `minute_enabled`、`minute_products`、`minute_contracts`、`minute_max_contracts` | 0.27.0 起期货分钟线（`futures_minute_bars`）已删除：新浪只保留每个合约最近约两个交易日的分钟线，无法回补；保留不会报错 |
+| 日更分组里的 `northbound_flows`、`futures_minute_bars` | 0.27.0 起不再是日更步骤，加载时跳过并提示删掉。北向资金净额的交易所数据在 2024-08-16 之后停发，已存历史照常可查 |

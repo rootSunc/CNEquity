@@ -6,12 +6,8 @@ const canPick = o => !o.current && o.reasons.every(r => r === "recent_generation
 let keepCount = 5;
 const reasonText = code => ({
   current_generation: tr("当前版本", "Current version"),
-  recent_generation: tr(`最近 ${keepCount} 代`, `Latest ${keepCount} generations`),
+  recent_generation: tr(`最近 ${keepCount} 版`, `Latest ${keepCount} revisions`),
   explicit_hold: tr("审计或人工保留", "Audit or manual hold"),
-  referenced_path: tr("仍有路径引用", "Still referenced"),
-  missing_current_pointer: tr("缺少当前版本指针", "Missing current pointer"),
-  unreceipted_generation: tr("缺少版本收据", "Missing generation receipt"),
-  missing_file_manifest: tr("缺少文件清单", "Missing file manifest"),
   incomplete_batches: tr("仍有未完成批次", "Incomplete batches remain"),
   not_compacted: tr("尚未成功合并", "Not successfully compacted"),
   running: tr("运行中", "Running"),

@@ -159,3 +159,5 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 |---|---|
 | `[storage].publish` | Since 0.25.0 every write publishes into the catalog; keeping it is not an error |
 | `[datasets].planned`, `[datasets].planner_only` | Trial settings; since 0.25.0 coverage planning always applies. Keeping them only warns |
+| `minute_enabled`, `minute_products`, `minute_contracts`, `minute_max_contracts` under `[futures]` | Futures minute bars (`futures_minute_bars`) were removed in 0.27.0: Sina keeps only about the last two sessions per contract, so history cannot be backfilled. Keeping them is not an error |
+| `northbound_flows`, `futures_minute_bars` in a daily group | No longer daily steps from 0.27.0; loading skips them and asks you to remove them. The exchanges stopped publishing daily northbound net flow after 2024-08-16; stored history stays queryable |
