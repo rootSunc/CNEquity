@@ -8,7 +8,7 @@ layer or a moved root would have had to find each one.
 
 These helpers return the *logical* (mutable, compatibility) directory. A
 reader that needs the committed generation resolves it with
-``storage.read_context.read_root`` or a scanner's ``committed=True``; this
+``query.parquet_scan.scan_dataset`` or a scanner's ``committed=True``; this
 module deliberately does not, so it stays usable for writers, repairs and
 candidate views as well.
 

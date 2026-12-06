@@ -15,7 +15,6 @@ from cnequity.config import Config
 from cnequity.datasets.derivatives.cffex import parse_daily_csv
 from cnequity.derive.derivative_contracts import build_futures_contracts, build_option_contracts
 from cnequity.domain.datasets import is_dataset_enabled
-from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.run_scope import set_backfill, set_run_flags
 from cnequity.sources.futures_exchange import ExchangeDay, FuturesDayUnavailable
 from cnequity.steps import derivatives
@@ -503,7 +502,7 @@ def test_cli_backfill_publishes_contracts_and_derivatives_even_on_weekend(cfg, r
 
     from cnequity.cli import backfill_cmds
     from cnequity.cli.main import cli
-    from cnequity.storage.read_context import read_root
+    from cnequity.query.parquet_scan import dataset_files
 
     monkeypatch.setattr(backfill_cmds, "_cfg", lambda _: cfg)
     monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: date(2026, 9, 27))
@@ -522,8 +521,8 @@ def test_cli_backfill_publishes_contracts_and_derivatives_even_on_weekend(cfg, r
     )
     assert result.exit_code == 0, result.output
     assert '"followup"' in result.output
-    assert root_parquet_files(read_root(cfg, "futures_contracts"))
-    assert root_parquet_files(read_root(cfg, "futures_continuous"))
+    assert dataset_files(cfg, "futures_contracts")
+    assert dataset_files(cfg, "futures_continuous")
 
 
 def test_exchange_scope_also_limits_reference_requests(cfg, reader, monkeypatch):

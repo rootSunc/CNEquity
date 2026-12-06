@@ -279,7 +279,6 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
             DATASET,
             matching,
             run_id=run_id,
-            base_root=live.roots[DATASET],
             metadata={
                 "reason": "official_fund_auction_quantity",
                 **report,

@@ -22,7 +22,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.market_profile import BJ, exchange_start
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 
 logger = logging.getLogger(__name__)
@@ -222,14 +222,14 @@ def bj_session_shortfall(
     return counts.select("trade_date", "expected", "missing", "sample") if counts.height else empty
 
 
-def _committed(root: Path | None, dataset: str, **scan) -> pl.DataFrame | None:
-    """The committed generation of ``dataset``, one row per primary key."""
-    if root is None or not dataset_has_parquet(root):
+def _committed(config: Config, dataset: str, **scan) -> pl.DataFrame | None:
+    """The published rows of ``dataset``, one row per primary key."""
+    if not has_dataset(config, dataset):
         return None
     from cnequity.domain.canonical import dedupe_lazy_by_primary_key
     from cnequity.domain.datasets import DATASETS
 
-    lazy = scan_parquet_root(root, partition_col=DATASETS[dataset].partition_col, **scan)
+    lazy = scan_dataset(config, dataset, partition_col=DATASETS[dataset].partition_col, **scan)
     return dedupe_lazy_by_primary_key(lazy, dataset).collect()
 
 
@@ -238,10 +238,6 @@ def enforce_daily_bar_contracts(
     run_id: str,
     staged_files: list[Path],
     *,
-    committed_root: Path | None,
-    actions_root: Path | None,
-    instruments_root: Path | None,
-    status_root: Path | None = None,
     staged_actions: pl.DataFrame | None = None,
     staged_status: pl.DataFrame | None = None,
 ) -> list[dict]:
@@ -255,9 +251,6 @@ def enforce_daily_bar_contracts(
         config,
         run_id,
         staged_files,
-        committed_root=committed_root,
-        actions_root=actions_root,
-        instruments_root=instruments_root,
         staged_actions=staged_actions,
     )
     if config.ingest_universe in {"all_a", "all_instruments"}:
@@ -265,9 +258,6 @@ def enforce_daily_bar_contracts(
             _session_completeness(
                 config,
                 [p for p in staged_files if p.exists()],
-                committed_root=committed_root,
-                instruments_root=instruments_root,
-                status_root=status_root,
                 staged_status=staged_status,
             )
         )
@@ -278,9 +268,6 @@ def _session_completeness(
     config: Config,
     staged_files: list[Path],
     *,
-    committed_root: Path | None,
-    instruments_root: Path | None,
-    status_root: Path | None,
     staged_status: pl.DataFrame | None,
 ) -> list[dict]:
     if not staged_files:
@@ -293,10 +280,10 @@ def _session_completeness(
     sessions = [d for d in sessions if d >= BJ.era("bse").start]
     if not sessions:
         return []
-    instruments = _committed(instruments_root, "instruments")
+    instruments = _committed(config, "instruments")
     if instruments is None or not {"list_date", "delist_date"} <= set(instruments.columns):
         return []
-    committed = _committed(committed_root, "daily_bars", start=sessions[0], end=sessions[-1])
+    committed = _committed(config, "daily_bars", start=sessions[0], end=sessions[-1])
     present = staged.filter(pl.col("symbol").str.ends_with(f".{BJ.exchange}"))
     if committed is not None:
         present = pl.concat(
@@ -305,7 +292,7 @@ def _session_completeness(
     status_parts = [
         frame.select("symbol", "trade_date", "status", "source")
         for frame in (
-            _committed(status_root, "trading_status", start=sessions[0], end=sessions[-1]),
+            _committed(config, "trading_status", start=sessions[0], end=sessions[-1]),
             staged_status,
         )
         if frame is not None and not frame.is_empty()
@@ -349,9 +336,6 @@ def _quarantine_limit_breaches(
     run_id: str,
     staged_files: list[Path],
     *,
-    committed_root: Path | None,
-    actions_root: Path | None,
-    instruments_root: Path | None,
     staged_actions: pl.DataFrame | None = None,
 ) -> list[dict]:
     """Quarantine staged Beijing rows that break their era's price limit."""
@@ -368,12 +352,12 @@ def _quarantine_limit_breaches(
     symbols = staged.get_column("symbol").unique().to_list()
     first = staged.get_column("trade_date").min() - timedelta(days=_LOOKBACK_DAYS)
     last = staged.get_column("trade_date").max()
-    instruments = _committed(instruments_root, "instruments", symbols=symbols)
+    instruments = _committed(config, "instruments", symbols=symbols)
     if instruments is None or "list_date" not in instruments.columns:
         # Without listing dates the exchange era cannot be told from NEEQ OTC
         # quotes, so nothing is judged.
         return []
-    committed = _committed(committed_root, "daily_bars", start=first, end=last, symbols=symbols)
+    committed = _committed(config, "daily_bars", start=first, end=last, symbols=symbols)
     if committed is None:
         committed = pl.DataFrame(
             schema={
@@ -384,7 +368,7 @@ def _quarantine_limit_breaches(
             }
         )
     committed = committed.filter(pl.col("volume").fill_null(0) > 0)
-    actions = _committed(actions_root, "corporate_actions", symbols=symbols)
+    actions = _committed(config, "corporate_actions", symbols=symbols)
     parts = [
         a.select("symbol", "ex_date")
         for a in (actions, staged_actions)

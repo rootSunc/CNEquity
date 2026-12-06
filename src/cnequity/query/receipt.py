@@ -267,7 +267,7 @@ def load_with_receipt(
                 pass  # Optional diagnostics cannot invalidate a successful read.
         try:
             payload["adjustment"] = factor_read_quality(
-                cfg, frame, factor_root=context.roots["adj_factors"], factors=factors
+                cfg, frame, factor_revision=context.revisions["adj_factors"], factors=factors
             )
         except Exception as exc:  # noqa: BLE001 — diagnostics never fail a read
             logger.warning("factor diagnostics unavailable for this read: %s", exc)

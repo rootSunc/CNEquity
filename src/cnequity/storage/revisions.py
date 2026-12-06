@@ -256,6 +256,19 @@ class RevisionStore:
             )
         return generation
 
+    def revision_id(self, dataset: str, *, revision: int | str | None = None) -> str | None:
+        """The id of the revision a read of *dataset* selects: the current one, or *revision*.
+
+        ``None`` when the lake has published none of it (or has no catalog).
+        Raises like :meth:`current_root` for a revision it does not retain.
+        """
+        if self.current_root(dataset, revision=revision) is None:
+            return None
+        records = self._catalog_records()
+        if revision is None:
+            return str(records.pointer(dataset)["revision_id"])
+        return str(records.find(dataset, revision).revision_id)
+
     def publishes_to_catalog(self) -> bool:
         """Whether this lake publishes new revisions into its catalog (``meta/storage.json``)."""
         try:

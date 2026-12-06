@@ -37,12 +37,10 @@ from cnequity.query.market import (
     unpublished_rows,
 )
 from cnequity.query.parquet_scan import (
-    collect_parquet_root,
-    dataset_has_parquet,
+    has_dataset,
     partition_col_for_dataset,
-    scan_parquet_root,
+    scan_dataset,
 )
-from cnequity.storage.locator import logical_root
 from cnequity.storage.read_context import ReadContext
 from equitylake_core.market import AdjustmentUnavailable, Read, Scope
 
@@ -231,14 +229,13 @@ def _day_has_traded_bar(config: Config, dataset: str, day: date) -> bool:
     """
     try:
         found = (
-            scan_parquet_root(
-                _dataset_root(config, dataset),
+            scan_dataset(
+                config,
+                dataset,
                 partition_col=DATASETS[dataset].partition_col,
                 start=day,
                 end=day,
                 traded_only=True,
-                dataset=dataset,
-                meta_root=config.meta_root,
             )
             .limit(1)
             .collect()
@@ -261,15 +258,7 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     """
     spec = DATASETS[dataset]
     root = _dataset_root(config, dataset)
-    if (
-        not dataset_has_parquet(
-            root,
-            dataset=dataset,
-            meta_root=config.meta_root,
-            revision=None,
-        )
-        or spec.partition_col is None
-    ):
+    if not has_dataset(config, dataset) or spec.partition_col is None:
         return None, None
 
     from cnequity.query.parquet_scan import list_partitions, loose_root_files
@@ -306,13 +295,12 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
         return None, None
     try:
         day_hive = bool(parts and all(part.start == part.end for part in parts) and not root_files)
-        lf = scan_parquet_root(
-            root,
+        lf = scan_dataset(
+            config,
+            dataset,
             partition_col=spec.partition_col,
             hive=day_hive,
             traded_only=spec.coverage_traded_only,
-            dataset=dataset,
-            meta_root=config.meta_root,
         )
         if date_col not in lf.collect_schema().names():
             return None, None
@@ -391,14 +379,10 @@ def _read_dataset(
     read_context: ReadContext | None = None,
     include_otc: bool = True,
 ) -> pl.DataFrame:
-    root = read_context.roots[dataset] if read_context else _dataset_root(config, dataset)
-    published = dataset_has_parquet(
-        root,
-        dataset=dataset,
-        meta_root=config.meta_root,
-        revision=revision,
-        committed=read_context is None,
-    )
+    root = _dataset_root(config, dataset)
+    # A read context already pins the revision *revision* asked for.
+    pinned = None if read_context is not None else revision
+    published = has_dataset(config, dataset, revision=pinned, context=read_context)
     if not published and not _preview_can_answer(dataset, symbols, revision, read_context):
         raise ReaderError(_missing_dataset_message(dataset, root, config))
 
@@ -408,8 +392,8 @@ def _read_dataset(
     if published and revision is None:
         from cnequity.query.catalog_read import read_published
 
-        # A read context pins one generation per dataset; its directory is
-        # named after the revision, and the catalog answers only for that one.
+        # A read context pins one revision per dataset; the catalog answers
+        # only for that one.
         from_catalog = read_published(
             config,
             dataset,
@@ -417,23 +401,22 @@ def _read_dataset(
             start=start,
             end=end,
             symbols=symbols,
-            revision_id=root.name if read_context else None,
+            revision_id=read_context.revisions[dataset] if read_context else None,
         )
     if from_catalog is not None:
         df = from_catalog.frame
     elif published:
         try:
-            df = collect_parquet_root(
-                root,
+            df = scan_dataset(
+                config,
+                dataset,
+                revision=pinned,
+                context=read_context,
                 partition_col=partition_col,
                 start=start,
                 end=end,
                 symbols=symbols,
-                dataset=dataset,
-                meta_root=config.meta_root,
-                revision=revision,
-                committed=read_context is None,
-            )
+            ).collect()
         except FileNotFoundError as exc:
             raise ReaderError(_missing_dataset_message(dataset, root, config)) from exc
     before_preview = df
@@ -931,13 +914,13 @@ def load(
 
         if (also := spec.read_also) is not None:
             frames: list[pl.DataFrame] = []
-            if dataset_has_parquet(read_context.roots[also.dataset]):
+            if has_dataset(cfg, also.dataset, context=read_context):
                 other = _read_dataset(
                     cfg, also.dataset, start=start_d, end=end_d, read_context=read_context
                 )
                 if not other.is_empty():
                     frames.append(also.rows(other))
-            if dataset_has_parquet(read_context.roots[dataset]):
+            if has_dataset(cfg, dataset, context=read_context):
                 frames.append(
                     _read_dataset(cfg, dataset, start=start_d, end=end_d, read_context=read_context)
                 )
@@ -1035,23 +1018,17 @@ def scan(
     revision_selection = _merge_revision_selection(revision, revision_map)
     if dataset not in CURATED_DATASETS | DERIVED_DATASETS:
         raise ReaderError(f"unknown dataset {dataset!r}")
-    root = _dataset_root(cfg, dataset)
-    if not dataset_has_parquet(
-        root,
-        dataset=dataset,
-        meta_root=cfg.meta_root,
-        revision=_revision_for_dataset(revision_selection, dataset),
-    ):
-        raise ReaderError(_missing_dataset_message(dataset, root, cfg))
-    return scan_parquet_root(
-        root,
+    pinned = _revision_for_dataset(revision_selection, dataset)
+    if not has_dataset(cfg, dataset, revision=pinned):
+        raise ReaderError(_missing_dataset_message(dataset, _dataset_root(cfg, dataset), cfg))
+    return scan_dataset(
+        cfg,
+        dataset,
+        revision=pinned,
         partition_col=DATE_COLUMNS.get(dataset) or partition_col_for_dataset(dataset),
         start=_parse_date(start),
         end=_parse_date(end),
         symbols=symbols,
-        dataset=dataset,
-        meta_root=cfg.meta_root,
-        revision=_revision_for_dataset(revision_selection, dataset),
     )
 
 
@@ -1139,12 +1116,7 @@ def list_datasets(
         except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             logger.warning("coverage of %s is unreadable: %s", name, exc)
             state_error = f"{type(exc).__name__}: {exc}"
-        root = logical_root(cfg, spec)
-        has_data = dataset_has_parquet(
-            root,
-            dataset=name,
-            meta_root=cfg.meta_root,
-        )
+        has_data = has_dataset(cfg, name)
         first_part = last_part = None
         if has_data and spec.partition_col:
             try:

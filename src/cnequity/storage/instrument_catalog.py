@@ -154,7 +154,7 @@ def _with_announced_halts(
     from cnequity.query.calendar import list_trading_dates
     from cnequity.query.parquet_scan import scan_dataset
 
-    if read_context is not None and "announcement_index" not in read_context.roots:
+    if read_context is not None and "announcement_index" not in read_context.revisions:
         # The caller pinned a read without notices; mixing in a newer one
         # would break the consistency the pin exists for.
         return status

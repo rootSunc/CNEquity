@@ -336,7 +336,6 @@ def repair_financial_originals(
             DATASET,
             incoming,
             run_id=run_id,
-            base_root=context.roots[DATASET],
             metadata={"reason": "issuer_original_reports", **report},
             batch="original-0",
             partition_col="report_period",

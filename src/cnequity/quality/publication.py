@@ -24,7 +24,7 @@ from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.locator import logical_root
-from cnequity.storage.read_context import read_root
+from cnequity.storage.revisions import is_lake_meta
 
 # Coverage gaps (absent observations) remain audit findings and explicit
 # quality gates may reject them; they do not invalidate independent
@@ -422,8 +422,9 @@ def evaluate_publication(
         with tempfile.TemporaryDirectory(prefix="cnequity-publication-") as directory:
             root = Path(directory)
             view = replace(config, data_root=root)
-            for name, spec in DATASETS.items():
-                source = read_root(config, name)
+            # A lake's rows are in its catalog; only a folder without one is copied.
+            for spec in DATASETS.values() if not is_lake_meta(config.meta_root) else ():
+                source = logical_root(config, spec)
                 if source.is_dir():
                     target = logical_root(view, spec)
                     shutil.copytree(source, target, copy_function=_link_read_only)

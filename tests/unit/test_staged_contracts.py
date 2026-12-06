@@ -125,9 +125,6 @@ def test_enforcement_quarantines_the_row_and_keeps_the_rest(tmp_path):
         cfg,
         "r1",
         [staged_file],
-        committed_root=committed,
-        actions_root=None,
-        instruments_root=instruments,
     )
     (finding,) = [f for f in findings if f["check"] == "daily_bars_bj_price_limit_quarantined"]
     assert finding["rows_rejected"] == 1
@@ -202,9 +199,6 @@ def test_a_run_whose_beijing_leg_failed_leaves_the_session_owed(tmp_path):
         cfg,
         "r2",
         [staged_file],
-        committed_root=None,
-        actions_root=None,
-        instruments_root=instruments,
     )
     (finding,) = [f for f in findings if f["check"] == "daily_bars_bj_session_incomplete"]
     assert finding["sessions"][0]["missing"] == 20
@@ -230,9 +224,6 @@ def test_a_fresh_lake_judges_beijing_rows_without_committed_bars(tmp_path):
         cfg,
         "r3",
         [staged_file],
-        committed_root=None,
-        actions_root=None,
-        instruments_root=instruments,
     )
     assert not [f for f in findings if f["check"] == "daily_bars_bj_price_limit_quarantined"]
     assert pl.read_parquet(staged_file).height == 1

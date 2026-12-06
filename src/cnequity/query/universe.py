@@ -449,7 +449,7 @@ def _drop_otc_quotes(
     """Leave out Beijing rows from before the security's exchange start."""
     # A pinned read carries instruments when the lake has a committed one;
     # otherwise the listing dates come from what the lake holds now.
-    pinned = read_context if read_context and "instruments" in read_context.roots else None
+    pinned = read_context if read_context and "instruments" in read_context.revisions else None
     instruments = _load_instruments(config, pinned)
     listing = (
         instruments.select("symbol", "list_date").unique("symbol")

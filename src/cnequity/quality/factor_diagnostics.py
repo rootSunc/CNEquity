@@ -14,8 +14,8 @@ from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.read_context import ReadContext
 
 
-def _path(config, root: Path) -> Path:
-    identity = hashlib.sha256(str(root).encode()).hexdigest()
+def _path(config, revision: str) -> Path:
+    identity = hashlib.sha256(revision.encode()).hexdigest()
     return config.meta_root / "quality" / "factor_diagnostics" / f"{identity}.json"
 
 
@@ -24,31 +24,28 @@ def publish_factor_diagnostics(config, *, symbols=None) -> dict:
     from cnequity.quality.cross_checks import factor_action_contradictions
 
     context = ReadContext.capture(config, ("adj_factors", "corporate_actions"), {})
-    from cnequity.storage.revisions import RevisionStore
-
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    if store.current_root("adj_factors") != context.roots["adj_factors"]:
+    if context.revisions["adj_factors"] is None:
         return {"assessed": False, "reason": "legacy factors lack an immutable revision"}
     contradictions, payouts = factor_action_contradictions(config, symbols=symbols)
     latest = ReadContext.capture(config, ("adj_factors", "corporate_actions"), {})
-    if dict(latest.roots) != dict(context.roots):
+    if dict(latest.revisions) != dict(context.revisions):
         return {"assessed": False, "reason": "inputs changed during diagnosis"}
     payload = {
         "schema_version": 1,
         "gate_impact": "none",
         "assessed": True,
-        "factor_root": str(context.roots["adj_factors"]),
-        "action_root": str(context.roots["corporate_actions"]),
+        "factor_revision": context.revisions["adj_factors"],
+        "action_revision": context.revisions["corporate_actions"],
         "scope": symbols,
         "issues": [{**row, "ex_date": str(row["ex_date"])} for row in contradictions.to_dicts()],
         "fund_cash_distributions_separate": payouts,
     }
-    write_json_atomic(_path(config, context.roots["adj_factors"]), payload, indent=2)
+    write_json_atomic(_path(config, context.revisions["adj_factors"]), payload, indent=2)
     return payload
 
 
 def factor_read_quality(
-    config, bars: pl.DataFrame, *, factor_root: Path, factors: pl.DataFrame | None = None
+    config, bars: pl.DataFrame, *, factor_revision: str | None, factors: pl.DataFrame | None = None
 ) -> dict:
     """Only describe this factor revision and returned securities; never fetch."""
     result = {
@@ -71,7 +68,9 @@ def factor_read_quality(
             .sort("source")
         )
         result["factor_sources"] = dict(counts.iter_rows())
-    path = _path(config, factor_root)
+    if factor_revision is None:
+        return result
+    path = _path(config, factor_revision)
     if not path.exists() or bars.is_empty():
         return result
     try:
@@ -91,7 +90,7 @@ def factor_read_quality(
             date.fromisoformat(row["ex_date"])
     except ValueError:
         return result
-    if snapshot.get("factor_root") != str(factor_root):
+    if snapshot.get("factor_revision") != factor_revision:
         return result
     symbols = set(bars["symbol"].to_list())
     if snapshot.get("scope") is not None and not symbols.issubset(snapshot["scope"]):

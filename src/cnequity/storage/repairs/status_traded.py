@@ -70,7 +70,7 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
             },
             "exclusions": exclusions,
             "sample": pairs.head(20).with_columns(pl.col("trade_date").cast(pl.String)).to_dicts(),
-            "input_roots": {name: str(root) for name, root in context.roots.items()},
+            "input_revisions": dict(context.revisions),
         }
         if not apply or (pairs.is_empty() and funds.is_empty()):
             return report
@@ -94,12 +94,11 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
             "trading_status",
             rows,
             run_id=run_id,
-            base_root=context.roots["trading_status"],
             metadata={
                 "reason": "status_traded",
                 "rows_added": pairs.height,
                 "fund_rows_marked_not_st": funds.height,
-                "input_roots": report["input_roots"],
+                "input_revisions": report["input_revisions"],
             },
         )
         if published is None:

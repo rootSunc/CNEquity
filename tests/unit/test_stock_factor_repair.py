@@ -9,8 +9,7 @@ from tests.catalog_seed import commit_tree, publish_rows
 from cnequity.config import Config
 from cnequity.derive.stock_factors import stock_event_series
 from cnequity.quality.factor_policy import advisory_factor_findings
-from cnequity.query.parquet_scan import scan_parquet_root
-from cnequity.storage.read_context import read_root
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.repairs.adj_factors import repair_adj_factors
 from cnequity.storage.revisions import RevisionStore
 
@@ -527,9 +526,7 @@ def test_the_first_slice_of_a_week_rebuilds_and_reports_a_pending_correction(tmp
 def test_a_continued_slice_carries_a_stored_correction_forward_exactly(tmp_path):
     cfg = _lake(tmp_path)
     corrected = 2.0 * 10 / 9
-    stored = scan_parquet_root(
-        read_root(cfg, "adj_factors", None), partition_col="trade_date", committed=False
-    ).collect()
+    stored = scan_dataset(cfg, "adj_factors", partition_col="trade_date").collect()
     last = pl.col("trade_date") == DAYS[-1]
     publish_rows(
         cfg,

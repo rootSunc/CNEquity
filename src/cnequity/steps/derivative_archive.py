@@ -17,10 +17,9 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.datasets.derivatives.shfe_archive import iter_archive
-from cnequity.query.parquet_scan import root_parquet_files, scan_parquet_files
+from cnequity.query.parquet_scan import dataset_files, scan_parquet_files
 from cnequity.steps.common import write_simple
 from cnequity.storage.atomic import replace_with_retry, write_json_atomic
-from cnequity.storage.read_context import read_root
 
 _MAX_ARCHIVE_BYTES = 1_000_000_000
 _MISSING_FIELDS = {
@@ -63,8 +62,7 @@ def _retain_archive(config, path: Path, digest: str) -> Path:
 
 
 def _curated_keys(config, dataset: str, year: int) -> pl.DataFrame | None:
-    root = read_root(config, dataset)
-    files = root_parquet_files(root)
+    files = dataset_files(config, dataset)
     if not files:
         return None
     return (

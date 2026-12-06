@@ -124,15 +124,13 @@ def _as_date(value: str | None, *, upper: bool) -> date | None:
         return period.end if upper else period.start
 
 
-def _from_catalog(config, dataset: str, generation: Path) -> Published | None:
-    from cnequity.query.catalog_read import generation_identity, published_stats
+def _from_catalog(config, dataset: str, revision: str) -> Published | None:
+    from cnequity.query.catalog_read import published_stats
     from cnequity.storage.catalog_bridge import lake_root
     from cnequity.storage.lake_write import _LAID_OUT
     from equitylake_core.catalog import lake_data_root
 
-    identity = generation_identity(generation)
-    if identity is None:
-        return None
+    identity = (dataset, revision)
     table = lake_data_root(lake_root(config)) / "main" / dataset
     column = DATASETS[dataset].partition_col
     found = published_stats(config, *identity, column=None)
@@ -232,17 +230,27 @@ def _from_generation(dataset: str, root: Path) -> Published:
 
 def catalog_published(config, dataset: str, read_context=None) -> Published | None:
     """*dataset*'s published files when the lake catalog holds them, else ``None``."""
-    from cnequity.storage.read_context import read_root
+    from cnequity.storage.read_context import selected_revision
 
-    return _from_catalog(config, dataset, Path(read_root(config, dataset, read_context)))
+    revision = selected_revision(config, dataset, read_context)
+    return None if revision is None else _from_catalog(config, dataset, revision)
 
 
 def published(config, dataset: str, read_context=None) -> Published:
-    """*dataset*'s published files, pinned by *read_context* when one is given."""
-    from cnequity.storage.read_context import read_root
+    """*dataset*'s published files, pinned by *read_context* when one is given.
 
-    root = Path(read_root(config, dataset, read_context))
-    return _from_catalog(config, dataset, root) or _from_generation(dataset, root)
+    A lake reads only its catalog; a folder without one is read as it is.
+    """
+    from cnequity.storage.locator import logical_root
+    from cnequity.storage.revisions import UNPUBLISHED, is_lake_meta
+
+    found = catalog_published(config, dataset, read_context)
+    if found is not None:
+        return found
+    root = logical_root(config, dataset)
+    if is_lake_meta(config.meta_root):
+        root = root / UNPUBLISHED
+    return _from_generation(dataset, root)
 
 
 #: Bump when the digest computation changes; every cached answer is then recomputed.

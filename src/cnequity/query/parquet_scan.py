@@ -690,21 +690,30 @@ def partition_col_for_dataset(dataset: str) -> str | None:
     return PARTITION_COLS.get(dataset)
 
 
-def _dataset_root(config, dataset: str, revision: int | str | None, context) -> tuple[Path, bool]:
-    """The root a scan of *dataset* starts from, and whether it still needs resolving.
+def _dataset_root(
+    config, dataset: str, revision: int | str | None, context
+) -> tuple[Path, int | str | None, bool]:
+    """Where a scan of *dataset* starts, the revision it reads, and whether to resolve it.
 
     Kept in one place so the way a revision is named can change behind
     :func:`scan_dataset` and :func:`has_dataset` without touching their callers.
     """
     from cnequity.storage.locator import logical_root
+    from cnequity.storage.revisions import UNPUBLISHED, is_lake_meta
 
-    if context is not None:
-        if revision is not None:
-            raise ValueError("pass a revision or a read context, not both")
-        # A missing dependency is a programming error, never permission to
-        # fall back to a newer revision halfway through a composed read.
-        return Path(context.roots[dataset]), False
-    return logical_root(config, dataset), True
+    root = logical_root(config, dataset)
+    if context is None:
+        return root, revision, True
+    if revision is not None:
+        raise ValueError("pass a revision or a read context, not both")
+    # A missing dependency is a programming error, never permission to
+    # fall back to a newer revision halfway through a composed read.
+    pinned = context.revisions[dataset]
+    if pinned is not None:
+        return root, pinned, True
+    # Nothing was published when the context was captured: on a lake that
+    # stays so for this read; a folder without a catalog is read as it is.
+    return (root / UNPUBLISHED if is_lake_meta(config.meta_root) else root), None, False
 
 
 def scan_dataset(
@@ -728,7 +737,7 @@ def scan_dataset(
     mean what they mean in :func:`scan_parquet_root`. Raises
     ``FileNotFoundError`` when the lake holds no rows of it.
     """
-    root, committed = _dataset_root(config, dataset, revision, context)
+    root, revision, committed = _dataset_root(config, dataset, revision, context)
     return scan_parquet_root(
         root,
         partition_col=partition_col,
@@ -747,7 +756,7 @@ def scan_dataset(
 
 def has_dataset(config, dataset: str, *, revision: int | str | None = None, context=None) -> bool:
     """Whether *config*'s lake holds rows of *dataset* (at *revision*, or as *context* pinned it)."""
-    root, committed = _dataset_root(config, dataset, revision, context)
+    root, revision, committed = _dataset_root(config, dataset, revision, context)
     return dataset_has_parquet(
         root,
         dataset=dataset,
@@ -755,3 +764,15 @@ def has_dataset(config, dataset: str, *, revision: int | str | None = None, cont
         revision=revision,
         committed=committed,
     )
+
+
+def dataset_files(
+    config, dataset: str, *, revision: int | str | None = None, context=None
+) -> list[Path]:
+    """Every parquet file of *dataset*'s published rows (current, at *revision*, or as *context* pinned)."""
+    root, revision, committed = _dataset_root(config, dataset, revision, context)
+    if committed:
+        root = resolve_committed_root(
+            root, dataset=dataset, meta_root=config.meta_root, revision=revision
+        )
+    return root_parquet_files(root, resolve=False)

@@ -207,7 +207,6 @@ def publish_staged(
     rows: pl.DataFrame,
     *,
     run_id: str,
-    base_root: Path,
     metadata: dict,
     batch: str = "repair-0",
     partition_col: str | None = "trade_date",
@@ -223,8 +222,7 @@ def publish_staged(
     nothing.
 
     Only the partitions the rows fall into are checked out of the lake
-    catalog. *base_root* is the committed root the repair planned from; the
-    merge reads the checkout instead.
+    catalog, and the merge reads that checkout.
     """
     from tempfile import TemporaryDirectory
 

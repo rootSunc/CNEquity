@@ -11,12 +11,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.holidays_cn import exchange_may_open, session_expr
 from cnequity.domain.market_time import is_session_final, shanghai_today
-from cnequity.query.parquet_scan import (
-    has_dataset,
-    root_parquet_files,
-    scan_dataset,
-)
-from cnequity.storage.read_context import read_root
+from cnequity.query.parquet_scan import dataset_files, has_dataset, scan_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +24,6 @@ def _load_trading_calendar_df(
     include_staging: bool = False,
 ) -> pl.DataFrame | None:
     """Load trading_calendar, preferring a lazy hive scan with optional date prune."""
-    curated = read_root(config, "trading_calendar")
     if has_dataset(config, "trading_calendar"):
         from cnequity.domain.canonical import dedupe_by_primary_key
 
@@ -41,12 +35,8 @@ def _load_trading_calendar_df(
                 "trading_calendar",
             )
         except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
-            logger.warning(
-                "trading_calendar scan failed for %s; salvaging readable files: %s",
-                curated,
-                exc,
-            )
-        files = root_parquet_files(curated, resolve=False)
+            logger.warning("trading_calendar scan failed; salvaging readable files: %s", exc)
+        files = dataset_files(config, "trading_calendar")
         if files:
             try:
                 lf = pl.scan_parquet([str(f) for f in files])
@@ -57,9 +47,7 @@ def _load_trading_calendar_df(
                 return dedupe_by_primary_key(lf.collect(), "trading_calendar")
             except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
                 logger.warning(
-                    "mixed trading_calendar scan failed for %s; reading files individually: %s",
-                    curated,
-                    exc,
+                    "mixed trading_calendar scan failed; reading files individually: %s", exc
                 )
                 frames: list[pl.DataFrame] = []
                 for path in files:

@@ -26,7 +26,7 @@ from cnequity.derive.stock_factors import apply_stock_event_factors
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import with_provenance
 from cnequity.quality.cross_checks import factor_action_contradictions
-from cnequity.query.parquet_scan import has_dataset, root_parquet_files, scan_dataset
+from cnequity.query.parquet_scan import dataset_files, has_dataset, scan_dataset
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.lake_write import planned_on
@@ -54,17 +54,13 @@ def _scan(config, context, dataset, column, symbols=None):
 
 def _identities(config, context, symbols):
     identities = {}
-    for name, root in context.roots.items():
-        # Retained generations are immutable. Legacy paths have no such
-        # guarantee, so bind every file, not just its size or timestamp.
-        store = RevisionStore(
-            config.meta_root, config.curated_root, config.derived_root, create=False
-        )
-        current = store.current_root(name)
+    for name, revision in context.revisions.items():
+        # A published revision is immutable. A folder without a catalog has no
+        # such guarantee, so bind every file, not just its size or timestamp.
         identities[name] = (
-            str(root)
-            if current == root
-            else {p.name: sha256_file(p) for p in root_parquet_files(root, resolve=False)}
+            revision
+            if revision is not None
+            else {p.name: sha256_file(p) for p in dataset_files(config, name, context=context)}
         )
     for symbol in symbols:
         path = config.meta_root / "adj_factors_cache" / f"{symbol.replace('.', '_')}_hfq.parquet"
@@ -103,7 +99,7 @@ def _requested_symbols(config, context, explicit):
 
 def _chunk(config, context, wanted, explicit, limit):
     path = config.meta_root / "quality" / "factor_repairs" / "cursor.json"
-    roots = {n: str(r) for n, r in context.roots.items() if n != "adj_factors"}
+    roots = {n: r for n, r in context.revisions.items() if n != "adj_factors"}
     try:
         cursor = json.loads(path.read_text()) if path.exists() else {}
     except (OSError, ValueError):
@@ -276,7 +272,7 @@ def repair_adj_factors(
         context = ReadContext.capture(config, DEPENDENCIES, {})
         wanted = (
             requested
-            if requested_context is not None and context.roots == requested_context.roots
+            if requested_context is not None and context.revisions == requested_context.revisions
             else _requested_symbols(config, context, symbols)
         )
         # Continue a repeated bounded pass after the last fully considered
@@ -451,7 +447,6 @@ def repair_adj_factors(
             "adj_factors",
             rows,
             run_id=run_id,
-            base_root=context.roots["adj_factors"],
             metadata={
                 "reason": "factor_repair",
                 "factor_repair": report,

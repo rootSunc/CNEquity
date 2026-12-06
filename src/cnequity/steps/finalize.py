@@ -376,7 +376,6 @@ def _compact_datasets(
         gap_summary,
     )
     from cnequity.storage.provenance import runtime_lineage
-    from cnequity.storage.revisions import RevisionStore
 
     manifest = Manifest(config.manifest_path)
     writer = StagingWriter(config.staging_root)
@@ -390,7 +389,6 @@ def _compact_datasets(
     pending: list[tuple] = []
     skipped: list[dict] = []
     audit_findings: list[dict] = []
-    revisions = RevisionStore(config.meta_root, config.curated_root)
     lineage = runtime_lineage(config)
 
     # Compacting a full init's staging is a read-merge-write over every
@@ -448,10 +446,7 @@ def _compact_datasets(
         change_log: list[dict] = []
         # The partitions this run changes, checked out of the catalog: the
         # merge reads and writes them in place, and only they publish.
-        from cnequity.storage.read_context import read_root
-
         checkout = lake_write.checkout_staged(ds, selected_files)
-        committed_root = read_root(config, ds)
         merge_base, out_root, candidate_root = checkout.root, checkout.layer_root, checkout.root
         if ds == "instruments":
             rows, inst_findings = compact_instruments(
@@ -471,11 +466,11 @@ def _compact_datasets(
             if inst_findings:
                 audit_findings.extend(inst_findings)
             if changed_files:
-                from cnequity.query.parquet_scan import collect_parquet_root
+                from cnequity.query.parquet_scan import collect_parquet_root, scan_dataset
                 from cnequity.storage.changes import summarize_changes
 
                 try:
-                    previous = collect_parquet_root(committed_root, hive=False, committed=False)
+                    previous = scan_dataset(config, ds, hive=False).collect()
                 except FileNotFoundError:
                     previous = pl.DataFrame()
                 current = collect_parquet_root(candidate_root, hive=False, committed=False)
@@ -487,8 +482,6 @@ def _compact_datasets(
                     config,
                     run_id,
                     lambda name: publication_files(manifest, run_id, name, config.staging_root),
-                    revisions,
-                    committed_root,
                     selected_files,
                 )
                 audit_findings.extend(checked.findings)

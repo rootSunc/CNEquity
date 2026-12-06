@@ -53,15 +53,26 @@ def test_a_dataset_reads_by_name_at_its_current_or_a_pinned_revision(cfg):
 
 def test_a_read_context_keeps_the_revision_it_captured(cfg):
     day = date(2024, 6, 18)
-    publish_rows(cfg, "daily_bars", _bars(day, 10.0), run_id="a")
+    first = publish_rows(cfg, "daily_bars", _bars(day, 10.0), run_id="a")
     context = ReadContext.capture(cfg, ["daily_bars"], {})
     publish_rows(cfg, "daily_bars", _bars(day, 11.0), run_id="b")
+
+    assert dict(context.revisions) == {"daily_bars": first.revision_id}
 
     assert _closes(scan_dataset(cfg, "daily_bars", context=context)) == [10.0]
     assert has_dataset(cfg, "daily_bars", context=context)
     with pytest.raises(ValueError, match="not both"):
         scan_dataset(cfg, "daily_bars", context=context, revision=1)
     with pytest.raises(KeyError):
+        scan_dataset(cfg, "valuation_metrics", context=context)
+
+
+def test_a_read_context_keeps_a_dataset_unpublished_when_it_was(cfg):
+    publish_rows(cfg, "daily_bars", _bars(date(2024, 6, 18), 10.0))
+    context = ReadContext.capture(cfg, ["daily_bars", "valuation_metrics"], {})
+    assert context.revisions["valuation_metrics"] is None
+    assert not has_dataset(cfg, "valuation_metrics", context=context)
+    with pytest.raises(FileNotFoundError):
         scan_dataset(cfg, "valuation_metrics", context=context)
 
 
@@ -78,7 +89,6 @@ def test_filters_apply_and_an_unpublished_dataset_has_no_rows(cfg):
 
 def test_a_lake_folder_scanned_as_a_plain_folder_fails_loudly(cfg, tmp_path):
     from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
     from cnequity.storage.revisions import LakeFolderRead
 
     publish_rows(cfg, "daily_bars", _bars(date(2024, 6, 18), 10.0), run_id="a")
@@ -89,7 +99,10 @@ def test_a_lake_folder_scanned_as_a_plain_folder_fails_loudly(cfg, tmp_path):
     with pytest.raises(LakeFolderRead):
         scan_parquet_root(folder, committed=False)
     # The lake's own answers pass: a published revision, and "no revision yet".
-    assert dataset_has_parquet(read_root(cfg, "daily_bars"), committed=False)
-    assert not dataset_has_parquet(read_root(cfg, "valuation_metrics"), committed=False)
+    assert has_dataset(cfg, "daily_bars")
+    assert not has_dataset(cfg, "valuation_metrics")
+    pinned = ReadContext.capture(cfg, ("daily_bars", "valuation_metrics"), {})
+    assert has_dataset(cfg, "daily_bars", context=pinned)
+    assert not has_dataset(cfg, "valuation_metrics", context=pinned)
     # A folder outside any lake is scanned as it is.
     assert not dataset_has_parquet(tmp_path / "elsewhere" / "daily_bars", committed=False)

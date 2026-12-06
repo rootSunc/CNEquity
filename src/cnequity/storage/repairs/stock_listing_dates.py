@@ -144,7 +144,6 @@ def repair_stock_listing_dates(
             "instruments",
             rows,
             run_id=run_id,
-            base_root=context.roots["instruments"],
             metadata={
                 "reason": "confirmed_ipo_listing_dates",
                 **report,
