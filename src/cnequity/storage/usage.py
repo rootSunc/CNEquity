@@ -1,9 +1,9 @@
 """Where a lake's disk space goes, and how much deleting each part would free.
 
-File sizes overstate what a deletion frees. A lake snapshot and a rehearsal
-copy are clones of the lake's files (``file_copy`` uses APFS ``clonefile``, or
-a ``FICLONE`` reflink on Linux file systems that support it)
-and share their blocks; a hard-linked file frees nothing until its last link
+File sizes overstate what a deletion frees. Older lake snapshots and
+rehearsal copies are clones of the lake's files (APFS ``clonefile``, or a
+``FICLONE`` reflink on Linux file systems that support it) and share their
+blocks; a hard-linked file frees nothing until its last link
 goes. Adding up ``st_size`` (what ``du`` does, near enough) reported 99 GB for
 two rehearsal copies that freed under 7 GB.
 

@@ -40,10 +40,8 @@ CORE: tuple[str, ...] = (
     "cnequity.file_lock",
     "cnequity.file_replace",
     "cnequity.fd_limit",
-    "cnequity.json_codec",
     # Publication: atomic writes, generations, receipts, watermarks, raw archive.
     "cnequity.storage.atomic",
-    "cnequity.storage.file_copy",
     "cnequity.storage.revisions",
     "cnequity.storage.state",
     "cnequity.storage.raw_archive",

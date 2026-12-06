@@ -41,14 +41,14 @@ def test_a_hard_link_frees_nothing_until_every_link_is_in_one_part(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="APFS clones")
 def test_a_clone_in_another_part_frees_nothing_on_its_own(tmp_path):
-    from cnequity.storage.file_copy import copy2_isolated
+    import subprocess
 
     cfg = Config(data_root=tmp_path / "lake")
     original = cfg.data_root / "staging/run/a.parquet"
     _write(original, 2_000_000)
     clone = cfg.data_root / "meta/snapshots/s/a.parquet"
     clone.parent.mkdir(parents=True)
-    copy2_isolated(original, clone)
+    subprocess.run(["cp", "-c", original, clone], check=True)
 
     report = storage_usage(cfg)
 
