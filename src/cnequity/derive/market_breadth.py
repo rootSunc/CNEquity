@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 import polars as pl
 
@@ -12,7 +11,7 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.market_profile import BJ
 from cnequity.domain.symbols import filter_ingest_universe, is_cdr_symbol
 from cnequity.domain.trading_status import risk_warning_expr
-from cnequity.query.parquet_scan import collect_parquet_root
+from cnequity.query.parquet_scan import scan_dataset
 
 MARKET_BREADTH_METRICS = (
     "advance_count",
@@ -25,14 +24,11 @@ MARKET_BREADTH_METRICS = (
 )
 
 
-def _read_bars(root: Path, trade_date: date) -> pl.DataFrame:
+def _read_bars(config: Config, trade_date: date) -> pl.DataFrame:
     try:
-        df = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=trade_date,
-            end=trade_date,
-        )
+        df = scan_dataset(
+            config, "daily_bars", partition_col="trade_date", start=trade_date, end=trade_date
+        ).collect()
     except FileNotFoundError:
         return pl.DataFrame()
     if all(col in df.columns for col in ("symbol", "trade_date")):
@@ -41,13 +37,10 @@ def _read_bars(root: Path, trade_date: date) -> pl.DataFrame:
 
 
 def _prev_trading_date(config: Config, trade_date: date) -> date | None:
-    cal_root = config.curated_root / "trading_calendar"
     try:
-        cal = collect_parquet_root(
-            cal_root,
-            partition_col="trade_date",
-            end=trade_date,
-        )
+        cal = scan_dataset(
+            config, "trading_calendar", partition_col="trade_date", end=trade_date
+        ).collect()
     except FileNotFoundError:
         return None
     if cal.is_empty() or not {"trade_date", "is_trading"}.issubset(cal.columns):
@@ -61,15 +54,12 @@ def _prev_trading_date(config: Config, trade_date: date) -> date | None:
     return prior["trade_date"][0]
 
 
-def _read_trading_status(root: Path, trade_date: date) -> pl.DataFrame:
+def _read_trading_status(config: Config, trade_date: date) -> pl.DataFrame:
     """Read optional same-day status evidence without scanning all history."""
     try:
-        df = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=trade_date,
-            end=trade_date,
-        )
+        df = scan_dataset(
+            config, "trading_status", partition_col="trade_date", start=trade_date, end=trade_date
+        ).collect()
     except FileNotFoundError:
         return pl.DataFrame()
     required = {"symbol", "trade_date", "status"}
@@ -99,8 +89,7 @@ def _limit_threshold(symbol: str, risk_warning: bool | None) -> float:
 
 
 def compute_market_breadth(config: Config, trade_date: date) -> pl.DataFrame:
-    bars_root = config.curated_root / "daily_bars"
-    today = _read_bars(bars_root, trade_date)
+    today = _read_bars(config, trade_date)
     if today.is_empty():
         return pl.DataFrame()
 
@@ -129,7 +118,7 @@ def compute_market_breadth(config: Config, trade_date: date) -> pl.DataFrame:
     if prev_date is None:
         return pl.DataFrame()
 
-    prev = _read_bars(bars_root, prev_date)
+    prev = _read_bars(config, prev_date)
     if prev.is_empty():
         return pl.DataFrame()
 
@@ -138,7 +127,7 @@ def compute_market_breadth(config: Config, trade_date: date) -> pl.DataFrame:
         on="symbol",
         how="inner",
     )
-    status = _read_trading_status(config.curated_root / "trading_status", trade_date)
+    status = _read_trading_status(config, trade_date)
     if status.is_empty():
         joined = joined.with_columns(pl.lit(None, dtype=pl.Boolean).alias("risk_warning"))
     else:

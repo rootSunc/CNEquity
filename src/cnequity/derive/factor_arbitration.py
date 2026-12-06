@@ -28,7 +28,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.symbols import is_baostock_stock
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.atomic import write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -89,8 +89,9 @@ def _level_steps(column: str) -> pl.Expr:
 
 def _lake_factors(config: Config, symbols: list[str]) -> pl.DataFrame:
     return (
-        scan_parquet_root(
-            config.derived_root / "adj_factors",
+        scan_dataset(
+            config,
+            "adj_factors",
             partition_col="trade_date",
             symbols=symbols,
             canonical="adj_factors",
@@ -206,8 +207,9 @@ def _baostock_factors(
 
 def _price_gaps(config: Config, symbols: list[str]) -> pl.DataFrame:
     """Keep market returns as hints; only native pre_close can prove a step."""
-    scanned = scan_parquet_root(
-        config.curated_root / "daily_bars",
+    scanned = scan_dataset(
+        config,
+        "daily_bars",
         partition_col="trade_date",
         traded_only=True,
         symbols=symbols,

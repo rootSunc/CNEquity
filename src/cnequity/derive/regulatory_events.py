@@ -26,7 +26,10 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,16 +121,14 @@ def derive_regulatory_events(
     end: date,
 ) -> RegulatoryDerivation:
     """Regulatory events over ``[start, end]``, from committed announcements."""
-    root = config.curated_root / "announcement_index"
-    if not dataset_has_parquet(root, dataset="announcement_index", meta_root=config.meta_root):
+    if not has_dataset(config, "announcement_index"):
         return RegulatoryDerivation(pl.DataFrame(schema=_EVENT_SCHEMA), 0)
-    frame = scan_parquet_root(
-        root,
+    frame = scan_dataset(
+        config,
+        "announcement_index",
         partition_col="announce_date",
         start=start,
         end=end,
-        dataset="announcement_index",
-        meta_root=config.meta_root,
         canonical="announcement_index",
     ).collect()
     return RegulatoryDerivation(regulatory_events_from_announcements(frame), frame.height)

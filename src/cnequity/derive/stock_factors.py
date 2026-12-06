@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.domain.action_sessions import effective_session
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 SOURCE = "derived_stock_actions"
 _SHARE_REFORM = (date(2005, 4, 29), date(2007, 12, 31))
@@ -343,17 +344,19 @@ def _continue_published(symbol, rebuilt, published, rows, findings):
 
 def _reform_share_counts(config, symbols, read_context=None) -> pl.DataFrame:
     """Float A-share counts by change date, through the share-reform window."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
 
     empty = pl.DataFrame(
         schema={"symbol": pl.String, "change_date": pl.Date, "float_a_shares": pl.Float64}
     )
-    root = read_root(config, "share_structure", read_context)
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, "share_structure", context=read_context):
         return empty
-    scan = scan_parquet_root(
-        root, partition_col="change_date", symbols=symbols, end=_SHARE_REFORM[1], committed=False
+    scan = scan_dataset(
+        config,
+        "share_structure",
+        context=read_context,
+        partition_col="change_date",
+        symbols=symbols,
+        end=_SHARE_REFORM[1],
     )
     # Each change appears once per announcement revision, some without the
     # float A count; the last positive count on a date is that date's level.
@@ -381,8 +384,6 @@ def apply_stock_event_factors(
     """Rebuild full raw histories, then select the requested output slice."""
     from cnequity.derive.adj_factors import _action_terms
     from cnequity.derive.factor_arbitration import _cached_batches, baostock_factor_symbol
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
     from cnequity.storage.revisions import RevisionStore
 
     if out.is_empty():
@@ -407,13 +408,13 @@ def apply_stock_event_factors(
         symbols, continued = _continue_unchanged(config, scope, terms, symbols, read_context)
         if not symbols:
             return _with_replacements(out, continued), []
-    root = read_root(config, "daily_bars", read_context)
-    bars_scan = scan_parquet_root(
-        root,
+    bars_scan = scan_dataset(
+        config,
+        "daily_bars",
+        context=read_context,
         partition_col="trade_date",
         symbols=symbols,
         traded_only=True,
-        committed=False,
         canonical="daily_bars",
     )
     if "pre_close" not in bars_scan.collect_schema().names():
@@ -428,18 +429,18 @@ def apply_stock_event_factors(
     if peer is None:
         batches, _ = _cached_batches(config, bars["trade_date"].max())
         peer = pl.concat(batches) if batches else pl.DataFrame()
-    stored_root = read_root(config, "adj_factors", read_context)
     stored = (
-        scan_parquet_root(
-            stored_root,
+        scan_dataset(
+            config,
+            "adj_factors",
+            context=read_context,
             partition_col="trade_date",
             symbols=symbols,
-            committed=False,
             canonical="adj_factors",
         )
         .filter(pl.col("adjust_type") == "hfq")
         .collect()
-        if dataset_has_parquet(stored_root, committed=False)
+        if has_dataset(config, "adj_factors", context=read_context)
         else scope
     )
     revision = RevisionStore(
@@ -563,22 +564,20 @@ def _continue_unchanged(config, scope, terms, symbols, read_context):
 
     Returns ``(symbols to rebuild, replacement frames)``.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
 
-    stored_root = read_root(config, "adj_factors", read_context)
-    if not symbols or not dataset_has_parquet(stored_root, committed=False):
+    if not symbols or not has_dataset(config, "adj_factors", context=read_context):
         return symbols, []
     new = (
         scope.filter(pl.col("symbol").is_in(symbols))
         .group_by("symbol")
         .agg(pl.col("trade_date").min().alias("_first"), pl.col("trade_date").max().alias("_last"))
     )
-    stored = scan_parquet_root(
-        stored_root,
+    stored = scan_dataset(
+        config,
+        "adj_factors",
+        context=read_context,
         partition_col="trade_date",
         symbols=symbols,
-        committed=False,
         canonical="adj_factors",
     ).filter(pl.col("adjust_type") == "hfq")
     # Every source the symbol's series has ever had, not just its recent ones.
@@ -604,13 +603,14 @@ def _continue_unchanged(config, scope, terms, symbols, read_context):
     if tips.is_empty():
         return symbols, []
     traded = set(
-        scan_parquet_root(
-            read_root(config, "daily_bars", read_context),
+        scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
             partition_col="trade_date",
             symbols=tips["symbol"].to_list(),
             start=tips["trade_date"].min(),
             end=tips["trade_date"].max(),
-            committed=False,
             canonical="daily_bars",
         )
         .filter(pl.col("volume") > 0)

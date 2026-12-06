@@ -271,12 +271,12 @@ def test_a_halted_st_name_keeps_the_narrow_limit_band():
 
 def test_market_breadth_reads_risk_warning_from_a_halted_st_row(tmp_path):
     """End to end: the frame `market_breadth` builds must carry the flag."""
+    from tests.catalog_seed import publish_rows
+
     from cnequity.derive.market_breadth import _read_trading_status
 
-    root = tmp_path / "trading_status"
-    part = root / f"trade_date={TD.isoformat()}"
-    part.mkdir(parents=True)
-    with_provenance(
+    cfg = Config(data_root=tmp_path / "lake")
+    rows = with_provenance(
         pl.DataFrame(
             {
                 "symbol": ["000711.SZ", "600519.SH"],
@@ -288,9 +288,10 @@ def test_market_breadth_reads_risk_warning_from_a_halted_st_row(tmp_path):
         ),
         source="eastmoney",
         data_version="v1",
-    ).write_parquet(part / "p.parquet")
+    )
+    publish_rows(cfg, "trading_status", rows)
 
-    out = _read_trading_status(root, TD)
+    out = _read_trading_status(cfg, TD)
     flags = {r["symbol"]: r["risk_warning"] for r in out.iter_rows(named=True)}
     assert flags == {"000711.SZ": True, "600519.SH": False}
 

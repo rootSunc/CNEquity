@@ -39,6 +39,7 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.partitions import partition_value_expr
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 if TYPE_CHECKING:
     from cnequity.config import Config
@@ -66,10 +67,8 @@ def _prior_trading_day(config: Config, day: date) -> date | None:
 def _membership(config: Config) -> pl.DataFrame:
     """申万 snapshots only — `industry_members` also carries EastMoney board rows
     under 3/4-digit codes, which are a different taxonomy entirely."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "industry_members"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "industry_members"):
         return pl.DataFrame(
             schema={
                 "symbol": pl.Utf8,
@@ -78,8 +77,12 @@ def _membership(config: Config) -> pl.DataFrame:
             }
         )
     df = (
-        scan_parquet_root(
-            root, partition_col="as_of_date", hive=False, canonical="industry_members"
+        scan_dataset(
+            config,
+            "industry_members",
+            partition_col="as_of_date",
+            hive=False,
+            canonical="industry_members",
         )
         .filter(pl.col("source") == "sw")
         .select("symbol", "industry_code", "as_of_date")
@@ -95,13 +98,11 @@ def _priced_universe(config: Config) -> set[str]:
     It cannot speak for individual sessions, which is why the row-level gap is
     handled after the load rather than here.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.derived_root / "adj_factors"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "adj_factors"):
         return set()
     return set(
-        scan_parquet_root(root, partition_col="trade_date", hive=False)
+        scan_dataset(config, "adj_factors", partition_col="trade_date", hive=False)
         .select("symbol")
         .unique()
         .collect()["symbol"]

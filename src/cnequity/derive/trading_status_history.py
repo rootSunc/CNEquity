@@ -55,7 +55,10 @@ from cnequity.domain.trading_status import (
     evidence_rank_expr,
     risk_warning_value_expr,
 )
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.storage.parquet import StagingWriter
 
 logger = logging.getLogger(__name__)
@@ -68,13 +71,10 @@ def _suspended_pairs(
     end: date | None = None,
 ) -> pl.DataFrame:
     """(symbol, trade_date) that were trading days in a symbol's active range but have no bar."""
-    bars_root = config.curated_root / "daily_bars"
-    cal_root = config.curated_root / "trading_calendar"
-    inst_root = config.curated_root / "instruments"
     if not (
-        dataset_has_parquet(bars_root)
-        and dataset_has_parquet(cal_root)
-        and dataset_has_parquet(inst_root)
+        has_dataset(config, "daily_bars")
+        and has_dataset(config, "trading_calendar")
+        and has_dataset(config, "instruments")
     ):
         return pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
 
@@ -84,8 +84,10 @@ def _suspended_pairs(
     # canonicalizes the daily-bar identity before filtering; legacy files
     # without volume retain row-based semantics when they coexist with current
     # files.
-    bars_all_lf = scan_parquet_root(bars_root, partition_col="trade_date")
-    traded_bars_lf = scan_parquet_root(bars_root, partition_col="trade_date", traded_only=True)
+    bars_all_lf = scan_dataset(config, "daily_bars", partition_col="trade_date")
+    traded_bars_lf = scan_dataset(
+        config, "daily_bars", partition_col="trade_date", traded_only=True
+    )
     traded_symbols = traded_bars_lf.select("symbol").unique()
     bars_lf = bars_all_lf.join(traded_symbols, on="symbol", how="semi")
     sym_range = (
@@ -111,7 +113,9 @@ def _suspended_pairs(
     bars = bars_lf.unique().collect()
 
     cal_lf = (
-        scan_parquet_root(cal_root, partition_col="trade_date", canonical="trading_calendar")
+        scan_dataset(
+            config, "trading_calendar", partition_col="trade_date", canonical="trading_calendar"
+        )
         .filter(pl.col("is_trading"))
         .select("trade_date")
     )
@@ -123,7 +127,7 @@ def _suspended_pairs(
     if cal.is_empty():
         return pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
 
-    inst_lf = scan_parquet_root(inst_root, hive=False)
+    inst_lf = scan_dataset(config, "instruments", hive=False)
     if "asset_type" not in inst_lf.collect_schema().names():
         inst_lf = inst_lf.with_columns(pl.lit(None, dtype=pl.Utf8).alias("asset_type"))
     inst = dedupe_by_primary_key(
@@ -182,9 +186,8 @@ def _risk_warning_across_halts(config: Config, pairs: pl.DataFrame) -> pl.Series
     """
     unknown = pl.Series("risk_warning", [None] * pairs.height, dtype=pl.Boolean)
     keyed = pairs.with_row_index("__row").select("__row", "symbol", "trade_date")
-    status_root = config.curated_root / "trading_status"
     readings = (
-        _first_hand_readings(status_root, keyed) if dataset_has_parquet(status_root) else None
+        _first_hand_readings(config, keyed) if has_dataset(config, "trading_status") else None
     )
     if readings is None or readings.is_empty():
         resolved = keyed.with_columns(pl.lit(None, dtype=pl.Boolean).alias("risk_warning"))
@@ -233,12 +236,11 @@ def _named_risk_warning(config: Config, keyed: pl.DataFrame) -> pl.DataFrame | N
     first recorded name, or a symbol the history does not list (a code that
     was later changed, such as 000043.SZ), is left out rather than guessed.
     """
-    root = config.curated_root / "name_history"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "name_history"):
         return None
     symbols = keyed["symbol"].unique().to_list()
     names = (
-        scan_parquet_root(root, hive=False, canonical="name_history")
+        scan_dataset(config, "name_history", hive=False, canonical="name_history")
         .filter(pl.col("symbol").is_in(symbols) & pl.col("risk_warning").is_not_null())
         # Two names starting the same day (a same-day correction) are rare; if
         # either carries the label, the day was under a warning.
@@ -263,9 +265,9 @@ def _named_risk_warning(config: Config, keyed: pl.DataFrame) -> pl.DataFrame | N
     )
 
 
-def _first_hand_readings(status_root, keyed: pl.DataFrame) -> pl.DataFrame | None:
+def _first_hand_readings(config: Config, keyed: pl.DataFrame) -> pl.DataFrame | None:
     """Canonical first-hand ``(symbol, trade_date, risk_warning)`` for *keyed*'s symbols."""
-    lf = scan_parquet_root(status_root, partition_col="trade_date")
+    lf = scan_dataset(config, "trading_status", partition_col="trade_date")
     schema = lf.collect_schema()
     if "source" not in schema.names():
         return None
@@ -313,13 +315,11 @@ def derive_suspension_history(
     from cnequity.orchestrator.outcomes import InputUnavailableError
 
     for dataset in ("daily_bars", "trading_calendar", "instruments"):
-        if not dataset_has_parquet(config.curated_root / dataset):
+        if not has_dataset(config, dataset):
             raise InputUnavailableError(f"trading_status: missing {dataset} input")
     if start is not None or end is not None:
-        calendar = scan_parquet_root(
-            config.curated_root / "trading_calendar", partition_col="trade_date"
-        )
-        bars = scan_parquet_root(config.curated_root / "daily_bars", partition_col="trade_date")
+        calendar = scan_dataset(config, "trading_calendar", partition_col="trade_date")
+        bars = scan_dataset(config, "daily_bars", partition_col="trade_date")
         for bound, operator in ((start, "ge"), (end, "le")):
             if bound is not None:
                 predicate = (

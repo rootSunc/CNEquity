@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date
-from pathlib import Path
 
 import polars as pl
 
@@ -13,6 +12,7 @@ from cnequity.config import Config
 from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.sentiment import score_text
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -24,19 +24,18 @@ _HTTP_FAIL_BREAKER = 5
 _A_SHARE_RE = re.compile(r"^\d{6}\.(SH|SZ)$", re.IGNORECASE)
 
 
-def _read_announcements(root: Path, trade_date: date) -> pl.DataFrame:
-    from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
-
-    if not dataset_has_parquet(root):
+def _read_announcements(config: Config, trade_date: date) -> pl.DataFrame:
+    if not has_dataset(config, "announcement_index"):
         return pl.DataFrame()
 
     try:
-        df = collect_parquet_root(
-            root,
+        df = scan_dataset(
+            config,
+            "announcement_index",
             partition_col="announce_date",
             start=trade_date,
             end=trade_date,
-        )
+        ).collect()
     except FileNotFoundError:
         return pl.DataFrame()
     if "announce_date" not in df.columns:
@@ -47,8 +46,7 @@ def _read_announcements(root: Path, trade_date: date) -> pl.DataFrame:
 
 
 def _announcement_sentiment(config: Config, trade_date: date) -> pl.DataFrame:
-    root = config.curated_root / "announcement_index"
-    announcements = _read_announcements(root, trade_date)
+    announcements = _read_announcements(config, trade_date)
     if announcements.is_empty() or "title" not in announcements.columns:
         return pl.DataFrame()
 
@@ -70,19 +68,18 @@ def _announcement_sentiment(config: Config, trade_date: date) -> pl.DataFrame:
     ).select(["symbol", "trade_date", "score_channel", "sentiment_score", "headline_count"])
 
 
-def _read_news_headlines(root: Path, trade_date: date) -> pl.DataFrame:
-    from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
-
-    if not dataset_has_parquet(root):
+def _read_news_headlines(config: Config, trade_date: date) -> pl.DataFrame:
+    if not has_dataset(config, "news_headlines"):
         return pl.DataFrame()
 
     try:
-        df = collect_parquet_root(
-            root,
+        df = scan_dataset(
+            config,
+            "news_headlines",
             partition_col="publish_date",
             start=trade_date,
             end=trade_date,
-        )
+        ).collect()
     except FileNotFoundError:
         return pl.DataFrame()
     if "publish_date" not in df.columns or "title" not in df.columns:
@@ -108,7 +105,7 @@ def _parse_related_symbols(raw: object) -> list[str]:
 
 def _headlines_sentiment(config: Config, trade_date: date) -> pl.DataFrame:
     """Score curated news_headlines (no HTTP) — primary news channel for batch."""
-    headlines = _read_news_headlines(config.curated_root / "news_headlines", trade_date)
+    headlines = _read_news_headlines(config, trade_date)
     if headlines.is_empty():
         return pl.DataFrame()
 
@@ -140,23 +137,20 @@ def _headlines_sentiment(config: Config, trade_date: date) -> pl.DataFrame:
 
 def _hot_rank_symbols(config: Config, trade_date: date, limit: int) -> list[str]:
     from cnequity.domain.canonical import dedupe_by_primary_key
-    from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
 
-    root = config.curated_root / "hot_rank"
-    if limit <= 0 or not dataset_has_parquet(root):
+    if limit <= 0 or not has_dataset(config, "hot_rank"):
         return []
 
     try:
-        df = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=trade_date,
-            end=trade_date,
-        )
+        df = scan_dataset(
+            config, "hot_rank", partition_col="trade_date", start=trade_date, end=trade_date
+        ).collect()
         if df.is_empty():
             # Prefer the latest available day when the requested snapshot is
             # absent. This also works when hot_rank is month/year partitioned.
-            df = collect_parquet_root(root, partition_col="trade_date", end=trade_date)
+            df = scan_dataset(
+                config, "hot_rank", partition_col="trade_date", end=trade_date
+            ).collect()
             if "trade_date" in df.columns and not df.is_empty():
                 latest = df["trade_date"].max()
                 df = df.filter(pl.col("trade_date") == latest)
@@ -187,26 +181,19 @@ def _news_sentiment_symbols(config: Config, trade_date: date, limit: int) -> lis
     if len(symbols) >= limit:
         return symbols[:limit]
 
-    ann = _read_announcements(config.curated_root / "announcement_index", trade_date)
+    ann = _read_announcements(config, trade_date)
     if not ann.is_empty() and "symbol" in ann.columns:
         _extend(ann["symbol"].unique().to_list())
     if len(symbols) >= limit:
         return symbols[:limit]
 
-    from cnequity.query.parquet_scan import dataset_has_parquet
-
-    bars_root = config.curated_root / "daily_bars"
-    if dataset_has_parquet(bars_root):
+    if has_dataset(config, "daily_bars"):
         from cnequity.domain.canonical import dedupe_by_primary_key
-        from cnequity.query.parquet_scan import collect_parquet_root
 
         try:
-            bars = collect_parquet_root(
-                bars_root,
-                partition_col="trade_date",
-                start=trade_date,
-                end=trade_date,
-            )
+            bars = scan_dataset(
+                config, "daily_bars", partition_col="trade_date", start=trade_date, end=trade_date
+            ).collect()
         except FileNotFoundError:
             bars = pl.DataFrame()
         if "symbol" in bars.columns and "amount" in bars.columns:

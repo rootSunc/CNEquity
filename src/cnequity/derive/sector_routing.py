@@ -15,6 +15,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.market_time import shanghai_today
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 
 ROUTING_DATASET = "sector_ohlc_routing"
@@ -172,21 +173,19 @@ def build_sector_routing(
 
 def _latest_em_boards_from_lake(config: Config) -> list[dict]:
     from cnequity.query.parquet_scan import (
-        dataset_has_parquet,
         list_partitions,
-        scan_parquet_root,
     )
 
     root = config.curated_root / "sector_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "sector_bars"):
         return []
     parts = list_partitions(root, "trade_date")
     if not parts:
         return []
     latest = parts[-1]
     df = dedupe_by_primary_key(
-        scan_parquet_root(
-            root, partition_col="trade_date", start=latest.start, end=latest.end
+        scan_dataset(
+            config, "sector_bars", partition_col="trade_date", start=latest.start, end=latest.end
         ).collect(),
         "sector_bars",
     )

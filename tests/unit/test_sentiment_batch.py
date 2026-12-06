@@ -81,10 +81,10 @@ def test_batch_sentiment_uses_headlines_without_http(headlines_lake):
 
 
 def test_news_headlines_reader_handles_month_partitions(tmp_path):
-    root = tmp_path / "news_headlines"
-    part = root / "publish_date=2024-06"
-    part.mkdir(parents=True)
-    pl.DataFrame(
+    from tests.catalog_seed import publish_rows
+
+    cfg = Config(data_root=tmp_path / "lake")
+    rows = pl.DataFrame(
         {
             "news_id": ["n1"],
             "publish_date": [date(2024, 6, 28)],
@@ -92,9 +92,10 @@ def test_news_headlines_reader_handles_month_partitions(tmp_path):
             "related_symbols": ["600519.SH"],
             "fetched_at": ["2024-06-28T00:00:00+00:00"],
         }
-    ).write_parquet(part / "part-0.parquet")
+    )
+    publish_rows(cfg, "news_headlines", rows)
 
-    result = _read_news_headlines(root, date(2024, 6, 28))
+    result = _read_news_headlines(cfg, date(2024, 6, 28))
 
     assert result["news_id"].to_list() == ["n1"]
 

@@ -26,6 +26,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 #: The action terms the factor derivation reads. Payment dates and provenance
 #: change nothing about a factor, so a payment-date repair triggers no derive.
@@ -88,19 +89,17 @@ def daily_bar_fingerprint(config: Config, start: date, end: date) -> pl.DataFram
     thousand rows, yet a change still localises to the month that holds it,
     which bounds the suspension re-derive.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
     empty = pl.DataFrame(
         schema={"symbol": pl.Utf8, "month": pl.Date, "_n": pl.UInt32, "_fp": pl.UInt64}
     )
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return empty
     # Committed bars are already canonical, so no primary-key dedupe: on a
     # decade of full-market bars that sort tripled peak memory, while the
     # streaming group-by below stays near one gigabyte. A stray duplicate
     # could only flag a symbol for an unneeded realign, never hide a change.
-    bars = scan_parquet_root(root, partition_col="trade_date", start=start, end=end)
+    bars = scan_dataset(config, "daily_bars", partition_col="trade_date", start=start, end=end)
     names = bars.collect_schema().names()
     terms = ["trade_date", *(c for c in BAR_TERMS if c in names)]
     return (

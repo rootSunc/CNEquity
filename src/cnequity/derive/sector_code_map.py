@@ -15,7 +15,10 @@ from cnequity.config import Config
 from cnequity.derive.sector_routing import norm_sector_name
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.market_time import shanghai_today
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 
 MAP_DATASET = "sector_code_map"
@@ -51,11 +54,10 @@ def load_sector_code_map(config: Config) -> pl.DataFrame:
 
 
 def _latest_bars(config: Config) -> pl.DataFrame:
-    root = config.curated_root / "sector_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "sector_bars"):
         return pl.DataFrame()
     df = dedupe_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date").collect(), "sector_bars"
+        scan_dataset(config, "sector_bars", partition_col="trade_date").collect(), "sector_bars"
     )
     if df.is_empty():
         return df
@@ -70,11 +72,12 @@ def _latest_bars(config: Config) -> pl.DataFrame:
 def _latest_member_boards(
     config: Config, dataset: str, code_col: str, name_col: str
 ) -> pl.DataFrame:
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return pl.DataFrame()
     partition = "as_of_date"
-    df = dedupe_by_primary_key(scan_parquet_root(root, partition_col=partition).collect(), dataset)
+    df = dedupe_by_primary_key(
+        scan_dataset(config, dataset, partition_col=partition).collect(), dataset
+    )
     if df.is_empty():
         return df
     latest = df[partition].max()
