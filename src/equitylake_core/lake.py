@@ -22,6 +22,9 @@ What a write refuses, and what it only records:
   ``_rejects``; the rest of the frame is stored.
 * A write that would change nothing makes no snapshot.
 
+Each dataset a commit changes gets a revision: a number and an id, recorded in
+``_revisions`` with what it wrote and made current (``equitylake_core.records``).
+
 A write also says what it asked a source for and got nothing to store
 (:meth:`LakeWrite.empty`). That goes into ``_attempts`` in the same snapshot,
 so the planner does not take an empty cell for one nobody asked about.
@@ -33,6 +36,7 @@ since this write looked at it refuses the commit, and the write is run again.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import uuid
@@ -56,6 +60,12 @@ from equitylake_core.catalog import REVISIONS_TABLE as REVISIONS
 from equitylake_core.coverage import ATTEMPT_COLUMNS, ATTEMPTS, Cell, cell_keys
 from equitylake_core.lock import LAKE_LOCK_FILE, lake_operation, lake_read
 from equitylake_core.read import load
+from equitylake_core.records import (
+    HISTORY_TABLE,
+    next_revision,
+    prepare_record_tables,
+    set_current,
+)
 from equitylake_core.spec import DatasetSpec, Registry
 from equitylake_core.write import Write, WriteRejected, files_digest
 
@@ -66,10 +76,6 @@ STAGING_DIR = "staging"
 LOCK_FILE = LAKE_LOCK_FILE
 
 _RECORD_TABLES = {
-    REVISIONS: (
-        "dataset VARCHAR, run VARCHAR, partitions VARCHAR, rows BIGINT, "
-        "rows_digest VARCHAR, digest_algorithm VARCHAR, rejected BIGINT"
-    ),
     REJECTS: "dataset VARCHAR, run VARCHAR, reason VARCHAR, rows BIGINT, sample VARCHAR",
     ATTEMPTS: ATTEMPT_COLUMNS,
 }
@@ -123,6 +129,7 @@ def _prepare_records(catalog: Catalog) -> None:
     Outside a transaction: the catalog cannot set inlining for a table the
     same transaction made.
     """
+    prepare_record_tables(catalog)
     for table, columns in _RECORD_TABLES.items():
         if not catalog.has_table(table):
             catalog.execute(f"CREATE TABLE {table} ({columns})")
@@ -130,11 +137,15 @@ def _prepare_records(catalog: Catalog) -> None:
 
 
 def _head(catalog: Catalog, dataset: str) -> int | None:
-    """The snapshot of *dataset*'s latest revision."""
-    if not catalog.has_table(REVISIONS):
-        return None
-    rows = catalog.records(REVISIONS, "dataset, snapshot_id").filter(pl.col("dataset") == dataset)
-    return None if rows.is_empty() else int(rows["snapshot_id"].max())
+    """The snapshot of *dataset*'s latest revision, wherever it is recorded."""
+    found = []
+    if catalog.has_table(REVISIONS):
+        rows = catalog.records(REVISIONS, "dataset, snapshot_id")
+        found += rows.filter(pl.col("dataset") == dataset)["snapshot_id"].to_list()
+    if catalog.has_table(HISTORY_TABLE):
+        rows = catalog.records(HISTORY_TABLE, "dataset, snapshot")
+        found += rows.filter(pl.col("dataset") == dataset)["snapshot"].drop_nulls().to_list()
+    return max((int(value) for value in found), default=None)
 
 
 def _canonical(catalog: Catalog, kind: str) -> str:
@@ -220,45 +231,51 @@ class Lake:
         return found
 
     def revisions(self, dataset: str | None = None) -> list[dict[str, Any]]:
-        """The writes that changed *dataset* (every dataset if ``None``), oldest first."""
+        """The writes that changed *dataset* (every dataset if ``None``), oldest first.
+
+        Each with its ``snapshot`` and the moment it was committed, the
+        ``run`` that wrote it, the ``partitions`` it changed, the ``rows`` it
+        left there and the rows it ``rejected``, and its ``revision`` number
+        and ``revision_id``.
+        """
         with self.catalog() as catalog:
             if not catalog.has_table(REVISIONS):
                 return []
-            cols = {row[0] for row in catalog.execute(f"DESCRIBE {REVISIONS}").fetchall()}
-            scope = "" if dataset is None else "WHERE r.dataset = ?"
-            if {"run", "partitions", "rows", "rejected"}.issubset(cols):
-                select = (
-                    "SELECT r.dataset, r.snapshot_id AS snapshot, "
-                    "(s.snapshot_time AT TIME ZONE 'UTC') AS committed_at, "
-                    "r.run, r.partitions, r.rows, r.rejected "
-                )
+            lean = "revision_id" not in catalog.column_types(REVISIONS)
+            if lean:
+                # Not written since the record tables took their present shape.
+                sources = [
+                    "SELECT dataset, snapshot_id AS snapshot, run, "
+                    "to_json(string_split(coalesce(partitions, ''), ','))::VARCHAR AS parts, "
+                    "rows, rejected, NULL::BIGINT AS revision, NULL AS revision_id "
+                    f"FROM {REVISIONS}"
+                ]
             else:
-                run_col = "r.run_id AS run" if "run_id" in cols else "NULL AS run"
-                part_col = (
-                    "r.changed_partitions AS partitions"
-                    if "changed_partitions" in cols
-                    else "NULL AS partitions"
-                )
-                rev_col = (
-                    ", r.revision_id, r.revision"
-                    if {"revision_id", "revision"}.issubset(cols)
-                    else ""
-                )
                 select = (
-                    f"SELECT r.dataset, r.snapshot_id AS snapshot, "
-                    f"(s.snapshot_time AT TIME ZONE 'UTC') AS committed_at, "
-                    f"{run_col}, {part_col}{rev_col} "
+                    "SELECT dataset, {snapshot} AS snapshot, run_id AS run, "
+                    "changed_partitions AS parts, rows, rejected, revision, revision_id FROM {table}"
                 )
+                sources = [select.format(snapshot="snapshot_id", table=REVISIONS)]
+                if catalog.has_table(HISTORY_TABLE):
+                    sources.append(
+                        select.format(snapshot="snapshot", table=HISTORY_TABLE)
+                        + " WHERE snapshot IS NOT NULL AND revision IS NOT NULL"
+                    )
+            scope = "" if dataset is None else "WHERE r.dataset = ?"
             cursor = catalog.execute(
-                select
-                + f"FROM {REVISIONS} r JOIN ducklake_snapshots('lake') s "
-                + f"ON s.snapshot_id = r.snapshot_id {scope} ORDER BY r.snapshot_id, r.dataset",
+                "SELECT r.dataset, r.snapshot, (s.snapshot_time AT TIME ZONE 'UTC') AS committed_at, "
+                "r.run, r.parts, r.rows, r.rejected, r.revision, r.revision_id "
+                f"FROM ({' UNION ALL BY NAME '.join(sources)}) r "
+                "JOIN ducklake_snapshots('lake') s ON s.snapshot_id = r.snapshot "
+                f"{scope} ORDER BY r.snapshot, r.dataset",
                 [dataset] if dataset is not None else None,
             )
             names = [column[0] for column in cursor.description]
             found = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
         for row in found:
             row["committed_at"] = row["committed_at"].replace(tzinfo=timezone.utc)
+            parts = json.loads(row.pop("parts") or "[]")
+            row["partitions"] = tuple(part for part in parts if part)
         return found
 
 
@@ -688,10 +705,19 @@ class LakeWrite:
         def row(catalog: Catalog) -> dict[str, object]:
             digest = files_digest(catalog, dataset, files)
             rows[dataset] = digest.rows
+            revision_id = uuid.uuid4().hex
+            # A write merges by key and refuses a frame with two rows for one,
+            # so the table holds one row per key.
+            set_current(catalog, dataset, revision_id, True)
             return {
                 "dataset": dataset,
-                "run": self.run,
-                "partitions": ",".join(change.label for change in changes),
+                "revision_id": revision_id,
+                "unique_keys": True,
+                "revision": next_revision(catalog, dataset),
+                "run_id": self.run,
+                "committed_at": datetime.now(timezone.utc).isoformat(),
+                "changed_partitions": json.dumps([change.label for change in changes]),
+                "metadata": "{}",
                 "rows": digest.rows,
                 "rows_digest": digest.digest,
                 "digest_algorithm": digest.algorithm,

@@ -36,7 +36,7 @@ from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.meta_layout import LAKE_DIR, lake_dir
 from cnequity.query.calendar import list_trading_dates
 from cnequity.sqlite_readonly import connect_readonly
-from cnequity.storage.catalog_bridge import lake_root, revision_snapshots
+from cnequity.storage.catalog_bridge import lake_root
 from cnequity.storage.fund_no_print import approved_no_print_keys, quiet_fund_keys
 from cnequity.storage.instrument_catalog import (
     listed_fund_symbols,
@@ -50,6 +50,7 @@ from equitylake_core.coverage import Coverage
 from equitylake_core.lock import lake_mutation_lock
 from equitylake_core.market import Calendar, Universe
 from equitylake_core.plan import Declared, Scope, plan_all
+from equitylake_core.records import revision_snapshots
 
 _EMPTY_LAKE: Path | None = None
 _EMPTY_LAKE_PARENT: Path | None = None

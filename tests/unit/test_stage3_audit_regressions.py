@@ -501,7 +501,7 @@ def test_revision_records_guards_queries_with_lake_read_and_cleans_up(tmp_path, 
     with lake_maintenance(lake_root(cfg)):
         recs = revision_records.records_for(cfg.meta_root)
     assert recs is not None
-    assert recs.pointer("daily_bars") is not None
+    assert recs.current.get("daily_bars") is not None
     assert entered and all(p == lake_root(cfg).resolve() for p in entered)
     revision_records.forget(cfg.meta_root)
     assert lake_root(cfg).resolve() not in catalog_cache._pool

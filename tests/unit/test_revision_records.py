@@ -46,27 +46,23 @@ def test_a_publish_is_seen_at_once(lake):
 
 
 def test_a_read_only_catalog_reads_its_records_once_per_snapshot(lake):
-    from cnequity.storage.catalog_bridge import (
-        keys_unique,
-        lake_root,
-        revision_snapshot,
-        synced_revision_id,
-    )
+    from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.catalog import Catalog
+    from equitylake_core.records import current_revision_id, keys_unique, revision_snapshot
 
     cfg, first = lake
     with Catalog(lake_root(cfg), read_only=True) as reader:
-        current = synced_revision_id(reader, "daily_bars")
+        current = current_revision_id(reader, "daily_bars")
         held = revision_snapshot(reader, "daily_bars", first)
         with Catalog(lake_root(cfg)) as writer:
-            assert synced_revision_id(writer, "daily_bars") == current
+            assert current_revision_id(writer, "daily_bars") == current
             assert revision_snapshot(writer, "daily_bars", first) == held
             assert keys_unique(writer, "daily_bars") == keys_unique(reader, "daily_bars")
-        kept = reader._cnequity_records
-        assert synced_revision_id(reader, "daily_bars") == current
-        assert reader._cnequity_records is kept  # same snapshot: not read again
+        kept = reader._record_lookup
+        assert current_revision_id(reader, "daily_bars") == current
+        assert reader._record_lookup is kept  # same snapshot: not read again
 
         # Another writer publishes: the reader's next question sees the new snapshot.
         _publish(cfg, "fifth", 5.0)
-        assert synced_revision_id(reader, "daily_bars") != current
+        assert current_revision_id(reader, "daily_bars") != current
         assert revision_snapshot(reader, "daily_bars", first) == held

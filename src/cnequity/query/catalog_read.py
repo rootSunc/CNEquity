@@ -19,15 +19,10 @@ from typing import NamedTuple
 import polars as pl
 
 from cnequity.config.resources import resources_for
-from cnequity.storage.catalog_bridge import (
-    archived_revision,
-    keys_unique,
-    lake_root,
-    revision_snapshot,
-    synced_revision_id,
-)
+from cnequity.storage.catalog_bridge import archived_revision, lake_root
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_identifier
 from equitylake_core.catalog_cache import close_shared, reading
+from equitylake_core.records import current_revision_id, keys_unique, revision_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +66,7 @@ def _resolve_revision(
     or, for a revision from before 0.25.0 that a hold kept, the archive table
     it was moved into (whose keys are not known to be unique).
     """
-    if synced_revision_id(catalog, dataset) == revision_id:
+    if current_revision_id(catalog, dataset) == revision_id:
         return dataset, None, bool(keys_unique(catalog, dataset))
     found = revision_snapshot(catalog, dataset, revision_id)
     if found is not None:

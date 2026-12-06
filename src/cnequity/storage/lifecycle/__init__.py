@@ -295,10 +295,13 @@ class LifecycleStore:
 
     def _catalog_revisions(self) -> set[tuple[str, str]]:
         """Revisions the lake catalog records and still holds: they have no receipt file."""
+        from cnequity.storage.catalog_bridge import archived_ids
         from cnequity.storage.revision_records import records_for
 
         records = records_for(self.meta)
-        return set() if records is None else records.revision_ids()
+        if records is None:
+            return set()
+        return records.revision_ids() | archived_ids(records.root)
 
     def hold(self, object_id: str, reason: str, *, until: date | None = None) -> None:
         """Keep *object_id* from retention, until the end of *until* if given."""
@@ -386,9 +389,9 @@ class LifecycleStore:
     def _catalog_inventory(self, seen: set[tuple[str, str]]) -> list[dict]:
         """Live revisions stored in the lake catalog (not legacy generation directories)."""
         from cnequity.storage import revision_records
-        from cnequity.storage.catalog_bridge import revision_read_snapshots
         from equitylake_core.catalog import ALIAS, CATALOG_FILE
         from equitylake_core.catalog_cache import reading
+        from equitylake_core.records import revision_read_snapshots
 
         lake_path = lake_dir(self.meta)
         if not (lake_path / CATALOG_FILE).is_file():
@@ -413,7 +416,7 @@ class LifecycleStore:
         items: list[dict] = []
         for dataset in sorted({ds for ds, _ in snap_by_rev}):
             current = records.current.get(dataset)
-            pointer = current.pointer() if current is not None else None
+            pointer = revision_records.pointer(current)
             history_by_id = {rec.revision_id: rec for rec in records.history(dataset)}
             for (ds, rid), snap in sorted(
                 ((k, v) for k, v in snap_by_rev.items() if k[0] == dataset),

@@ -78,8 +78,9 @@ def _kline_via_ths(monkeypatch, cfg: Config, kline) -> None:
 
 
 def _open_ledger(cfg: Config) -> None:
-    from cnequity.storage.catalog_bridge import lake_root, prepare_record_tables
+    from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.catalog import Catalog
+    from equitylake_core.records import prepare_record_tables
 
     with Catalog(lake_root(cfg), create=True) as catalog:
         prepare_record_tables(catalog)

@@ -13,10 +13,11 @@ from cnequity.cli._shared import attach_revision_retention
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.query import catalog_read, load
-from cnequity.storage.catalog_bridge import catalog_retention, lake_root, revision_snapshot
+from cnequity.storage.catalog_bridge import catalog_retention, lake_root
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore
 from cnequity.storage.revisions import apply_configured_revision_retention
 from equitylake_core.catalog import Catalog
+from equitylake_core.records import revision_snapshot
 
 
 def _bars(close: float) -> pl.DataFrame:

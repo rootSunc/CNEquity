@@ -180,10 +180,12 @@ class RevisionStore:
         See :mod:`cnequity.storage.revision_records`; ``None`` before the lake
         has a catalog.
         """
+        from cnequity.storage.revision_records import pointer
+
         records = self._catalog_records()
         if records is None:
             return None
-        return records.pointer(dataset)
+        return pointer(records.current.get(dataset))
 
     def revision_id(self, dataset: str, *, revision: int | str | None = None) -> str | None:
         """The id of the revision a read of *dataset* selects: the current one, or *revision*.
@@ -194,8 +196,8 @@ class RevisionStore:
         """
         records = self._catalog_records()
         if revision is None:
-            pointer = None if records is None else records.pointer(dataset)
-            return None if pointer is None else str(pointer["revision_id"])
+            current = None if records is None else records.current.get(dataset)
+            return None if current is None else str(current.revision_id)
         if isinstance(revision, bool):
             raise ValueError("revision must be a non-negative integer or revision id")
         record = None if records is None else records.find(dataset, revision)
@@ -204,7 +206,9 @@ class RevisionStore:
         current = records.current.get(dataset)
         if current is not None and current.revision_id == record.revision_id:
             return str(record.revision_id)
-        archived = (dataset, record.revision_id) in records.archived()
+        from cnequity.storage.catalog_bridge import archived_ids
+
+        archived = (dataset, record.revision_id) in archived_ids(records.root)
         if record.metadata.get("storage") != STORAGE_CATALOG and not archived:
             raise RevisionConsistencyError(
                 f"revision {record.revision} of {dataset} has no rows in the lake catalog"
@@ -340,6 +344,8 @@ class RevisionStore:
         return None if record is None else self._revision_of(record)
 
     def _revision_of(self, record) -> DatasetRevision:
+        from cnequity.storage.revision_records import generation_path
+
         return DatasetRevision(
             dataset=record.dataset,
             revision=record.revision,
@@ -352,7 +358,7 @@ class RevisionStore:
             changed_partitions=record.changed_partitions,
             files=(),
             metadata=dict(record.metadata),
-            generation_path=record.generation_path,
+            generation_path=generation_path(record),
             pointer_path=self.pointer_path(record.dataset).relative_to(self.meta_root).as_posix(),
         )
 
@@ -396,11 +402,12 @@ class RevisionStore:
 
 def _snapshot_live(records, record) -> bool:
     """Whether the catalog still holds the snapshot *record* was read from."""
-    from cnequity.storage.catalog_bridge import revision_snapshot
+    from cnequity.storage.catalog_bridge import archived_ids
     from equitylake_core.catalog import ALIAS
     from equitylake_core.catalog_cache import read_with
+    from equitylake_core.records import revision_snapshot
 
-    if (record.dataset, record.revision_id) in records.archived():
+    if (record.dataset, record.revision_id) in archived_ids(records.root):
         return True  # an archived revision is a table of its own, outside the snapshots
 
     def live(catalog) -> bool:

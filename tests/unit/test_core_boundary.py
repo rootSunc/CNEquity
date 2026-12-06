@@ -36,12 +36,9 @@ BASELINE = Path(__file__).with_name("core_boundary_baseline.txt")
 # Modules another market would take as they are. A package name covers every
 # module below it.
 CORE: tuple[str, ...] = (
-    # Publication records and catalog upkeep, until they merge into the core.
-    "cnequity.storage.revisions",
-    "cnequity.storage.read_context",
-    "cnequity.storage.partition_cache",
+    # Catalog upkeep (key checks, retention, export), until it merges into the core.
     "cnequity.storage.catalog_bridge",
-    "cnequity.storage.revision_records",
+    "cnequity.storage.partition_cache",
     # Scheduling: the step registry, the run ledger, the job engine.
     "cnequity.orchestrator.registry",
     "cnequity.orchestrator.manifest",
@@ -66,6 +63,10 @@ CORE: tuple[str, ...] = (
 # * storage.raw_archive: overlaps equitylake_core.raw, but this lake's archive
 #   layout and its callers live here. Whether to merge is a separate
 #   comparison of the two layouts.
+# * storage.revisions, storage.revision_records, storage.read_context: the
+#   revision store's receipts and pointers, and read pinning by revision id,
+#   made from the core's records (equitylake_core.records) for this market's
+#   steps and readers.
 # * query.reader, query.parquet_scan, query.catalog_read, query.views,
 #   query.market: this market's read facade. Rows are read by
 #   equitylake_core.read.scan; what stays is choosing the revision, adjustment,

@@ -906,8 +906,9 @@ def _caught_up_through(cfg: Config, monkeypatch, day: date) -> None:
     from tests.coverage_fakes import covered
 
     from cnequity.quality.planned_coverage import recheck_finding, record_answers
-    from cnequity.storage.catalog_bridge import lake_root, prepare_record_tables
+    from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.catalog import Catalog
+    from equitylake_core.records import prepare_record_tables
 
     covered(monkeypatch, "daily_bars", day)
     with Catalog(lake_root(cfg), create=True) as catalog:

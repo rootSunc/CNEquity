@@ -1,41 +1,37 @@
-"""The lake catalog's record tables, and its retention, export and archived revisions.
+"""The lake catalog's key checks, retention, export and archived revisions.
 
-Beside each published table the catalog (``equitylake_core.catalog``) keeps
-small records: the revision each dataset is at and whether its keys are
-unique, every revision's snapshot, and where retention moved a kept
-revision's reads.
+The record tables themselves (each dataset's current revision, every
+revision's snapshot, where retention moved a kept revision's reads) are the
+core's: ``equitylake_core.records``.
 """
 
 from __future__ import annotations
 
-import threading
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 from cnequity.config.resources import resources_for
 from cnequity.config.retention import revision_keep, revision_keep_days
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.schemas import PRIMARY_KEYS
 from cnequity.meta_layout import LAKE_DIR, lake_dir
-from cnequity.storage.revision_records import (
-    ARCHIVE_TABLE,
-    HISTORY_TABLE,
-    RECEIPT_COLUMNS,
-    SYNC_TABLE,
-)
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.catalog import (
     ALIAS,
     KNOWN_METADATA_FORMATS,
     METADATA,
-    REVISIONS_TABLE,
     Catalog,
     quote_identifier,
     quote_literal,
 )
 from equitylake_core.lock import LockTimeout, lake_files, lake_read
+from equitylake_core.records import (
+    READS_TABLE,
+    current_revision_id,
+    read_overrides,
+    revision_snapshots,
+)
 
 
 def lake_root(config) -> Path:
@@ -43,161 +39,6 @@ def lake_root(config) -> Path:
 
 
 # --- record tables ------------------------------------------------------------------
-
-
-#: Where retention moved a kept revision's reads: a later snapshot holding the
-#: same rows of that dataset, kept in place of the one the revision was recorded at.
-READS_TABLE = "_revision_reads"
-
-
-def _ensure_sync_table(catalog: Catalog) -> None:
-    catalog.execute(
-        f"CREATE TABLE IF NOT EXISTS {SYNC_TABLE} "
-        "(dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN)"
-    )
-
-
-def prepare_record_tables(catalog: Catalog) -> None:
-    """Make the tables of records and keep their rows in the catalog database.
-
-    A row per dataset or per publish, read by key: as data files they grow by
-    a tiny file per write, and every reader pays for all of them. Called
-    outside a transaction, once per writer: the catalog cannot set this for a
-    table the transaction made.
-    """
-    for table, columns in (
-        (SYNC_TABLE, "dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN"),
-        # The columns a reader looks a revision up by; a publish adds the rest.
-        (
-            REVISIONS_TABLE,
-            "dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN",
-        ),
-    ):
-        if not catalog.has_table(table):
-            catalog.execute(f"CREATE TABLE {table} ({columns})")
-        catalog.keep_rows_inline(table)
-    # Both tables of revision records carry what a receipt says, so a reader
-    # can ask either before anything has been written to it.
-    _ensure_history_table(catalog)
-    have = set(catalog.column_types(REVISIONS_TABLE))
-    for name, kind in RECEIPT_COLUMNS:
-        if name not in have:
-            catalog.execute(f"ALTER TABLE {REVISIONS_TABLE} ADD COLUMN {name} {kind}")
-
-
-class _Records(NamedTuple):
-    """The small record tables of one catalog snapshot, read whole."""
-
-    #: dataset -> (revision_id, unique_keys) of the sync record.
-    synced: dict[str, tuple[str, bool | None]]
-    #: (dataset, revision_id) -> (snapshot, unique_keys), the latest snapshot holding it.
-    snapshots: dict[tuple[str, str], tuple[int, bool]]
-
-
-_records_lock = threading.Lock()
-
-
-def _records(catalog: Catalog) -> _Records | None:
-    """The record tables of a read-only catalog at its current snapshot, read once.
-
-    Every filtered query on a DuckLake table costs about 0.13 s on the real
-    lake whatever it reads (an unfiltered read of these tables costs 0.02 s),
-    and a compact resolves a revision several hundred times. A writer's
-    catalog is never cached: its open transaction is newer than any snapshot.
-
-    The records are kept on the connection, by snapshot. Not by path: the
-    publication gate rehearses each candidate on a fresh copy of the catalog
-    at one path, and two copies reach the same snapshot number with
-    different contents.
-    """
-    if not catalog.read_only:
-        return None
-    current = catalog.snapshot()
-    with _records_lock:
-        kept = getattr(catalog, "_cnequity_records", None)
-    if kept is not None and kept[0] == current:
-        return kept[1]
-    tables = set(catalog.tables())
-    synced: dict[str, tuple[str, bool | None]] = {}
-    if SYNC_TABLE in tables:
-        for dataset, revision_id, flag in catalog.execute(
-            f"SELECT dataset, revision_id, unique_keys FROM {SYNC_TABLE}"
-        ).fetchall():
-            synced[dataset] = (revision_id, flag)
-    snapshots: dict[tuple[str, str], tuple[int, bool]] = {}
-    # The history table first, so the record table wins where both name a revision.
-    if HISTORY_TABLE in tables:
-        for dataset, revision_id, snapshot, flag in catalog.execute(
-            f"SELECT dataset, revision_id, snapshot, unique_keys FROM {HISTORY_TABLE}"
-        ).fetchall():
-            if snapshot is None:
-                continue
-            old = snapshots.get((dataset, revision_id))
-            if old is None or int(snapshot) > old[0]:
-                snapshots[(dataset, revision_id)] = (int(snapshot), bool(flag))
-    if REVISIONS_TABLE in tables:
-        latest: dict[tuple[str, str], tuple[int, bool]] = {}
-        for dataset, revision_id, snapshot, flag in catalog.execute(
-            f"SELECT dataset, revision_id, snapshot_id, unique_keys FROM {REVISIONS_TABLE}"
-        ).fetchall():
-            old = latest.get((dataset, revision_id))
-            if old is None or int(snapshot) > old[0]:
-                latest[(dataset, revision_id)] = (int(snapshot), bool(flag))
-        snapshots.update(latest)
-    if READS_TABLE in tables:
-        snapshots.update(_read_overrides(catalog))
-    found = _Records(synced, snapshots)
-    with _records_lock:
-        catalog._cnequity_records = (current, found)
-    return found
-
-
-def _state_table(catalog: Catalog) -> str | None:
-    """The table holding each dataset's current revision, once a writer has made it."""
-    return SYNC_TABLE if catalog.has_table(SYNC_TABLE) else None
-
-
-def synced_revision_id(catalog: Catalog, dataset: str) -> str | None:
-    """The revision the catalog table was last brought to."""
-    records = _records(catalog)
-    if records is not None:
-        entry = records.synced.get(dataset)
-        return entry[0] if entry else None
-    table = _state_table(catalog)
-    if table is None:
-        return None
-    row = catalog.execute(
-        f"SELECT revision_id FROM {table} WHERE dataset = ?", [dataset]
-    ).fetchone()
-    return row[0] if row else None
-
-
-def synced_revision_ids(catalog: Catalog) -> dict[str, str]:
-    """The revision every catalog table was last brought to, by dataset."""
-    table = _state_table(catalog)
-    if table is None:
-        return {}
-    return dict(catalog.execute(f"SELECT dataset, revision_id FROM {table}").fetchall())
-
-
-def keys_unique(catalog: Catalog, dataset: str) -> bool | None:
-    """Whether the catalog table has one row per primary key; ``None`` when not yet checked."""
-    records = _records(catalog)
-    if records is not None:
-        entry = records.synced.get(dataset)
-        return entry[1] if entry else None
-    table = _state_table(catalog)
-    if table is None:
-        return None
-    row = catalog.execute(
-        f"SELECT unique_keys FROM {table} WHERE dataset = ?", [dataset]
-    ).fetchone()
-    return row[0] if row else None
-
-
-def _record_sync(catalog: Catalog, dataset: str, revision_id: str, unique: bool | None) -> None:
-    catalog.execute(f"DELETE FROM {SYNC_TABLE} WHERE dataset = ?", [dataset])
-    catalog.execute(f"INSERT INTO {SYNC_TABLE} VALUES (?, ?, ?)", [dataset, revision_id, unique])
 
 
 # A whole-table key check groups every row; past this size it does not fit in
@@ -289,102 +130,11 @@ def _partition_predicate(column: str, column_type: str, granularity: str, value:
     return None
 
 
-def _ensure_history_table(catalog: Catalog) -> None:
-    catalog.execute(
-        f"CREATE TABLE IF NOT EXISTS {HISTORY_TABLE} "
-        "(dataset VARCHAR, revision_id VARCHAR, snapshot BIGINT, unique_keys BOOLEAN)"
-    )
-    have = set(catalog.column_types(HISTORY_TABLE))
-    for name, kind in RECEIPT_COLUMNS:
-        if name not in have:
-            catalog.execute(f"ALTER TABLE {HISTORY_TABLE} ADD COLUMN {name} {kind}")
-
-
-def revision_snapshots(catalog: Catalog) -> list[tuple[str, str, int, bool]]:
-    """``(dataset, revision_id, snapshot, unique_keys)`` of every revision the catalog can name.
-
-    Revisions published into the catalog come from ``_revisions``; revisions
-    synced in from a generation come from the history table.
-    """
-    rows: list[tuple[str, str, int, bool]] = []
-    if catalog.has_table(REVISIONS_TABLE):
-        rows += catalog.execute(
-            f"SELECT dataset, revision_id, snapshot_id, unique_keys FROM {REVISIONS_TABLE}"
-        ).fetchall()
-    if catalog.has_table(HISTORY_TABLE):
-        rows += catalog.execute(
-            f"SELECT dataset, revision_id, snapshot, unique_keys FROM {HISTORY_TABLE} "
-            "WHERE snapshot IS NOT NULL"
-        ).fetchall()
-    return [(d, r, int(s), bool(u)) for d, r, s, u in rows]
-
-
-def _read_overrides(catalog: Catalog) -> dict[tuple[str, str], tuple[int, bool]]:
-    return {
-        (dataset, revision_id): (int(snapshot), bool(flag))
-        for dataset, revision_id, snapshot, flag in catalog.execute(
-            f"SELECT dataset, revision_id, snapshot, unique_keys FROM {READS_TABLE}"
-        ).fetchall()
-    }
-
-
-def revision_read_snapshots(catalog: Catalog) -> list[tuple[str, str, int, bool]]:
-    """Like :func:`revision_snapshots`, but each revision at the snapshot it is read from.
-
-    That is the recorded one unless retention moved the revision's reads to a
-    later snapshot holding the same rows (:data:`READS_TABLE`).
-    """
-    moved = _read_overrides(catalog) if catalog.has_table(READS_TABLE) else {}
-    found: dict[tuple[str, str], tuple[int, bool]] = {}
-    for dataset, revision_id, snapshot, flag in revision_snapshots(catalog):
-        key = (dataset, revision_id)
-        if key not in found or snapshot > found[key][0]:
-            found[key] = (snapshot, flag)
-    found.update(moved)
-    return [(d, r, s, u) for (d, r), (s, u) in found.items()]
-
-
-def revision_snapshot(catalog: Catalog, dataset: str, revision_id: str) -> tuple[int, bool] | None:
-    """The catalog snapshot that holds *dataset* at *revision_id*, with its unique-keys flag.
-
-    A read pinned to an earlier revision is served from that snapshot's files
-    for as long as the catalog keeps them.
-    """
-    records = _records(catalog)
-    if records is not None:
-        return records.snapshots.get((dataset, revision_id))
-    if catalog.has_table(READS_TABLE):
-        row = catalog.execute(
-            f"SELECT snapshot, unique_keys FROM {READS_TABLE} "
-            "WHERE dataset = ? AND revision_id = ?",
-            [dataset, revision_id],
-        ).fetchone()
-        if row:
-            return int(row[0]), bool(row[1])
-    if catalog.has_table(REVISIONS_TABLE):
-        row = catalog.execute(
-            f"SELECT snapshot_id, unique_keys FROM {REVISIONS_TABLE} "
-            "WHERE dataset = ? AND revision_id = ? ORDER BY snapshot_id DESC LIMIT 1",
-            [dataset, revision_id],
-        ).fetchone()
-        if row:
-            return int(row[0]), bool(row[1])
-    if not catalog.has_table(HISTORY_TABLE):
-        return None
-    row = catalog.execute(
-        f"SELECT snapshot, unique_keys FROM {HISTORY_TABLE} "
-        "WHERE dataset = ? AND revision_id = ? AND snapshot IS NOT NULL "
-        "ORDER BY snapshot DESC LIMIT 1",
-        [dataset, revision_id],
-    ).fetchone()
-    return (int(row[0]), bool(row[1])) if row else None
-
-
 def catalog_is_current(config, catalog: Catalog, dataset: str) -> bool:
     """True when the catalog table holds exactly the lake's current revision of *dataset*."""
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
     pointer = store.current_pointer(dataset)
-    return pointer is not None and synced_revision_id(catalog, dataset) == str(
+    return pointer is not None and current_revision_id(catalog, dataset) == str(
         pointer.get("revision_id", "")
     )
 
@@ -440,7 +190,7 @@ def export_dataset(
                 clauses.append(f"CAST({name} AS DATE) >= DATE {quote_literal(str(start))}")
             if end is not None:
                 clauses.append(f"CAST({name} AS DATE) <= DATE {quote_literal(str(end))}")
-        revision_id = synced_revision_id(catalog, dataset)
+        revision_id = current_revision_id(catalog, dataset)
         # One snapshot for the revision identity, schema, count and copy.
         rows = catalog.export_parquet(
             dataset,
@@ -641,7 +391,7 @@ def _write_reads(catalog: Catalog, reads: dict[tuple[str, str], tuple[int, bool]
             "(dataset VARCHAR, revision_id VARCHAR, snapshot BIGINT, unique_keys BOOLEAN)"
         )
     catalog.keep_rows_inline(READS_TABLE)
-    if _read_overrides(catalog) == reads:
+    if read_overrides(catalog) == reads:
         return
     with catalog.transaction(message="retention: read kept revisions from kept snapshots"):
         catalog.execute(f"DELETE FROM {READS_TABLE}")
@@ -798,6 +548,23 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
         "active_readers": result.active_readers,
         "file_grace_hours": FILE_GRACE_HOURS,
     }
+
+
+#: Revisions from before 0.25.0 that a hold kept, each moved into a catalog table of its own.
+ARCHIVE_TABLE = "_archived_revisions"
+
+
+def archived_ids(root: Path) -> set[tuple[str, str]]:
+    """``(dataset, revision id)`` of every archived revision of the lake at *root*."""
+    from equitylake_core.catalog_cache import per_snapshot
+
+    return set(
+        per_snapshot(
+            root,
+            "archived revisions",
+            lambda catalog: frozenset((d, r) for d, r, _ in archived_revisions(catalog)),
+        )
+    )
 
 
 def archived_revisions(catalog: Catalog) -> list[tuple[str, str, str]]:

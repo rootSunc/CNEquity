@@ -204,9 +204,10 @@ def _stray(lake, name: str, *, days_old: float) -> Path:
 def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    from cnequity.storage.catalog_bridge import catalog_retention, revision_snapshot
+    from cnequity.storage.catalog_bridge import catalog_retention
     from cnequity.storage.lifecycle import LifecycleStore
     from equitylake_core import lock as file_lock
+    from equitylake_core.records import revision_snapshot
 
     config = Config(data_root=tmp_path, revision_keep_generations=1)
     day = date(2024, 1, 2)
@@ -240,8 +241,9 @@ def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypa
 
 
 def test_catalog_retention_ignores_a_note_citing_a_revision_and_keeps_a_hold(tmp_path):
-    from cnequity.storage.catalog_bridge import catalog_retention, revision_snapshot
+    from cnequity.storage.catalog_bridge import catalog_retention
     from cnequity.storage.lifecycle import LifecycleStore
+    from equitylake_core.records import revision_snapshot
 
     config = Config(data_root=tmp_path / "lake", revision_keep_generations=1)
     day = date(2024, 1, 2)
@@ -380,7 +382,7 @@ def _factors(day: date, factor: float) -> pl.DataFrame:
 
 
 def _factor_at(root, revision_id: str) -> tuple[int, list]:
-    from cnequity.storage.catalog_bridge import revision_snapshot
+    from equitylake_core.records import revision_snapshot
 
     with Catalog(root, read_only=True) as catalog:
         version, _ = revision_snapshot(catalog, "adj_factors", revision_id)
@@ -443,7 +445,7 @@ def test_retention_moves_a_kept_revision_to_a_later_snapshot_with_the_same_rows(
         assert apply_retention(catalog, keep=2, apply=True).applied
     assert _factor_at(root, second.revision_id)[1] == [(2.0,)]
     with Catalog(root, read_only=True) as catalog:
-        from cnequity.storage.catalog_bridge import revision_snapshot
+        from equitylake_core.records import revision_snapshot
 
         # Out of the newest two: no longer readable, and no longer pointed at.
         version, _ = revision_snapshot(catalog, "adj_factors", first.revision_id)
