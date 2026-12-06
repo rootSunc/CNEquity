@@ -28,12 +28,11 @@ def scan_stored(config: Config, dataset: str):
     Year files differ in columns (a backfilled year predates `withdrawn`); the
     scanner fills a column a file lacks with nulls.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return None
-    return scan_parquet_root(root)
+    return scan_dataset(config, dataset)
 
 
 def with_withdrawn(config: Config, dataset: str, df, start: date, end: date):

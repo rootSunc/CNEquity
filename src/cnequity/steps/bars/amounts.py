@@ -9,6 +9,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.frames import with_columns_unless_blank
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import _yearly_slices, logger
 
@@ -30,17 +31,17 @@ def repair_bse_tip_amounts_from_curated(
     non-null BSE amount are staged; no price, volume, or historical row is
     invented.
     """
-    from cnequity.query.parquet_scan import collect_parquet_root
     from cnequity.steps.http_common import write_fetched
 
     target = bar_scope._resolve_daily_bar_scope(config, symbols)
-    current = collect_parquet_root(
-        config.curated_root / "daily_bars",
+    current = scan_dataset(
+        config,
+        "daily_bars",
         partition_col="trade_date",
         start=trade_date,
         end=trade_date,
         symbols=target,
-    )
+    ).collect()
     current = dedupe_by_primary_key(current, "daily_bars")
     if current.is_empty():
         raise RuntimeError(f"daily_bars {trade_date}: no published rows found for the repair scope")
@@ -285,19 +286,14 @@ def _repair_null_amounts_from_tdx(
     subject: str,
 ) -> dict:
     """Walk *start*..*end* a year at a time and stage rows *select* keeps."""
-    from cnequity.query.parquet_scan import collect_parquet_root
     from cnequity.steps.http_common import write_fetched
 
     rows_read = rows_written = 0
     findings: list[dict] = []
     for index, (lo, hi) in enumerate(_yearly_slices(start, end)):
-        current = collect_parquet_root(
-            config.curated_root / "daily_bars",
-            partition_col="trade_date",
-            start=lo,
-            end=hi,
-            symbols=symbols,
-        )
+        current = scan_dataset(
+            config, "daily_bars", partition_col="trade_date", start=lo, end=hi, symbols=symbols
+        ).collect()
         if current.is_empty():
             continue
         candidate = select(dedupe_by_primary_key(current, "daily_bars"))

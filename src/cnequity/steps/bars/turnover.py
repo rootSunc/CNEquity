@@ -11,6 +11,7 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.symbols import (
     is_baostock_stock,
 )
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.run_scope import run_flags_of
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import _yearly_slices, logger
@@ -166,7 +167,6 @@ def repair_daily_bar_turnover(
     from cnequity.datasets.daily_bars.baostock_delisted import fetch_delisted_bars
     from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.domain.units import turnover_defect_expr
-    from cnequity.query.parquet_scan import collect_parquet_root
     from cnequity.steps.http_common import write_fetched
 
     scope = bar_scope._resolve_daily_bar_scope(config, symbols) if symbols else None
@@ -183,13 +183,9 @@ def repair_daily_bar_turnover(
     # year by year would pay that rest again for each year of each stock.
     parts: list[pl.DataFrame] = []
     for lo, hi in _yearly_slices(start, end):
-        current = collect_parquet_root(
-            config.curated_root / "daily_bars",
-            partition_col="trade_date",
-            start=lo,
-            end=hi,
-            symbols=scope,
-        )
+        current = scan_dataset(
+            config, "daily_bars", partition_col="trade_date", start=lo, end=hi, symbols=scope
+        ).collect()
         if current.is_empty():
             continue
         defective = (

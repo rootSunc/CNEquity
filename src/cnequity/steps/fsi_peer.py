@@ -20,6 +20,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.orchestrator.registry import register_step
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +60,15 @@ def _write_atomic(path: Path, content: bytes) -> None:
 
 def _lake_rows(config: Config, periods: list[str]) -> pl.DataFrame:
     """The latest stored reading per statement item for *periods*."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "financial_statement_items"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "financial_statement_items"):
         return pl.DataFrame()
     frame = (
-        scan_parquet_root(
-            root, partition_col="report_period", canonical="financial_statement_items"
+        scan_dataset(
+            config,
+            "financial_statement_items",
+            partition_col="report_period",
+            canonical="financial_statement_items",
         )
         .filter(pl.col("report_period").is_in(periods))
         .select(

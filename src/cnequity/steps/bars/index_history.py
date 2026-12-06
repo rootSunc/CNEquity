@@ -11,6 +11,7 @@ from cnequity.config import Config
 from cnequity.datasets.index_bars.source import INDEX_SYMBOLS, fetch_index_bars
 from cnequity.domain.schemas import normalize_with_source
 from cnequity.orchestrator.registry import register_step
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import logger
@@ -304,12 +305,12 @@ def _delisted_universe(config: Config, start: date, end: date) -> list[str]:
     """
     from cnequity.datasets.daily_bars.baostock_delisted import roster_on
     from cnequity.domain.http_policy import SourceCoolingDown
-    from cnequity.query.parquet_scan import scan_parquet_root
     from cnequity.sources.baostock.access import hold_baostock_connection
     from cnequity.sources.baostock.session import _finish_session, _login, import_baostock
 
-    bars_root = config.curated_root / "daily_bars"
-    bars = scan_parquet_root(bars_root, partition_col="trade_date", hive=False, traded_only=True)
+    bars = scan_dataset(
+        config, "daily_bars", partition_col="trade_date", hive=False, traded_only=True
+    )
     have = set(bars.select("symbol").unique().collect()["symbol"].to_list())
 
     bs = import_baostock()

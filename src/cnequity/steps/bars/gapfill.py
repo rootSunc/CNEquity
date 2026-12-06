@@ -15,6 +15,7 @@ from cnequity.domain.symbols import (
     is_baostock_stock,
     parse_symbol,
 )
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import _EXCHANGE_BULK_GAPFILL_MAX_SESSIONS, logger
 from cnequity.steps.common import (
@@ -399,15 +400,10 @@ def repair_unfinished_ths_bars(
     check; the rest keep their stored value and are counted.
     """
     from cnequity.datasets.daily_bars.ths import fetch_stock_bars
-    from cnequity.query.parquet_scan import collect_parquet_root
 
-    stored = collect_parquet_root(
-        config.curated_root / "daily_bars",
-        partition_col="trade_date",
-        start=start,
-        end=end,
-        symbols=symbols,
-    )
+    stored = scan_dataset(
+        config, "daily_bars", partition_col="trade_date", start=start, end=end, symbols=symbols
+    ).collect()
     stored = (
         dedupe_by_primary_key(stored, "daily_bars").filter(pl.col("source") == "ths")
         if not stored.is_empty()

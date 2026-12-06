@@ -23,6 +23,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +44,11 @@ def _stored(config: Config, symbols: list[str]) -> pl.DataFrame:
     The whole history is read, so a change can be checked against the counts
     in effect before the comparison window.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "share_structure"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "share_structure"):
         return pl.DataFrame()
     frame = (
-        scan_parquet_root(root, partition_col="change_date")
+        scan_dataset(config, "share_structure", partition_col="change_date")
         .filter(pl.col("symbol").is_in(symbols))
         .collect()
     )
@@ -63,13 +62,11 @@ def _stored(config: Config, symbols: list[str]) -> pl.DataFrame:
 
 
 def _eastmoney_fresh(config: Config, now: datetime) -> bool:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "share_structure"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "share_structure"):
         return False
     newest = (
-        scan_parquet_root(root, partition_col="change_date")
+        scan_dataset(config, "share_structure", partition_col="change_date")
         .filter(pl.col("source").str.starts_with("eastmoney"))
         .select(pl.col("fetched_at").max())
         .collect()

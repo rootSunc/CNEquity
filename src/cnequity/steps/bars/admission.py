@@ -13,6 +13,7 @@ from cnequity.domain.symbols import (
     in_ingest_universe,
     parse_symbol,
 )
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import logger
 from cnequity.steps.common import (
@@ -81,10 +82,8 @@ def _record_late_admissions(config: Config, run_id: str, symbols: Iterable[str],
     Bounded to a year of listings so the scan stays proportional to what can
     plausibly still be owed.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return 0
     horizon = end - timedelta(days=_LATE_ADMISSION_LOOKBACK_DAYS)
     spans = bar_scope._instrument_spans(config)
@@ -103,7 +102,7 @@ def _record_late_admissions(config: Config, run_id: str, symbols: Iterable[str],
     if not recent:
         return 0
     first_bar = (
-        scan_parquet_root(root, partition_col="trade_date", start=horizon, end=end)
+        scan_dataset(config, "daily_bars", partition_col="trade_date", start=horizon, end=end)
         .filter(pl.col("symbol").is_in(list(recent)))
         .group_by("symbol")
         .agg(pl.col("trade_date").min().alias("first_bar"))

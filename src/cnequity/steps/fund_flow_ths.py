@@ -49,13 +49,12 @@ def stage_ths_fallback(config: Config, trade_date: date, run_id: str, dataset: s
 def _already_held(config: Config, dataset: str, trade_date: date) -> bool:
     import polars as pl
 
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return False
     held = (
-        scan_parquet_root(root, partition_col="trade_date")
+        scan_dataset(config, dataset, partition_col="trade_date")
         .filter(pl.col("trade_date").cast(pl.Date) == trade_date)
         .select(pl.len())
         .collect()

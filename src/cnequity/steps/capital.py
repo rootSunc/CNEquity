@@ -31,6 +31,7 @@ from cnequity.domain.market_time import shanghai_now
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap, source_gap_dates
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import (
     BACKFILL_START,
@@ -315,12 +316,10 @@ def _existing_margin_dates(
     *,
     min_symbols: int = _MIN_MARGIN_SYMBOLS_PER_DAY,
 ) -> set[date]:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "margin_trading"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "margin_trading"):
         return set()
-    scan = scan_parquet_root(root)
+    scan = scan_dataset(config, "margin_trading")
     if "symbol" not in scan.collect_schema().names():
         return set()
     from cnequity.quality.planned_coverage import partial_days

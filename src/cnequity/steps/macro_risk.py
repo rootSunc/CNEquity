@@ -18,6 +18,7 @@ from cnequity.derive.market_breadth import MARKET_BREADTH_METRICS, compute_marke
 from cnequity.orchestrator.outcomes import InputUnavailableError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.quality.macro_checks import macro_revision_findings
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import BACKFILL_START, list_trading_dates
 from cnequity.steps.http_common import run_incremental_fetched
@@ -39,18 +40,13 @@ def _existing_market_breadth_dates(config: Config, days: list[date]) -> set[date
     """Only skip dates with a complete seven-metric breadth observation."""
     if not days:
         return set()
-    from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
 
-    root = config.curated_root / "market_breadth"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "market_breadth"):
         return set()
     try:
-        frame = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=min(days),
-            end=max(days),
-        )
+        frame = scan_dataset(
+            config, "market_breadth", partition_col="trade_date", start=min(days), end=max(days)
+        ).collect()
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError):
         # A damaged existing partition is not complete evidence; let the
         # backfill retry it and let compact/audit surface the damaged file.

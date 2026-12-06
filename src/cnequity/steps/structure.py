@@ -26,6 +26,7 @@ from cnequity.domain.market_time import last_closed_session
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import BACKFILL_START, list_trading_dates
 from cnequity.steps.http_common import (
@@ -73,12 +74,11 @@ def _existing_as_of_dates(
     required_index_symbols: tuple[str, ...] | None = None,
     min_members_per_index: int | None = None,
 ) -> set[date]:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return set()
-    scan = scan_parquet_root(root)
+    scan = scan_dataset(config, dataset)
     if required_index_symbols is not None:
         grouped = (
             scan.filter(pl.col("index_symbol").is_in(list(required_index_symbols)))
@@ -329,13 +329,11 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
 
 def _held_weight_books(config: Config) -> set[tuple[str, date]]:
     """(index, date) pairs for which the lake already holds a weighted book."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "index_constituents"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "index_constituents"):
         return set()
     held = (
-        scan_parquet_root(root, partition_col="as_of_date")
+        scan_dataset(config, "index_constituents", partition_col="as_of_date")
         .filter(pl.col("weight").is_not_null())
         .select("index_symbol", "as_of_date")
         .unique()
@@ -585,11 +583,10 @@ def _backfill_industry_members(config: Config, trade_date: date, run_id: str) ->
 
 def _drop_never_listed(config: Config, df: pl.DataFrame) -> pl.DataFrame:
     """Drop Shenwan classes of securities the lake has no record of ever listing."""
-    from cnequity.query.parquet_scan import dataset_has_parquet
     from cnequity.storage.never_listed import never_listed, record_never_listed
 
     # Without a security master there is no evidence either way.
-    if df.is_empty() or not dataset_has_parquet(config.curated_root / "instruments"):
+    if df.is_empty() or not has_dataset(config, "instruments"):
         return df
     gone = never_listed(config, df["symbol"].unique().to_list())
     if not gone:
@@ -616,13 +613,11 @@ def _delist_dates(config: Config) -> pl.DataFrame | None:
 
 
 def _existing_sw_as_of_dates(config: Config, *, min_rows: int | None = None) -> set[date]:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "industry_members"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "industry_members"):
         return set()
     scan = dedupe_lazy_by_primary_key(
-        scan_parquet_root(root).filter(pl.col("classification_system") == "sw"),
+        scan_dataset(config, "industry_members").filter(pl.col("classification_system") == "sw"),
         "industry_members",
     )
     if min_rows is not None:

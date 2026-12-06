@@ -64,6 +64,7 @@ from cnequity.quality.st_coverage import (
     st_evidence_unsupported_symbols,
     write_st_checkpoint,
 )
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.steps.common import (
     BACKFILL_START,
@@ -985,21 +986,18 @@ def _drop_unlisted_codes(
 def first_traded_dates(config: Config, symbols: list[str]) -> pl.DataFrame:
     """``symbol / first_traded``: each code's earliest traded ``daily_bars`` session."""
     schema = {"symbol": pl.Utf8, "first_traded": pl.Date}
-    root = config.curated_root / "daily_bars"
     if not symbols:
         return pl.DataFrame(schema=schema)
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return pl.DataFrame(schema=schema)
     return (
-        scan_parquet_root(
-            root,
+        scan_dataset(
+            config,
+            "daily_bars",
             partition_col="trade_date",
             symbols=sorted(symbols),
             traded_only=True,
-            dataset="daily_bars",
-            meta_root=config.meta_root,
         )
         .group_by("symbol")
         .agg(pl.col("trade_date").min().alias("first_traded"))

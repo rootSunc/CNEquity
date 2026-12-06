@@ -33,13 +33,12 @@ _STAGED: set[str] = set()
 
 
 def _newest_held(config: Config, dataset: str) -> datetime | None:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return None
     newest = (
-        scan_parquet_root(root, partition_col="publish_date")
+        scan_dataset(config, dataset, partition_col="publish_date")
         .select(
             (
                 pl.col("publish_date").cast(pl.Date).cast(pl.Utf8)
@@ -131,7 +130,7 @@ def stage_news(config: Config, trade_date: date, run_id: str, dataset: str) -> d
 
 
 def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: str) -> dict:
-    from cnequity.query.parquet_scan import dataset_has_parquet
+    from cnequity.query.parquet_scan import has_dataset
     from cnequity.steps.http_common import verify_raw_archive, write_fetched
     from cnequity.storage import StagingWriter
 
@@ -161,10 +160,7 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
     if frame.is_empty():
         from cnequity.quality.verify import covered_through
 
-        if (
-            not dataset_has_parquet(config.curated_root / canonical)
-            and covered_through(config, canonical) is None
-        ):
+        if not has_dataset(config, canonical) and covered_through(config, canonical) is None:
             # A first capture that finds nothing must not look like a clean start
             # (an empty success once left the dataset unregistered in curated).
             raise SourceUnavailableError(

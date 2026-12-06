@@ -20,7 +20,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.sources.tushare import SOURCE
 from cnequity.steps.common import walk_day_backfill
@@ -43,13 +43,12 @@ def backfill_missing_keys(
         # would only record a run of empty days.
         config = copy(config)
         set_backfill(config, start=floor)
-    root = config.curated_root / dataset
     refetch = bool(backfill_of(config).refetch)
 
     def lake_rows(first: date, last: date) -> pl.LazyFrame | None:
-        if not dataset_has_parquet(root):
+        if not has_dataset(config, dataset):
             return None
-        return scan_parquet_root(root, partition_col="trade_date", start=first, end=last)
+        return scan_dataset(config, dataset, partition_col="trade_date", start=first, end=last)
 
     def swept(days: list[date]) -> set[date]:
         if not days or refetch:

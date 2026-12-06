@@ -25,6 +25,7 @@ from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailable
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.progress import sweep_progress
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 from cnequity.steps.common import (
@@ -252,13 +253,12 @@ def _keys_in_window(
     config: Config, dataset: str, universe: list[str], start: date, end: date
 ) -> set[tuple[str, date]]:
     """(symbol, trade_date) keys *dataset* holds for *universe* in the window."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return set()
     keys = (
-        scan_parquet_root(root, partition_col="trade_date")
+        scan_dataset(config, dataset, partition_col="trade_date")
         .filter(
             pl.col("trade_date").cast(pl.Date).is_between(start, end)
             & pl.col("symbol").is_in(universe)
@@ -551,10 +551,7 @@ def _symbols_needing_backfill(
                 elif delist_date is not None and delist_date < end:
                     expected_end[symbol] = delist_date
 
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-
-    part = config.curated_root / "valuation_metrics"
-    if not dataset_has_parquet(part):
+    if not has_dataset(config, "valuation_metrics"):
         return [
             symbol
             for symbol in universe
@@ -562,7 +559,7 @@ def _symbols_needing_backfill(
         ]
     stats = (
         dedupe_lazy_by_primary_key(
-            scan_parquet_root(part).filter(pl.col("source") == "baostock"),
+            scan_dataset(config, "valuation_metrics").filter(pl.col("source") == "baostock"),
             "valuation_metrics",
         )
         .group_by("symbol")
@@ -677,13 +674,11 @@ def _quarter_of(period: str) -> str:
 
 def _lake_statement_types(config: Config, quarters: set[str]) -> dict[str, set[str]]:
     """Statement types the lake already holds for *quarters*."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "financial_statement_items"
-    if not quarters or not dataset_has_parquet(root):
+    if not quarters or not has_dataset(config, "financial_statement_items"):
         return {}
     frame = (
-        scan_parquet_root(root, dataset="financial_statement_items", meta_root=config.meta_root)
+        scan_dataset(config, "financial_statement_items")
         .filter(pl.col("report_period").is_in(sorted(quarters)))
         .select("report_period", "statement_type")
         .unique()
@@ -757,16 +752,16 @@ def _fetch_daily_financials(
 
 def _held_financials(config: Config, touched: pl.DataFrame) -> pl.DataFrame:
     """The lake's rows for the (symbol, report_period) pairs in *touched*."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
     from cnequity.storage.read_context import ReadContext
 
-    context = ReadContext.capture(config, ("financial_statement_items",), {})
-    root = context.roots["financial_statement_items"]
-    if touched.is_empty() or not dataset_has_parquet(root, committed=False):
+    dataset = "financial_statement_items"
+    context = ReadContext.capture(config, (dataset,), {})
+    if touched.is_empty() or not has_dataset(config, dataset, context=context):
         return pl.DataFrame()
     periods = touched.get_column("report_period").unique().to_list()
     return (
-        scan_parquet_root(root, committed=False)
+        scan_dataset(config, dataset, context=context)
         .filter(pl.col("report_period").is_in(periods))
         .join(touched.lazy(), on=["symbol", "report_period"])
         .select(
@@ -1744,14 +1739,15 @@ def _borrowable_announce_dates(
     single date. ``income`` is preferred because it is the statement with full
     coverage over the gap years; ``indicator`` fills in behind it.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "financial_statement_items"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "financial_statement_items"):
         return {}
     frame = (
-        scan_parquet_root(
-            root, partition_col="report_period", canonical="financial_statement_items"
+        scan_dataset(
+            config,
+            "financial_statement_items",
+            partition_col="report_period",
+            canonical="financial_statement_items",
         )
         .filter(
             pl.col("statement_type").is_in(["income", "indicator"])
@@ -1937,14 +1933,12 @@ def _tdx_fin_archive(config: Config, run_id: str, scope: str):
 
 def _without_held_keys(config: Config, frame: pl.DataFrame, period: str) -> pl.DataFrame:
     """Drop rows whose item the lake already holds for *period*, in any vintage."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "financial_statement_items"
-    if frame.is_empty() or not dataset_has_parquet(root):
+    if frame.is_empty() or not has_dataset(config, "financial_statement_items"):
         return frame
     keys = ["symbol", "report_period", "statement_type", "item_code"]
     held = (
-        scan_parquet_root(root, partition_col="report_period")
+        scan_dataset(config, "financial_statement_items", partition_col="report_period")
         .filter(pl.col("report_period") == period)
         .select(keys)
         .unique()
@@ -2040,21 +2034,22 @@ def _tdx_fin_revenue_rows(
         operating_income,
         previous_period,
     )
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.steps.fsi_peer import _cached_package
 
     empty = frame.clear()
-    root = config.curated_root / "financial_statement_items"
     prior = previous_period(period)
-    if frame.is_empty() or not dataset_has_parquet(root):
+    if frame.is_empty() or not has_dataset(config, "financial_statement_items"):
         return empty
     prior_content = _cached_package(config, prior, index)
     if prior_content is None:
         return empty
     prior_income = operating_income(prior, prior_content)
     stored = (
-        scan_parquet_root(
-            root, partition_col="report_period", canonical="financial_statement_items"
+        scan_dataset(
+            config,
+            "financial_statement_items",
+            partition_col="report_period",
+            canonical="financial_statement_items",
         )
         .filter(
             (pl.col("report_period") == prior)

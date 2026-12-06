@@ -7,6 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.common import (
     list_trading_dates,
@@ -72,21 +73,13 @@ def _published_daily_bar_keys(
     left failed retry batches that no source could fill (2026-11-23: 237
     keys; 2026-11-30: 159, all published).
     """
-    from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
 
-    root = config.curated_root / "daily_bars"
-    if not symbols or not dataset_has_parquet(root):
+    if not symbols or not has_dataset(config, "daily_bars"):
         return set()
     try:
-        frame = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=start,
-            end=end,
-            symbols=symbols,
-            dataset="daily_bars",
-            meta_root=config.meta_root,
-        )
+        frame = scan_dataset(
+            config, "daily_bars", partition_col="trade_date", start=start, end=end, symbols=symbols
+        ).collect()
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError):
         return set()
     if frame.is_empty():
