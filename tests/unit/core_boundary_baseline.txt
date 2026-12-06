@@ -7,7 +7,6 @@ cnequity.orchestrator.worker_pool -> imports cnequity.datasets
 cnequity.orchestrator.worker_pool -> imports cnequity.steps
 cnequity.orchestrator.worker_pool -> names dataset daily_bars
 cnequity.orchestrator.worker_pool -> names vendor tdx
-cnequity.query.parquet_scan -> names dataset daily_bars
 cnequity.query.reader -> imports cnequity.datasets
 cnequity.query.reader -> imports cnequity.derive
 cnequity.query.reader -> imports cnequity.domain.action_sessions

@@ -26,6 +26,7 @@ from cnequity.domain.partitions import (
     parse_partition,
     partition_value,
 )
+from cnequity.domain.schemas import PRIMARY_KEYS
 from cnequity.storage.revisions import resolve_committed_root
 
 # Re-exported for callers that reach for it here; it is dataset registry
@@ -543,17 +544,14 @@ def _filter_scan(
         lf = canonical_lazy(lf, canonical, unique_keys=unique_keys)
     if traded_only:
         # Filtering each file before the union lets an old positive-volume
-        # retry survive beside a newer zero-volume canonical row. Canonicalize
-        # the daily-bar identity first, then decide whether that final row is
-        # a real print. Legacy files without ``volume`` retain row semantics;
-        # their diagonal null volume is handled as a traded row below.
+        # retry survive beside a newer zero-volume canonical row. Collapse the
+        # dataset's keys first, then decide whether that final row is a real
+        # print. Legacy files without ``volume`` retain row semantics; their
+        # diagonal null volume is handled as a traded row below.
         columns = set(lf.collect_schema().names())
-        if (
-            canonical != "daily_bars"
-            and logical_dataset == "daily_bars"
-            and {"symbol", "trade_date"}.issubset(columns)
-        ):
-            lf = canonical_lazy(lf, "daily_bars", unique_keys=unique_keys)
+        keys = PRIMARY_KEYS.get(logical_dataset, [])
+        if canonical != logical_dataset and keys and set(keys) <= columns:
+            lf = canonical_lazy(lf, logical_dataset, unique_keys=unique_keys)
         if "volume" in columns:
             lf = lf.filter((pl.col("volume") > 0) | pl.col("volume").is_null())
     return lf
