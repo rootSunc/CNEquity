@@ -16,6 +16,7 @@ from cnequity.datasets.adj_factors.sina import (
     fetch_adj_factor_series,
 )
 from cnequity.domain.action_sessions import effective_session
+from cnequity.domain.adjustment import STORED_ADJUST_TYPE
 from cnequity.domain.findings import finding
 from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import with_provenance
@@ -32,8 +33,6 @@ logger = logging.getLogger(__name__)
 # here escapes the changed-during-calculation and partial-input guards.
 INPUTS = ("daily_bars", "corporate_actions", "instruments", "share_structure")
 
-# Only hfq is persisted; qfq is derived at query time.
-STORED_ADJUST_TYPE = "hfq"
 #: The declared backup vendor for this dataset. Rows it produced say so.
 BACKUP_SOURCE = "baostock"
 
@@ -123,7 +122,6 @@ def _adj_factors_watermark(config: Config) -> date | None:
     is only its first day, which would read every session after the 1st as not
     yet derived; then the date comes from the rows of the newest period.
     """
-    # Lazy import: query.reader imports STORED_ADJUST_TYPE from this module.
     from cnequity.query.parquet_scan import list_partitions, scan_parquet_root
 
     root = config.derived_root / "adj_factors"
@@ -204,7 +202,6 @@ def _load_daily_bar_dates(
     at *start* can hold only a suspension's zero-volume rows, which says nothing
     about whether the symbol ever traded; those symbols keep their rows.
     """
-    # Lazy import: query.reader imports STORED_ADJUST_TYPE from this module.
     from cnequity.query.parquet_scan import collect_parquet_root
 
     bars_path = config.curated_root / "daily_bars"
@@ -1970,8 +1967,6 @@ def _write_adj_partitions(
     output,
 ) -> int:
     """Persist aligned factors. Append-only merges into existing partitions unless *replace*."""
-    # query.__init__ imports this module for STORED_ADJUST_TYPE, so keep this
-    # helper import lazy to avoid a derive↔query import cycle at module load.
     from cnequity.domain.canonical import dedupe_by_primary_key
     from cnequity.domain.datasets import DATASETS
     from cnequity.domain.partitions import partition_value

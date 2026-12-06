@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
 import polars as pl
 
 from cnequity.config import Config, load_config
-from cnequity.derive.adj_factors import STORED_ADJUST_TYPE
-from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import (
     authoritative_rows_only,
     dedupe_by_primary_key,
@@ -51,6 +49,7 @@ from cnequity.query.parquet_scan import (
 from cnequity.query.universe import apply_universe_filter
 from cnequity.storage.locator import logical_root
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.market import Adjustment, AdjustmentUnavailable, Read
 
 logger = logging.getLogger(__name__)
 
@@ -738,247 +737,81 @@ def _hfq_anchor_factors(
     )
 
 
-def _with_distribution_multiplier(
-    joined: pl.DataFrame,
-    config: Config,
-    start: date | None,
-    end: date | None,
-    *,
-    read_context: ReadContext | None,
-) -> pl.DataFrame:
-    """Fold fund cash distributions into ``factor`` for a total-return series.
-
-    A stock's hfq factor already reinvests dividends. The vendor's fund factor
-    moves on unit splits only, so for a fund each recorded cash distribution
-    is reinvested at the close before its ex-date: the factor is multiplied by
-    ``prev_close / (prev_close - cash)`` from that date on. The multiplier is 1
-    on each fund's first bar in scope, so its level there equals the hfq level,
-    the way ``qfq`` anchors on the last bar. hfq and qfq are unchanged.
-    """
-    funds = _read_dataset(config, "instruments", read_context=read_context)
-    if "asset_type" not in funds.columns:
-        return joined
-    fund_symbols = set(
-        funds.filter(pl.col("asset_type") == "etf").get_column("symbol").to_list()
-    ) & set(joined.get_column("symbol").unique().to_list())
-    if not fund_symbols:
-        return joined
-    try:
-        actions = _read_dataset(
-            config,
-            "corporate_actions",
-            start=start,
-            end=end,
-            symbols=sorted(fund_symbols),
-            read_context=read_context,
-        )
-    except ReaderError:
-        return joined
-    payouts = (
-        actions.filter((pl.col("action_type") == "cash_dividend") & (pl.col("cash_dividend") > 0))
-        .group_by("symbol", "ex_date")
-        .agg(pl.col("cash_dividend").max().alias("_cash"))
-    )
-    if payouts.is_empty():
-        return joined
-    ordered = joined.with_row_index("_row").sort("symbol", "trade_date")
-    payouts = (
-        effective_session(payouts, ordered.select("symbol", "trade_date"))
-        .filter(pl.col("effective_session").is_not_null())
-        .group_by("symbol", "effective_session")
-        .agg(pl.col("_cash").sum())
-    )
-    with_steps = (
-        ordered.with_columns(pl.col("close").shift(1).over("symbol").alias("_prev_close"))
-        .join(
-            payouts,
-            left_on=["symbol", "trade_date"],
-            right_on=["symbol", "effective_session"],
-            how="left",
-        )
-        .with_columns(
-            pl.when(
-                pl.col("_cash").is_not_null()
-                & (pl.col("_prev_close") > pl.col("_cash"))
-                & pl.col("symbol").is_in(list(fund_symbols))
-            )
-            .then(pl.col("_prev_close") / (pl.col("_prev_close") - pl.col("_cash")))
-            .otherwise(1.0)
-            .alias("_step")
-        )
-        .with_columns(pl.col("_step").cum_prod().over("symbol").alias("_multiplier"))
-        .with_columns((pl.col("factor") * pl.col("_multiplier")).alias("factor"))
-    )
-    return with_steps.sort("_row").drop("_row", "_prev_close", "_cash", "_step", "_multiplier")
+_adjustment: Adjustment | None = None
 
 
-# A restructuring suspension can run for months. The last published hfq factor
-# still applies to the zero-volume placeholder bars the vendor keeps writing;
-# looking back this far covers that without scanning the whole factor history
-# on every adjusted load.
-_SUSPENDED_FACTOR_LOOKBACK_DAYS = 400
-_NARROW_FACTOR_READ_SYMBOLS = 500
-
-_FACTOR_SCHEMA = {"symbol": pl.Utf8, "trade_date": pl.Date, "factor": pl.Float64}
+def register_adjustment(adjustment: Adjustment) -> None:
+    """Set how ``adjust=`` prices are made; the market's query package registers it."""
+    global _adjustment
+    _adjustment = adjustment
 
 
-def _positive_hfq_factors(factors: pl.DataFrame) -> pl.DataFrame:
-    """Keep one finite positive stored hfq factor per symbol and session."""
-
-    if factors.is_empty():
-        return pl.DataFrame(schema=_FACTOR_SCHEMA)
-    frame = factors
-    if "adjust_type" in frame.columns:
-        frame = frame.filter(pl.col("adjust_type") == STORED_ADJUST_TYPE)
-    if not {"symbol", "trade_date", "factor"} <= set(frame.columns):
-        return pl.DataFrame(schema=_FACTOR_SCHEMA)
-    return (
-        frame.select(["symbol", "trade_date", pl.col("factor").cast(pl.Float64)])
-        .filter(
-            pl.col("factor").is_not_null() & pl.col("factor").is_finite() & (pl.col("factor") > 0)
-        )
-        .unique(subset=["symbol", "trade_date"], keep="last")
-    )
+def market_adjustment() -> Adjustment:
+    if _adjustment is None:
+        raise ReaderError("no market adjustment registered; import the market's query package")
+    return _adjustment
 
 
-def _forward_filled_factors(gaps: pl.DataFrame, known: pl.DataFrame) -> pl.DataFrame:
-    """The last known factor at or before each gap key; unmatched gaps are dropped.
+def _market_read(
+    config: Config, read_context: ReadContext, selection: RevisionSelection | None
+) -> Read:
+    """The lake as a market sees it while answering this load (``market.Read``).
 
-    Forward-fill within each symbol never reads a later session, so a factor
-    that changes when trading resumes stays on the resume session.
+    A scalar revision belongs to the primary dataset. Every other dataset has
+    its own revision sequence; absent an explicit map it reads its current
+    committed generation rather than interpreting (say) daily revision 7 as
+    factor revision 7. Research callers can pin each one explicitly.
     """
 
-    if gaps.is_empty() or known.is_empty():
-        return pl.DataFrame(schema=_FACTOR_SCHEMA)
-    on_dtype = gaps.schema["trade_date"]
-    history = (
-        pl.concat(
-            [
-                known.select(
-                    "symbol", pl.col("trade_date").cast(on_dtype), pl.col("factor"), _gap=False
-                ),
-                gaps.with_columns(pl.lit(None, dtype=pl.Float64).alias("factor"), _gap=True),
-            ],
-            how="diagonal_relaxed",
+    def read(
+        dataset: str,
+        *,
+        start: date | None = None,
+        end: date | None = None,
+        symbols: list[str] | None = None,
+        missing_ok: bool = False,
+    ) -> pl.DataFrame:
+        revision = (
+            _revision_for_dataset(selection, dataset, fallback_primary=False)
+            if isinstance(selection, Mapping)
+            else None
         )
-        .sort(["symbol", "trade_date"])
-        .with_columns(pl.col("factor").forward_fill().over("symbol"))
-    )
-    return history.filter(pl.col("_gap") & pl.col("factor").is_not_null()).drop("_gap")
-
-
-def _with_carried_suspension_factors(
-    bars: pl.DataFrame,
-    factors: pl.DataFrame,
-    config: Config,
-    start: date | None,
-    *,
-    revision: RevisionRef | None,
-    read_context: ReadContext | None,
-) -> pl.DataFrame:
-    """Stored hfq factors plus the carried factor for unfactored suspended bars.
-
-    The derive carries the last factor onto every suspended session. A lake
-    derived before that was fixed can still lack rows for zero-volume
-    placeholders, and the next derive only refetches a bounded batch. Until
-    then those bars take the last published factor here, before qfq, hfq and
-    total_return diverge, so every mode prices the same row the same way. A
-    row that actually traded and still has no factor stays missing.
-    """
-
-    known = _positive_hfq_factors(factors)
-    if (
-        "volume" not in bars.columns
-        or "bar_time" in bars.columns
-        or not {"symbol", "trade_date"} <= set(bars.columns)
-    ):
-        return known
-    gaps = (
-        bars.filter(pl.col("volume").is_not_null() & (pl.col("volume") == 0))
-        .select("symbol", "trade_date")
-        .unique()
-    )
-    if gaps.is_empty():
-        return known
-    gaps = gaps.join(
-        known.select("symbol", pl.col("trade_date").cast(gaps.schema["trade_date"])),
-        on=["symbol", "trade_date"],
-        how="anti",
-    )
-    if gaps.is_empty():
-        return known
-    carried = _forward_filled_factors(gaps, known)
-    unmatched = gaps.join(carried, on=["symbol", "trade_date"], how="anti")
-    if not unmatched.is_empty() and isinstance(start, date):
         try:
-            earlier = _read_dataset(
+            return _read_dataset(
                 config,
-                "adj_factors",
-                start=start - timedelta(days=_SUSPENDED_FACTOR_LOOKBACK_DAYS),
-                end=start - timedelta(days=1),
-                symbols=sorted(unmatched["symbol"].unique().to_list()),
+                dataset,
+                start=start,
+                end=end,
+                symbols=symbols,
                 revision=revision,
                 read_context=read_context,
             )
         except ReaderError:
-            earlier = pl.DataFrame()
-        prior = _positive_hfq_factors(earlier)
-        if not prior.is_empty():
-            carried = pl.concat(
-                [carried, _forward_filled_factors(unmatched, pl.concat([prior, known]))],
-                how="diagonal_relaxed",
-            )
-    if carried.is_empty():
-        return known
-    return pl.concat(
-        [known, carried.with_columns(pl.col("trade_date").cast(known.schema["trade_date"]))],
-        how="diagonal_relaxed",
-    )
+            if missing_ok:
+                return pl.DataFrame()
+            raise
+
+    return read
 
 
 def _apply_adjustment(
     bars: pl.DataFrame,
-    config: Config,
     adjust: AdjustType,
     start: date | None,
     end: date | None,
+    read: Read,
     *,
     strict_adj: bool = False,
-    revision: RevisionRef | None = None,
-    read_context: ReadContext | None = None,
 ) -> pl.DataFrame:
     if bars.is_empty():
         return bars
-
-    # Every later step joins factors back onto these bars, so a narrow read
-    # only needs their symbols; a whole-market window of factors otherwise
-    # dominates a single-symbol adjusted load.
-    bar_symbols = bars.get_column("symbol").unique() if "symbol" in bars.columns else None
-    factor_symbols = (
-        sorted(bar_symbols.to_list())
-        if bar_symbols is not None and bar_symbols.len() <= _NARROW_FACTOR_READ_SYMBOLS
-        else None
-    )
-    factors = _read_dataset(
-        config,
-        "adj_factors",
-        start=start,
-        end=end,
-        symbols=factor_symbols,
-        revision=revision,
-        read_context=read_context,
-    )
-    if not factors.is_empty():
-        factors = factors.filter(pl.col("adjust_type") == STORED_ADJUST_TYPE)
-        if factors.is_empty():
-            raise ReaderError(f"adj_factors has no {STORED_ADJUST_TYPE!r} rows; re-run derive")
+    adjustment = market_adjustment()
     # Historical factor diagnostics are advisory and belong to the read
     # receipt (load_with_receipt, MCP, serve), not to every adjusted load.
-    # The window can also sit entirely inside a suspension whose last factor
-    # was published earlier, so carry before declaring the table empty.
-    factors = _with_carried_suspension_factors(
-        bars, factors, config, start, revision=revision, read_context=read_context
-    )
+    try:
+        factors = adjustment.factors(bars, start, end, read)
+    except AdjustmentUnavailable as exc:
+        raise ReaderError(str(exc)) from None
     if factors.is_empty():
         out = bars.with_columns(
             *[pl.col(c).alias(f"adj_{c}") for c in PRICE_COLS if c in bars.columns],
@@ -1006,9 +839,7 @@ def _apply_adjustment(
         how="left",
     )
     if adjust == "total_return":
-        joined = _with_distribution_multiplier(
-            joined, config, start, end, read_context=read_context
-        )
+        joined = adjustment.reinvested(joined, start, end, read)
     joined = joined.with_columns(pl.col("factor").is_not_null().alias("adj_is_exact"))
     inexact = joined.filter(~pl.col("adj_is_exact")).height
     if inexact:
@@ -1209,10 +1040,7 @@ def load(
         if spec.read_also is not None:
             dependencies.add(spec.read_also.dataset)
         if adjust and dataset in ADJUSTABLE_DATASETS:
-            dependencies.add("adj_factors")
-        if adjust == "total_return":
-            # Fund distributions and which securities are funds are read as well.
-            dependencies.update({"corporate_actions", "instruments"})
+            dependencies.update(market_adjustment().inputs(adjust))
         if effective_universe:
             dependencies.update({"instruments", "trading_status", "trading_calendar"})
         if dataset in OTC_SCOPED_DATASETS and not include_otc and _has_listing_dates(cfg):
@@ -1319,26 +1147,11 @@ def load(
         if adjust and dataset in ADJUSTABLE_DATASETS:
             df = _apply_adjustment(
                 df,
-                cfg,
                 adjust,
                 start_d,
                 end_d,
+                _market_read(cfg, read_context, revision_selection),
                 strict_adj=strict_adj,
-                read_context=read_context,
-                # A scalar revision belongs to the primary dataset.  Adjustment
-                # factors have their own revision sequence; absent an explicit
-                # map, use their current committed generation for backwards
-                # compatibility instead of interpreting (say) daily revision 7 as
-                # factor revision 7.  Research callers can pin both explicitly.
-                revision=(
-                    _revision_for_dataset(
-                        revision_selection,
-                        "adj_factors",
-                        fallback_primary=False,
-                    )
-                    if isinstance(revision_selection, Mapping)
-                    else None
-                ),
             )
 
         # Intraday rows sort by symbol then timestamp: trade_date alone would leave

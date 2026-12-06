@@ -91,6 +91,7 @@ _MARKET_DOMAIN: frozenset[str] = frozenset(
     {
         "action_evidence",
         "action_sessions",
+        "adjustment",
         "announced_halts",
         "bse_codes",
         "cash_entitlements",

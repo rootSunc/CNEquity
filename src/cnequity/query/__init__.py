@@ -1,3 +1,4 @@
+from cnequity.domain.adjustment import ExchangeAdjustment
 from cnequity.domain.pit import PitMode, PitQuality
 from cnequity.domain.universe_profiles import (
     UniverseProfile,
@@ -14,6 +15,7 @@ from cnequity.query.reader import (
     list_datasets,
     load,
     read_scope,
+    register_adjustment,
     resolve_config,
     scan,
 )
@@ -26,6 +28,9 @@ from cnequity.query.state import (
     dataset_revisions,
     dataset_state,
 )
+
+# How this market adjusts prices; the reader asks it for every adjust= load.
+register_adjustment(ExchangeAdjustment())
 
 __all__ = [
     "DatasetState",

@@ -1,0 +1,231 @@
+"""How this market adjusts prices: the ``equitylake_core.market.Adjustment`` it gives the reader.
+
+Only hfq factors are stored (``derived/adj_factors``); ``query.reader``
+anchors them for qfq and multiplies the prices.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import polars as pl
+
+from cnequity.domain.action_sessions import effective_session
+from equitylake_core.market import AdjustmentUnavailable, Read
+
+# Only hfq is persisted; qfq is derived at query time.
+STORED_ADJUST_TYPE = "hfq"
+
+
+def _with_distribution_multiplier(
+    joined: pl.DataFrame, start: date | None, end: date | None, read: Read
+) -> pl.DataFrame:
+    """Fold fund cash distributions into ``factor`` for a total-return series.
+
+    A stock's hfq factor already reinvests dividends. The vendor's fund factor
+    moves on unit splits only, so for a fund each recorded cash distribution
+    is reinvested at the close before its ex-date: the factor is multiplied by
+    ``prev_close / (prev_close - cash)`` from that date on. The multiplier is 1
+    on each fund's first bar in scope, so its level there equals the hfq level,
+    the way ``qfq`` anchors on the last bar. hfq and qfq are unchanged.
+    """
+    funds = read("instruments")
+    if "asset_type" not in funds.columns:
+        return joined
+    fund_symbols = set(
+        funds.filter(pl.col("asset_type") == "etf").get_column("symbol").to_list()
+    ) & set(joined.get_column("symbol").unique().to_list())
+    if not fund_symbols:
+        return joined
+    actions = read(
+        "corporate_actions", start=start, end=end, symbols=sorted(fund_symbols), missing_ok=True
+    )
+    if actions.is_empty():
+        return joined
+    payouts = (
+        actions.filter((pl.col("action_type") == "cash_dividend") & (pl.col("cash_dividend") > 0))
+        .group_by("symbol", "ex_date")
+        .agg(pl.col("cash_dividend").max().alias("_cash"))
+    )
+    if payouts.is_empty():
+        return joined
+    ordered = joined.with_row_index("_row").sort("symbol", "trade_date")
+    payouts = (
+        effective_session(payouts, ordered.select("symbol", "trade_date"))
+        .filter(pl.col("effective_session").is_not_null())
+        .group_by("symbol", "effective_session")
+        .agg(pl.col("_cash").sum())
+    )
+    with_steps = (
+        ordered.with_columns(pl.col("close").shift(1).over("symbol").alias("_prev_close"))
+        .join(
+            payouts,
+            left_on=["symbol", "trade_date"],
+            right_on=["symbol", "effective_session"],
+            how="left",
+        )
+        .with_columns(
+            pl.when(
+                pl.col("_cash").is_not_null()
+                & (pl.col("_prev_close") > pl.col("_cash"))
+                & pl.col("symbol").is_in(list(fund_symbols))
+            )
+            .then(pl.col("_prev_close") / (pl.col("_prev_close") - pl.col("_cash")))
+            .otherwise(1.0)
+            .alias("_step")
+        )
+        .with_columns(pl.col("_step").cum_prod().over("symbol").alias("_multiplier"))
+        .with_columns((pl.col("factor") * pl.col("_multiplier")).alias("factor"))
+    )
+    return with_steps.sort("_row").drop("_row", "_prev_close", "_cash", "_step", "_multiplier")
+
+
+# A restructuring suspension can run for months. The last published hfq factor
+# still applies to the zero-volume placeholder bars the vendor keeps writing;
+# looking back this far covers that without scanning the whole factor history
+# on every adjusted load.
+_SUSPENDED_FACTOR_LOOKBACK_DAYS = 400
+_NARROW_FACTOR_READ_SYMBOLS = 500
+
+_FACTOR_SCHEMA = {"symbol": pl.Utf8, "trade_date": pl.Date, "factor": pl.Float64}
+
+
+def _positive_hfq_factors(factors: pl.DataFrame) -> pl.DataFrame:
+    """Keep one finite positive stored hfq factor per symbol and session."""
+
+    if factors.is_empty():
+        return pl.DataFrame(schema=_FACTOR_SCHEMA)
+    frame = factors
+    if "adjust_type" in frame.columns:
+        frame = frame.filter(pl.col("adjust_type") == STORED_ADJUST_TYPE)
+    if not {"symbol", "trade_date", "factor"} <= set(frame.columns):
+        return pl.DataFrame(schema=_FACTOR_SCHEMA)
+    return (
+        frame.select(["symbol", "trade_date", pl.col("factor").cast(pl.Float64)])
+        .filter(
+            pl.col("factor").is_not_null() & pl.col("factor").is_finite() & (pl.col("factor") > 0)
+        )
+        .unique(subset=["symbol", "trade_date"], keep="last")
+    )
+
+
+def _forward_filled_factors(gaps: pl.DataFrame, known: pl.DataFrame) -> pl.DataFrame:
+    """The last known factor at or before each gap key; unmatched gaps are dropped.
+
+    Forward-fill within each symbol never reads a later session, so a factor
+    that changes when trading resumes stays on the resume session.
+    """
+
+    if gaps.is_empty() or known.is_empty():
+        return pl.DataFrame(schema=_FACTOR_SCHEMA)
+    on_dtype = gaps.schema["trade_date"]
+    history = (
+        pl.concat(
+            [
+                known.select(
+                    "symbol", pl.col("trade_date").cast(on_dtype), pl.col("factor"), _gap=False
+                ),
+                gaps.with_columns(pl.lit(None, dtype=pl.Float64).alias("factor"), _gap=True),
+            ],
+            how="diagonal_relaxed",
+        )
+        .sort(["symbol", "trade_date"])
+        .with_columns(pl.col("factor").forward_fill().over("symbol"))
+    )
+    return history.filter(pl.col("_gap") & pl.col("factor").is_not_null()).drop("_gap")
+
+
+def _with_carried_suspension_factors(
+    bars: pl.DataFrame, factors: pl.DataFrame, start: date | None, read: Read
+) -> pl.DataFrame:
+    """Stored hfq factors plus the carried factor for unfactored suspended bars.
+
+    The derive carries the last factor onto every suspended session. A lake
+    derived before that was fixed can still lack rows for zero-volume
+    placeholders, and the next derive only refetches a bounded batch. Until
+    then those bars take the last published factor here, before qfq, hfq and
+    total_return diverge, so every mode prices the same row the same way. A
+    row that actually traded and still has no factor stays missing.
+    """
+
+    known = _positive_hfq_factors(factors)
+    if (
+        "volume" not in bars.columns
+        or "bar_time" in bars.columns
+        or not {"symbol", "trade_date"} <= set(bars.columns)
+    ):
+        return known
+    gaps = (
+        bars.filter(pl.col("volume").is_not_null() & (pl.col("volume") == 0))
+        .select("symbol", "trade_date")
+        .unique()
+    )
+    if gaps.is_empty():
+        return known
+    gaps = gaps.join(
+        known.select("symbol", pl.col("trade_date").cast(gaps.schema["trade_date"])),
+        on=["symbol", "trade_date"],
+        how="anti",
+    )
+    if gaps.is_empty():
+        return known
+    carried = _forward_filled_factors(gaps, known)
+    unmatched = gaps.join(carried, on=["symbol", "trade_date"], how="anti")
+    if not unmatched.is_empty() and isinstance(start, date):
+        earlier = read(
+            "adj_factors",
+            start=start - timedelta(days=_SUSPENDED_FACTOR_LOOKBACK_DAYS),
+            end=start - timedelta(days=1),
+            symbols=sorted(unmatched["symbol"].unique().to_list()),
+            missing_ok=True,
+        )
+        prior = _positive_hfq_factors(earlier)
+        if not prior.is_empty():
+            carried = pl.concat(
+                [carried, _forward_filled_factors(unmatched, pl.concat([prior, known]))],
+                how="diagonal_relaxed",
+            )
+    if carried.is_empty():
+        return known
+    return pl.concat(
+        [known, carried.with_columns(pl.col("trade_date").cast(known.schema["trade_date"]))],
+        how="diagonal_relaxed",
+    )
+
+
+class ExchangeAdjustment:
+    """Stored hfq factors, carried across suspensions; fund payouts for total return."""
+
+    def inputs(self, mode: str) -> tuple[str, ...]:
+        if mode == "total_return":
+            # Fund distributions and which securities are funds are read as well.
+            return ("adj_factors", "corporate_actions", "instruments")
+        return ("adj_factors",)
+
+    def factors(
+        self, bars: pl.DataFrame, start: date | None, end: date | None, read: Read
+    ) -> pl.DataFrame:
+        # Every later step joins factors back onto these bars, so a narrow read
+        # only needs their symbols; a whole-market window of factors otherwise
+        # dominates a single-symbol adjusted load.
+        bar_symbols = bars.get_column("symbol").unique() if "symbol" in bars.columns else None
+        factor_symbols = (
+            sorted(bar_symbols.to_list())
+            if bar_symbols is not None and bar_symbols.len() <= _NARROW_FACTOR_READ_SYMBOLS
+            else None
+        )
+        factors = read("adj_factors", start=start, end=end, symbols=factor_symbols)
+        if not factors.is_empty():
+            factors = factors.filter(pl.col("adjust_type") == STORED_ADJUST_TYPE)
+            if factors.is_empty():
+                raise AdjustmentUnavailable(
+                    f"adj_factors has no {STORED_ADJUST_TYPE!r} rows; re-run derive"
+                )
+        # The window can sit entirely inside a suspension whose last factor
+        # was published earlier, so carry before declaring the table empty.
+        return _with_carried_suspension_factors(bars, factors, start, read)
+
+    def reinvested(
+        self, joined: pl.DataFrame, start: date | None, end: date | None, read: Read
+    ) -> pl.DataFrame:
+        return _with_distribution_multiplier(joined, start, end, read)

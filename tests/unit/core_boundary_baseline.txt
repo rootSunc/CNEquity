@@ -1,9 +1,5 @@
-cnequity.query.reader -> imports cnequity.derive
-cnequity.query.reader -> imports cnequity.domain.action_sessions
 cnequity.query.reader -> imports cnequity.domain.market_profile
 cnequity.query.reader -> imports cnequity.domain.universe_profiles
-cnequity.query.reader -> names dataset adj_factors
-cnequity.query.reader -> names dataset corporate_actions
 cnequity.query.reader -> names dataset daily_bars
 cnequity.query.reader -> names dataset instruments
 cnequity.query.reader -> names dataset trading_calendar

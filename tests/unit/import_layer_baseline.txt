@@ -15,7 +15,6 @@ cnequity.config.loader -> cnequity.steps
 cnequity.derive.adj_factors -> cnequity.steps.bars.bar_scope
 cnequity.derive.adj_factors -> cnequity.steps.common
 cnequity.steps.bars.worker_pool -> cnequity.research.preview
-cnequity.query.reader -> cnequity.derive.adj_factors
 cnequity.query.reader -> cnequity.quality.delisted_coverage
 cnequity.query.reader -> cnequity.quality.verify
 cnequity.query.reader -> cnequity.research.packs
