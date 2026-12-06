@@ -57,14 +57,6 @@ STORAGE_CATALOG = "catalog"
 _RECEIPT_ALLOWANCE_BYTES = 1024 * 1024
 
 
-#: Receipt metadata a new revision inherits from the previous one when its
-#: writer does not restate it. ``adj_factors``' reviewed source overrides and
-#: event proofs describe the dataset, not one derive run.
-_CARRIED_RECEIPT_METADATA: dict[str, tuple[str, ...]] = {
-    "adj_factors": ("factor_source_overrides", "factor_event_proofs"),
-}
-
-
 def _reject_symlink_path(path: Path, *, label: str = "path") -> None:
     """Reject user-controlled symlink ancestors without rejecting macOS aliases.
 
@@ -468,7 +460,8 @@ class RevisionStore:
             pointer_path=self.pointer_path(dataset).relative_to(self.meta_root).as_posix(),
         )
         if previous is not None:
-            for key in _CARRIED_RECEIPT_METADATA.get(dataset, ()):
+            spec = DATASETS.get(dataset)
+            for key in spec.carried_receipt_metadata if spec is not None else ():
                 if key not in receipt.metadata and key in previous.metadata:
                     receipt.metadata[key] = previous.metadata[key]
         return receipt

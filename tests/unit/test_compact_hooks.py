@@ -7,13 +7,12 @@ import re
 
 from cnequity.domain.datasets import DATASETS
 from cnequity.steps import compact_hooks, finalize
-from cnequity.storage import parquet, revisions
+from cnequity.storage import parquet
 
 
 def test_hooks_name_registered_datasets():
     assert set(compact_hooks.COMPACT_HOOKS) <= set(DATASETS)
     assert set(parquet._STAGED_ROW_HOOKS) <= set(DATASETS)
-    assert set(revisions._CARRIED_RECEIPT_METADATA) <= set(DATASETS)
 
 
 def test_unregistered_datasets_get_no_hooks():

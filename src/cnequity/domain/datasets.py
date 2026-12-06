@@ -488,6 +488,9 @@ class DatasetSpec:
     # Rows keep arriving through the day (a feed published as it happens), so
     # a day that has not ended is owed even though it already holds rows.
     cells_open_day: bool = False
+    # Receipt metadata a new revision inherits from the previous one when its
+    # writer does not restate it: facts about the dataset, not about one run.
+    carried_receipt_metadata: tuple[str, ...] = ()
 
     @property
     def pit(self) -> bool:
@@ -2364,6 +2367,9 @@ _SPECS = [
         # BJ stocks and LOF/ETF share actions have no vendor factor; the daily
         # derivation computes them from corporate actions.
         supplementary_sources=("derived",),
+        # The reviewed source overrides and event proofs describe the dataset,
+        # not one derive run.
+        carried_receipt_metadata=("factor_source_overrides", "factor_event_proofs"),
         tier="L1",
         layer="derived",
         partition_col="trade_date",
