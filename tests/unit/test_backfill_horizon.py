@@ -31,7 +31,9 @@ def _clamp(dataset: str, start: date, end: date):
 
     cfg = Config(data_root=Path("/tmp/lake"))
     set_backfill(cfg, active=True, start=start, end=end)
-    scoped, finding = JobEngine._backfill_source_scope(SimpleNamespace(config=cfg), dataset, end)
+    scoped, finding = JobEngine._backfill_source_scope(
+        SimpleNamespace(config=cfg, calendar=SimpleNamespace(today=shanghai_today)), dataset, end
+    )
     return backfill_of(scoped), finding
 
 
@@ -80,7 +82,9 @@ def test_implicit_start_respects_the_lake_history_bounds(tmp_path):
     )
     set_backfill(cfg, active=True, end=requested_end)
     scoped, _ = JobEngine._backfill_source_scope(
-        SimpleNamespace(config=cfg), dataset, requested_end
+        SimpleNamespace(config=cfg, calendar=SimpleNamespace(today=shanghai_today)),
+        dataset,
+        requested_end,
     )
 
     assert (backfill_of(scoped).start, backfill_of(scoped).end) == (first, last)

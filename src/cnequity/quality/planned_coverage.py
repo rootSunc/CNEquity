@@ -146,6 +146,11 @@ class LakeCalendar(Calendar):
         first, after = bisect_left(self._days, start), bisect_right(self._days, end)
         return self._days[first:after]
 
+    def today(self) -> date:
+        from cnequity.domain.market_time import shanghai_today
+
+        return shanghai_today()
+
 
 class BarUniverse(Universe):
     """The securities owed a daily bar, and the days they are excused one.

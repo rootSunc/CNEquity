@@ -764,7 +764,7 @@ def _minute_frame(symbols: list[str], day: date, bars: int = 240) -> pl.DataFram
 def test_cne_demo_intraday_offline(tmp_path, monkeypatch):
     """`cne init --profile demo --intraday` adds a 7th step and prints a real session."""
     symbols = ["600519.SH", "000001.SZ"]
-    monkeypatch.setattr("cnequity.orchestrator.engine.shanghai_today", lambda: date(2024, 6, 28))
+    monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: date(2024, 6, 28))
     monkeypatch.setattr("cnequity.cli.demo._probe_tdx", lambda cfg: None)
     monkeypatch.setattr(
         "cnequity.datasets.instruments.tdx.fetch_instruments",

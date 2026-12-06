@@ -108,7 +108,7 @@ def test_retry_from_fresh_config_replays_one_off_scope(tmp_path, monkeypatch, da
         return {"rows_written": 0, "already_covered": True, "coverage_complete": True}
 
     original = module.get_step
-    monkeypatch.setattr(module, "shanghai_today", lambda: DAY)
+    monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: DAY)
     monkeypatch.setattr(
         module,
         "get_step",

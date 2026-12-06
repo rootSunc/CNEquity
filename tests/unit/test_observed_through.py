@@ -63,7 +63,7 @@ def _demo_lake(tmp_path, monkeypatch, looked_through: date):
     monkeypatch.setattr(events, "_funds_ingested", lambda _cfg: True)
     monkeypatch.setattr("cnequity.cli.quality_cmds.last_trading_day", lambda cfg, today: ANCHOR)
     monkeypatch.setattr("cnequity.orchestrator.run_window.current_anchor", lambda cfg: ANCHOR)
-    monkeypatch.setattr("cnequity.orchestrator.engine.shanghai_today", lambda: ANCHOR)
+    monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: ANCHOR)
     monkeypatch.setattr("cnequity.cli.backfill_cmds.shanghai_today", lambda: ANCHOR)
 
     from cnequity.cli.backfill_cmds import _run_backfill

@@ -1,4 +1,6 @@
 # Importing this package registers all built-in steps.
+from cnequity.orchestrator.registry import register_calendar
+from cnequity.query.calendar import ExchangeCalendar
 from cnequity.steps import (  # noqa: F401
     bars,
     capital,
@@ -27,3 +29,5 @@ from cnequity.steps import (  # noqa: F401
     ticks,
     tushare_extras,
 )
+
+register_calendar(ExchangeCalendar)

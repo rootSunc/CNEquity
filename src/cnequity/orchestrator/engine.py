@@ -14,7 +14,6 @@ from typing import Any
 
 from cnequity.config import Config, WaveConfig
 from cnequity.domain.datasets import DATASETS, history_mode_for
-from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.request_meter import request_meter_scope
 from cnequity.i18n import N_, NP_, Message
 from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore_backfill_scope
@@ -56,7 +55,12 @@ from cnequity.orchestrator.outcomes import (
     status_word,
     step_outcome,
 )
-from cnequity.orchestrator.registry import STEP_REGISTRY, get_step, receipt_dataset
+from cnequity.orchestrator.registry import (
+    STEP_REGISTRY,
+    get_step,
+    market_calendar,
+    receipt_dataset,
+)
 from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
@@ -67,7 +71,7 @@ from cnequity.orchestrator.run_lock import (
 )
 from cnequity.progress import step_scope
 from cnequity.run_scope import backfill_of, set_backfill
-from cnequity.steps.common import is_trading_day
+from equitylake_core.market import Calendar
 
 logger = logging.getLogger(__name__)
 
@@ -191,9 +195,11 @@ def _criticality_for_group(group: str) -> str:
 class JobEngine:
     """Wave-based ingestion orchestrator."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, *, calendar: Calendar | None = None):
         self.config = config
         self.manifest = Manifest(config.manifest_path, config=config)
+        # Which days trade and what day it is where the market trades.
+        self.calendar = calendar if calendar is not None else market_calendar(config)
 
     def run_job(
         self,
@@ -207,7 +213,7 @@ class JobEngine:
         retry_failed_only: bool = False,
         finalize_run: bool = True,
     ) -> dict[str, Any]:
-        trade_date = trade_date or shanghai_today()
+        trade_date = trade_date or self.calendar.today()
         set_backfill(self.config, active=backfill)
         # Here as well as at `cne` start-up: callers such as
         # scripts/run_catchup.py, run by another project's launchd agent at a
@@ -238,7 +244,7 @@ class JobEngine:
             not backfill
             and job_name != "init"
             and family not in CALENDAR_JOB_FAMILIES
-            and not is_trading_day(self.config, trade_date)
+            and not self.calendar.sessions(trade_date, trade_date)
         ):
             logger.info(
                 N_("Skipping job %s: %s is not a trading day"),
@@ -978,7 +984,7 @@ class JobEngine:
             )
         start = backfill_of(self.config).start
         end = backfill_of(self.config).end or trade_date
-        floor, ceiling = spec.history_bounds(shanghai_today(), self.config)
+        floor, ceiling = spec.history_bounds(self.calendar.today(), self.config)
         if start is None:
             lo = floor if name in self.config.history_from else None
         else:
@@ -1846,7 +1852,7 @@ class JobEngine:
         run_id: str | None = None,
         keep_going: bool = False,
     ) -> dict[str, Any]:
-        trade_date = trade_date or shanghai_today()
+        trade_date = trade_date or self.calendar.today()
         if not run_id:
             latest = self.manifest.latest_incomplete_init_run()
             if latest is None:
@@ -1899,7 +1905,7 @@ class JobEngine:
             requested = backfill_of(self.config).start
 
         def _mark_resumed(current: dict[str, Any]) -> None:
-            current["resumed_at"] = shanghai_today().isoformat()
+            current["resumed_at"] = self.calendar.today().isoformat()
             # A caller-provided history floor is an intentional scope change.
             # Persist it so another interruption resumes the same scope rather
             # than reverting to the run's original floor.
@@ -2033,7 +2039,7 @@ class JobEngine:
         resume_run_id: str | None = None,
         keep_going: bool = False,
     ) -> dict[str, Any]:
-        trade_date = trade_date or shanghai_today()
+        trade_date = trade_date or self.calendar.today()
         # One init at a time, and visibly so. `_retry_run` locks by run id, so
         # a resume nesting inside this takes a different lock and cannot
         # deadlock against it.

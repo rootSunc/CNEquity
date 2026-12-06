@@ -8,6 +8,7 @@ from typing import Any
 
 from cnequity.config import Config
 from cnequity.domain.datasets import DATASETS
+from equitylake_core.market import Calendar
 
 StepFn = Callable[[Config, date, str, dict], dict]
 
@@ -106,6 +107,24 @@ def register_step(
         return fn
 
     return decorator
+
+
+_calendar_factory: Callable[[Config], Calendar] | None = None
+
+
+def register_calendar(factory: Callable[[Config], Calendar]) -> None:
+    """Set the market calendar the job engine uses when it is given none.
+
+    The market registers it beside its steps (importing ``cnequity.steps``).
+    """
+    global _calendar_factory
+    _calendar_factory = factory
+
+
+def market_calendar(config: Config) -> Calendar:
+    if _calendar_factory is None:
+        raise RuntimeError("no market calendar registered; import the market's steps first")
+    return _calendar_factory(config)
 
 
 def get_step(name: str) -> StepEntry:

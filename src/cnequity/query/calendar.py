@@ -10,7 +10,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.holidays_cn import exchange_may_open, session_expr
-from cnequity.domain.market_time import is_session_final
+from cnequity.domain.market_time import is_session_final, shanghai_today
 from cnequity.query.parquet_scan import dataset_has_parquet, root_parquet_files
 from cnequity.storage.read_context import read_root
 
@@ -143,6 +143,25 @@ def is_trading_day(config: Config, trade_date: date, *, include_staging: bool = 
     return exchange_may_open(trade_date) and bool(
         list_trading_dates(config, trade_date, trade_date, include_staging=include_staging)
     )
+
+
+class ExchangeCalendar:
+    """The exchange calendar as the job engine asks it (``equitylake_core.market.Calendar``).
+
+    A day staged but not yet published counts, as ``is_trading_day`` with
+    ``include_staging`` does: a run must not skip a session whose calendar
+    row arrived earlier in the same run.
+    """
+
+    def __init__(self, config: Config):
+        self._config = config
+
+    def sessions(self, start: date, end: date) -> list[date]:
+        days = list_trading_dates(self._config, start, end, include_staging=True)
+        return [day for day in days if exchange_may_open(day)]
+
+    def today(self) -> date:
+        return shanghai_today()
 
 
 def last_trading_day(

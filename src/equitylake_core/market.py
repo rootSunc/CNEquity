@@ -19,6 +19,10 @@ class Calendar(Protocol):
         """The market's sessions from *start* to *end*, both included, earliest first."""
         ...
 
+    def today(self) -> date:
+        """The calendar date where the market trades, whatever the host's time zone."""
+        ...
+
 
 class Universe(Protocol):
     def members(self, dataset: str, start: date, end: date) -> pl.DataFrame:

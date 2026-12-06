@@ -501,13 +501,12 @@ def test_new_partial_reference_does_not_erase_historical_exact_dates():
 def test_cli_backfill_publishes_contracts_and_derivatives_even_on_weekend(cfg, reader, monkeypatch):
     from click.testing import CliRunner
 
-    import cnequity.orchestrator.engine as engine
     from cnequity.cli import backfill_cmds
     from cnequity.cli.main import cli
     from cnequity.storage.read_context import read_root
 
     monkeypatch.setattr(backfill_cmds, "_cfg", lambda _: cfg)
-    monkeypatch.setattr(engine, "shanghai_today", lambda: date(2026, 9, 27))
+    monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: date(2026, 9, 27))
     result = CliRunner().invoke(
         cli,
         [
