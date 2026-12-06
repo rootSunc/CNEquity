@@ -253,7 +253,6 @@ def test_a_snapshot_carries_the_meta_folders_its_datasets_declare(_catalog, tmp_
     assert manifest["runtime_state"]["adj_factors_cache"] == {
         "mode": "included",
         "files": 1,
-        "rebuild_from": "derived/adj_factors",
     }
     carried = [f for f in manifest["files"] if f["path"].startswith("meta/adj_factors_cache/")]
     assert [(f["dataset"], f["path"]) for f in carried] == [
@@ -263,3 +262,35 @@ def test_a_snapshot_carries_the_meta_folders_its_datasets_declare(_catalog, tmp_
 
     restored = store.restore("base", tmp_path / "restored")
     assert (restored / "meta/adj_factors_cache/600000_SH_hfq.parquet").is_file()
+
+
+def test_a_snapshot_without_the_cache_restores_without_inventing_one(_catalog, tmp_path):
+    """No cache to carry: the restored lake refetches it, rather than turning
+    stored factors of every source into what would read as Sina's series."""
+    import json
+
+    from tests.catalog_seed import publish_rows
+
+    root = tmp_path / "lake"
+    config = Config(data_root=root)
+    day = date(2026, 8, 28)
+    publish_rows(
+        config,
+        "adj_factors",
+        pl.DataFrame(
+            {
+                "symbol": ["430047.BJ"],
+                "trade_date": [day],
+                "adjust_type": ["hfq"],
+                "factor": [1.2],
+                "source": ["derived_stock_actions"],
+            }
+        ),
+    )
+    StateStore(root / "meta").set_date("adj_factors", day)
+    store = SnapshotStore(config, tmp_path / "snapshots")
+    manifest = json.loads(store.create("base", ["adj_factors"]).read_text(encoding="utf-8"))
+    assert manifest["runtime_state"]["adj_factors_cache"] == {"mode": "empty", "files": 0}
+
+    restored = store.restore("base", tmp_path / "restored")
+    assert not list((restored / "meta").glob("adj_factors_cache/*"))

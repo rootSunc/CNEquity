@@ -31,7 +31,6 @@ from cnequity.storage.atomic import (
     replace_with_retry,
     swap_with_backup,
     write_json_atomic,
-    write_parquet_atomic,
 )
 from cnequity.storage.lake_record import read_lake
 from cnequity.storage.provenance import runtime_lineage
@@ -954,8 +953,8 @@ class SnapshotStore:
 
             # A dataset's declared meta folders: source state rather than the
             # query-facing table, cheap to carry, and it turns a restored lake
-            # into a warm one. With none to copy, restore may rebuild it from
-            # the dataset's rows (``_rebuild_runtime_state``).
+            # into a warm one. With none to copy, the restored lake refetches
+            # that state the way a new lake would.
             for dataset in selected:
                 spec = DATASETS[dataset]
                 for cache_dir in spec.snapshot_meta_dirs:
@@ -993,9 +992,8 @@ class SnapshotStore:
                         )
                         copied_cache += 1
                     runtime_state[cache_dir] = {
-                        "mode": "included" if copied_cache else "rebuildable",
+                        "mode": "included" if copied_cache else "empty",
                         "files": copied_cache,
-                        "rebuild_from": f"{spec.layer}/{dataset}",
                     }
 
             # Critical source payload archives are part of a portable baseline
@@ -1717,7 +1715,6 @@ class SnapshotStore:
                 report(index)
             meta = temp / "meta"
             meta.mkdir(parents=True, exist_ok=True)
-            self._rebuild_runtime_state(temp, manifest, data_root=temp / landing)
             self._start_restored_lake(temp, manifest)
             write_json_atomic(
                 meta / "restored-snapshot.json", manifest, indent=2, ensure_ascii=False
@@ -1886,71 +1883,3 @@ class SnapshotStore:
                 if wrote:
                     write.commit(message="restore snapshot ledger")
         shutil.rmtree(ledger_dir, ignore_errors=True)
-
-    @staticmethod
-    def _rebuild_runtime_state(
-        target: Path, manifest: Mapping[str, Any], *, data_root: Path | None = None
-    ) -> int:
-        """Recreate runtime caches omitted by old snapshots.
-
-        The adjustment cache is a source-response optimisation, not a second
-        authority.  A snapshot made before cache files were included can still
-        be restored without network access by converting the persisted aligned
-        hfq table back into the cache shape (``trade_date``, ``factor``).
-        Returning the number of files written keeps this helper useful to
-        diagnostics while preserving the old ``restore() -> Path`` API.
-        """
-
-        runtime = manifest.get("runtime_state", {})
-        cache_state = runtime.get("adj_factors_cache") if isinstance(runtime, Mapping) else None
-        if not isinstance(cache_state, Mapping):
-            # v1 snapshots predating ``runtime_state`` may still contain the
-            # aligned derived table.  Treat that shape as rebuildable rather
-            # than forcing the first restored derive to hit Sina again.
-            if ((data_root or target) / "derived" / "adj_factors").is_dir():
-                cache_state = {"mode": "rebuildable"}
-            else:
-                return 0
-        if cache_state.get("mode") == "included":
-            return 0
-
-        derived = (data_root or target) / "derived" / "adj_factors"
-        files = sorted(derived.rglob("*.parquet")) if derived.is_dir() else []
-        if not files:
-            return 0
-
-        # Import lazily.  snapshots.py is part of storage's low-level import
-        # surface and importing Polars/derive at module load would introduce a
-        # storage -> query -> derive cycle for users that only verify hashes.
-        try:
-            import polars as pl
-        except ImportError:  # pragma: no cover - Polars is a hard dependency
-            return 0
-
-        frames = []
-        for path in files:
-            try:
-                frame = pl.read_parquet(path)
-            except Exception:
-                continue
-            required = {"symbol", "trade_date", "factor"}
-            if not required.issubset(frame.columns):
-                continue
-            if "adjust_type" in frame.columns:
-                frame = frame.filter(pl.col("adjust_type") == "hfq")
-            if not frame.is_empty():
-                frames.append(frame.select(["symbol", "trade_date", "factor"]))
-        if not frames:
-            return 0
-
-        all_factors = pl.concat(frames, how="diagonal_relaxed").unique(
-            subset=["symbol", "trade_date"], keep="last"
-        )
-        written = 0
-        for symbol, frame in all_factors.partition_by("symbol", as_dict=True).items():
-            key = symbol[0] if isinstance(symbol, tuple) else symbol
-            safe = str(key).replace(".", "_")
-            destination = target / "meta" / "adj_factors_cache" / f"{safe}_hfq.parquet"
-            write_parquet_atomic(destination, frame.sort("trade_date"), compression="zstd")
-            written += 1
-        return written
