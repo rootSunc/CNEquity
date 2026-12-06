@@ -18,7 +18,7 @@ from typing import Any
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.market_profile import OTC_SCOPED_DATASETS
+from cnequity.query.market import market_read_scope
 from cnequity.query.reader import (
     ADJUSTABLE_DATASETS,
     DATE_COLUMNS,
@@ -26,10 +26,10 @@ from cnequity.query.reader import (
     _merge_revision_selection,
     _revision_for_dataset,
     load,
+    read_dependencies,
     resolve_config,
 )
 from cnequity.query.state import DatasetState, dataset_state
-from cnequity.query.universe import has_listing_dates
 from cnequity.storage.revisions import RevisionStore
 
 logger = logging.getLogger(__name__)
@@ -46,22 +46,17 @@ class ReadResult:
 
 
 def _dependencies(dataset: str, options: Mapping[str, Any], config: Config) -> set[str]:
-    dependencies = {dataset}
-    if dataset == "flash_news_wire":
-        dependencies.add("news_headlines")
-    if dataset in ADJUSTABLE_DATASETS and options.get("adjust"):
-        dependencies.add("adj_factors")
-    if options.get("adjust") == "total_return":
-        dependencies.update({"corporate_actions", "instruments"})
-    if options.get("universe") or options.get("profile"):
-        dependencies.update({"instruments", "trading_status", "trading_calendar"})
-    if (
-        dataset in OTC_SCOPED_DATASETS
-        and not options.get("include_otc")
-        and has_listing_dates(config)
-    ):
-        dependencies.add("instruments")
-    return dependencies
+    """What ``load`` with *options* reads, as the market interfaces declare it."""
+    scope = market_read_scope().resolve(
+        options.get("universe"), options.get("profile"), bool(options.get("strict_universe"))
+    )
+    return read_dependencies(
+        dataset,
+        config,
+        adjust=options.get("adjust"),
+        scope=scope,
+        include_otc=bool(options.get("include_otc")),
+    )
 
 
 def _receipt_for_revision(

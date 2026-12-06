@@ -713,6 +713,31 @@ def _apply_pit_filters(
     return df.group_by(key, maintain_order=True).last()
 
 
+def read_dependencies(
+    dataset: str,
+    config: Config,
+    *,
+    adjust: str | None = None,
+    scope: Scope | None = None,
+    include_otc: bool = False,
+) -> set[str]:
+    """Every dataset a :func:`load` of *dataset* with these options reads.
+
+    The market's interfaces say what adjustment and scoping read, so a receipt
+    pins the same set the read uses.
+    """
+    dependencies = {dataset}
+    spec = DATASETS.get(dataset)
+    if spec is not None and spec.read_also is not None:
+        dependencies.add(spec.read_also.dataset)
+    if adjust and dataset in ADJUSTABLE_DATASETS:
+        dependencies.update(market_adjustment().inputs(adjust))
+    dependencies.update(
+        market_read_scope().inputs(dataset, scope, include_otc, LakeRead(config, None))
+    )
+    return dependencies
+
+
 def load(
     dataset: str,
     *,
@@ -854,13 +879,8 @@ def load(
         end_d = _parse_date(end)
         as_of_d = _parse_date(as_of)
 
-        dependencies = {dataset}
-        if spec.read_also is not None:
-            dependencies.add(spec.read_also.dataset)
-        if adjust and dataset in ADJUSTABLE_DATASETS:
-            dependencies.update(market_adjustment().inputs(adjust))
-        dependencies.update(
-            read_scope_rules.inputs(dataset, scope, include_otc, LakeRead(cfg, None))
+        dependencies = read_dependencies(
+            dataset, cfg, adjust=adjust, scope=scope, include_otc=include_otc
         )
         selected_revisions = {
             name: (
