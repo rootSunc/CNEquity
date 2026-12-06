@@ -316,13 +316,13 @@ def test_universe_filter_bounds_status_scan_to_bar_window(monkeypatch, tmp_path)
     from cnequity.query import universe as universe_mod
 
     requested: dict[str, object] = {}
-    original = universe_mod.scan_parquet_root
+    original = universe_mod.scan_dataset
 
     def bounded_scan(*args, **kwargs):
         requested.update(kwargs)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(universe_mod, "scan_parquet_root", bounded_scan)
+    monkeypatch.setattr(universe_mod, "scan_dataset", bounded_scan)
 
     out = apply_universe_filter(
         pl.DataFrame(

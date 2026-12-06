@@ -5,6 +5,7 @@ from __future__ import annotations
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.instrument_catalog import load_curated_instruments
 
 
@@ -14,17 +15,15 @@ class MinuteBarsScopeError(RuntimeError):
 
 def _index_members(config: Config, index_symbol: str) -> list[str]:
     """Latest known constituents of *index_symbol* from ``index_constituents``."""
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = config.curated_root / "index_constituents"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "index_constituents"):
         raise MinuteBarsScopeError(
             f"minute_bars scope 'index:{index_symbol}' needs the index_constituents "
             "dataset, which is empty — run `cne run daily` (or `cne backfill "
             "index_constituents`) first, or set [minute_bars].scope = 'watchlist'"
         )
     df = (
-        scan_parquet_root(root, partition_col="as_of_date", hive=False)
+        scan_dataset(config, "index_constituents", partition_col="as_of_date", hive=False)
         .filter(pl.col("index_symbol") == index_symbol)
         .select("symbol", "as_of_date")
         .collect()

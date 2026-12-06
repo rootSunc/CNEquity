@@ -932,10 +932,9 @@ def run_demo(
     research_summary = None
     if research:
         _banner(f"7/{steps}", _("Research view: unadjusted vs hfq returns"))
-        from cnequity.query.parquet_scan import dataset_has_parquet
-        from cnequity.storage.read_context import read_root
+        from cnequity.query.parquet_scan import has_dataset
 
-        if dataset_has_parquet(read_root(cfg, "daily_bars")):
+        if has_dataset(cfg, "daily_bars"):
             research_summary = _run_research_demo(cfg, kept, start, end)
         else:
             click.echo(

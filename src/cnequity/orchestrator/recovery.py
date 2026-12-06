@@ -16,8 +16,7 @@ def fallback_options(config, manifest, run_id: str) -> list[dict]:
     Registered source roles are capabilities, not evidence of attempts. Keep
     them labelled so a report never claims a provider was tried or available.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet
-    from cnequity.storage.read_context import read_root
+    from cnequity.query.parquet_scan import has_dataset
 
     limitations: dict[str, set[str]] = {}
     for row in manifest.aggregate_run_status(run_id)["degraded_results"]:
@@ -85,7 +84,7 @@ def fallback_options(config, manifest, run_id: str) -> list[dict]:
                 "dataset": dataset,
                 "reason_codes": sorted(reasons),
                 "strategy": "use_available_data",
-                "available_data": dataset_has_parquet(read_root(config, dataset)),
+                "available_data": has_dataset(config, dataset),
                 "action": (
                     _(
                         "Keep the existing snapshot; add this dataset to the daily configuration so it accumulates from later collections."

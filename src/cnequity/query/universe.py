@@ -31,11 +31,10 @@ from cnequity.domain.universe_profiles import (
 )
 from cnequity.query.market import LakeRead
 from cnequity.query.parquet_scan import (
-    collect_parquet_root,
-    scan_parquet_root,
+    scan_dataset,
 )
 from cnequity.query.reader import DATE_COLUMNS, ReaderError
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.storage.read_context import ReadContext
 from equitylake_core.market import Scope, ScopedViews
 
 logger = logging.getLogger(__name__)
@@ -89,16 +88,9 @@ def _all_a_symbol_expr(symbol_col: str = "symbol", *, universe: str = "all_a") -
 
 
 def _load_instruments(config: Config, read_context: ReadContext | None = None) -> pl.DataFrame:
-    root = read_root(config, "instruments", read_context)
     try:
         return dedupe_by_primary_key(
-            collect_parquet_root(
-                root,
-                hive=False,
-                dataset="instruments",
-                meta_root=config.meta_root,
-                committed=False,
-            ),
+            scan_dataset(config, "instruments", context=read_context, hive=False).collect(),
             "instruments",
         )
     except FileNotFoundError:
@@ -125,20 +117,18 @@ def _date_bound(
     found = published(config, dataset, read_context)
     if not found.groups:
         return None
-    root = read_root(config, dataset, read_context)
     traded = DATASETS[dataset].coverage_traded_only and date_col == DATASETS[dataset].query_date_col
     pick = pl.col(date_col).max() if latest else pl.col(date_col).min()
 
     def scan(start: date | None = None, end: date | None = None) -> date | None:
-        frame = scan_parquet_root(
-            root,
+        frame = scan_dataset(
+            config,
+            dataset,
+            context=read_context,
             partition_col=DATASETS[dataset].partition_col,
             start=start,
             end=end,
             traded_only=traded,
-            dataset=dataset,
-            meta_root=config.meta_root,
-            committed=False,
         )
         return frame.select(pick).collect().item()
 
@@ -195,15 +185,9 @@ def st_coverage_start(config: Config) -> date | None:
     descriptive positive-label boundary; strict historical research must use a
     complete versioned ST evidence receipt instead of this minimum date.
     """
-    root = read_root(config, "trading_status", None)
     try:
-        status = scan_parquet_root(
-            root,
-            partition_col="trade_date",
-            dataset="trading_status",
-            meta_root=config.meta_root,
-            committed=False,
-            canonical="trading_status",
+        status = scan_dataset(
+            config, "trading_status", partition_col="trade_date", canonical="trading_status"
         )
         return (
             status.filter(risk_warning_expr(status.collect_schema().names()))
@@ -286,14 +270,13 @@ def apply_universe_filter(
     status_end = df.get_column(date_col).max()
 
     try:
-        status = scan_parquet_root(
-            read_root(config, "trading_status", read_context),
+        status = scan_dataset(
+            config,
+            "trading_status",
+            context=read_context,
             partition_col="trade_date",
             start=status_start,
             end=status_end,
-            dataset="trading_status",
-            meta_root=config.meta_root,
-            committed=False,
             canonical="trading_status",
         )
     except FileNotFoundError:

@@ -32,6 +32,7 @@ from cnequity.cli._shared import (
     parse_date_option,
 )
 from cnequity.i18n import N_, _
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 # The service floors its history around here; earlier requests come back empty.
 _DEEP_HISTORY_START = "2005-01-01"
@@ -157,7 +158,6 @@ def ths_snapshot(config_path: str, what: str, days: int, sample: int):
 
     import polars as pl
 
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
     from cnequity.steps.bars.ths_official import snapshot_daily_bars_ths_official
     from cnequity.steps.capital import snapshot_valuations_ths_official
     from cnequity.steps.fundamentals import (
@@ -177,12 +177,11 @@ def ths_snapshot(config_path: str, what: str, days: int, sample: int):
     if what in ("corporate-actions", "all"):
         out["corporate_actions"] = snapshot_corporate_actions_ths_official(cfg, run_id)
     if what in ("daily-bars", "all"):
-        root = cfg.curated_root / "daily_bars"
-        if not dataset_has_parquet(root):
+        if not has_dataset(cfg, "daily_bars"):
             out["daily_bars"] = {"status": "skipped", "reason": "no daily_bars in the lake"}
         else:
             last = (
-                scan_parquet_root(root, partition_col="trade_date")
+                scan_dataset(cfg, "daily_bars", partition_col="trade_date")
                 .select(pl.col("trade_date").max())
                 .collect()
                 .item()

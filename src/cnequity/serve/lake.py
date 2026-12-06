@@ -776,7 +776,7 @@ class LakeView:
         judged_per_session = spec.session_rows or spec.coverage_mode == "session_dense"
         if not judged_per_session or spec.partition_granularity == "day":
             return None
-        from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+        from cnequity.query.parquet_scan import has_dataset, scan_dataset
         from cnequity.storage.locator import logical_root
         from cnequity.storage.revisions import RevisionStore
 
@@ -793,20 +793,12 @@ class LakeView:
             hit = self._session_days_cache.get(spec.name)
         if hit is not None and hit[0] == key:
             return hit[1]
-        if not dataset_has_parquet(
-            root, dataset=spec.name, meta_root=self.config.meta_root, revision=revision
-        ):
+        if not has_dataset(self.config, spec.name, revision=revision):
             days: frozenset[date] = frozenset()
         else:
             column = spec.partition_col
             frame = (
-                scan_parquet_root(
-                    root,
-                    partition_col=column,
-                    dataset=spec.name,
-                    meta_root=self.config.meta_root,
-                    revision=revision,
-                )
+                scan_dataset(self.config, spec.name, revision=revision, partition_col=column)
                 .select(column)
                 .unique()
                 .collect()

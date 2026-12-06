@@ -8,7 +8,6 @@ from pathlib import Path
 from cnequity.domain.datasets import DATASETS
 from cnequity.i18n import _
 from cnequity.ops.catalog import OpsError
-from cnequity.storage.locator import layer_root
 from cnequity.storage.snapshots import SnapshotStore, _reject_symlink_path
 
 
@@ -44,18 +43,15 @@ def create_root(config, root: str | None = None) -> Path:
 
 def stored_datasets(config) -> list[str]:
     """Datasets with published rows, from the catalog or a generation alike."""
-    from cnequity.query.parquet_scan import dataset_has_parquet
-    from cnequity.storage.revisions import resolve_committed_root
+    from cnequity.query.parquet_scan import has_dataset
 
     result = []
-    for name, spec in DATASETS.items():
-        base = layer_root(config, spec)
+    for name in DATASETS:
         try:
-            path = resolve_committed_root(base / name, dataset=name, meta_root=config.meta_root)
+            if has_dataset(config, name):
+                result.append(name)
         except (OSError, ValueError, RuntimeError):
             continue
-        if dataset_has_parquet(path, committed=False):
-            result.append(name)
     return sorted(result)
 
 

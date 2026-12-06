@@ -750,14 +750,13 @@ class JobEngine:
         t0 = time.perf_counter()
         request_meter = None
         try:
-            from cnequity.query.parquet_scan import dataset_has_parquet
-            from cnequity.storage.read_context import read_root
+            from cnequity.query.parquet_scan import has_dataset
 
             step_config, scope_limit = self._backfill_source_scope(name, trade_date)
             missing_inputs = [
                 dataset
                 for dataset in getattr(entry, "input_datasets", ())
-                if not dataset_has_parquet(read_root(self.config, dataset))
+                if not has_dataset(self.config, dataset)
             ]
             if missing_inputs:
                 raise InputUnavailableError("missing committed input: " + ", ".join(missing_inputs))

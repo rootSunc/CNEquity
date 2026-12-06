@@ -47,7 +47,7 @@ from cnequity.domain.financial_statements import (
     reconstruct_disclosures,
     unchanged_republications,
 )
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.sources.eastmoney_common import (
@@ -534,11 +534,11 @@ def fetch_financial_statement_items(
                 existing = None
                 held = None
                 if config is not None:
-                    context = ReadContext.capture(config, ("financial_statement_items",), {})
-                    root = context.roots["financial_statement_items"]
-                    if dataset_has_parquet(root, committed=False):
+                    fsi = "financial_statement_items"
+                    context = ReadContext.capture(config, (fsi,), {})
+                    if has_dataset(config, fsi, context=context):
                         known = original_disclosures(
-                            scan_parquet_root(root, committed=False)
+                            scan_dataset(config, fsi, context=context)
                         ).collect()
                         dates.update({(sym, period): day for sym, period, day in known.iter_rows()})
                         # The lake's rows for the periods this window touched:
@@ -547,7 +547,7 @@ def fetch_financial_statement_items(
                         # Narrowed first so the scan skips other symbols and
                         # periods; the bare join read the whole dataset (+1.4 GB).
                         held = (
-                            scan_parquet_root(root, committed=False)
+                            scan_dataset(config, fsi, context=context)
                             .filter(
                                 pl.col("symbol").is_in(touched["symbol"].unique().to_list())
                                 & pl.col("report_period").is_in(
@@ -629,10 +629,12 @@ def fetch_financial_statement_items(
         else:
             known_dates = {}
             if isinstance(config, Config):
-                context = ReadContext.capture(config, ("financial_statement_items",), {})
-                root = context.roots["financial_statement_items"]
-                if dataset_has_parquet(root, committed=False):
-                    known = original_disclosures(scan_parquet_root(root, committed=False)).collect()
+                fsi = "financial_statement_items"
+                context = ReadContext.capture(config, (fsi,), {})
+                if has_dataset(config, fsi, context=context):
+                    known = original_disclosures(
+                        scan_dataset(config, fsi, context=context)
+                    ).collect()
                     known_dates = {(sym, period): day for sym, period, day in known.iter_rows()}
             range_start = backfill_of(config).start if config else None
             range_end = backfill_of(config).end if config else None

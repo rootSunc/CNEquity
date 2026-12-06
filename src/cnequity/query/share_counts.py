@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.query.parquet_scan import dataset_has_parquet
+from cnequity.query.parquet_scan import has_dataset
 
 
 def load_share_counts(config: Config) -> pl.DataFrame:
@@ -22,7 +22,7 @@ def load_share_counts(config: Config) -> pl.DataFrame:
     """
     from cnequity.query import load
 
-    if not dataset_has_parquet(config.curated_root / "share_structure"):
+    if not has_dataset(config, "share_structure"):
         return pl.DataFrame(
             schema={"symbol": pl.Utf8, "change_date": pl.Date, "total_shares": pl.Float64}
         )

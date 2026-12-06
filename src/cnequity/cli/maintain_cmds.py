@@ -176,12 +176,9 @@ def _derive_trading_status(cfg, *, start: date | None, end: date | None) -> dict
 def _require_minute_input(cfg, dataset: str) -> None:
     """Either minute dataset will do; `_published_derive` can only demand all."""
     from cnequity.orchestrator.outcomes import InputUnavailableError
-    from cnequity.query.parquet_scan import dataset_has_parquet
-    from cnequity.storage.read_context import read_root
+    from cnequity.query.parquet_scan import has_dataset
 
-    if not any(
-        dataset_has_parquet(read_root(cfg, name)) for name in ("minute_bars", "minute_bars_5m")
-    ):
+    if not any(has_dataset(cfg, name) for name in ("minute_bars", "minute_bars_5m")):
         raise InputUnavailableError(
             _(
                 "{dataset}: the lake has no minute_bars or minute_bars_5m; enable [minute_bars] and backfill minute bars first"
@@ -197,14 +194,13 @@ def _published_derive(cfg, dataset: str):
         step_outcome,
     )
     from cnequity.orchestrator.run_lock import run_lock
-    from cnequity.query.parquet_scan import dataset_has_parquet
+    from cnequity.query.parquet_scan import has_dataset
     from cnequity.steps.finalize import (
         _record_dataset_result,
         capture_derive_inputs,
         publish_derived_revision,
     )
     from cnequity.storage.derived_output import DerivedOutput
-    from cnequity.storage.revisions import RevisionStore
 
     manifest = Manifest(cfg.manifest_path, config=cfg)
     run_id = manifest.start_run(f"derive:{dataset}", {"dataset": dataset})
@@ -214,7 +210,6 @@ def _published_derive(cfg, dataset: str):
             run_lock(cfg.meta_root, run_id),
             DerivedOutput(cfg, dataset, run_id) as output,
         ):
-            store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
             inputs = capture_derive_inputs(cfg, dataset)
             required = {
                 "adj_factors": ("daily_bars",),
@@ -222,11 +217,7 @@ def _published_derive(cfg, dataset: str):
                 "futures_continuous": ("futures_bars",),
                 "option_greeks": ("option_bars", "futures_bars"),
             }
-            missing = [
-                name
-                for name in required.get(dataset, ())
-                if (root := store.current_root(name)) is None or not dataset_has_parquet(root)
-            ]
+            missing = [name for name in required.get(dataset, ()) if not has_dataset(cfg, name)]
             if missing:
                 from cnequity.research.packs import next_command_for_dataset
 

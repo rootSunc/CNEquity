@@ -39,8 +39,8 @@ from cnequity.orchestrator.manifest import Manifest
 from cnequity.quality.audit import run_audit
 from cnequity.quality.gate import audit_verdict, is_core
 from cnequity.query.calendar import last_trading_day
+from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.atomic import write_json_atomic
-from cnequity.storage.locator import logical_root
 
 
 def _gate_groups(raw: str | None) -> set[str] | None:
@@ -186,11 +186,10 @@ def _tip_scope(cfg, catalog: pl.DataFrame, dataset: str = "daily_bars") -> dict 
         return None
 
     from cnequity.domain.symbols import filter_ingest_universe
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
     from cnequity.steps.common import load_curated_instruments, load_curated_trading_status
 
-    bars_root = cfg.curated_root / dataset
-    if not dataset_has_parquet(bars_root, dataset=dataset, meta_root=cfg.meta_root):
+    if not has_dataset(cfg, dataset):
         # Test doubles and legacy catalog adapters can report rows without a
         # physical lake. They have no scope evidence to inspect here.
         return None
@@ -264,14 +263,7 @@ def _tip_scope(cfg, catalog: pl.DataFrame, dataset: str = "daily_bars") -> dict 
                 ),
             }
 
-        bars = scan_parquet_root(
-            bars_root,
-            partition_col="trade_date",
-            start=tip,
-            end=tip,
-            dataset=dataset,
-            meta_root=cfg.meta_root,
-        )
+        bars = scan_dataset(cfg, dataset, partition_col="trade_date", start=tip, end=tip)
         observed = set(
             bars.filter(pl.col("trade_date") == tip)
             .select("symbol")
@@ -620,13 +612,9 @@ DEFAULT_STABILITY_DAYS = 20
 def _datasets_with_data(cfg) -> list[str]:
     """Registered datasets that have Parquet in this lake, in registry order."""
     from cnequity.domain.datasets import DATASETS
-    from cnequity.query.parquet_scan import dataset_has_parquet
+    from cnequity.query.parquet_scan import has_dataset
 
-    out = []
-    for name, spec in DATASETS.items():
-        if dataset_has_parquet(logical_root(cfg, spec)):
-            out.append(name)
-    return sorted(out)
+    return sorted(name for name in DATASETS if has_dataset(cfg, name))
 
 
 def _verify_bars(cfg, start: str | None, end: str | None) -> None:
@@ -648,12 +636,9 @@ def _verify_bars(cfg, start: str | None, end: str | None) -> None:
 def _verify_runs(cfg, days: int | None, as_of: str | None, enforce: bool) -> None:
     """Consecutive trading-day run evidence, without filling any gap it finds."""
     from cnequity.diagnostics.stability import evaluate_stability, store_stability_report
-    from cnequity.query.parquet_scan import collect_parquet_root
 
     try:
-        calendar = collect_parquet_root(
-            cfg.curated_root / "trading_calendar", partition_col="trade_date"
-        )
+        calendar = scan_dataset(cfg, "trading_calendar", partition_col="trade_date").collect()
     except FileNotFoundError as exc:
         raise click.ClickException(_("Needs published trading_calendar data")) from exc
     trading_days = (

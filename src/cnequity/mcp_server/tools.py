@@ -184,10 +184,9 @@ def _read(
 
 def _lake_has_data(config: Config) -> bool:
     """Whether any dataset has published rows."""
-    from cnequity.query.parquet_scan import dataset_has_parquet
-    from cnequity.storage.locator import logical_root
+    from cnequity.query.parquet_scan import has_dataset
 
-    return any(dataset_has_parquet(logical_root(config, spec)) for spec in DATASETS.values())
+    return any(has_dataset(config, name) for name in DATASETS)
 
 
 def _live_only(config: Config, tool: str, reason: str) -> None:

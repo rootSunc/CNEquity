@@ -11,7 +11,11 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.holidays_cn import exchange_may_open, session_expr
 from cnequity.domain.market_time import is_session_final, shanghai_today
-from cnequity.query.parquet_scan import dataset_has_parquet, root_parquet_files
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    root_parquet_files,
+    scan_dataset,
+)
 from cnequity.storage.read_context import read_root
 
 logger = logging.getLogger(__name__)
@@ -26,16 +30,14 @@ def _load_trading_calendar_df(
 ) -> pl.DataFrame | None:
     """Load trading_calendar, preferring a lazy hive scan with optional date prune."""
     curated = read_root(config, "trading_calendar")
-    if dataset_has_parquet(curated, committed=False):
+    if has_dataset(config, "trading_calendar"):
         from cnequity.domain.canonical import dedupe_by_primary_key
 
         try:
-            from cnequity.query.parquet_scan import collect_parquet_root
-
             return dedupe_by_primary_key(
-                collect_parquet_root(
-                    curated, partition_col="trade_date", start=start, end=end, committed=False
-                ),
+                scan_dataset(
+                    config, "trading_calendar", partition_col="trade_date", start=start, end=end
+                ).collect(),
                 "trading_calendar",
             )
         except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
