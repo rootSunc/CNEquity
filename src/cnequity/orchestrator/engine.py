@@ -7,7 +7,6 @@ import threading
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from datetime import date
@@ -25,8 +24,6 @@ from cnequity.orchestrator.deps import (
     validate_steps_registered,
 )
 from cnequity.orchestrator.init_phases import (
-    FACTOR_PREFETCH_PHASES,
-    FACTOR_PREFETCH_STOP_PHASE,
     INIT_PHASE_STEPS,
     blocks_init,
     configured_init_phases,
@@ -45,6 +42,7 @@ from cnequity.orchestrator.init_phases import (
     step_succeeded,
 )
 from cnequity.orchestrator.init_phases import expected_steps as init_expected_steps
+from cnequity.orchestrator.init_warmup import with_factor_prefetch
 from cnequity.orchestrator.manifest import QUEUED_BATCH_STATUS, Manifest
 from cnequity.orchestrator.outcomes import (
     COMPLETION_FLAGS,
@@ -58,7 +56,7 @@ from cnequity.orchestrator.outcomes import (
     status_word,
     step_outcome,
 )
-from cnequity.orchestrator.registry import get_step, receipt_dataset
+from cnequity.orchestrator.registry import STEP_REGISTRY, get_step, receipt_dataset
 from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
@@ -347,7 +345,10 @@ class JobEngine:
                     if any(row.get("reason_code") == "storage_failure" for row in wave_results):
                         break
 
-                    if "daily_bars" in wave.steps:
+                    if any(
+                        getattr(STEP_REGISTRY.get(step), "requires_workers", False)
+                        for step in wave.steps
+                    ):
                         promoted = self.manifest.promote_running_to_stale(
                             run_id, stale_after_seconds=self.config.batch_stale_seconds
                         )
@@ -772,8 +773,8 @@ class JobEngine:
                 source_gap_scope(step_config) as source_gaps,
                 request_meter_scope() as request_meter,
             ):
-                if name == "daily_bars" and step_context["_init"]:
-                    self._recover_init_delisted_bars(run_id, trade_date, step_context)
+                if entry.init_prelude is not None and step_context["_init"]:
+                    entry.init_prelude(self, run_id, trade_date, step_context)
                 out = entry.fn(step_config, trade_date, run_id, step_context)
             if request_meter.requests and "requests" not in out:
                 # Only fill what the step did not count itself.
@@ -1060,119 +1061,6 @@ class JobEngine:
     def _is_init_run(self, run_id: str) -> bool:
         run = self.manifest.get_run(run_id)
         return run is not None and run["job_name"] == "init"
-
-    def _recover_init_delisted_bars(
-        self, run_id: str, trade_date: date, context: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        """Publish scoped recovery before daily bars checks delegated ownership.
-
-        A separate run avoids a circular gate on legacy init retries: the old
-        daily-bar ownership warning blocks that run's compact until recovery
-        has reached curated storage. Partial recovery remains durable, while
-        unresolved targets remain durable coverage findings in the parent.
-        """
-        from cnequity.steps.bars.admission import in_ingest_universe_symbol
-        from cnequity.steps.common import BACKFILL_START
-        from cnequity.steps.delisted import (
-            backfill_delisted_bars,
-            delisted_recovery_covers,
-            delisted_recovery_targets,
-        )
-
-        specs = context.get("_retry_batch_specs") or []
-        start = (
-            min(s for _, _, s, _ in specs)
-            if specs
-            else backfill_of(self.config).start or BACKFILL_START
-        )
-        end = (
-            max(e for _, _, _, e in specs) if specs else backfill_of(self.config).end or trade_date
-        )
-        scope = {
-            "start": start.isoformat(),
-            "end": end.isoformat(),
-            "universe": self.config.ingest_universe,
-        }
-        previous = self.manifest.get_run_metadata(run_id).get("delisted_recovery_scope") or {}
-        targets = (
-            previous["targets"]
-            if all(previous.get(key) == value for key, value in scope.items())
-            and "targets" in previous
-            else delisted_recovery_targets(self.config, start, end)
-        )
-        targets = {
-            symbol: target
-            for symbol, target in targets.items()
-            if target["ownership"] == "dedicated_fetch"
-            and in_ingest_universe_symbol(symbol, self.config)
-        }
-        symbols = sorted(targets)
-        if not symbols or delisted_recovery_covers(self.config, start, end, symbols):
-            return
-        self.manifest.mutate_run_metadata(
-            run_id,
-            lambda meta: meta.update({"delisted_recovery_scope": {**scope, "targets": targets}}),
-        )
-        child_id = self.manifest.start_run(
-            "delisted_backfill",
-            {"parent_init_run_id": run_id, "start": start.isoformat(), "end": end.isoformat()},
-        )
-        logger.info(N_("Init: recovering %d delisted symbols before daily bars"), len(symbols))
-        with self._run_lock(child_id):
-            try:
-                result = backfill_delisted_bars(
-                    self.config, child_id, start, end=end, recovery_targets=targets
-                )
-                self._record_step_result(
-                    name="daily_bars",
-                    entry=get_step("daily_bars"),
-                    run_id=child_id,
-                    status=result.get("status", "success"),
-                    out=result,
-                )
-                recovery_outcome = step_outcome(result.get("status", "success"), result)
-                if recovery_outcome.execution_status in {"failed", "interrupted"}:
-                    raise RuntimeError(
-                        "init delisted recovery execution failed: "
-                        + str(result.get("error") or recovery_outcome.reason_code)
-                    )
-                compact = self.run_step("compact", trade_date, child_id)
-                no_data = set(result.get("expected_no_data_symbols", []))
-                required = [symbol for symbol in symbols if symbol not in no_data]
-                complete = (
-                    result.get("status", "success") == "success"
-                    and compact["status"] == "success"
-                    and delisted_recovery_covers(self.config, start, end, required)
-                )
-                self.manifest.finish_run(
-                    child_id,
-                    "success" if complete else "degraded",
-                    rows_read=result.get("rows_read", 0),
-                    rows_written=result.get("rows_written", 0),
-                    error_message=None if complete else "init delisted recovery incomplete",
-                )
-            except (KeyboardInterrupt, SystemExit):
-                self.manifest.interrupt_run(
-                    child_id, error_message="init delisted recovery stopped"
-                )
-                raise
-            except Exception as exc:
-                self.manifest.finish_run(child_id, "failed", error_message=str(exc))
-                raise
-        if compact.get("execution_status") == "failed":
-            raise RuntimeError(
-                "init delisted recovery publication failed: " + str(compact.get("error"))
-            )
-        if not complete:
-            recovery = {
-                "run_id": child_id,
-                "coverage_status": "partial",
-                "reason_code": "delisted_source_unavailable",
-                "requested_symbols": symbols,
-            }
-            context["init_delisted_recovery"] = recovery
-            return recovery
-        return {"run_id": child_id, "coverage_status": "complete"}
 
     def _init_phases_list(self, run_id: str | None = None) -> list[str]:
         if run_id:
@@ -1742,7 +1630,7 @@ class JobEngine:
             previous_backfill = backfill_of(self.config).active
             if init_phases:
                 set_backfill(self.config, active=step_backfill(step_name, init_phases))
-            if step_name == "corporate_actions":
+            if get_step(step_name).retries_by_symbol:
                 retry_symbols: list[str] = []
                 for batch in batches:
                     retry_symbols.extend(json.loads(batch["symbols_json"] or "[]"))
@@ -1879,28 +1767,6 @@ class JobEngine:
         )
         return status
 
-    def _with_factor_prefetch(self, phases: list[str], trade_date: date) -> Iterator[str]:
-        """Yield *phases*, warming the factor cache in the background meanwhile.
-
-        Starts at the first bars or corporate-action phase and stops before the
-        finalize phase, where the derive fetches whatever is still uncached.
-        Stopped too when the loop ends early, breaks or raises.
-        """
-        from cnequity.derive.adj_factors import BackgroundFactorPrefetch
-
-        prefetch = None
-        try:
-            for phase in phases:
-                if phase == FACTOR_PREFETCH_STOP_PHASE and prefetch is not None:
-                    prefetch.stop()
-                    prefetch = None
-                elif phase in FACTOR_PREFETCH_PHASES and prefetch is None:
-                    prefetch = BackgroundFactorPrefetch(self.config, trade_date).start()
-                yield phase
-        finally:
-            if prefetch is not None:
-                prefetch.stop()
-
     def _init_completion(self, run_id: str, status: str) -> dict[str, Any]:
         """What a first build left owed, and whether its lake is usable anyway.
 
@@ -1927,7 +1793,7 @@ class JobEngine:
         total_read = 0
         total_written = 0
 
-        for phase in self._with_factor_prefetch(phases, trade_date):
+        for phase in with_factor_prefetch(self.config, phases, trade_date):
             steps = INIT_PHASE_STEPS.get(phase, [])
             if not steps:
                 continue
@@ -2055,7 +1921,7 @@ class JobEngine:
         total_read = retry_result.get("rows_read", 0)
         total_written = retry_result.get("rows_written", 0)
 
-        for phase in self._with_factor_prefetch(to_run, trade_date):
+        for phase in with_factor_prefetch(self.config, to_run, trade_date):
             batches = self._init_execution_batches(run_id)
             steps = [
                 step

@@ -3163,7 +3163,7 @@ msgstr "续跑初始化阶段 %s：%s"
 msgid "Init scope: current trading status and suspensions derived from daily bars; daily bars of symbols delisted inside the window are recovered automatically."
 msgstr "初始化范围：当前交易状态、日线停牌派生；窗口内退市日线自动恢复。"
 
-#: cnequity/orchestrator/engine.py
+#: cnequity/steps/bars/init_recovery.py
 #, python-format
 msgid "Init: recovering %d delisted symbols before daily bars"
 msgstr "初始化：抓日线前先恢复 %d 只退市证券"

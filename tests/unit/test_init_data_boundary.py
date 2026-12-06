@@ -102,10 +102,11 @@ def test_automatic_recovery_is_specific_to_init(tmp_path, monkeypatch, job):
 
     monkeypatch.setattr(
         "cnequity.orchestrator.engine.get_step",
-        lambda name: StepEntry(fn=lambda *a: {"rows_written": 0}, group="core"),
-    )
-    monkeypatch.setattr(
-        engine, "_recover_init_delisted_bars", lambda *a: pytest.fail("unexpected auto recovery")
+        lambda name: StepEntry(
+            fn=lambda *a: {"rows_written": 0},
+            group="core",
+            init_prelude=lambda *a: pytest.fail("unexpected auto recovery"),
+        ),
     )
     assert engine.run_step("daily_bars", date(2026, 9, 30), run_id)["status"] == "success"
 
@@ -116,17 +117,17 @@ def test_init_recovery_failure_stops_daily_fetch(tmp_path, monkeypatch):
     run_id = engine.manifest.start_run("init", {})
     from cnequity.orchestrator.registry import StepEntry
 
-    monkeypatch.setattr(
-        "cnequity.orchestrator.engine.get_step",
-        lambda name: StepEntry(
-            fn=lambda *a: pytest.fail("daily fetch ran after failure"), group="core"
-        ),
-    )
-
     def fail(*args):
         raise RuntimeError("unresolved delisted target")
 
-    monkeypatch.setattr(engine, "_recover_init_delisted_bars", fail)
+    monkeypatch.setattr(
+        "cnequity.orchestrator.engine.get_step",
+        lambda name: StepEntry(
+            fn=lambda *a: pytest.fail("daily fetch ran after failure"),
+            group="core",
+            init_prelude=fail,
+        ),
+    )
     result = engine.run_step("daily_bars", date(2026, 9, 30), run_id)
     assert result["status"] == "failed"
     assert "unresolved delisted target" in result["error"]

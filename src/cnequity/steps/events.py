@@ -961,7 +961,9 @@ def _xdxr_lanes(config: Config, chunks: int) -> int:
 _XDXR_MAX_LANES = 4
 
 
-@register_step("corporate_actions", group="core", depends_on=["instruments"])
+@register_step(
+    "corporate_actions", group="core", depends_on=["instruments"], retries_by_symbol=True
+)
 def step_corporate_actions(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if run_flags_of(config).ca_payment_repair:
         from cnequity.steps.payment_dates import repair_payment_dates

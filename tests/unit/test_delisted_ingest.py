@@ -13,6 +13,7 @@ from cnequity.config import Config
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA, with_provenance
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.run_scope import set_backfill
+from cnequity.steps.bars.init_recovery import recover_init_delisted_bars
 from cnequity.steps.delisted import (
     _ingested_symbols,
     backfill_delisted_bars,
@@ -351,13 +352,13 @@ def test_init_recovers_and_publishes_delisted_bars_before_legacy_ownership_retry
         return _bars(symbol, date(2023, 10, 9), end)
 
     monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
-    engine._recover_init_delisted_bars(run_id, end, {})
+    recover_init_delisted_bars(engine, run_id, end, {})
 
     assert calls == ["600070.SH"]
     assert delisted_recovery_covers(cfg, start, end, ["600070.SH"])
     # Recovery's compact must not overwrite or bypass the parent's old warning.
     assert engine.manifest.get_batch(run_id, "ownership")["status"] == "degraded"
-    engine._recover_init_delisted_bars(run_id, end, {})
+    recover_init_delisted_bars(engine, run_id, end, {})
     assert calls == ["600070.SH"]
 
 
@@ -380,11 +381,11 @@ def test_init_partial_recovery_publishes_progress_and_retries_only_missing_targe
         return _bars(symbol, start, end)
 
     monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
-    recovery = engine._recover_init_delisted_bars(run_id, end, {})
+    recovery = recover_init_delisted_bars(engine, run_id, end, {})
     assert recovery["coverage_status"] == "partial"
     assert calls == ["600070.SH", "600083.SH"]
     failing = False
-    engine._recover_init_delisted_bars(run_id, end, {})
+    recover_init_delisted_bars(engine, run_id, end, {})
     assert calls == ["600070.SH", "600083.SH", "600083.SH"]
 
 
@@ -406,9 +407,9 @@ def test_init_accepts_published_pre_window_no_data_evidence(tmp_path, monkeypatc
     monkeypatch.setattr(
         "cnequity.datasets.daily_bars.sina.symbol_exists", lambda *a, **k: date(2009, 12, 15)
     )
-    engine._recover_init_delisted_bars(run_id, end, {})
+    recover_init_delisted_bars(engine, run_id, end, {})
     assert delisted_recovery_covers(cfg, start, end, ["600070.SH"])
-    engine._recover_init_delisted_bars(run_id, end, {})
+    recover_init_delisted_bars(engine, run_id, end, {})
     assert calls == ["600070.SH"]
 
 
@@ -418,10 +419,10 @@ def test_init_recovery_preserves_a_returned_execution_failure(tmp_path, monkeypa
     engine = JobEngine(cfg)
     run_id = engine.manifest.start_run("init", {})
     monkeypatch.setattr(
-        "cnequity.steps.delisted.backfill_delisted_bars",
+        "cnequity.steps.bars.init_recovery.backfill_delisted_bars",
         lambda *a, **k: {"status": "failed", "reason_code": "invariant_violation"},
     )
     with pytest.raises(RuntimeError, match="recovery execution failed"):
-        engine._recover_init_delisted_bars(run_id, end, {})
+        recover_init_delisted_bars(engine, run_id, end, {})
     child = engine.manifest.list_runs(job_name="delisted_backfill")[0]
     assert child["status"] == "failed"

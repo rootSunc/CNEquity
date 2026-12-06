@@ -24,6 +24,7 @@ from cnequity.steps.bars import (
     tip_fetch,
     turnover,
 )
+from cnequity.steps.bars.init_recovery import recover_init_delisted_bars
 from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
 from cnequity.steps.common import (
     DailyBarOwnership,
@@ -44,6 +45,7 @@ from cnequity.storage.fund_no_print import approved_no_print_keys
     group="core",
     depends_on=["instruments", "corporate_actions"],
     requires_workers=True,
+    init_prelude=recover_init_delisted_bars,
 )
 def step_daily_bars(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     issues: list[dict] = []

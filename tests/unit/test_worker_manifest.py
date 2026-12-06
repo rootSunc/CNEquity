@@ -355,10 +355,11 @@ def test_non_worker_retry_lineage_records_one_orchestrator_requeue(tmp_path, mon
     cfg = Config(data_root=tmp_path / "data")
     engine = JobEngine(cfg)
     run_id = engine.manifest.start_run("daily:core")
-    entry = SimpleNamespace(
-        group="core",
-        requires_workers=False,
+    from cnequity.orchestrator.registry import StepEntry
+
+    entry = StepEntry(
         fn=lambda *_args, **_kwargs: {"rows_read": 1, "rows_written": 1},
+        group="core",
     )
     monkeypatch.setattr("cnequity.orchestrator.engine.get_step", lambda _name: entry)
 

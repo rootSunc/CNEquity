@@ -418,7 +418,7 @@ def test_partial_init_recovery_cannot_hide_a_daily_bar_failure(tmp_path, monkeyp
     engine = JobEngine(cfg)
     run_id = engine.manifest.start_run("init", {})
 
-    def recovery(parent_run, day, context):
+    def recovery(engine, parent_run, day, context):
         context["init_delisted_recovery"] = {"coverage_status": "partial"}
 
     _entries(
@@ -427,10 +427,10 @@ def test_partial_init_recovery_cannot_hide_a_daily_bar_failure(tmp_path, monkeyp
             "daily_bars": StepEntry(
                 fn=lambda *a: {"status": "failed", "reason_code": "invariant_violation"},
                 group="core",
+                init_prelude=recovery,
             )
         },
     )
-    monkeypatch.setattr(engine, "_recover_init_delisted_bars", recovery)
     result = engine.run_step("daily_bars", DAY, run_id)
     assert result["status"] == "failed"
     assert result["execution_status"] == "failed"
