@@ -6,7 +6,7 @@ import logging
 from datetime import date
 
 from cnequity.domain.market_time import A_SHARE_FINAL_AT
-from cnequity.domain.rate_limit import (
+from cnequity.sources.sina import (
     SINA_RATE_LIMIT_CIRCUIT_SECONDS,
     SINA_RATE_LIMIT_STATUS_CODES,
 )
@@ -18,7 +18,7 @@ logger = logging.getLogger("cnequity.steps.bars")
 # trusting TDX's current daily bar; the default core schedule starts at 16:00.
 _DAILY_BAR_FINAL_AT = A_SHARE_FINAL_AT
 # Sina's anti-abuse policy is shared with every sweep that hits it: the retry
-# loop is cnequity.domain.rate_limit.sina_retry; the circuit below is the
+# loop is cnequity.sources.sina.sina_retry; the circuit below is the
 # gap-fill's own addition.
 _SINA_RATE_LIMIT_STATUS_CODES = SINA_RATE_LIMIT_STATUS_CODES
 _SINA_RATE_LIMIT_CIRCUIT_SECONDS = SINA_RATE_LIMIT_CIRCUIT_SECONDS

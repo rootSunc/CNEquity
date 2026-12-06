@@ -1,4 +1,4 @@
-"""One retry policy for every Sina sweep (`domain.rate_limit.sina_retry`)."""
+"""One retry policy for every Sina sweep (`sources.sina.sina_retry`)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from cnequity.domain import rate_limit
-from cnequity.domain.rate_limit import (
+from cnequity.sources import sina
+from cnequity.sources.sina import (
     SINA_FETCH_ATTEMPTS,
     SINA_RATE_LIMIT_COOLDOWN_SECONDS,
     sina_retry,
@@ -51,7 +52,7 @@ def leases(monkeypatch):
 
     sleeps: list[float] = []
     monkeypatch.setattr(rate_limit, "source_request", fake_request)
-    monkeypatch.setattr(rate_limit.time, "sleep", sleeps.append)
+    monkeypatch.setattr(sina.time, "sleep", sleeps.append)
     return held, sleeps
 
 

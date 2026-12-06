@@ -220,7 +220,6 @@ def test_a_sina_rate_limit_cools_every_lane_instead_of_retrying_straight_away():
     cooled before the next try, rather than asking again at once."""
     import httpx
 
-    from cnequity.domain import rate_limit as rl
     from cnequity.sources import sina
 
     deferred: list[tuple[str, float]] = []
@@ -240,9 +239,9 @@ def test_a_sina_rate_limit_cools_every_lane_instead_of_retrying_straight_away():
     reply = transport(str(cb.request_for("domestic", "NI0").url) + "?symbol=NI0", {}, 30.0)
 
     assert reply.status == 456
-    assert len(calls) == rl.SINA_FETCH_ATTEMPTS
-    assert deferred == [("sina", rl.SINA_RATE_LIMIT_COOLDOWN_SECONDS)] * (
-        rl.SINA_FETCH_ATTEMPTS - 1
+    assert len(calls) == sina.SINA_FETCH_ATTEMPTS
+    assert deferred == [("sina", sina.SINA_RATE_LIMIT_COOLDOWN_SECONDS)] * (
+        sina.SINA_FETCH_ATTEMPTS - 1
     )
 
 

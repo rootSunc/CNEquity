@@ -37,9 +37,6 @@ import httpx
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.rate_limit import (
-    sina_retry,
-)
 from cnequity.domain.symbols import is_cdr_symbol, issued_code_space, parse_symbol
 from cnequity.meta_layout import CHECKPOINTS, SOURCE_CACHE  # noqa: E402
 from cnequity.quality.delisted_coverage import (
@@ -85,6 +82,7 @@ from cnequity.quality.delisted_coverage import (
     renamed_symbols as renamed_symbols,
 )
 from cnequity.query.universe import coverage_end_date
+from cnequity.sources.sina import sina_retry
 from cnequity.steps.common import (
     instrument_metadata,
     is_trading_day,

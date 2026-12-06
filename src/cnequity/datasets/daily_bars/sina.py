@@ -2,7 +2,7 @@
 
 **The K-line** (``getKLineData``) is the delisted-symbol bar source and a
 cross-check on TDX. Each request is one core fetch on the ``sina_bars`` lane,
-sent once: the callers keep the Sina retry policy (``domain.rate_limit.sina_retry``)
+sent once: the callers keep the Sina retry policy (``sources.sina.sina_retry``)
 and their run-local circuit, and read the status off the ``FetchError``.
 
 **The batch quote** (``hq.sinajs.cn``) is a same-day whole-market bar, the

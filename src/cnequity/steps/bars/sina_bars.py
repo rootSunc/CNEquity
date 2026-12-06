@@ -7,11 +7,9 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.rate_limit import (
-    http_status_of,
-    sina_retry,
-)
+from cnequity.domain.rate_limit import http_status_of
 from cnequity.run_scope import backfill_of
+from cnequity.sources.sina import sina_retry
 from cnequity.steps.bars import amounts
 from cnequity.steps.bars._base import (
     _SINA_RATE_LIMIT_CIRCUIT_SECONDS,

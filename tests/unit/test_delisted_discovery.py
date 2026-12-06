@@ -136,7 +136,7 @@ def test_sweep_retries_transient_sina_rate_limit(tmp_path, monkeypatch):
         return date(2009, 12, 15)
 
     deferred: list[tuple[str, float]] = []
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.sleep", sleeps.append)
+    monkeypatch.setattr("cnequity.sources.sina.time.sleep", sleeps.append)
     monkeypatch.setattr(cfg, "defer_source", lambda source, s: deferred.append((source, s)))
     result = discover_delisted(cfg, limit=1, probe=flaky)
 
