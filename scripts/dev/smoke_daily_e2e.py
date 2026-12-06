@@ -272,15 +272,21 @@ def main() -> int:
     findings = json.loads(
         (cfg.meta_root / "quality" / "findings" / f"{fail_id}.json").read_text(encoding="utf-8")
     )
-    skipped = [f for f in findings.get("findings", []) if f.get("check") == "compact_skipped"]
+    checks = {f.get("check") for f in findings.get("findings", [])}
 
+    # An outage publishes the rows it still holds (same-session cache) as a
+    # partial revision and records every unanswered key as still owed.
     fail_errors: list[str] = []
     if summary_fail.get("batch_counts", {}).get("failed", 0) == 0:
         fail_errors.append("expected failed daily_bars batches")
-    if rev_after_fail != rev_before_fail:
-        fail_errors.append(f"revision moved to {rev_after_fail!r}, expected {rev_before_fail!r}")
-    if not skipped:
-        fail_errors.append("expected compact_skipped audit warning")
+    if "daily_bars_unknown_missing_symbols" not in checks:
+        fail_errors.append("expected daily_bars_unknown_missing_symbols warning")
+    moved = rev_after_fail != rev_before_fail
+    if moved and summary_fail.get("publication_status") != "partial":
+        fail_errors.append(
+            f"revision moved to {rev_after_fail!r} but publication_status="
+            f"{summary_fail.get('publication_status')!r}, expected 'partial'"
+        )
     if fail_errors:
         _print("FAILURE CONTRACT CHECK FAILED", fail_errors)
         return 1
