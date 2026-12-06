@@ -51,6 +51,9 @@ def test_release_since_0_21_requires_one_sentence_in_the_heading():
     titled = bare.replace("2026-10-31", "2026-10-31 · 核心数据集改由交易所更新")
     assert NOTES["require_headline"](titled, "0.21.0") == "核心数据集改由交易所更新"
     assert NOTES["require_headline"](CHANGELOG, "0.1.0") == ""
+    english = bare.replace("2026-10-31", "2026-10-31 · Core datasets move to exchanges")
+    with pytest.raises(ValueError, match="Chinese"):
+        NOTES["require_headline"](english, "0.21.0")
 
 
 def test_heading_headline_becomes_title_and_lead():

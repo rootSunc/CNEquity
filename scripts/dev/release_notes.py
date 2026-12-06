@@ -46,6 +46,8 @@ def require_headline(changelog: str, version: str) -> str:
             f"CHANGELOG.md heading for {version} needs one sentence after the date, "
             "for example: ## [0.21.0] — 2026-10-31 · 一句话总结这个版本最核心的变动"
         )
+    if text and not re.search(r"[一-鿿]", text):
+        raise ValueError(f"CHANGELOG.md heading sentence for {version} must be in Chinese")
     return text
 
 

@@ -5,7 +5,7 @@
 # command does not enforce it; this does.
 #
 # Install once per clone:
-#   pip install pre-commit && pre-commit install --hook-type pre-commit --hook-type pre-push
+#   pip install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
 #
 # The rev is pinned to the same ruff minor line as the `dev` dependency group in
 # pyproject.toml, for the reason stated there: the formatter's line-wrapping
@@ -41,6 +41,12 @@ repos:
         language: python
         files: ^(docs/(zh|en)/|scripts/dev/i18n/doc_sources\.json$)
         pass_filenames: false
+      # Maintainer-only identity and the commit message shape; CI checks pushed commits too.
+      - id: commit-msg
+        name: commit message and identity
+        entry: python scripts/dev/commit_msg.py
+        language: python
+        stages: [commit-msg]
       # Installed with `pre-commit install --hook-type pre-push`; see the script.
       - id: unit-tests
         name: fast unit tests (slow tests and other interpreters are left to CI)

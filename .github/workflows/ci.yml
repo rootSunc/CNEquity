@@ -65,6 +65,17 @@ jobs:
           ruff format --check .
           shellcheck scripts/dev/*.sh
 
+      - name: Commit messages and identity
+        env:
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE="$GITHUB_SHA~1"
+          fi
+          python scripts/dev/commit_msg.py --range "$BASE..$GITHUB_SHA"
+
       - name: Generated docs in sync
         run: python scripts/dev/sync_docs.py --check
 
