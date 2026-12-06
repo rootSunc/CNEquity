@@ -12,13 +12,16 @@ a registered step.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from cnequity.domain import evidence_rules
+from cnequity.domain.central_banks import CENTRAL_BANK_RATES_VIEW
+from cnequity.domain.flash_news import FLASH_FROM_NEWS
 from cnequity.domain.holidays_cn import exchange_may_open
+from cnequity.domain.membership import index_members_as_of
 from cnequity.domain.partitions import Granularity, partition_value
 
 # Re-export the storage contract from the registry module for callers that
@@ -31,9 +34,13 @@ from cnequity.domain.pit import (  # noqa: F401
     PitMode,
     PitQuality,
 )
+from cnequity.domain.read_rules import ExtraView, ReadAlso
 from cnequity.domain.row_rules import CarriedEvidence, EvidenceRule
 from cnequity.domain.value_rules import NO_RULES, ValueRules
 from cnequity.i18n import N_
+
+if TYPE_CHECKING:
+    import polars as pl
 
 FetchSemantics = Literal["by_date", "snapshot"]
 HistoryMode = Literal["by_date", "snapshot_with_backfill", "snapshot_only"]
@@ -456,6 +463,15 @@ class DatasetSpec:
     universe_filter: bool = False
     # ``adjust="total_return"`` also reinvests fund distributions.
     total_return: bool = False
+    # Why ``adjust=`` is refused outright rather than ignored.
+    adjust_refusal: str | None = None
+    # The query date column holds report-period labels (``2024Q1``), so
+    # ``start``/``end`` select the quarters they fall in.
+    quarter_label_dates: bool = False
+    # Another dataset whose rows a read of this one includes.
+    read_also: ReadAlso | None = None
+    # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
+    as_of_rows: Callable[[pl.DataFrame, date], pl.DataFrame] | None = None
     # The catalog reports coverage only up to the last session before the first
     # missing one. For derived dense series, where a hole means the derive has
     # not caught up; not for fetched bars, whose history has real closures.
@@ -1368,6 +1384,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_bars",
+        adjust_refusal=(
+            "adjustment applies to per-share prices only; index_bars levels are not adjustable"
+        ),
         support="core",
         value_rules=ValueRules(non_null=_BAR, bar_kind="market"),
         unit_contract={
@@ -1742,6 +1761,7 @@ _SPECS = [
     # L3 fundamentals
     DatasetSpec(
         "financial_statement_items",
+        quarter_label_dates=True,
         canonical_policy="issuer_original_evidence_v1",
         evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE,
         support="core",
@@ -2091,6 +2111,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_constituents",
+        as_of_rows=index_members_as_of,
         canonical_policy="dated_index_weight_evidence_v1",
         evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,
         # An official book replaces, rather than merges with, a vendor's on the
@@ -2283,6 +2304,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "flash_news_wire",
+        read_also=FLASH_FROM_NEWS,
         support="best_effort",
         primary_source="eastmoney",
         tier="L7",
@@ -2555,6 +2577,9 @@ if _unsupported := [
     raise RuntimeError(f"every registered dataset must declare its support level: {_unsupported}")
 
 DATASETS: dict[str, DatasetSpec] = {spec.name: spec for spec in _SPECS}
+
+#: DuckDB views that are no one dataset's (``query.views``).
+EXTRA_VIEWS: tuple[ExtraView, ...] = (CENTRAL_BANK_RATES_VIEW,)
 
 
 def get_dataset(name: str) -> DatasetSpec:

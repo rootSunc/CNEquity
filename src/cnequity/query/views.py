@@ -17,7 +17,7 @@ from cnequity.config import Config
 from cnequity.config.resources import resources_for
 from cnequity.domain.canonical import carried_evidence, merge_group, source_rank_sql
 from cnequity.domain.canonical import evidence_rank_sql as canonical_evidence_sql
-from cnequity.domain.datasets import DATASETS, DatasetSpec
+from cnequity.domain.datasets import DATASETS, EXTRA_VIEWS, DatasetSpec
 from cnequity.domain.market_profile import OTC_SCOPED_DATASETS, otc_quote_sql
 from cnequity.domain.partitions import uses_hive
 from cnequity.domain.schemas import DATASET_SCHEMAS, OPTIONAL_COLUMNS, PRIMARY_KEYS
@@ -484,10 +484,10 @@ _COMPOSITE_INPUTS = frozenset(
         "daily_bars",
         "adj_factors",
         "corporate_actions",
-        "flash_news_wire",
-        "news_headlines",
-        "economic_calendar",
         *OTC_SCOPED_DATASETS,
+        *(name for name, spec in DATASETS.items() if spec.read_also is not None),
+        *(spec.read_also.dataset for spec in DATASETS.values() if spec.read_also is not None),
+        *(name for view in EXTRA_VIEWS for name in view.inputs),
     }
 )
 
@@ -514,7 +514,9 @@ def _define_views(
     for name, spec in sorted(DATASETS.items()):
         if only is not None and name not in only:
             continue
-        view_name = "flash_news_wire_legacy" if name == "flash_news_wire" else name
+        # A dataset that also reads another keeps its own rows under
+        # <name>_legacy; its public view is defined below the loop.
+        view_name = f"{name}_legacy" if spec.read_also is not None else name
         if name in OTC_SCOPED_DATASETS:
             # The public view leaves out Beijing NEEQ quotes, as load() does;
             # it is defined below, once instruments exists to bind against.
@@ -582,38 +584,15 @@ def _define_views(
             """
         )
 
-    # Existing flash revisions remain readable, while every new EastMoney
-    # item is stored only in news_headlines. Keep the wire's public columns and
-    # hash contract in SQL, including the compatibility key's de-duplication.
-    con.execute(
-        """
-        CREATE OR REPLACE VIEW flash_news_wire AS
-        SELECT * FROM (
-            SELECT wire_id, wire_source, item_hash, publish_date, publish_time,
-                   title, summary, related_symbols, importance, channel,
-                   source, data_version, fetched_at
-            FROM flash_news_wire_legacy
-            UNION ALL
-            SELECT 'eastmoney:' || news_id AS wire_id,
-                   'eastmoney' AS wire_source,
-                   substr(sha256('eastmoney|' || CAST(publish_date AS VARCHAR)
-                       || 'T' || coalesce(publish_time, '00:00:00') || '|'
-                       || trim(title)), 1, 16) AS item_hash,
-                   publish_date, publish_time, trim(title) AS title, summary,
-                   related_symbols, CAST(NULL AS TINYINT) AS importance,
-                   coalesce(channel, 'fast_news') AS channel,
-                   source, data_version, fetched_at
-            FROM news_headlines
-            WHERE news_id IS NOT NULL AND trim(title) <> ''
-        )
-        QUALIFY ROW_NUMBER() OVER (
-            PARTITION BY wire_id, wire_source
-            ORDER BY fetched_at DESC NULLS LAST
-        ) = 1
-        """
-    )
+    for name, spec in sorted(DATASETS.items()):
+        if spec.read_also is not None:
+            con.execute(f"CREATE OR REPLACE VIEW {name} AS {spec.read_also.view_sql}")
 
-    _define_central_bank_rates(con)
+    def columns(view: str) -> set[str]:
+        return {row[0] for row in con.execute(f"DESCRIBE {view}").fetchall()}
+
+    for view in EXTRA_VIEWS:
+        con.execute(f"CREATE OR REPLACE VIEW {view.name} AS {view.sql(columns)}")
 
     # Adjusted bars: only hfq factors are stored.
     #   hfq price = raw * factor
@@ -785,38 +764,5 @@ def _define_views(
                 close * COALESCE(_hfq, 1.0) * _mult AS adj_close
             FROM multiplied
         )
-        """
-    )
-
-
-def _define_central_bank_rates(con: duckdb.DuckDBPyConnection) -> None:
-    """One row per rate decision, joined from the calendar by Jin10 series id."""
-    from cnequity.domain.central_banks import CENTRAL_BANK_RATES
-
-    series = ", ".join(
-        f"({_sql_literal(s.indicator_code)}, {_sql_literal(s.bank)}, "
-        f"{_sql_literal(s.rate)}, {str(s.policy).upper()})"
-        for s in CENTRAL_BANK_RATES
-    )
-    columns = {row[0] for row in con.execute("DESCRIBE economic_calendar").fetchall()}
-    # A lake written before indicator_code existed has no series to join.
-    extra = ", ".join(
-        f"NULL::{kind} AS {name}"
-        for name, kind in (("indicator_code", "VARCHAR"), ("withdrawn", "BOOLEAN"))
-        if name not in columns
-    )
-    calendar = f"(SELECT *, {extra} FROM economic_calendar)" if extra else "economic_calendar"
-    con.execute(
-        f"""
-        CREATE OR REPLACE VIEW central_bank_rates AS
-        SELECT s.bank, s.rate, s.policy, c.country, c.event_date, c.event_time,
-               c.forecast, c.previous, c.actual,
-               c.actual - c.previous AS change,
-               c.actual - c.forecast AS surprise,
-               c.indicator, c.indicator_code, c.event_id
-        FROM {calendar} c
-        JOIN (VALUES {series}) AS s(indicator_code, bank, rate, policy)
-          ON c.indicator_code = s.indicator_code
-        WHERE NOT coalesce(c.withdrawn, FALSE)
         """
     )

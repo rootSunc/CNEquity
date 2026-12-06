@@ -74,6 +74,7 @@ CORE: tuple[str, ...] = (
     "cnequity.domain.findings",
     "cnequity.domain.canonical",
     "cnequity.domain.row_rules",
+    "cnequity.domain.read_rules",
 )
 
 # Packages that exist only for this market.
@@ -98,6 +99,7 @@ _MARKET_DOMAIN: frozenset[str] = frozenset(
         "derivatives",
         "evidence_rules",
         "financial_statements",
+        "flash_news",
         "futures_products",
         "holidays_cn",
         "industry_levels",

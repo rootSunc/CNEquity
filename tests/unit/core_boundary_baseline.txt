@@ -1,28 +1,17 @@
 cnequity.orchestrator.engine -> imports cnequity.domain.market_time
 cnequity.orchestrator.engine -> imports cnequity.steps
-cnequity.query.reader -> imports cnequity.datasets
 cnequity.query.reader -> imports cnequity.derive
 cnequity.query.reader -> imports cnequity.domain.action_sessions
 cnequity.query.reader -> imports cnequity.domain.market_profile
-cnequity.query.reader -> imports cnequity.domain.membership
 cnequity.query.reader -> imports cnequity.domain.universe_profiles
 cnequity.query.reader -> names dataset adj_factors
 cnequity.query.reader -> names dataset corporate_actions
 cnequity.query.reader -> names dataset daily_bars
-cnequity.query.reader -> names dataset financial_statement_items
-cnequity.query.reader -> names dataset flash_news_wire
-cnequity.query.reader -> names dataset index_bars
-cnequity.query.reader -> names dataset index_constituents
 cnequity.query.reader -> names dataset instruments
-cnequity.query.reader -> names dataset news_headlines
 cnequity.query.reader -> names dataset trading_calendar
 cnequity.query.reader -> names dataset trading_status
-cnequity.query.views -> imports cnequity.domain.central_banks
 cnequity.query.views -> imports cnequity.domain.market_profile
 cnequity.query.views -> names dataset adj_factors
 cnequity.query.views -> names dataset corporate_actions
 cnequity.query.views -> names dataset daily_bars
-cnequity.query.views -> names dataset economic_calendar
-cnequity.query.views -> names dataset flash_news_wire
 cnequity.query.views -> names dataset instruments
-cnequity.query.views -> names dataset news_headlines

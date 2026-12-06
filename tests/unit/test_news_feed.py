@@ -165,7 +165,7 @@ def test_corrupt_canonical_staging_is_not_treated_as_completed_news(tmp_path, mo
 def test_flash_wire_reads_canonical_news_and_legacy_rows(tmp_path):
     import duckdb
 
-    from cnequity.datasets.flash_news_wire.eastmoney import flash_rows_from_news
+    from cnequity.domain.flash_news import flash_rows_from_news
     from cnequity.query.reader import load
     from cnequity.query.views import ensure_duckdb_views
 

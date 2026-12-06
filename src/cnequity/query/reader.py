@@ -657,7 +657,7 @@ def _apply_pit_date_range(
         return df
     dtype = df.schema[column]
     if dtype == pl.String:
-        if dataset != "financial_statement_items" or column != "report_period":
+        if not DATASETS[dataset].quarter_label_dates:
             raise ReaderError(
                 f"{dataset}: start/end cannot filter non-temporal date column {column!r}"
             )
@@ -1195,10 +1195,8 @@ def load(
             raise ReaderError(
                 f"universe filter applies to {supported} only; it is not supported for {dataset}"
             )
-        if adjust and dataset == "index_bars":
-            raise ReaderError(
-                "adjustment applies to per-share prices only; index_bars levels are not adjustable"
-            )
+        if adjust and spec.adjust_refusal:
+            raise ReaderError(spec.adjust_refusal)
         if adjust == "total_return" and not spec.total_return:
             supported = ", ".join(n for n, s in DATASETS.items() if s.total_return)
             raise ReaderError(f"adjust='total_return' applies to {supported} only")
@@ -1208,8 +1206,8 @@ def load(
         as_of_d = _parse_date(as_of)
 
         dependencies = {dataset}
-        if dataset == "flash_news_wire":
-            dependencies.add("news_headlines")
+        if spec.read_also is not None:
+            dependencies.add(spec.read_also.dataset)
         if adjust and dataset in ADJUSTABLE_DATASETS:
             dependencies.add("adj_factors")
         if adjust == "total_return":
@@ -1277,23 +1275,21 @@ def load(
             sort_cols = [c for c in (*leading, *tie_break) if c in df.columns]
             return df.sort(sort_cols) if sort_cols else df
 
-        if dataset == "flash_news_wire":
-            from cnequity.datasets.flash_news_wire.eastmoney import flash_rows_from_news
-
+        if (also := spec.read_also) is not None:
             frames: list[pl.DataFrame] = []
-            if dataset_has_parquet(read_context.roots["news_headlines"]):
-                headlines = _read_dataset(
-                    cfg, "news_headlines", start=start_d, end=end_d, read_context=read_context
+            if dataset_has_parquet(read_context.roots[also.dataset]):
+                other = _read_dataset(
+                    cfg, also.dataset, start=start_d, end=end_d, read_context=read_context
                 )
-                if not headlines.is_empty():
-                    frames.append(flash_rows_from_news(headlines))
+                if not other.is_empty():
+                    frames.append(also.rows(other))
             if dataset_has_parquet(read_context.roots[dataset]):
                 frames.append(
                     _read_dataset(cfg, dataset, start=start_d, end=end_d, read_context=read_context)
                 )
             if not frames:
                 raise ReaderError(
-                    "flash_news_wire has no legacy revision or news_headlines canonical data"
+                    f"{dataset} has no legacy revision or {also.dataset} canonical data"
                 )
             df = dedupe_by_primary_key(pl.concat(frames, how="diagonal_relaxed"), dataset)
         else:
@@ -1312,10 +1308,8 @@ def load(
         if resolved_profile is not None and dataset == "daily_bars":
             _require_profile_delisting_evidence(cfg, df, resolved_profile, read_context)
 
-        if dataset == "index_constituents" and as_of_d is not None:
-            from cnequity.domain.membership import index_members_as_of
-
-            df = index_members_as_of(df, as_of_d)
+        if spec.as_of_rows is not None and as_of_d is not None:
+            df = spec.as_of_rows(df, as_of_d)
 
         # Intraday datasets join on (symbol, trade_date) like the daily bars do: a
         # corporate action applies to a whole session, so every bar in a day shares

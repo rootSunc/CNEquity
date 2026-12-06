@@ -10,7 +10,10 @@ policy series over time (BoJ: 285 to 2024-01, 8060 from 2024-03).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import NamedTuple
+
+from cnequity.domain.read_rules import ExtraView
 
 
 class RateSeries(NamedTuple):
@@ -54,4 +57,41 @@ CENTRAL_BANK_RATES: tuple[RateSeries, ...] = (
     RateSeries("jin10:1457", "BSP", "policy rate", True),
     RateSeries("jin10:1016", "CBRT", "one-week repo rate", True),
     RateSeries("jin10:1018", "SARB", "repo rate", True),
+)
+
+
+def _literal(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _central_bank_rates_sql(columns: Callable[[str], set[str]]) -> str:
+    """One row per rate decision, joined from the calendar by Jin10 series id."""
+    series = ", ".join(
+        f"({_literal(s.indicator_code)}, {_literal(s.bank)}, "
+        f"{_literal(s.rate)}, {str(s.policy).upper()})"
+        for s in CENTRAL_BANK_RATES
+    )
+    present = columns("economic_calendar")
+    # A lake written before indicator_code existed has no series to join.
+    extra = ", ".join(
+        f"NULL::{kind} AS {name}"
+        for name, kind in (("indicator_code", "VARCHAR"), ("withdrawn", "BOOLEAN"))
+        if name not in present
+    )
+    calendar = f"(SELECT *, {extra} FROM economic_calendar)" if extra else "economic_calendar"
+    return f"""
+        SELECT s.bank, s.rate, s.policy, c.country, c.event_date, c.event_time,
+               c.forecast, c.previous, c.actual,
+               c.actual - c.previous AS change,
+               c.actual - c.forecast AS surprise,
+               c.indicator, c.indicator_code, c.event_id
+        FROM {calendar} c
+        JOIN (VALUES {series}) AS s(indicator_code, bank, rate, policy)
+          ON c.indicator_code = s.indicator_code
+        WHERE NOT coalesce(c.withdrawn, FALSE)
+        """
+
+
+CENTRAL_BANK_RATES_VIEW = ExtraView(
+    "central_bank_rates", ("economic_calendar",), _central_bank_rates_sql
 )
