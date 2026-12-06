@@ -3,7 +3,7 @@ from datetime import date
 
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, layer_root
 
 from cnequity.config import Config
 from cnequity.quality.audit import run_audit
@@ -122,7 +122,7 @@ def _publish_trees(cfg: Config) -> None:
 
     store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
     for dataset in sorted(DATASETS):
-        tree = store._layer_root(dataset) / dataset
+        tree = layer_root(store, dataset) / dataset
         files = sorted(tree.rglob("*.parquet")) if tree.is_dir() else []
         if files:
             contract = dataset_contract(dataset)

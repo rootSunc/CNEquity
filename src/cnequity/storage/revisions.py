@@ -10,8 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
-import shutil
 import stat
 import uuid
 from collections.abc import Mapping
@@ -28,15 +26,9 @@ from cnequity.storage.state import StateStore
 
 logger = logging.getLogger(__name__)
 
-#: ``storage`` of a revision published into the lake catalog instead of a generation.
-
 
 class DiskSpaceError(RuntimeError):
-    """A publish would not fit, or a write ran out of space.
-
-    The unfinished generation is removed before this is raised. The current
-    pointer stays on the previous generation.
-    """
+    """A publish would not fit, or a write ran out of space (see ``storage.free_space``)."""
 
 
 class RevisionConsistencyError(RuntimeError):
@@ -51,10 +43,6 @@ class RevisionConsistencyError(RuntimeError):
 
 #: A revision whose rows only the lake catalog holds: its generation path is never created.
 STORAGE_CATALOG = "catalog"
-# Room for the receipt and the directory entries around the new files. The
-# receipt no longer carries the whole gap index, so this is a bound, not a
-# measurement of that old payload.
-_RECEIPT_ALLOWANCE_BYTES = 1024 * 1024
 
 
 def _reject_symlink_path(path: Path, *, label: str = "path") -> None:
@@ -129,27 +117,13 @@ class DatasetRevision:
     changed_partitions: tuple[str, ...]
     files: tuple[RevisionFile, ...]
     metadata: dict[str, Any]
-    # The immutable copy-on-write generation selected by ``current.json``.
-    # These fields default so receipts written by older releases remain
-    # deserializable and continue to provide the old changed-file contract.
+    # Where the revision's generation would be: a name the readers resolve
+    # through the catalog (``query.catalog_read.generation_identity``).
     generation_path: str = ""
-    generation_files: tuple[RevisionFile, ...] = ()
     pointer_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def _free_bytes(path: Path) -> int | None:
-    try:
-        return shutil.disk_usage(path).free
-    except OSError:
-        return None
-
-
-def _partition_of(relative: Path) -> str:
-    """Top-level partition directory of a dataset-relative file ('' for root files)."""
-    return relative.parts[0] if len(relative.parts) > 1 else ""
 
 
 class RevisionStore:
@@ -194,74 +168,6 @@ class RevisionStore:
         if self._state is None:
             self._state = StateStore(self.meta_root)
         return self._state
-
-    def _layer_root(self, dataset: str) -> Path:
-        """Return the mutable layer root for *dataset*.
-
-        ``resolve_committed_root`` constructs a store with the logical layer
-        as its second argument (which may itself be ``derived``), while the
-        finalize path constructs one with both configured roots.  Supporting
-        both shapes keeps old callers working and makes a derived commit use
-        the right source bytes rather than accidentally copying curated data.
-        """
-
-        spec = DATASETS.get(dataset)
-        if spec is not None and spec.layer == "derived":
-            if self.curated_root.name == "derived":
-                return self.curated_root
-            return self.derived_root
-        return self.curated_root
-
-    @staticmethod
-    def _assert_regular(path: Path) -> os.stat_result:
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            raise FileNotFoundError(path) from None
-        if stat.S_ISLNK(info.st_mode):
-            raise RevisionConsistencyError(f"revision path is a symlink: {path}")
-        if not stat.S_ISREG(info.st_mode):
-            raise RevisionConsistencyError(f"revision path is not a regular file: {path}")
-        return info
-
-    @classmethod
-    def _walk_files(cls, root: Path) -> list[Path]:
-        """List parquet files under *root* without following symlinks."""
-
-        if not root.exists():
-            return []
-        try:
-            root_info = root.lstat()
-        except FileNotFoundError:
-            return []
-        if stat.S_ISLNK(root_info.st_mode):
-            raise RevisionConsistencyError(f"revision dataset root is a symlink: {root}")
-        if not stat.S_ISDIR(root_info.st_mode):
-            raise RevisionConsistencyError(f"revision dataset root is not a directory: {root}")
-        out: list[Path] = []
-
-        def visit(directory: Path) -> None:
-            try:
-                with os.scandir(directory) as iterator:
-                    entries = sorted(iterator, key=lambda entry: entry.name)
-            except FileNotFoundError:
-                raise RevisionConsistencyError(
-                    f"revision dataset disappeared: {directory}"
-                ) from None
-            for entry in entries:
-                info = entry.stat(follow_symlinks=False)
-                path = Path(entry.path)
-                if stat.S_ISLNK(info.st_mode):
-                    raise RevisionConsistencyError(f"revision path is a symlink: {path}")
-                if stat.S_ISDIR(info.st_mode):
-                    visit(path)
-                elif stat.S_ISREG(info.st_mode) and path.suffix == ".parquet":
-                    out.append(path)
-                elif not stat.S_ISREG(info.st_mode):
-                    raise RevisionConsistencyError(f"revision path is not regular: {path}")
-
-        visit(root)
-        return out
 
     def pointer_path(self, dataset: str) -> Path:
         """Path to the atomic committed-generation pointer for *dataset*."""
@@ -319,8 +225,6 @@ class RevisionStore:
         if records is None:
             return None
         return records.pointer(dataset)
-
-    _read_pointer = current_pointer
 
     def current_root(self, dataset: str, *, revision: int | str | None = None) -> Path | None:
         """Resolve the immutable root selected for a query.
@@ -467,36 +371,11 @@ class RevisionStore:
         return receipt
 
     def index_catalog_revision(self, receipt: DatasetRevision) -> None:
-        """Bring the dataset's state file up to *receipt*, once the catalog has published it."""
-        self._index_state(receipt, None)
+        """Drop the revision an older release copied into the dataset's state file.
 
-    def _index_state(self, receipt: DatasetRevision, receipt_relative: str | None) -> None:
-        if receipt_relative is None:
-            # The catalog is this revision's only record; a copy in the state
-            # file would only go stale. Drop one a release before this left.
-            self._drop_state_revision(receipt.dataset)
-            return
-        with self.state.transaction(receipt.dataset) as state:
-            state.update(
-                {
-                    "revision": receipt.revision,
-                    "revision_id": receipt.revision_id,
-                    "revision_at": receipt.committed_at,
-                    "revision_run_id": receipt.run_id,
-                    "schema_version": receipt.schema_version,
-                    "contract_fingerprint": receipt.contract_fingerprint,
-                    "content_digest": receipt.content_digest,
-                    "changed_partitions": list(receipt.changed_partitions),
-                    "updated_at": receipt.committed_at,
-                }
-            )
-            if receipt_relative is None:
-                # The catalog is this revision's record: it has no receipt or pointer file.
-                state.pop("revision_receipt", None)
-                state.pop("revision_pointer", None)
-            else:
-                state["revision_receipt"] = receipt_relative
-                state["revision_pointer"] = receipt.pointer_path
+        The catalog is the revision's only record; a copy there would only go stale.
+        """
+        self._drop_state_revision(receipt.dataset)
 
     def latest(self, dataset: str) -> DatasetRevision | None:
         """The receipt of *dataset*'s current revision.
@@ -588,13 +467,6 @@ class RevisionStore:
             for key in STATE_REVISION_FIELDS:
                 state.pop(key, None)
 
-    def sync_state(self, dataset: str) -> None:
-        """Repair the denormalised state file from the current revision."""
-        receipt = self.latest(dataset)
-        if receipt is None or receipt.revision == 0:
-            return
-        self._index_state(receipt, None)
-
     def sweep(self, *, apply: bool = False) -> dict[str, Any]:
         """Find, and with *apply* repair, a state file that names another revision.
 
@@ -621,7 +493,7 @@ class RevisionStore:
                 if any(key in self.state.get_payload(dataset) for key in STATE_REVISION_FIELDS):
                     report["state_synced"].append(dataset)
                     if apply:
-                        self.sync_state(dataset)
+                        self._drop_state_revision(dataset)
         return report
 
 

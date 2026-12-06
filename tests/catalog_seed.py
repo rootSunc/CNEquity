@@ -51,6 +51,16 @@ def publish_rows(config, dataset: str, rows: pl.DataFrame, *, run_id: str = "see
     return published.get(dataset)
 
 
+def layer_root(store, dataset: str) -> Path:
+    """The ``curated/`` or ``derived/`` folder a hand-written *dataset* tree sits in."""
+    from cnequity.domain.datasets import DATASETS
+
+    spec = DATASETS.get(dataset)
+    return (
+        store.derived_root if spec is not None and spec.layer == "derived" else store.curated_root
+    )
+
+
 def commit_tree(
     store,
     dataset: str,
@@ -86,7 +96,7 @@ def commit_tree(
     changed_files = [Path(path) for path in changed_files]
     if not changed_files and not removed_partitions:
         return None
-    tree = store._layer_root(dataset) / dataset
+    tree = layer_root(store, dataset) / dataset
     column = DATASETS[dataset].partition_col
 
     def read(paths) -> pl.DataFrame:
