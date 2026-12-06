@@ -173,7 +173,7 @@ def test_worker_output_stamps_the_dataset_version(config, execution):
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
 
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     day = date(2024, 6, 28)
     symbols = ["600519.SH"]

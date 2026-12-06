@@ -15,8 +15,8 @@ from datetime import date
 import polars as pl
 import pytest
 
-from cnequity.orchestrator.worker_pool import _hms
 from cnequity.run_scope import set_backfill
+from cnequity.steps.bars.worker_pool import _hms
 
 
 def _one_bar() -> pl.DataFrame:
@@ -32,7 +32,7 @@ def test_durations_read_as_durations():
 def test_progress_is_logged_per_batch(caplog, config, monkeypatch):
     """One line per batch, from the parent, so serial and pooled runs read the
     same way."""
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     monkeypatch.setattr(
         worker_pool,
@@ -46,7 +46,7 @@ def test_progress_is_logged_per_batch(caplog, config, monkeypatch):
 
     config.workers = 1
     config.batch_size = 1
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         worker_pool.fetch_daily_bars_parallel(
             config,
             ["600519.SH", "000001.SZ", "300750.SZ"],
@@ -65,7 +65,7 @@ def test_progress_is_logged_per_batch(caplog, config, monkeypatch):
 
 def test_a_failed_batch_still_advances_the_counter(caplog, config, monkeypatch):
     """Otherwise a run with failures looks stalled at 4/54 forever."""
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     def _boom(*a, **k):
         raise ConnectionError("source down")
@@ -73,7 +73,7 @@ def test_a_failed_batch_still_advances_the_counter(caplog, config, monkeypatch):
     monkeypatch.setattr(worker_pool, "fetch_daily_bars", _boom)
     config.workers = 1
     config.batch_size = 1
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         out = worker_pool.fetch_daily_bars_parallel(
             config,
             ["600519.SH", "000001.SZ"],
@@ -114,7 +114,7 @@ def test_scale_is_announced_before_the_first_batch_lands(caplog, config, monkeyp
     per-symbol sweep, which is the surprise behind every one-day backfill that
     ran for half an hour.
     """
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     monkeypatch.setattr(worker_pool, "fetch_daily_bars", lambda *a, **k: _one_bar())
     monkeypatch.setattr(worker_pool, "normalize_with_source", lambda df, *a, **k: df)
@@ -122,7 +122,7 @@ def test_scale_is_announced_before_the_first_batch_lands(caplog, config, monkeyp
 
     config.workers = 1
     config.batch_size = 2
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         worker_pool.fetch_daily_bars_parallel(
             config,
             ["600519.SH", "000001.SZ", "300750.SZ"],
@@ -195,7 +195,7 @@ def test_heartbeat_adds_what_a_step_says_it_is_waiting_on(caplog):
 
 def test_daily_bars_heartbeat_names_the_quietest_batch(config):
     from cnequity.orchestrator.manifest import Manifest
-    from cnequity.orchestrator.worker_pool import _describe_in_flight
+    from cnequity.steps.bars.worker_pool import _describe_in_flight
     from cnequity.storage.layout import init_data_layout
 
     init_data_layout(config)
@@ -398,7 +398,7 @@ def test_stop_heartbeat_lets_a_later_start_begin_again():
 
 def test_a_partial_batch_failure_reports_the_scope_not_the_batch(caplog, config, monkeypatch):
     """One missing symbol out of a hundred is not a hundred missing symbols."""
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     def _partial(symbols, *a, **k):
         raise worker_pool.DailyBarCoverageError(
@@ -409,7 +409,7 @@ def test_a_partial_batch_failure_reports_the_scope_not_the_batch(caplog, config,
     monkeypatch.setattr(worker_pool, "fetch_daily_bars", _partial)
     config.workers = 1
     config.batch_size = 3
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         out = worker_pool.fetch_daily_bars_parallel(
             config,
             ["600519.SH", "000001.SZ", "300750.SZ"],
@@ -434,7 +434,7 @@ def test_eta_waits_for_a_full_round_of_lanes(caplog, config, monkeypatch):
     """
     import itertools
 
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     ticks = itertools.count(start=1000.0, step=0.5)
     monkeypatch.setattr(worker_pool.time, "monotonic", lambda: next(ticks))
@@ -445,7 +445,7 @@ def test_eta_waits_for_a_full_round_of_lanes(caplog, config, monkeypatch):
     monkeypatch.setattr(config, "tdx_daily_executor", lambda: "thread")
 
     config.batch_size = 1
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         worker_pool.fetch_daily_bars_parallel(
             config,
             [f"60000{i}.SH" for i in range(6)],
@@ -577,7 +577,7 @@ def test_an_unresolved_key_failure_says_what_to_do(tmp_path):
 def test_a_one_session_backfill_is_told_the_window_is_free(caplog, config, monkeypatch):
     """One request returns up to 800 bars, so a month filled a day at a time
     pays for thirty sweeps and receives what one would have returned."""
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     monkeypatch.setattr(worker_pool, "fetch_daily_bars", lambda *a, **k: _one_bar())
     monkeypatch.setattr(worker_pool, "normalize_with_source", lambda df, *a, **k: df)
@@ -585,7 +585,7 @@ def test_a_one_session_backfill_is_told_the_window_is_free(caplog, config, monke
 
     config.batch_size = 2
     set_backfill(config, active=True)
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         worker_pool.fetch_daily_bars_parallel(
             config, ["600519.SH", "000001.SZ"], date(2026, 7, 31), date(2026, 7, 31), "run-8"
         )
@@ -594,7 +594,7 @@ def test_a_one_session_backfill_is_told_the_window_is_free(caplog, config, monke
 
 def test_the_daily_job_is_not_nagged_about_its_one_session(caplog, config, monkeypatch):
     """A one-session window is the daily job's whole point."""
-    from cnequity.orchestrator import worker_pool
+    from cnequity.steps.bars import worker_pool
 
     monkeypatch.setattr(worker_pool, "fetch_daily_bars", lambda *a, **k: _one_bar())
     monkeypatch.setattr(worker_pool, "normalize_with_source", lambda df, *a, **k: df)
@@ -602,7 +602,7 @@ def test_the_daily_job_is_not_nagged_about_its_one_session(caplog, config, monke
 
     config.batch_size = 2
     set_backfill(config, active=False)
-    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.INFO, logger="cnequity.steps.bars.worker_pool"):
         worker_pool.fetch_daily_bars_parallel(
             config, ["600519.SH", "000001.SZ"], date(2026, 7, 31), date(2026, 7, 31), "run-9"
         )

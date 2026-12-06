@@ -19,8 +19,8 @@ from cnequity.config import Config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.domain.market_time import shanghai_today
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.orchestrator.worker_pool import _window_backfill
 from cnequity.run_scope import backfill_of, set_backfill
+from cnequity.steps.bars.worker_pool import _window_backfill
 from cnequity.steps.common import BACKFILL_START
 
 

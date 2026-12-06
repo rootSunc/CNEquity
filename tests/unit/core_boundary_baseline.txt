@@ -3,10 +3,6 @@ cnequity.orchestrator.engine -> imports cnequity.domain.market_time
 cnequity.orchestrator.engine -> imports cnequity.steps
 cnequity.orchestrator.engine -> names dataset corporate_actions
 cnequity.orchestrator.engine -> names dataset daily_bars
-cnequity.orchestrator.worker_pool -> imports cnequity.datasets
-cnequity.orchestrator.worker_pool -> imports cnequity.steps
-cnequity.orchestrator.worker_pool -> names dataset daily_bars
-cnequity.orchestrator.worker_pool -> names vendor tdx
 cnequity.query.reader -> imports cnequity.datasets
 cnequity.query.reader -> imports cnequity.derive
 cnequity.query.reader -> imports cnequity.domain.action_sessions

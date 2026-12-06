@@ -677,12 +677,12 @@ msgstr "  {value} 个数据集、{value2:,} 行、{value3:.1f} GB（统计于 {v
 msgid "  {value} registered datasets hold no data, as expected for a {profile} lake"
 msgstr "  {value} 个已注册数据集没有数据，符合 {profile} 湖的预期"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid " (%d/%d symbols failed)"
 msgstr "（%d/%d 只证券失败）"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 msgid " (batch failed)"
 msgstr "（整批失败）"
 
@@ -736,7 +736,7 @@ msgstr "，第 {line} 行第 {column} 列"
 msgid " · %s so far"
 msgstr " · 已有 %s"
 
-#: cnequity/orchestrator/worker_pool.py cnequity/progress.py
+#: cnequity/progress.py cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid " · ~%s left"
 msgstr " · 约剩 %s"
@@ -818,17 +818,17 @@ msgstr "%d 字节表格"
 msgid "%s %d/%d %s · %s elapsed%s"
 msgstr "%s %d/%d %s · 已用 %s%s"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s %d/%d batches%s · %s rows · %s elapsed%s"
 msgstr "%s %d/%d 批%s · %s 行 · 已用 %s%s"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s batch %s failed on serial retry: %s"
 msgstr "%s 批次 %s 串行重试仍失败：%s"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s batch %s failed: %s"
 msgstr "%s 批次 %s 失败：%s"
@@ -858,7 +858,7 @@ msgstr "%s 无公告返回"
 msgid "%s returned no quotes"
 msgstr "%s 无行情返回"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: %d batch(es) in flight; %s last reported progress %s ago (%s)"
 msgstr "%s：%d 个批次在运行；%s 已有 %s 没有报告进度（%s）"
@@ -873,7 +873,7 @@ msgstr "%s 期货 %d 个合约%s"
 msgid "%s: %d in total"
 msgstr "%s 共 %d 条"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: %s symbol(s) over %s..%s → %d batch(es) of up to %d on %d lane(s)"
 msgstr "%s：%s 只证券，区间 %s..%s → %d 批，每批最多 %d 只，%d 路并行"
@@ -903,12 +903,12 @@ msgstr "%s：已中断"
 msgid "%s: latest %d daily bars"
 msgstr "%s 最近 %d 根日线"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: no batch finished and no worker reported progress for %s; killing the worker pool and retrying %d unfinished batch(es) in-process (stuck: %s). If this recurs, set [orchestrator] tdx_daily_backend = \"thread\"."
 msgstr "%s：已有 %s 没有批次完成，也没有 worker 报告进度；结束 worker 进程池，在当前进程内重跑 %d 个未完成的批次（卡住的批次：%s）。如果反复出现，在 [orchestrator] 里设置 tdx_daily_backend = \"thread\"。"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: thread pool failed (%s); retrying %d batch(es) serially"
 msgstr "%s：线程池出错（%s），改为串行重试 %d 批"
@@ -918,7 +918,7 @@ msgstr "%s：线程池出错（%s），改为串行重试 %d 批"
 msgid "%s: unhandled error"
 msgstr "%s：未处理的错误"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: worker pool broke (likely OOM under load); retrying %d batch(es) serially"
 msgstr "%s：工作进程池崩溃（多半是负载下内存不足），改为串行重试 %d 批"
@@ -3303,7 +3303,7 @@ msgstr "Instruments（demo 标的范围）"
 msgid "Interrupted"
 msgstr "已中断"
 
-#: cnequity/orchestrator/worker_pool.py
+#: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "Interrupted: letting %d %s batch(es) already in flight finish so nothing is half-written; this can take up to one batch's time."
 msgstr "已中断：正在等 %d 个已发出的 %s 批次完成，避免写入一半；最多需要一个批次的时间。"

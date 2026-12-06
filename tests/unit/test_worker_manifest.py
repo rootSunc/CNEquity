@@ -12,7 +12,7 @@ from cnequity.config import load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.manifest import Manifest
-from cnequity.orchestrator.worker_pool import fetch_daily_bars_parallel
+from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
 from cnequity.storage import StagingWriter
 from cnequity.storage.layout import init_data_layout
 
@@ -99,7 +99,7 @@ def test_thread_pool_interrupt_cancels_queued_batches(worker_config, monkeypatch
                     future.cancel()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ThreadPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ThreadPoolExecutor",
         _InterruptPool,
     )
 
@@ -154,7 +154,7 @@ def test_thread_pool_interrupt_during_submission_cancels_submitted_batches(
                     future.cancel()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ThreadPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ThreadPoolExecutor",
         _SubmissionInterruptPool,
     )
 
@@ -209,9 +209,9 @@ def test_programmatic_config_stays_in_process_with_effective_tdx_settings(tmp_pa
             }
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("process pool used")),
     )
 
@@ -287,7 +287,7 @@ def test_worker_pool_persists_adapter_request_retries(worker_config, monkeypatch
             }
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     fetch_daily_bars_parallel(
         worker_config,
         ["600519.SH"],
@@ -658,7 +658,7 @@ def test_partial_tdx_symbol_batch_keeps_valid_rows_but_stays_failed(worker_confi
             data_version="v2",
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _partial_fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _partial_fetch)
     result = fetch_daily_bars_parallel(
         worker_config,
         ["600519.SH", "000001.SZ"],
@@ -707,7 +707,7 @@ def test_wrong_date_tdx_batch_is_not_staged_as_success(worker_config, monkeypatc
             data_version="v2",
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _wrong_date_fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _wrong_date_fetch)
     result = fetch_daily_bars_parallel(
         worker_config,
         ["600519.SH", "000001.SZ"],
@@ -750,7 +750,7 @@ def test_retry_reruns_failed_symbol_batch_only(worker_config, monkeypatch):
             raise tdx.TdxSourceError("simulated failure")
         return tdx._mock_bars(symbols, start, end)
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
         "cnequity.steps.bars.bar_scope.load_symbols", lambda _cfg: ["600519.SH", "000001.SZ"]
     )
@@ -808,7 +808,7 @@ def test_partial_batch_retry_scope_is_reduced_to_missing_symbols(worker_config, 
             return tdx._mock_bars([symbols[1]], start, end)
         return tdx._mock_bars(symbols, start, end)
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
         "cnequity.steps.bars.bar_scope.load_symbols", lambda _cfg: ["600519.SH", "000001.SZ"]
     )
@@ -857,7 +857,7 @@ def test_retry_requeues_stale_running_batch(worker_config, monkeypatch):
         calls.append(list(symbols))
         return tdx._mock_bars(symbols, start, end)
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
         "cnequity.derive.adj_factors.compute_adj_factors",
         lambda *args, **kwargs: AdjFactorsResult(0, 0, [], []),
@@ -948,7 +948,7 @@ def test_the_plan_is_written_down_before_any_worker_starts(worker_config, monkey
                     future.cancel()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ThreadPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ThreadPoolExecutor",
         _InterruptPool,
     )
 

@@ -7,10 +7,10 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.orchestrator.worker_pool import fetch_daily_bars_parallel
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import staging
 from cnequity.steps.bars._base import logger
+from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
 from cnequity.steps.common import (
     list_trading_dates,
 )

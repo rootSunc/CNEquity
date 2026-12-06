@@ -20,7 +20,7 @@ import pytest
 from cnequity.config import load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.orchestrator.manifest import Manifest
-from cnequity.orchestrator.worker_pool import fetch_daily_bars_parallel
+from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
 from cnequity.storage.layout import init_data_layout
 
 
@@ -68,11 +68,11 @@ def test_broken_pool_falls_back_to_serial(worker_config, monkeypatch):
             return _F()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *a, **k: _DeadPool(),
     )
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -99,7 +99,7 @@ def test_broken_pool_falls_back_to_serial(worker_config, monkeypatch):
             }
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fake_fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fake_fetch)
     # Let the real normalize_with_source stamp source/data_version/fetched_at so
     # the staging write passes schema validation.
 
@@ -148,11 +148,11 @@ def test_process_pool_interrupt_cancels_queued_batches(worker_config, monkeypatc
                     future.cancel()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         _InterruptPool,
     )
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -203,9 +203,9 @@ def test_interrupt_says_it_is_waiting_for_batches_in_flight(worker_config, monke
         def shutdown(self, *, wait=True, cancel_futures=False):
             pass
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.ProcessPoolExecutor", _Pool)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.ProcessPoolExecutor", _Pool)
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
     with caplog.at_level("WARNING"), pytest.raises(KeyboardInterrupt):
@@ -254,7 +254,7 @@ def test_process_pool_interrupt_during_submission_cancels_submitted_batches(
                     future.cancel()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         _SubmissionInterruptPool,
     )
 
@@ -310,11 +310,11 @@ def test_broken_pool_skips_batches_already_success(worker_config, monkeypatch):
             return _F()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *a, **k: _DeadPool(),
     )
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -339,7 +339,7 @@ def test_broken_pool_skips_batches_already_success(worker_config, monkeypatch):
             }
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fake_fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fake_fetch)
 
     result = fetch_daily_bars_parallel(
         worker_config,
@@ -383,11 +383,11 @@ def test_completed_future_does_not_receive_fake_stale_timeout(worker_config, mon
             return _F()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *a, **k: _CompletedPool(),
     )
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -449,11 +449,11 @@ def test_process_pool_submits_only_pending_batches_and_sizes_pool_to_pending(
             return _Future()
 
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *args, **kwargs: _Pool(*args, **kwargs),
     )
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -509,9 +509,9 @@ def test_macos_uses_independent_tdx_thread_budget(tmp_path, monkeypatch):
             }
         )
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.fetch_daily_bars", _fetch)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.fetch_daily_bars", _fetch)
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.ProcessPoolExecutor",
+        "cnequity.steps.bars.worker_pool.ProcessPoolExecutor",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("process pool used on macOS")),
     )
 
@@ -553,9 +553,9 @@ def test_process_pool_never_forks_the_orchestrator(worker_config, monkeypatch):
 
             return _F()
 
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool.ProcessPoolExecutor", _CompletedPool)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool.ProcessPoolExecutor", _CompletedPool)
     monkeypatch.setattr(
-        "cnequity.orchestrator.worker_pool.as_completed",
+        "cnequity.steps.bars.worker_pool.as_completed",
         lambda futures, timeout=None: list(futures),
     )
 
@@ -602,7 +602,7 @@ def _real_process_pool(worker_config, monkeypatch, worker, stall_seconds=1):
     """Run the real process pool, with *worker* in place of the TDX fetch."""
     worker_config.tdx_daily_executor = lambda: "process"
     worker_config.batch_stall_seconds = stall_seconds
-    monkeypatch.setattr("cnequity.orchestrator.worker_pool._worker_fetch_batch", worker)
+    monkeypatch.setattr("cnequity.steps.bars.worker_pool._worker_fetch_batch", worker)
     init_data_layout(worker_config)
     manifest = Manifest(worker_config.manifest_path)
     run_id = manifest.start_run("test")
@@ -620,7 +620,7 @@ def _real_process_pool(worker_config, monkeypatch, worker, stall_seconds=1):
 
 def test_stalled_pool_is_killed_and_retried_in_process(worker_config, monkeypatch, caplog):
     """A hung worker used to hold the run at "still working" forever (#56)."""
-    with caplog.at_level(logging.WARNING, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.WARNING, logger="cnequity.steps.bars.worker_pool"):
         result, batches, elapsed = _real_process_pool(worker_config, monkeypatch, _hang_forever)
 
     assert elapsed < 60
@@ -632,7 +632,7 @@ def test_stalled_pool_is_killed_and_retried_in_process(worker_config, monkeypatc
 
 
 def test_slow_pool_that_heartbeats_is_not_killed(worker_config, monkeypatch, caplog):
-    with caplog.at_level(logging.WARNING, logger="cnequity.orchestrator.worker_pool"):
+    with caplog.at_level(logging.WARNING, logger="cnequity.steps.bars.worker_pool"):
         # A 3-second window keeps 0.25-second heartbeats well inside it on a loaded machine.
         result, batches, elapsed = _real_process_pool(
             worker_config, monkeypatch, _slow_but_alive, stall_seconds=3
@@ -649,7 +649,7 @@ def test_pool_context_falls_back_to_spawn_without_a_forkserver(monkeypatch):
     get_all_start_methods() list forkserver on an interpreter that cannot build it."""
     import multiprocessing
 
-    from cnequity.orchestrator.worker_pool import _process_pool_context
+    from cnequity.steps.bars.worker_pool import _process_pool_context
 
     real = multiprocessing.get_context
 

@@ -12,7 +12,6 @@ from cnequity.domain.symbols import (
     split_by_quote_source,
 )
 from cnequity.orchestrator.registry import register_step
-from cnequity.orchestrator.worker_pool import fetch_daily_bars_parallel
 from cnequity.quality.audit import persist_step_findings
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.steps.bars import (
@@ -25,6 +24,7 @@ from cnequity.steps.bars import (
     tip_fetch,
     turnover,
 )
+from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
 from cnequity.steps.common import (
     DailyBarOwnership,
     classify_daily_bar_ownership,

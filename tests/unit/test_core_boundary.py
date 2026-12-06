@@ -62,7 +62,6 @@ CORE: tuple[str, ...] = (
     "cnequity.orchestrator.outcomes",
     "cnequity.orchestrator.run_lock",
     "cnequity.orchestrator.engine",
-    "cnequity.orchestrator.worker_pool",
     # Reading: partition scans, the load() core, SQL views.
     "cnequity.query.catalog_read",
     "cnequity.query.parquet_scan",
