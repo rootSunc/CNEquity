@@ -437,10 +437,9 @@ def has_listing_dates(config: Config) -> bool:
     Without one the cut falls back to the select tier's opening date alone,
     and the read depends on nothing more than the dataset itself.
     """
-    from cnequity.storage.revisions import RevisionStore
+    from cnequity.storage.read_context import revision_store
 
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    return store.current_root("instruments") is not None
+    return revision_store(config).revision_id("instruments") is not None
 
 
 def _drop_otc_quotes(

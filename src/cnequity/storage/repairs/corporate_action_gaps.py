@@ -342,7 +342,7 @@ def repair_corporate_action_gaps(
 
 def _plan(config: Config, evidence: Path) -> dict:
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
-    scan = scan_published(config, _DATASET) if store.current_root(_DATASET) else None
+    scan = scan_published(config, _DATASET) if store.revision_id(_DATASET) else None
     if scan is None:
         raise RuntimeError(f"{_DATASET}: no committed generation to repair")
     missing = _missing_steps(evidence)

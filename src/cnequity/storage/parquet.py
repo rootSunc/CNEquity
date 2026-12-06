@@ -649,25 +649,6 @@ def _partitionwise_eligible(
     return partition_col in PRIMARY_KEYS.get(dataset, [])
 
 
-def resolve_merge_base(base_root: Path | None, dataset: str) -> Path | None:
-    """The directory to merge against for the published revision *base_root* names.
-
-    A revision the lake catalog holds names a generation path that is never
-    created. Merging against nothing would publish the staged rows alone and
-    drop the rest of each partition, so such a base is refused: the merge must
-    read a checkout of the partitions it changes.
-    """
-    if base_root is None or Path(base_root).exists():
-        return base_root
-    from cnequity.query.parquet_scan import dataset_has_parquet
-
-    if not dataset_has_parquet(Path(base_root), committed=False):
-        return base_root
-    raise RuntimeError(
-        f"{dataset}: the merge base is a catalog revision; merge into a checkout of it instead"
-    )
-
-
 def compact_dataset(
     staging_root: Path,
     curated_root: Path,
@@ -708,11 +689,8 @@ def compact_dataset(
         granularity = granularity_for_dataset(dataset)
     staging = StagingWriter(staging_root)
     curated = CuratedWriter(out_root)
-    # ``base_root`` is the immutable committed generation selected before the
-    # write.  It is optional for backwards compatibility with direct callers;
-    # finalize passes it so a retry after a crash cannot merge from a half-
-    # rewritten mutable compatibility directory.
-    base_root = resolve_merge_base(base_root, dataset)
+    # ``base_root`` is the checkout's copy of what is published, so a retry
+    # after a crash never merges from a half-written output.
     read_root = Path(base_root) if base_root is not None else Path(out_root) / dataset
     files = staging.list_run_files(dataset, run_id) if staging_files is None else staging_files
     if not files:

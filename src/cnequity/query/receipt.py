@@ -176,10 +176,10 @@ def load_with_receipt(
     for name in sorted(dependencies):
         state = states[name]
         if name in pins:
-            root = store.current_root(name, revision=pins[name])
-            if root is None:
-                raise ReadReceiptError(f"revision generation unavailable: {name}/{pins[name]}")
-            identities[name] = _receipt_for_revision(cfg, name, root.name, state)
+            revision_id = store.revision_id(name, revision=pins[name])
+            if revision_id is None:
+                raise ReadReceiptError(f"revision unavailable: {name}/{pins[name]}")
+            identities[name] = _receipt_for_revision(cfg, name, revision_id, state)
         else:
             identities[name] = {
                 "revision": None,

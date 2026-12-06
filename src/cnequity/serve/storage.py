@@ -150,7 +150,6 @@ class StorageMaintenance:
         return (
             lake_version(self.config),
             _mtime(meta / "revisions"),
-            _mtime(meta / "revisions" / "data"),
             _mtime(meta / "lifecycle"),
             revision_keep(self.config),
         )

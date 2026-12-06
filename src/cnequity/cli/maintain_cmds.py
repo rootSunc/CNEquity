@@ -931,16 +931,11 @@ def _scan_curated_datasets(cfg) -> list[dict]:
     "what is in here" should not require a build step first. The files are the
     published revision's (the catalog's on a lake that reads only its catalog).
     """
-    from cnequity.query.parquet_scan import root_parquet_files
-    from cnequity.storage.locator import logical_root
-    from cnequity.storage.revisions import resolve_committed_root
+    from cnequity.query.parquet_scan import dataset_files
 
     entries = []
     for name in sorted(DATASETS):
-        root = resolve_committed_root(
-            logical_root(cfg, name), dataset=name, meta_root=cfg.meta_root
-        )
-        files = root_parquet_files(root, resolve=False)
+        files = dataset_files(cfg, name)
         if not files:
             continue
         # lazy count(*) resolves from parquet metadata without decoding data

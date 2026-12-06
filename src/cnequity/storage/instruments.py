@@ -13,7 +13,7 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import INSTRUMENTS_SCHEMA, validate_dataframe
 from cnequity.domain.symbols import is_subscription_placeholder
 from cnequity.storage.atomic import replace_with_retry, write_parquet_atomic
-from cnequity.storage.parquet import StagingWriter, resolve_merge_base
+from cnequity.storage.parquet import StagingWriter
 from cnequity.storage.revisions import refuse_lake_folder_write
 
 # Refuse delist inference when too many symbols vanish from a snapshot — usually
@@ -156,13 +156,11 @@ def compact_instruments(
     incoming = dedupe_by_primary_key(incoming, "instruments")
 
     out_path = Path(out_root) / "instruments" / "part-merged.parquet"
-    base_root = resolve_merge_base(base_root, "instruments")
     read_dir = Path(base_root) if base_root is not None else out_path.parent
     curated_files = sorted(read_dir.rglob("*.parquet")) if read_dir.exists() else []
-    # ``base_root`` is an immutable revision generation used as the merge
-    # input.  Its canonical parquet path is necessarily different from the
-    # mutable output path, but that does not make the generation a stale
-    # fragment.  Treat only files discovered directly in the mutable curated
+    # ``base_root`` is the checkout's copy of what is published, used as the
+    # merge input. Its parquet path is necessarily different from the output
+    # path, but that does not make it a stale fragment.  Treat only files discovered directly in the mutable curated
     # directory as fragments; otherwise a provenance-only refresh rewrites the
     # mutable parquet on every compact.
     had_fragments = base_root is None and any(path != out_path for path in curated_files)

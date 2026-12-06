@@ -24,7 +24,7 @@ from cnequity.meta_layout import LAKE_DIR
 from cnequity.query.market import market_adjustment, market_read_scope
 from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.locator import layer_name, logical_root
-from cnequity.storage.revisions import is_lake_meta, resolve_committed_root
+from cnequity.storage.revisions import is_lake_meta
 from equitylake_core.catalog import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -61,23 +61,10 @@ def _view_glob(data_root: str, spec: DatasetSpec) -> tuple[str, bool]:
     # *data_root* is always POSIX-form (see ensure_duckdb_views): DuckDB's
     # read_parquet glob accepts `/` on every platform, and backslashes would
     # either escape the SQL string or fail to match files on Windows.
-    logical = Path(data_root) / layer_name(spec) / spec.name
-    # DuckDB views are another public read path. Resolve the pointer before
-    # constructing the glob so a refresh that rewrites several partitions
-    # never leaves a view over a mixed mutable layout.
-    # Keep path-only callers (including Windows-style paths inspected on a
-    # POSIX host) purely lexical.  Resolving through RevisionStore would turn
-    # ``C:/...`` into a cwd-relative POSIX path and would also create metadata
-    # directories as a side effect when no pointer exists.
-    dataset_root = (
-        resolve_committed_root(
-            logical,
-            dataset=spec.name,
-            meta_root=Path(data_root) / "meta",
-        )
-        if _current_pointer(Path(data_root) / "meta", spec.name) is not None
-        else logical
-    )
+    # Purely lexical (Windows-style paths stay as given). Only a folder
+    # without a catalog is read through this glob: a lake's published rows
+    # are bound from its catalog (``_catalog_table``).
+    dataset_root = Path(data_root) / layer_name(spec) / spec.name
     if spec.partition_col is None:
         return f"{dataset_root.as_posix()}/**/*.parquet", False
     # Hive parsing only for day granularity: a `trade_date=2024` directory
@@ -143,24 +130,17 @@ def _catalog_table(config: Config, dataset: str):
 def view_read_roots(config: Config) -> list[Path]:
     """Every directory a lake view can read, and nothing broader.
 
-    Mirrors ``_view_glob``: a dataset with a ``current.json`` is read from its
-    committed generation under ``meta/revisions/data``; only a pointer-less
-    (legacy) dataset is read from its logical ``curated/`` or ``derived/``
-    directory. Once a dataset has a pointer, that logical directory is the
-    mutable compatibility tree compact writes its *candidate* into, so a
-    sandbox that allowed the whole ``curated/`` root would let a raw
-    ``read_parquet`` see rows a publication gate has not passed, or has
-    quarantined.
+    A lake's views read only its catalog's data directory, which holds
+    published rows only (the catalog database beside it is not readable from
+    SQL). Its ``curated/`` and ``derived/`` folders are never read, so a raw
+    ``read_parquet`` there could see rows no publication gate has passed. A
+    folder without a catalog is read from each dataset's own folder.
     """
     root = config.data_root.resolve()
-    meta = root / "meta" / "revisions"
-    # The lake catalog's data directory holds published rows only; its
-    # catalog database beside it is not readable from SQL.
-    roots = [meta / "data", root / LAKE_DIR / DATA_DIR]
-    for name, spec in sorted(DATASETS.items()):
-        if _current_pointer(root / "meta", name) is not None:
-            continue
-        roots.append(root / layer_name(spec) / name)
+    roots = [root / LAKE_DIR / DATA_DIR]
+    if is_lake_meta(config.meta_root):
+        return roots
+    roots.extend(root / layer_name(spec) / name for name, spec in sorted(DATASETS.items()))
     return roots
 
 
