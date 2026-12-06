@@ -524,6 +524,30 @@ def refuse_lake_folder_write(path: Path | str) -> None:
             )
 
 
+class LakeFolderRead(RuntimeError):
+    """A scan of a dataset folder of a lake that reads only its catalog."""
+
+
+def refuse_lake_folder_read(path: Path | str) -> None:
+    """Raise :class:`LakeFolderRead` when *path* is in a lake's ``curated/`` or ``derived/``.
+
+    Those folders hold no rows on a lake on its catalog, so scanning one as a
+    plain folder finds nothing, and a caller that treats that as "no data"
+    goes on quietly with an empty dataset. Read a published dataset by name
+    (``query.parquet_scan.scan_dataset``). The path a dataset with no revision
+    resolves to (``UNPUBLISHED``) passes: it is the lake saying "no rows".
+    """
+    target = Path(path).expanduser().absolute()
+    if UNPUBLISHED in target.parts:
+        return
+    for folder in (target, *target.parents):
+        if folder.name in ("curated", "derived") and is_lake_meta(folder.parent / "meta"):
+            raise LakeFolderRead(
+                f"{target} is under {folder}, which holds no rows: this lake keeps its "
+                "data in its catalog. Read the dataset by name (scan_dataset)."
+            )
+
+
 def is_lake_meta(meta_root: Path | str) -> bool:
     """Whether *meta_root* is a lake's metadata: every lake records how it stores (``storage.json``)."""
     return (Path(meta_root) / STORAGE_RECORD).is_file()

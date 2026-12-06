@@ -27,7 +27,7 @@ from cnequity.domain.partitions import (
     partition_value,
 )
 from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.storage.revisions import resolve_committed_root
+from cnequity.storage.revisions import refuse_lake_folder_read, resolve_committed_root
 
 # Re-exported for callers that reach for it here; it is dataset registry
 # metadata and lives in the domain layer so `storage` can read it without
@@ -74,6 +74,8 @@ def dataset_has_parquet(
     revision: int | str | None = None,
     committed: bool = True,
 ) -> bool:
+    if not committed:
+        refuse_lake_folder_read(root)
     resolved = (
         _resolved_root(root, dataset=dataset, meta_root=meta_root, revision=revision)
         if committed
@@ -427,6 +429,8 @@ def scan_parquet_root(
             meta_root=meta_root,
             revision=revision,
         )
+    else:
+        refuse_lake_folder_read(root)
     if not dataset_has_parquet(
         root,
         # ``root`` has already been resolved above.  Resolving the concrete
