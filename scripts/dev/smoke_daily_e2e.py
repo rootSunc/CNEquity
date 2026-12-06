@@ -299,8 +299,13 @@ def main() -> int:
     _print("final status", final)
 
     retry_errors: list[str] = []
-    if retry.get("status") != "success":
+    # A fresh lake leaves compact/audit degraded (thin history), as in phase 2;
+    # the retry itself must bring daily_bars back.
+    bars = [r for r in retry.get("results", []) if r.get("step") == "daily_bars"]
+    if retry.get("status") not in ("success", "degraded"):
         retry_errors.append(f"retry status={retry.get('status')!r}")
+    if not bars or any(r.get("status") != "success" for r in bars):
+        retry_errors.append(f"daily_bars retry not successful: {[r.get('status') for r in bars]}")
     if final.get("batch_counts", {}).get("failed", 0):
         retry_errors.append("batches still failed after retry")
     if load("daily_bars", start=TRADE_DATE, end=TRADE_DATE, config=cfg).is_empty():
