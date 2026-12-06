@@ -106,6 +106,7 @@ _MARKET_DOMAIN: frozenset[str] = frozenset(
         "option_pricing",
         "security_identifiers",
         "sentiment",
+        "source_defaults",
         "symbols",
         "trading_status",
         "universe_profiles",

@@ -8,7 +8,7 @@ from cnequity import __version__
 from cnequity.config.logging import logging_settings
 from cnequity.config.resources import DEFAULT_RESOURCES, resources_for
 from cnequity.config.retention import revision_keep, revision_keep_days
-from cnequity.domain.rate_limit import DEFAULT_SOURCE_INTERVALS
+from cnequity.domain.source_defaults import DEFAULT_SOURCE_INTERVALS
 
 _RECORDED_SOURCES = frozenset(DEFAULT_SOURCE_INTERVALS) | {
     "baostock",

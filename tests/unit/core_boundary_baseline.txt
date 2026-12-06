@@ -8,19 +8,6 @@ cnequity.domain.canonical -> names dataset instruments
 cnequity.domain.canonical -> names dataset trading_status
 cnequity.domain.canonical -> names vendor cni
 cnequity.domain.canonical -> names vendor cninfo
-cnequity.domain.rate_limit -> names vendor baostock
-cnequity.domain.rate_limit -> names vendor bse
-cnequity.domain.rate_limit -> names vendor cni
-cnequity.domain.rate_limit -> names vendor cninfo
-cnequity.domain.rate_limit -> names vendor eastmoney
-cnequity.domain.rate_limit -> names vendor jin10
-cnequity.domain.rate_limit -> names vendor nbs
-cnequity.domain.rate_limit -> names vendor pboc
-cnequity.domain.rate_limit -> names vendor sina
-cnequity.domain.rate_limit -> names vendor sw
-cnequity.domain.rate_limit -> names vendor tdx
-cnequity.domain.rate_limit -> names vendor ths
-cnequity.domain.rate_limit -> names vendor tushare
 cnequity.orchestrator.engine -> imports cnequity.derive
 cnequity.orchestrator.engine -> imports cnequity.domain.market_time
 cnequity.orchestrator.engine -> imports cnequity.steps
