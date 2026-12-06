@@ -5,8 +5,8 @@ every DuckLake scan rereads file metadata from SQLite. A command-line read pays
 that in every new process although the snapshot rarely changes between runs.
 A value is reused only when the snapshot id, its commit time and the catalog
 file's identity all match, so a rebuilt or restored catalog at the same path
-reads afresh. Values live under the user cache folder (``XDG_CACHE_HOME`` or
-``~/.cache``), never in the lake: a read must not change the lake's files.
+reads afresh. Values live under the user cache folder (``XDG_CACHE_HOME``, else
+``LOCALAPPDATA`` on Windows, else ``~/.cache``), never in the lake: a read must not change the lake's files.
 Set ``EQUITYLAKE_READ_CACHE=0`` to turn it off.
 """
 
@@ -48,10 +48,28 @@ def identity(catalog: Catalog, snapshot: int | None) -> tuple | None:
     return (_FORMAT, int(snapshot), str(row[0]), stat.st_dev, stat.st_ino)
 
 
+def _base() -> Path:
+    if os.environ.get("XDG_CACHE_HOME"):
+        return Path(os.environ["XDG_CACHE_HOME"])
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"])
+    return Path.home() / ".cache"
+
+
+def _own(path: Path) -> bool:
+    """Whether this user owns *path*: a value is unpickled only from one's own file.
+
+    Windows has no file owner uid here; the folder is in the user's own
+    profile (``LOCALAPPDATA``), which other users cannot write.
+    """
+    getuid = getattr(os, "getuid", None)
+    return getuid is None or path.stat().st_uid == getuid()
+
+
 def _folder(root: Path) -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    base = _base()
     lake = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:20]
-    return Path(base) / "equitylake" / "read-cache" / lake
+    return base / "equitylake" / "read-cache" / lake
 
 
 def _path(root: Path, name: str) -> Path:
@@ -64,7 +82,7 @@ def load(root: Path, name: str, ident: tuple | None) -> Any:
         return _MISS
     path = _path(root, name)
     try:
-        if path.stat().st_uid != os.getuid():
+        if not _own(path):
             return _MISS
         with path.open("rb") as handle:
             stored, value = pickle.load(handle)

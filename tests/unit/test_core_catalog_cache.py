@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from equitylake_core import catalog_cache
+from equitylake_core import catalog_cache, snapshot_store
 from equitylake_core.catalog import Catalog
 from equitylake_core.extensions import ExtensionUnavailableError
 
@@ -153,3 +153,20 @@ def test_the_read_cache_can_be_turned_off(tmp_path, monkeypatch):
     root = _lake(tmp_path / "lake")
     assert catalog_cache.per_snapshot(root, "rows", lambda c: 1, persist="rows") == 1
     assert not (tmp_path / "cache" / "equitylake").exists()
+
+
+def test_a_persisted_value_is_reused_where_files_have_no_owner_uid(tmp_path, monkeypatch):
+    # Windows: os.getuid does not exist, and the cache was never reused there.
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.delattr(snapshot_store.os, "getuid", raising=False)
+    root = _lake(tmp_path / "lake")
+    reads = []
+
+    def count(catalog):
+        reads.append(1)
+        return catalog.execute("SELECT count(*) FROM t").fetchone()[0]
+
+    assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 1
+    catalog_cache.close_shared()
+    assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 1
+    assert len(reads) == 1
