@@ -191,3 +191,14 @@ def test_documented_cli_commands_exist_in_click_registry():
                 if cmd not in valid_top:
                     unknown.append(f"{path.relative_to(ROOT)}: cne {cmd}")
     assert unknown == []
+
+
+def test_install_page_has_an_upgrade_row_for_the_current_version():
+    """`scripts/dev/prepare_release.py` bumps the version; the row is prose it cannot write."""
+    from cnequity import __version__
+
+    for lang in ("zh", "en"):
+        page = (ROOT / f"docs/{lang}/getting-started/installation.md").read_text(encoding="utf-8")
+        assert f"| {__version__} |" in page, (
+            f"docs/{lang} installation.md lacks a {__version__} row"
+        )

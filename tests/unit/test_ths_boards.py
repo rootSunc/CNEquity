@@ -45,6 +45,7 @@ def test_get_fails_fast_on_404_without_retrying(monkeypatch):
     assert all(s <= 1.0 for s in sleeps), "no retry means no backoff sleep either"
 
 
+@pytest.mark.real_backoff
 def test_get_still_retries_a_genuinely_transient_status(monkeypatch):
     """The 404 fix must not swallow real transient failures: a 500 is asked
     again with a growing pause, three attempts in all."""

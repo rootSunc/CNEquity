@@ -154,6 +154,7 @@ def test_a_request_can_keep_its_answer_out_of_the_archive(tmp_path):
     assert fetcher.requests == {"vendor": 2}
 
 
+@pytest.mark.real_backoff
 def test_several_requests_are_in_flight_but_their_starts_keep_their_distance():
     import threading
     import time

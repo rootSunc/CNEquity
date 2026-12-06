@@ -41,6 +41,13 @@ repos:
         language: python
         files: ^(docs/(zh|en)/|scripts/dev/i18n/doc_sources\.json$)
         pass_filenames: false
+      # Same ratchet as CI: only type errors missing from the baseline fail.
+      - id: basedpyright
+        name: type check (new findings only)
+        entry: .venv/bin/basedpyright
+        language: system
+        types: [python]
+        pass_filenames: false
       # Maintainer-only identity and the commit message shape; CI checks pushed commits too.
       - id: commit-msg
         name: commit message and identity

@@ -2,6 +2,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -236,6 +237,42 @@ def _no_outbound_network(request, monkeypatch):
     finally:
         socket.socket.connect = connect
         socket.socket.connect_ex = connect_ex
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_backoff(request, monkeypatch):
+    """Skip the seconds a source waits before it is asked again.
+
+    A failed TDX connect or fetch backed off for seconds, and request pacing
+    spaced the attempts; nothing in the test depends on how long. The slowest
+    unit tests spent nearly all of their 30 to 60 seconds there. The attempts
+    themselves still happen. A test about backoff or pacing is marked
+    `real_backoff`.
+    """
+    if request.node.get_closest_marker("real_backoff"):
+        yield
+        return
+    from cnequity.datasets.instruments import tdx as instruments_tdx
+    from cnequity.sources import exchange_boards
+    from cnequity.sources.tdx_protocol import client as tdx_client
+    from equitylake_core import rate_limit as core_rate_limit
+    from equitylake_core import source as core_source
+
+    monkeypatch.setattr(tdx_client, "_CONNECT_RETRY_BACKOFF_SEC", 0.0)
+    monkeypatch.setattr(instruments_tdx, "_CONNECT_RETRY_BACKOFF_SEC", 0.0)
+    monkeypatch.setattr(exchange_boards, "_sleep", lambda _seconds: None)
+    init = core_source.Fetcher.__init__
+
+    def without_backoff(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        if kwargs.get("sleep") is None and self._sleep is time.sleep:
+            self._sleep = lambda _seconds: None
+
+    monkeypatch.setattr(core_source.Fetcher, "__init__", without_backoff)
+    # Request pacing between attempts: with the backoff gone, a source the test
+    # never stubbed spent the same seconds here instead.
+    monkeypatch.setattr(core_rate_limit.RateLimiter, "wait", lambda self: None)
+    yield
 
 
 @pytest.fixture(autouse=True)

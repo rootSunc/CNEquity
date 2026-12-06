@@ -22,6 +22,10 @@ from equitylake_core.rate_limit import (
 INTERVAL = 0.1
 
 
+# These tests are about the waits themselves.
+pytestmark = pytest.mark.real_backoff
+
+
 def test_minimal_config_keeps_source_pacing_and_explicit_override(tmp_path):
     from cnequity.config import load_config
     from cnequity.diagnostics.source_limits import effective_source_policy

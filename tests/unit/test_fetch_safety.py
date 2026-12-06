@@ -20,6 +20,7 @@ from equitylake_core.http_policy import (
 from equitylake_core.rate_limit import RateLimiter
 
 
+@pytest.mark.real_backoff
 def test_queued_wait_rechecks_new_cooldown(tmp_path, monkeypatch):
     now = [100.0]
     limiter = RateLimiter("source", 1.0, tmp_path)
@@ -39,6 +40,7 @@ def test_queued_wait_rechecks_new_cooldown(tmp_path, monkeypatch):
     assert now[0] == 130.0
 
 
+@pytest.mark.real_backoff
 def test_zero_interval_still_honors_explicit_cooldown(tmp_path, monkeypatch):
     now = [100.0]
     monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: now[0])
@@ -71,6 +73,7 @@ def test_pacing_happens_after_capacity_is_acquired(tmp_path, monkeypatch):
     assert events == ["capacity", "paced", "request"]
 
 
+@pytest.mark.real_backoff
 def test_tdx_and_http_use_same_explicit_egress_root(tmp_path, monkeypatch):
     shared = tmp_path / "egress"
     monkeypatch.setenv("CNE_RATE_LIMIT_ROOT", str(shared))

@@ -130,6 +130,7 @@ dev = [
   # Pinned to a minor line for the same reason as ruff: the committed .mo is
   # whatever this Babel writes, and 2.19 already compiled the same .po differently.
   "babel>=2.18,<2.19",
+  "basedpyright>=1.31,<2",
 ]
 
 [project.urls]
@@ -250,6 +251,7 @@ timeout_method = "thread"
 markers = [
   "integration: end-to-end tests that exercise the full pipeline (may be slower)",
   "network: tests that require outbound network access",
+  "real_backoff: keep the real retry backoffs that tests skip by default",
 ]
 # A warning in the run output should mean something went unexpectedly wrong.
 # Starlette's TestClient announces an httpx2 preference on import; silence it by
@@ -259,3 +261,12 @@ filterwarnings = [
   # at import time — match on the message alone.
   "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+[tool.basedpyright]
+# Ratchet: today's findings live in .basedpyright/baseline.json and only new
+# ones fail CI. Widen `include` one package at a time as each gets clean.
+include = ["src/equitylake_core", "src/cnequity/query", "src/cnequity/storage"]
+exclude = ["**/__pycache__", "**/_wire"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+reportMissingModuleSource = false

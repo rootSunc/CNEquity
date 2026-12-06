@@ -364,7 +364,11 @@ def test_the_heartbeat_thread_never_calls_time_sleep():
     real_sleep = time.sleep
     progress.start_heartbeat(interval_seconds=0.05)
     try:
-        time.sleep = calls.append  # type: ignore[assignment]
+        # Only the heartbeat's own calls: a thread an earlier test left in this
+        # worker may legitimately sleep, and counting it flaked this test.
+        time.sleep = lambda seconds: (  # type: ignore[assignment]
+            calls.append(seconds) if threading.current_thread().name == "cne-heartbeat" else None
+        )
         # Several poll intervals: a sleep-throttled loop would be spinning by
         # now, and even one honest call would show up here.
         real_sleep(0.3)
