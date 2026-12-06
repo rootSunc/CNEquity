@@ -472,6 +472,7 @@ _CATALOG_HEADER = {
     "en": "| Dataset | Support | Primary source | History mode | Backfill source | Registry request limit |",
 }
 _SESSION_UNIT = {"zh": "个交易日", "en": "trading sessions"}
+_RETIRED = {"zh": "{start} 至 {end}（来源已停更）", "en": "{start} to {end} (source retired)"}
 
 
 def render_dataset_catalog(lang: str = "zh") -> str:
@@ -490,6 +491,8 @@ def render_dataset_catalog(lang: str = "zh") -> str:
             limit = str(spec.history_floor_date or spec.keyed_backfill_floor or "—")
             if spec.history_horizon_days is not None:
                 limit = f"{spec.history_horizon_days} {_SESSION_UNIT[lang]}"
+            if spec.source_retired_date is not None:
+                limit = _RETIRED[lang].format(start=limit, end=spec.source_retired_date)
             lines.append(
                 f"| {name} | {spec.support} | {spec.primary_source} | "
                 f"{history_mode_for(spec)} | {source or '—'} | {limit} |"

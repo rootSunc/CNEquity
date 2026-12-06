@@ -102,7 +102,7 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | fund_flow | best_effort | eastmoney | snapshot_only | tushare (API key) | 2023-09-11 |
 | margin_trading | extended | exchange | by_date | — | 2010-03-31 |
 | northbound_holdings | best_effort | eastmoney | by_date | — | — |
-| northbound_flows | best_effort | eastmoney | by_date | — | 2014-11-17 |
+| northbound_flows | best_effort | eastmoney | by_date | — | 2014-11-17 to 2024-08-16 (source retired) |
 | dragon_tiger | extended | eastmoney | by_date | — | — |
 | block_trades | extended | eastmoney | by_date | — | — |
 | institutional_holdings | extended | eastmoney | by_date | — | — |
