@@ -292,24 +292,6 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
         if _maintenance_check(label, _cne(*argv, "--config", path)):
             (problems if gating else notes).append(_(label))
 
-    click.echo(f"--- {_('Revision sweep')} ---", err=True)
-    try:
-        from cnequity.storage.revisions import RevisionStore
-
-        with step_scope(Message(N_("Revision sweep"))):
-            swept = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root).sweep(
-                apply=True
-            )
-        click.echo(
-            _("Rebuilt {state} state file(s) that named an earlier revision.").format(
-                state=len(swept["state_synced"])
-            ),
-            err=True,
-        )
-    except Exception as exc:  # noqa: BLE001 - reported; the lake reads stay correct
-        click.echo(_("Revision sweep failed: {exc}").format(exc=exc), err=True)
-        notes.append(_("Revision sweep"))
-
     # A lake that has not been upgraded onto its catalog has none to keep.
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.catalog import CATALOG_FILE

@@ -802,9 +802,8 @@ class LakeWrite:
             # Placed in the lake's own data directory for a copy of its catalog:
             # they belong to no snapshot of the lake, and go when the copy does.
             self._rehearsed.extend(write.placed)
-        for dataset, receipt in receipts.items():
-            store.index_catalog_revision(receipt)
-            if advance and self._scope is not None:
+        if advance and self._scope is not None:
+            for dataset, receipt in receipts.items():
                 self._scope.revisions[dataset] = receipt.revision_id
         return receipts
 

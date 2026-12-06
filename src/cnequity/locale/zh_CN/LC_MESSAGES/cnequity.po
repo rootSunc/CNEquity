@@ -4439,11 +4439,6 @@ msgstr "重算派生数据"
 msgid "Rebuild metrics table"
 msgstr "重建度量表"
 
-#: cnequity/cli/schedule_cmds.py
-#, python-brace-format
-msgid "Rebuilt {state} state file(s) that named an earlier revision."
-msgstr "重建了 {state} 个仍指向旧修订的状态文件。"
-
 #: cnequity/ops/catalog.py
 msgid "Recompute backup file digests and check for missing or corrupt files and manifest mismatches."
 msgstr "重新计算备份文件摘要，检查缺失、损坏与清单一致性。"
@@ -4819,15 +4814,6 @@ msgstr "用交易所历史价格、通达信和东财复查价格冲突；只有
 #, python-brace-format
 msgid "Revision retention did not finish: {error}. Published data is unchanged; the next backfill or daily run tries again."
 msgstr "旧版本清理没有完成：{error}。已经发布的数据没有改动，下一次回补或日更会再试。"
-
-#: cnequity/cli/schedule_cmds.py
-msgid "Revision sweep"
-msgstr "清理中断的提交"
-
-#: cnequity/cli/schedule_cmds.py
-#, python-brace-format
-msgid "Revision sweep failed: {exc}"
-msgstr "清理中断的提交失败：{exc}"
 
 #: cnequity/cli/setup_cmds.py
 msgid "Rewrite a full config to extend the built-in defaults, keeping only the settings that differ; lists every setting whose behaviour would change."

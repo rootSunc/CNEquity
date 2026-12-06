@@ -20,9 +20,7 @@ from typing import Any
 
 from cnequity.config.retention import revision_keep
 from cnequity.domain.datasets import DATASETS
-from cnequity.file_lock import lake_mutation_lock
-from cnequity.meta_layout import LEGACY_STATE, REVISION_RECORDS, STORAGE_RECORD
-from cnequity.storage.state import StateStore
+from cnequity.meta_layout import REVISION_RECORDS, STORAGE_RECORD
 
 logger = logging.getLogger(__name__)
 
@@ -153,21 +151,10 @@ class RevisionStore:
             if derived_root is not None
             else self.curated_root.parent / "derived"
         )
-        _reject_symlink_path(self.meta_root / LEGACY_STATE, label="state root")
         self.root = self.meta_root / REVISION_RECORDS
         _reject_symlink_path(self.root, label="revision root")
         if create:
             self.root.mkdir(parents=True, exist_ok=True)
-        # Leave the retired ``meta/state/`` directory alone. Constructing
-        # ``StateStore`` creates it, and reading a missing dataset file creates
-        # its lock. Open it only when an older release's file is still there.
-        self._state = None
-
-    @property
-    def state(self) -> StateStore:
-        if self._state is None:
-            self._state = StateStore(self.meta_root)
-        return self._state
 
     def pointer_path(self, dataset: str) -> Path:
         """Path to the atomic committed-generation pointer for *dataset*."""
@@ -370,13 +357,6 @@ class RevisionStore:
                     receipt.metadata[key] = previous.metadata[key]
         return receipt
 
-    def index_catalog_revision(self, receipt: DatasetRevision) -> None:
-        """Drop the revision an older release copied into the dataset's state file.
-
-        The catalog is the revision's only record; a copy there would only go stale.
-        """
-        self._drop_state_revision(receipt.dataset)
-
     def latest(self, dataset: str) -> DatasetRevision | None:
         """The receipt of *dataset*'s current revision.
 
@@ -415,10 +395,6 @@ class RevisionStore:
             pointer_path=self.pointer_path(record.dataset).relative_to(self.meta_root).as_posix(),
         )
 
-    def _legacy_state_file(self, dataset: str) -> Path:
-        """``meta/state/<dataset>.json`` from a release that copied the revision there."""
-        return self.meta_root / LEGACY_STATE / f"{dataset}.json"
-
     def history_after(self, dataset: str, revision_id: str) -> tuple[DatasetRevision, ...]:
         """Return every committed revision after *revision_id*, oldest first.
 
@@ -455,61 +431,6 @@ class RevisionStore:
                     f"the revision before {out[-1].revision} of {dataset} is missing"
                 )
         return tuple(reversed(out))
-
-    def _drop_state_revision(self, dataset: str) -> None:
-        # The catalog already holds the revision. A missing file has nothing
-        # to drop; opening it would create ``meta/state/`` and a lock.
-        if not self._legacy_state_file(dataset).is_file():
-            return
-        if not any(key in self.state.get_payload(dataset) for key in STATE_REVISION_FIELDS):
-            return
-        with self.state.transaction(dataset) as state:
-            for key in STATE_REVISION_FIELDS:
-                state.pop(key, None)
-
-    def sweep(self, *, apply: bool = False) -> dict[str, Any]:
-        """Find, and with *apply* repair, a state file that names another revision.
-
-        A publish records its revision in the transaction that publishes its
-        rows and updates the dataset's state file afterwards; a process that
-        stops between the two leaves the state file one revision behind.
-        ``cne run maintain`` runs this daily.
-        """
-
-        report: dict[str, Any] = {"applied": apply, "state_synced": []}
-        records = self._catalog_records()
-        if records is None:
-            return report
-        with lake_mutation_lock(self.meta_root, blocking=True):
-            records = self._catalog_records()
-            for dataset, record in sorted((records.current if records else {}).items()):
-                if record is None or record.revision == 0:
-                    continue
-                # The catalog keeps the revision; only a stale copy left in
-                # the state file by an older release needs removing. A missing
-                # file is not one, and opening it would recreate the lock.
-                if not self._legacy_state_file(dataset).is_file():
-                    continue
-                if any(key in self.state.get_payload(dataset) for key in STATE_REVISION_FIELDS):
-                    report["state_synced"].append(dataset)
-                    if apply:
-                        self._drop_state_revision(dataset)
-        return report
-
-
-#: Revision identity the state file once repeated from the catalog.
-STATE_REVISION_FIELDS = (
-    "revision",
-    "revision_id",
-    "revision_at",
-    "revision_run_id",
-    "schema_version",
-    "contract_fingerprint",
-    "content_digest",
-    "changed_partitions",
-    "revision_receipt",
-    "revision_pointer",
-)
 
 
 def _snapshot_live(records, record) -> bool:

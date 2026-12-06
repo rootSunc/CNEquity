@@ -327,9 +327,6 @@ def test_a_publish_does_not_recreate_a_removed_state_directory(cfg):
         write.publish({"daily_bars": PUBLISH})
 
     assert not state.exists()
-    store = RevisionStore(cfg.meta_root, cfg.curated_root)
-    assert store.sweep(apply=True)["state_synced"] == []
-    assert not state.exists()
 
 
 def test_a_published_revision_records_a_digest_of_the_rows_the_catalog_holds(cfg):

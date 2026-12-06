@@ -64,31 +64,3 @@ def test_a_run_finished_with_an_old_word_is_stored_in_the_new_one(tmp_path):
     manifest.finish_run(run_id, "skipped_not_scheduled")
     run = manifest.get_run(run_id)
     assert (run["status"], run["reason_code"]) == ("skipped", "not_scheduled")
-
-
-def test_a_missing_state_file_is_not_opened(tmp_path):
-    from cnequity.config import Config
-    from cnequity.storage.revisions import RevisionStore
-
-    cfg = Config(data_root=tmp_path / "data")
-    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
-    store._drop_state_revision("hot_rank")
-    state = cfg.meta_root / "state"
-    assert not state.exists()
-
-
-def test_the_state_file_drops_a_revision_copy_the_catalog_keeps(tmp_path):
-    from cnequity.config import Config
-    from cnequity.storage.revisions import STATE_REVISION_FIELDS, RevisionStore
-    from cnequity.storage.state import StateStore
-
-    cfg = Config(data_root=tmp_path / "data")
-    state = StateStore(cfg.meta_root)
-    with state.transaction("hot_rank") as payload:
-        payload.update({"revision": 26, "revision_id": "abc", "content_digest": "d"})
-        payload["last_success_trade_date"] = "2026-11-19"
-    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
-    store._drop_state_revision("hot_rank")
-    payload = state.get_payload("hot_rank")
-    assert not set(STATE_REVISION_FIELDS) & set(payload)
-    assert payload["last_success_trade_date"] == "2026-11-19"
