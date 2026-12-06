@@ -35,7 +35,10 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.market_profile import block_trade_bars_expr
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 # Window scanned back from the audit date. Long enough that a quiet market or a
 # short holiday still leaves a usable sample, short enough to stay cheap.
@@ -76,13 +79,17 @@ def daily_bars_volume_unit_findings(
     not something to warn about and move past.
     """
     findings: list[dict] = []
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = scan_parquet_root(
-        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
     )
     cols = lf.collect_schema().names()
     if not {"volume", "amount", "close", "source"}.issubset(cols):
@@ -167,12 +174,16 @@ def _net_of_beijing_block_trades(
     fell inside their range once it was netted out.
     """
     beijing = broken.filter(block_trade_bars_expr())
-    root = config.curated_root / "block_trades"
-    if beijing.is_empty() or not dataset_has_parquet(root):
+    if beijing.is_empty() or not has_dataset(config, "block_trades"):
         return broken
     blocks = (
-        scan_parquet_root(
-            root, partition_col="trade_date", start=start, end=end, canonical="block_trades"
+        scan_dataset(
+            config,
+            "block_trades",
+            partition_col="trade_date",
+            start=start,
+            end=end,
+            canonical="block_trades",
         )
         .filter(block_trade_bars_expr())
         .group_by("symbol", "trade_date")
@@ -208,11 +219,10 @@ def _net_of_beijing_block_trades(
 
 def _block_trade_coverage_end(config: Config) -> date | None:
     """The last session ``block_trades`` holds, or None without the dataset."""
-    root = config.curated_root / "block_trades"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "block_trades"):
         return None
     last = (
-        scan_parquet_root(root, partition_col="trade_date")
+        scan_dataset(config, "block_trades", partition_col="trade_date")
         .select(pl.col("trade_date").max())
         .collect()
         .item()
@@ -241,13 +251,17 @@ def daily_bars_implied_price_findings(
     this read it as the *minute* data being wrong.
     """
     findings: list[dict] = []
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = scan_parquet_root(
-        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
     )
     cols = lf.collect_schema().names()
     if not {"symbol", "trade_date", "volume", "amount", "low", "high", "source"}.issubset(cols):
@@ -360,10 +374,9 @@ def daily_bars_implied_price_findings(
 
 def _instrument_classes(config: Config) -> pl.DataFrame | None:
     """symbol -> asset_type, so one class's breakage cannot hide another's."""
-    root = config.curated_root / "instruments"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "instruments"):
         return None
-    frame = scan_parquet_root(root).collect()
+    frame = scan_dataset(config, "instruments").collect()
     if not {"symbol", "asset_type"}.issubset(frame.columns):
         return None
     return frame.select("symbol", "asset_type").unique(subset=["symbol"], keep="last")
@@ -382,13 +395,17 @@ def daily_bars_amount_completeness_findings(
     unexpected null turnover are surfaced by the same check.
     """
     findings: list[dict] = []
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return findings
 
     start = trade_date - timedelta(days=lookback_days)
-    lf = scan_parquet_root(
-        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
     )
     cols = lf.collect_schema().names()
     if not {"amount", "source"}.issubset(cols):
@@ -469,12 +486,16 @@ def daily_bars_turnover_defect_findings(
     """
     from cnequity.domain.units import turnover_defect_expr
 
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return []
     start = None if full else trade_date - timedelta(days=lookback_days)
-    lf = scan_parquet_root(
-        root, partition_col="trade_date", start=start, end=trade_date, canonical="daily_bars"
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
     )
     if not {"amount", "volume", "high", "low", "source"}.issubset(lf.collect_schema().names()):
         return []
@@ -542,13 +563,16 @@ def valuation_ratio_unit_findings(config: Config, trade_date: date) -> list[dict
     — which is the point. The break was visible in the numbers themselves for as
     long as they have been stored.
     """
-    root = config.curated_root / "valuation_metrics"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "valuation_metrics"):
         return []
     columns = ("pe_ttm", "pb", "ps_ttm")
     frame = (
-        scan_parquet_root(
-            root, partition_col="trade_date", end=trade_date, canonical="valuation_metrics"
+        scan_dataset(
+            config,
+            "valuation_metrics",
+            partition_col="trade_date",
+            end=trade_date,
+            canonical="valuation_metrics",
         )
         .select("source", *columns)
         .collect()

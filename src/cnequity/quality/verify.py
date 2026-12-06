@@ -30,7 +30,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 
 import polars as pl
 import pyarrow as pa
@@ -48,6 +47,7 @@ from cnequity.domain.datasets import (
 from cnequity.quality.freshness import freshness_mark, is_stale
 from cnequity.query.parquet_scan import (
     dataset_has_parquet,
+    has_dataset,
     list_partitions,
     partition_dir,
     scan_parquet_root,
@@ -483,13 +483,11 @@ def max_published_date(config: Config, dataset: str, partition_col: str) -> date
     the year the data goes, and taking the period start as the watermark would
     rewind it by up to a year and re-fetch everything since.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-    from cnequity.storage.read_context import read_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    root = Path(read_root(config, dataset))
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return None
-    scan = scan_parquet_root(root)
+    scan = scan_dataset(config, dataset)
     if partition_col not in scan.collect_schema().names():
         return None
     return scan.select(pl.col(partition_col).max()).collect().item()
@@ -515,9 +513,8 @@ def watermark_date(config: Config, dataset: str, partition_col: str) -> date | N
         # snapshot make the next incremental run start after an unobserved
         # valuation day. A bars-less first run has no independent universe to
         # reconcile against, so it may still establish an initial watermark.
-        from cnequity.query.parquet_scan import dataset_has_parquet
 
-        if dataset_has_parquet(config.curated_root / "daily_bars"):
+        if has_dataset(config, "daily_bars"):
             return None
         # No dense day yet — fall through to raw max so a brand-new lake can
         # still establish a watermark from its first complete EM snapshot.

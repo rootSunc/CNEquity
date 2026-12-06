@@ -9,14 +9,18 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.trading_status import SESSION_FINAL_AT
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 
 def daily_bar_finality_findings(config: Config, end: date) -> list[dict]:
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return []
-    bars = scan_parquet_root(root, partition_col="trade_date", end=end, canonical="daily_bars")
+    bars = scan_dataset(
+        config, "daily_bars", partition_col="trade_date", end=end, canonical="daily_bars"
+    )
     schema = bars.collect_schema()
     if not {"symbol", "trade_date", "volume", "fetched_at"}.issubset(schema.names()):
         return []  # Missing/invalid fields belong to the schema checks.

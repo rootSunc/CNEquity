@@ -10,8 +10,11 @@ from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_profile import exchange_start
 from cnequity.domain.trading_status import DERIVED_TRADED_SOURCE, risk_warning_value_expr
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
+from cnequity.storage.read_context import ReadContext
 
 KEY = ["symbol", "trade_date"]
 
@@ -32,8 +35,7 @@ def traded_status_evidence(
     context = read_context or ReadContext.capture(
         config, ("daily_bars", "instruments", "trading_status", "announcement_index"), {}
     )
-    bars_root = read_root(config, "daily_bars", context)
-    if not dataset_has_parquet(bars_root, committed=False):
+    if not has_dataset(config, "daily_bars", context=context):
         return pl.LazyFrame(
             schema={
                 "symbol": pl.String,
@@ -46,16 +48,15 @@ def traded_status_evidence(
                 "contradiction": pl.Boolean,
             }
         )
-    bars = scan_parquet_root(
-        bars_root, partition_col="trade_date", start=start, end=end, committed=False
+    bars = scan_dataset(
+        config, "daily_bars", context=context, partition_col="trade_date", start=start, end=end
     )
     if "volume" not in bars.collect_schema():
         bars = bars.with_columns(pl.lit(None, dtype=pl.Int64).alias("volume"))
     bars = dedupe_lazy_by_primary_key(bars, "daily_bars").filter(pl.col("volume") > 0)
     bars = bars.select(KEY)
-    inst_root = read_root(config, "instruments", context)
-    if dataset_has_parquet(inst_root, committed=False):
-        inst = scan_parquet_root(inst_root, hive=False, committed=False)
+    if has_dataset(config, "instruments", context=context):
+        inst = scan_dataset(config, "instruments", context=context, hive=False)
         for column, dtype in (
             ("asset_type", pl.String),
             ("list_date", pl.Date),
@@ -101,10 +102,14 @@ def traded_status_evidence(
         .otherwise(pl.lit(None, dtype=pl.String))
         .alias("exclusion"),
     )
-    status_root = read_root(config, "trading_status", context)
-    if dataset_has_parquet(status_root, committed=False):
-        status = scan_parquet_root(
-            status_root, partition_col="trade_date", start=start, end=end, committed=False
+    if has_dataset(config, "trading_status", context=context):
+        status = scan_dataset(
+            config,
+            "trading_status",
+            context=context,
+            partition_col="trade_date",
+            start=start,
+            end=end,
         )
         columns = status.collect_schema().names()
         status = dedupe_lazy_by_primary_key(status, "trading_status").select(

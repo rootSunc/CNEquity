@@ -12,8 +12,8 @@ def test_a_dataset_removed_from_the_schedule_counts_as_behind(tmp_path, monkeypa
     # Only these two have published rows.
     monkeypatch.setattr(
         audit,
-        "dataset_has_parquet",
-        lambda root, **kw: kw.get("dataset") in {"sector_fund_flow", "daily_bars"},
+        "has_dataset",
+        lambda config, dataset, **kw: dataset in {"sector_fund_flow", "daily_bars"},
     )
     monkeypatch.setattr(datasets, "is_dataset_enabled", lambda name, config: True)
     from cnequity.quality import freshness

@@ -10,7 +10,10 @@ from cnequity.config import Config
 from cnequity.domain.symbols import filter_ingest_universe, is_subscription_placeholder
 from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.query.calendar import list_trading_dates
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.storage.instrument_catalog import (
     load_curated_instruments,
     load_curated_trading_status,
@@ -90,15 +93,19 @@ def daily_bar_coverage(config: Config, start: date, end: date) -> dict:
     instruments = instruments.filter(pl.col("symbol").is_in(scope))
     unknown = instruments.filter(pl.col("list_date").is_null())["symbol"].unique().sort().to_list()
     sessions = list_trading_dates(config, start, end)
-    root = config.curated_root / "daily_bars"
-    has_bars = dataset_has_parquet(root)
+    has_bars = has_dataset(config, "daily_bars")
     summaries: dict[str, dict] = {}
     total = 0
     for offset in range(0, len(sessions), 64):
         chunk = sessions[offset : offset + 64]
         bars = (
-            scan_parquet_root(
-                root, partition_col="trade_date", start=chunk[0], end=chunk[-1], traded_only=True
+            scan_dataset(
+                config,
+                "daily_bars",
+                partition_col="trade_date",
+                start=chunk[0],
+                end=chunk[-1],
+                traded_only=True,
             )
             .select(*KEYS)
             .collect(engine="streaming")

@@ -27,13 +27,12 @@ from cnequity.domain.market_profile import unserved_exchanges
 from cnequity.domain.symbols import is_all_a_symbol, is_cdr_symbol, parse_symbol
 from cnequity.meta_layout import SOURCE_CACHE
 from cnequity.query.parquet_scan import (
-    collect_parquet_root,
-    dataset_has_parquet,
+    has_dataset,
+    scan_dataset,
     scan_parquet_files,
-    scan_parquet_root,
 )
 from cnequity.storage.atomic import replace_with_retry
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.storage.read_context import ReadContext
 
 ST_EVIDENCE_VERSION = 2
 ST_COVERAGE_CLAIM = "historical_st_evidence"
@@ -105,12 +104,11 @@ def current_st_universe(
             f"(supported: {', '.join(sorted(ST_EVIDENCE_COMPATIBLE_UNIVERSES))})"
         )
     requested_symbols = set(symbols) if symbols is not None else None
-    root = read_root(config, "instruments", read_context)
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "instruments", context=read_context):
         return []
     try:
         frame = dedupe_by_primary_key(
-            collect_parquet_root(root, hive=False, committed=False),
+            scan_dataset(config, "instruments", context=read_context, hive=False).collect(),
             "instruments",
         )
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
@@ -143,21 +141,20 @@ def current_st_universe(
             symbol for symbol in resolved_symbols if parse_symbol(symbol).exchange in {"SH", "SZ"}
         ]
 
-    bars_root = read_root(config, "daily_bars", read_context)
-    if dataset_has_parquet(bars_root, committed=False):
+    if has_dataset(config, "daily_bars", context=read_context):
         try:
             # Let the partition-aware scanner prune the requested bar window
             # and build one schema-aware lazy plan. The previous per-file
             # concat constructed thousands of independent scans for a
             # multi-decade daily lake before collecting only unique symbols.
-            bar_scan = scan_parquet_root(
-                bars_root,
+            bar_scan = scan_dataset(
+                config,
+                "daily_bars",
+                context=read_context,
                 partition_col="trade_date",
                 start=start,
                 end=end,
                 traded_only=True,
-                dataset="daily_bars",
-                committed=False,
             )
             bars = set(
                 bar_scan.select("symbol")
@@ -245,15 +242,17 @@ def bse_st_observed_window(
     bj = set(_bj_symbols(symbols))
     if not bj:
         return None
-    bars_root = read_root(config, "daily_bars", read_context)
-    status_root = read_root(config, "trading_status", read_context)
-    if not dataset_has_parquet(bars_root, committed=False) or not dataset_has_parquet(
-        status_root, committed=False
+    if not has_dataset(config, "daily_bars", context=read_context) or not has_dataset(
+        config, "trading_status", context=read_context
     ):
         return None
 
-    scanned = scan_parquet_root(
-        status_root, partition_col="trade_date", symbols=sorted(bj), committed=False
+    scanned = scan_dataset(
+        config,
+        "trading_status",
+        context=read_context,
+        partition_col="trade_date",
+        symbols=sorted(bj),
     )
     if "source" not in scanned.collect_schema().names():
         # Rows that do not say where they came from cannot be attributed to the
@@ -269,12 +268,13 @@ def bse_st_observed_window(
         return None
     first_observed = observed.get_column("trade_date").min()
     traded = (
-        scan_parquet_root(
-            bars_root,
+        scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
             partition_col="trade_date",
             start=first_observed,
             symbols=sorted(bj),
-            committed=False,
         )
         .filter(pl.col("volume") > 0)
         .select("symbol", "trade_date")
@@ -979,19 +979,18 @@ def _first_traded_dates(
     """Return first persisted traded bar for each symbol in a set."""
     if not symbols:
         return {}
-    root = read_root(config, "daily_bars", read_context)
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars", context=read_context):
         return {}
     try:
         frame = (
-            scan_parquet_root(
-                root,
+            scan_dataset(
+                config,
+                "daily_bars",
+                context=read_context,
                 partition_col="trade_date",
                 start=start,
                 end=end,
                 traded_only=True,
-                dataset="daily_bars",
-                committed=False,
             )
             .filter(pl.col("symbol").is_in(sorted(symbols)))
             .select("symbol", "trade_date")

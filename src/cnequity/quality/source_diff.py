@@ -194,28 +194,26 @@ def diff_dataset(
     sample_limit: int = 500,
     candidate_root: Path | None = None,
 ) -> list[dict]:
-    curated_root = config.curated_root / spec.name
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import (
+        dataset_has_parquet,
+        has_dataset,
+        scan_dataset,
+        scan_parquet_root,
+    )
 
-    read_root = Path(candidate_root) if candidate_root is not None else curated_root
-    committed = candidate_root is None
-    curated_has_data = dataset_has_parquet(
-        read_root,
-        dataset=spec.name,
-        meta_root=config.meta_root,
-        committed=committed,
+    curated_has_data = (
+        has_dataset(config, spec.name)
+        if candidate_root is None
+        else dataset_has_parquet(Path(candidate_root), committed=False)
     )
 
     date_col = _date_column(spec.name)
     if curated_has_data:
-        lf = scan_parquet_root(
-            read_root,
-            partition_col=date_col,
-            start=trade_date,
-            end=trade_date,
-            dataset=spec.name,
-            meta_root=config.meta_root,
-            committed=committed,
+        window = {"partition_col": date_col, "start": trade_date, "end": trade_date}
+        lf = (
+            scan_dataset(config, spec.name, **window)
+            if candidate_root is None
+            else scan_parquet_root(Path(candidate_root), committed=False, **window)
         )
         if "source" in lf.collect_schema().names():
             lf = lf.filter(pl.col("source") == spec.primary)

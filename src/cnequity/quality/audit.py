@@ -69,7 +69,11 @@ from cnequity.quality.unit_checks import (
     valuation_ratio_unit_findings,
 )
 from cnequity.query.calendar import last_trading_day
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    dataset_has_parquet,
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.query.universe import (
     coverage_end_date,
     coverage_start_date,
@@ -117,14 +121,16 @@ _KNOWN_INDEX_SOURCE_GAPS: dict[str, frozenset[date]] = {
 def _index_bars_coverage_findings(config: Config, trade_date: date) -> list[dict]:
     """index_bars vs trading_calendar within each symbol's covered span."""
     findings: list[dict] = []
-    cal_root = config.curated_root / "trading_calendar"
-    ib_root = config.curated_root / "index_bars"
-    if not dataset_has_parquet(cal_root) or not dataset_has_parquet(ib_root):
+    if not has_dataset(config, "trading_calendar") or not has_dataset(config, "index_bars"):
         return findings
 
     cal = (
-        scan_parquet_root(
-            cal_root, partition_col="trade_date", end=trade_date, canonical="trading_calendar"
+        scan_dataset(
+            config,
+            "trading_calendar",
+            partition_col="trade_date",
+            end=trade_date,
+            canonical="trading_calendar",
         )
         .filter(session_expr())
         .select("trade_date")
@@ -136,7 +142,7 @@ def _index_bars_coverage_findings(config: Config, trade_date: date) -> list[dict
         return findings
 
     ib = (
-        scan_parquet_root(ib_root, partition_col="trade_date", end=trade_date)
+        scan_dataset(config, "index_bars", partition_col="trade_date", end=trade_date)
         .select("symbol", "trade_date")
         .unique()
         .collect(engine="streaming")
@@ -241,7 +247,6 @@ def _stale_dataset_names(config: Config, trade_date: date) -> set[str]:
     from cnequity.quality.freshness import freshness_owed, is_stale
     from cnequity.quality.planned_coverage import last_answered_days
     from cnequity.query.reader import freshness_date
-    from cnequity.storage.locator import logical_root
 
     anchor = last_trading_day(config, trade_date)
     try:
@@ -253,9 +258,7 @@ def _stale_dataset_names(config: Config, trade_date: date) -> set[str]:
         if not spec.watermark or not is_dataset_enabled(name, config):
             continue
         try:
-            if not dataset_has_parquet(
-                logical_root(config, spec), dataset=name, meta_root=config.meta_root
-            ):
+            if not has_dataset(config, name):
                 continue
             if removed_from_schedule(config, name):
                 out.add(name)

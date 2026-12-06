@@ -152,13 +152,13 @@ def test_st_exchange_check_reads_only_the_audit_day(monkeypatch, tmp_path):
     _exchange(monkeypatch, names)
 
     requested: dict[str, object] = {}
-    original = ac.scan_parquet_root
+    original = ac.scan_dataset
 
     def bounded_scan(*args, **kwargs):
         requested.update(kwargs)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(ac, "scan_parquet_root", bounded_scan)
+    monkeypatch.setattr(ac, "scan_dataset", bounded_scan)
 
     assert ac.st_labels_vs_exchange(cfg, TD) == []
     assert requested["start"] == TD

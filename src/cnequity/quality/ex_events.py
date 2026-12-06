@@ -23,8 +23,8 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.query.parquet_scan import (
-    dataset_has_parquet,
-    scan_parquet_root,
+    has_dataset,
+    scan_dataset,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,10 +44,9 @@ _EMPTY = pl.DataFrame(schema={"symbol": pl.Utf8, "ex_date": pl.Date, "factor_rat
 
 def recent_sessions(config: Config, upto: date, count: int) -> list[date]:
     """The last *count* open sessions up to and including *upto*."""
-    root = config.curated_root / "trading_calendar"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "trading_calendar"):
         return []
-    frame = scan_parquet_root(root, partition_col="trade_date", end=upto).collect()
+    frame = scan_dataset(config, "trading_calendar", partition_col="trade_date", end=upto).collect()
     if frame.is_empty() or "is_trading" not in frame.columns:
         return []
     sessions = (
@@ -71,8 +70,7 @@ def unexplained_factor_steps(
     One extra session is loaded before the window so a step on its first day is
     measurable; the anchor day itself is never reported.
     """
-    factors_root = config.derived_root / "adj_factors"
-    if not dataset_has_parquet(factors_root):
+    if not has_dataset(config, "adj_factors"):
         return _EMPTY.clone()
     window = recent_sessions(config, upto, sessions + 1)
     if len(window) < 2:
@@ -80,8 +78,9 @@ def unexplained_factor_steps(
         return _EMPTY.clone()
     anchor, first = window[0], window[1]
     factors = (
-        scan_parquet_root(
-            factors_root,
+        scan_dataset(
+            config,
+            "adj_factors",
             partition_col="trade_date",
             start=anchor,
             end=upto,
@@ -107,12 +106,12 @@ def unexplained_factor_steps(
     )
     if steps.is_empty():
         return _EMPTY.clone()
-    actions_root = config.curated_root / "corporate_actions"
-    if not dataset_has_parquet(actions_root):
+    if not has_dataset(config, "corporate_actions"):
         return steps.sort(["ex_date", "symbol"])
     recorded = (
-        scan_parquet_root(
-            actions_root,
+        scan_dataset(
+            config,
+            "corporate_actions",
             partition_col="ex_date",
             start=anchor,
             end=upto,

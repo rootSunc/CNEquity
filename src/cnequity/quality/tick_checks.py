@@ -36,7 +36,10 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets.trade_ticks.tdx_records import AFTER_HOURS, SESSIONS, UNKNOWN_DIRECTION
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 DATASET = "trade_ticks"
 
@@ -78,11 +81,10 @@ DIRECTION_SKEW_LIMIT = 0.9
 
 
 def _scan(config: Config, start: date, end: date) -> pl.LazyFrame | None:
-    root = config.curated_root / DATASET
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, DATASET):
         return None
     return dedupe_lazy_by_primary_key(
-        scan_parquet_root(root, partition_col="trade_date", start=start, end=end),
+        scan_dataset(config, DATASET, partition_col="trade_date", start=start, end=end),
         DATASET,
     )
 
@@ -282,12 +284,16 @@ def daily_reconciliation_findings(
     a stored `price × volume` would look like a fact while being an
     approximation. Its band is correspondingly looser than volume's.
     """
-    daily_root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(daily_root):
+    if not has_dataset(config, "daily_bars"):
         return []
 
-    daily_lf = scan_parquet_root(
-        daily_root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
+    daily_lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=end,
+        canonical="daily_bars",
     )
     daily = daily_lf.filter(
         (pl.col("data_version") == DAILY_BARS_SHARES_VERSION) & (pl.col("volume") > 0)

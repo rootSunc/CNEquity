@@ -39,7 +39,10 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.trading_status import STATUS_DELISTED, normalize_legacy
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.storage.atomic import write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -71,12 +74,12 @@ class AuthorityCheckOutcome:
 
 
 def _curated_value(config: Config, indicator_id: str, obs_date: date) -> float | None:
-    root = config.curated_root / "macro_indicators"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "macro_indicators"):
         return None
     out = (
-        scan_parquet_root(
-            root,
+        scan_dataset(
+            config,
+            "macro_indicators",
             partition_col="obs_date",
             start=obs_date,
             end=obs_date,
@@ -142,12 +145,12 @@ def macro_pmi_vs_nbs(config: Config, trade_date: date) -> list[dict]:
 
 def _curated_status(config: Config, trade_date: date) -> tuple[set[str], set[str]] | None:
     """``(every symbol covered that day, the ST-labeled subset)``."""
-    root = config.curated_root / "trading_status"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "trading_status"):
         return None
     out = (
-        scan_parquet_root(
-            root,
+        scan_dataset(
+            config,
+            "trading_status",
             partition_col="trade_date",
             start=trade_date,
             end=trade_date,
@@ -293,12 +296,12 @@ def st_labels_vs_exchange(config: Config, trade_date: date) -> list[dict]:
 
 def _curated_daily_bars(config: Config, trade_date: date) -> pl.DataFrame:
     """Curated bars for one session, one row per symbol."""
-    root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "daily_bars"):
         return pl.DataFrame()
     out = (
-        scan_parquet_root(
-            root,
+        scan_dataset(
+            config,
+            "daily_bars",
             partition_col="trade_date",
             start=trade_date,
             end=trade_date,

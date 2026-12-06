@@ -8,7 +8,10 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.derive.market_breadth import MARKET_BREADTH_METRICS
-from cnequity.query.parquet_scan import collect_parquet_root, dataset_has_parquet
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 _LOOKBACK_DAYS = 30
 _SAMPLE_DATES = 8
@@ -112,17 +115,14 @@ def market_breadth_findings(
     audits inspect a recent window; explicit lake health scans all history.
     """
     root = config.curated_root / "market_breadth"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "market_breadth"):
         return []
 
     start = None if full else trade_date - timedelta(days=lookback_days)
     try:
-        frame = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=start,
-            end=trade_date,
-        )
+        frame = scan_dataset(
+            config, "market_breadth", partition_col="trade_date", start=start, end=trade_date
+        ).collect()
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
         files = sorted(path.relative_to(root).as_posix() for path in root.rglob("*.parquet"))
         return [
@@ -281,17 +281,14 @@ def industry_index_findings(
 ) -> list[dict]:
     """Verify industry-index weighting pairs and row-level accounting fields."""
     root = config.derived_root / "industry_index"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "industry_index"):
         return []
 
     start = None if full else trade_date - timedelta(days=lookback_days)
     try:
-        frame = collect_parquet_root(
-            root,
-            partition_col="trade_date",
-            start=start,
-            end=trade_date,
-        )
+        frame = scan_dataset(
+            config, "industry_index", partition_col="trade_date", start=start, end=trade_date
+        ).collect()
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
         files = sorted(path.relative_to(root).as_posix() for path in root.rglob("*.parquet"))
         return [

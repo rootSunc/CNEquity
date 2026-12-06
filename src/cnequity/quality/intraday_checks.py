@@ -36,7 +36,10 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets.minute_bars.source import SESSIONS, bars_per_session
 from cnequity.domain.datasets import intraday_dataset_names, intraday_datasets
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 # Window scanned back from the audit date — a few sessions is enough to catch a
 # regression the day it lands, and keeps the scan off the whole lake.
@@ -67,13 +70,12 @@ LOT_SHARES = 100
 
 
 def _scan_intraday(config: Config, dataset: str, start: date, end: date) -> pl.LazyFrame | None:
-    root = config.curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return None
     # The key collapse is skipped where the catalog records unique keys: it
     # sorted every bar in the window (~1.5 GB for a week of minute bars).
-    return scan_parquet_root(
-        root, partition_col="trade_date", start=start, end=end, canonical=dataset
+    return scan_dataset(
+        config, dataset, partition_col="trade_date", start=start, end=end, canonical=dataset
     )
 
 
@@ -199,12 +201,16 @@ def daily_reconciliation_findings(
     reported as ``info`` rather than skipped silently — a reconciliation that
     never runs is indistinguishable from one that always passes.
     """
-    daily_root = config.curated_root / "daily_bars"
-    if not dataset_has_parquet(daily_root):
+    if not has_dataset(config, "daily_bars"):
         return []
 
-    daily_lf = scan_parquet_root(
-        daily_root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
+    daily_lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=end,
+        canonical="daily_bars",
     )
     daily = daily_lf.filter(
         (pl.col("data_version") == DAILY_BARS_SHARES_VERSION) & (pl.col("volume") > 0)
@@ -338,8 +344,7 @@ def missing_session_findings(
     if not config.minute_bars_enabled:
         return []
     enabled = {intraday_datasets().get(freq) for freq in config.minute_bars_frequencies}
-    root = config.curated_root / "daily_bars"
-    if dataset not in enabled or not dataset_has_parquet(root):
+    if dataset not in enabled or not has_dataset(config, "daily_bars"):
         return []
     from cnequity.query.intraday_scope import MinuteBarsScopeError, resolve_scope
 
@@ -355,8 +360,13 @@ def missing_session_findings(
             }
         ]
     expected = (
-        scan_parquet_root(
-            root, partition_col="trade_date", start=start, end=end, canonical="daily_bars"
+        scan_dataset(
+            config,
+            "daily_bars",
+            partition_col="trade_date",
+            start=start,
+            end=end,
+            canonical="daily_bars",
         )
         .filter(pl.col("symbol").is_in(symbols) & (pl.col("volume") > 0))
         .select("symbol", "trade_date")

@@ -14,7 +14,10 @@ from cnequity.domain.universe_profiles import (
 )
 from cnequity.quality.delisted_coverage import delisted_coverage_report
 from cnequity.quality.st_coverage import st_evidence_coverage_report
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.query.universe import (
     SUPPORTED_UNIVERSES,
     coverage_end_date,
@@ -37,7 +40,7 @@ def _daily_bar_missing_sessions(
     for any symbol.  The boundary check above cannot see this interior hole,
     yet a backtest spanning it would silently bridge the missing session.
     """
-    if start > end or not dataset_has_parquet(config.curated_root / "daily_bars"):
+    if start > end or not has_dataset(config, "daily_bars"):
         return []
     if symbols is not None and not symbols:
         return []
@@ -47,8 +50,9 @@ def _daily_bar_missing_sessions(
     expected = list_trading_dates(config, start, end)
     if not expected:
         return []
-    bars = scan_parquet_root(
-        config.curated_root / "daily_bars",
+    bars = scan_dataset(
+        config,
+        "daily_bars",
         partition_col="trade_date",
         start=start,
         end=end,
@@ -72,14 +76,11 @@ def _scoped_bar_bounds(config: Config, universe: str) -> tuple[date | None, date
     from cnequity.quality.st_coverage import current_st_universe
 
     symbols = current_st_universe(config, universe=universe)
-    if not symbols or not dataset_has_parquet(config.curated_root / "daily_bars"):
+    if not symbols or not has_dataset(config, "daily_bars"):
         return None, None
     bounds = (
-        scan_parquet_root(
-            config.curated_root / "daily_bars",
-            partition_col="trade_date",
-            symbols=symbols,
-            traded_only=True,
+        scan_dataset(
+            config, "daily_bars", partition_col="trade_date", symbols=symbols, traded_only=True
         )
         .select(
             pl.col("trade_date").min().alias("start"),

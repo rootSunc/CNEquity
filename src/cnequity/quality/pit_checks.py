@@ -8,7 +8,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.datasets import DATASETS
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 _MIN_FINANCIAL_ANNOUNCE_DATE = date(2001, 1, 1)
 
@@ -19,10 +19,9 @@ def pit_announce_date_findings(config: Config) -> list[dict]:
     for spec in DATASETS.values():
         if not spec.pit:
             continue
-        root = config.curated_root / spec.name
-        if not dataset_has_parquet(root):
+        if not has_dataset(config, spec.name):
             continue
-        scan = scan_parquet_root(root, partition_col=spec.partition_col, hive=False)
+        scan = scan_dataset(config, spec.name, partition_col=spec.partition_col, hive=False)
         columns = set(scan.collect_schema().names())
         if "announce_date" not in columns:
             continue

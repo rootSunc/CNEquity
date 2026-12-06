@@ -31,7 +31,10 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 from cnequity.sources.tushare import (
     TushareClient,
     probe_permissions,
@@ -63,12 +66,12 @@ def _ymd(day: date) -> str:
 def _curated(
     config: Config, dataset: str, partition_col: str, start: date, end: date
 ) -> pl.DataFrame:
-    root = (config.derived_root if dataset == "adj_factors" else config.curated_root) / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, dataset):
         return pl.DataFrame()
     return (
         dedupe_lazy_by_primary_key(
-            scan_parquet_root(root, partition_col=partition_col, start=start, end=end), dataset
+            scan_dataset(config, dataset, partition_col=partition_col, start=start, end=end),
+            dataset,
         )
         .filter(pl.col(partition_col).is_between(pl.lit(start), pl.lit(end)))
         .collect()
@@ -76,10 +79,9 @@ def _curated(
 
 
 def _stock_symbols(config: Config) -> set[str]:
-    root = config.curated_root / "instruments"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "instruments"):
         return set()
-    frame = scan_parquet_root(root, canonical="instruments").collect()
+    frame = scan_dataset(config, "instruments", canonical="instruments").collect()
     return set(frame.filter(pl.col("asset_type").is_in(_STOCK_TYPES))["symbol"].to_list())
 
 
@@ -279,7 +281,7 @@ def _corporate_actions(config: Config, day: date, client: TushareClient) -> Peer
             .sum()
             .alias("shares"),
         )
-        if dataset_has_parquet(config.curated_root / "corporate_actions")
+        if has_dataset(config, "corporate_actions")
         else pl.DataFrame(schema={"symbol": pl.Utf8, "cash": pl.Float64, "shares": pl.Float64})
     )
     findings = _value_finding(

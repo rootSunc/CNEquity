@@ -20,6 +20,7 @@ from cnequity.domain.datasets import DATASETS
 from cnequity.meta_layout import STORAGE_RECORD
 from cnequity.quality.factor_policy import advisory_factor_findings, factor_advisory
 from cnequity.quality.gate import contradictions
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.locator import logical_root
@@ -153,13 +154,11 @@ def _factor_action_errors(config: Config, symbols: frozenset[str]) -> list[dict]
 
 
 def _repair_actions(view: Config, symbols: frozenset[str]) -> pl.DataFrame:
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
 
-    root = view.curated_root / "corporate_actions"
-    if not symbols or not dataset_has_parquet(root):
+    if not symbols or not has_dataset(view, "corporate_actions"):
         return pl.DataFrame(schema={"symbol": pl.Utf8, "ex_date": pl.Date, "action_type": pl.Utf8})
     return (
-        scan_parquet_root(root, partition_col="ex_date", symbols=sorted(symbols))
+        scan_dataset(view, "corporate_actions", partition_col="ex_date", symbols=sorted(symbols))
         .select("symbol", "ex_date", "action_type")
         .unique()
         .collect()
@@ -174,15 +173,12 @@ def _halt_dated_removals(view: Config, before: pl.DataFrame, after: pl.DataFrame
     so only this invariant can catch it. A date the whole market was shut
     (a Saturday in an old TDX record) is not protected.
     """
-    from cnequity.query.parquet_scan import scan_parquet_root
 
     removed = before.join(after, on=["symbol", "ex_date", "action_type"], how="anti")
     if removed.is_empty():
         return []
-    bars_root = view.curated_root / "daily_bars"
-    from cnequity.query.parquet_scan import dataset_has_parquet
 
-    if not dataset_has_parquet(bars_root):
+    if not has_dataset(view, "daily_bars"):
         # No bars, no evidence the market was open on any of these days.
         return []
     # "The market was open" means some security has a bar that day. Ask the
@@ -191,11 +187,8 @@ def _halt_dated_removals(view: Config, before: pl.DataFrame, after: pl.DataFrame
     # ex-date as a closed market and waved every removal through.
     ex_dates = removed.get_column("ex_date").unique()
     open_days = (
-        scan_parquet_root(
-            bars_root,
-            partition_col="trade_date",
-            start=ex_dates.min(),
-            end=ex_dates.max(),
+        scan_dataset(
+            view, "daily_bars", partition_col="trade_date", start=ex_dates.min(), end=ex_dates.max()
         )
         .filter(pl.col("trade_date").is_in(ex_dates.implode()))
         .select(pl.col("trade_date").alias("ex_date"))
@@ -206,8 +199,9 @@ def _halt_dated_removals(view: Config, before: pl.DataFrame, after: pl.DataFrame
     if market_open.is_empty():
         return []
     traded = (
-        scan_parquet_root(
-            bars_root,
+        scan_dataset(
+            view,
+            "daily_bars",
             partition_col="trade_date",
             symbols=market_open.get_column("symbol").unique().to_list(),
             traded_only=True,

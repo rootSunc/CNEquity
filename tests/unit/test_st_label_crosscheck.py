@@ -87,13 +87,13 @@ def test_st_label_crosscheck_reads_only_the_audit_day(monkeypatch, tmp_path):
     from cnequity.quality import cross_checks as checks
 
     requested: dict[str, object] = {}
-    original = checks.scan_parquet_root
+    original = checks.scan_dataset
 
     def bounded_scan(*args, **kwargs):
         requested.update(kwargs)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(checks, "scan_parquet_root", bounded_scan)
+    monkeypatch.setattr(checks, "scan_dataset", bounded_scan)
 
     assert st_label_crosscheck_findings(cfg, TD) == []
     assert requested["start"] == TD

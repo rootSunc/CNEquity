@@ -29,7 +29,10 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
-from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+from cnequity.query.parquet_scan import (
+    has_dataset,
+    scan_dataset,
+)
 
 _SAMPLE = 8
 
@@ -53,11 +56,10 @@ REVISION_MATERIAL_RELATIVE = 0.05
 
 
 def _latest_obs(config: Config, trade_date: date) -> dict[str, date]:
-    root = config.curated_root / "macro_indicators"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "macro_indicators"):
         return {}
     out = (
-        scan_parquet_root(root, partition_col="obs_date", end=trade_date)
+        scan_dataset(config, "macro_indicators", partition_col="obs_date", end=trade_date)
         .group_by("indicator_id")
         .agg(pl.col("obs_date").max().alias("latest"))
         .collect(engine="streaming")
@@ -110,13 +112,12 @@ def macro_revision_findings(
     """
     if incoming.is_empty() or "indicator_id" not in incoming.columns:
         return []
-    root = config.curated_root / "macro_indicators"
-    if not dataset_has_parquet(root):
+    if not has_dataset(config, "macro_indicators"):
         return []
 
-    existing = scan_parquet_root(root, partition_col="obs_date", end=trade_date).collect(
-        engine="streaming"
-    )
+    existing = scan_dataset(
+        config, "macro_indicators", partition_col="obs_date", end=trade_date
+    ).collect(engine="streaming")
     if existing.is_empty():
         return []
 

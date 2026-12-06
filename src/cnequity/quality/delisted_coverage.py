@@ -10,10 +10,10 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.symbols import is_all_a_symbol, is_cdr_symbol, issued_code_space, parse_symbol
-from cnequity.query.parquet_scan import dataset_has_parquet
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.query.universe import coverage_end_date
 from cnequity.storage.instrument_catalog import load_curated_instruments
-from cnequity.storage.read_context import ReadContext, read_root
+from cnequity.storage.read_context import ReadContext
 
 _CATALOG_FILE = "delisted_catalog.json"
 _IDENTITY_CLAIM = "delisted_security_identity"
@@ -184,15 +184,18 @@ def _verified_suspended_windows(
     """Require independent suspension evidence for every expected open session."""
     if not symbols:
         return {}
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    roots = [
-        read_root(config, name, read_context) for name in ("trading_calendar", "trading_status")
-    ]
-    if any(not dataset_has_parquet(root, committed=False) for root in roots):
+    if any(
+        not has_dataset(config, name, context=read_context)
+        for name in ("trading_calendar", "trading_status")
+    ):
         return {}
-    calendar = scan_parquet_root(
-        roots[0], partition_col="trade_date", start=start, end=end, committed=False
+    calendar = scan_dataset(
+        config,
+        "trading_calendar",
+        context=read_context,
+        partition_col="trade_date",
+        start=start,
+        end=end,
     ).collect()
     if not {"trade_date", "is_trading"} <= set(calendar.columns):
         return {}
@@ -205,13 +208,14 @@ def _verified_suspended_windows(
     days = set(calendar.filter(pl.col("is_trading"))["trade_date"].to_list())
     if not days:
         return {}
-    status = scan_parquet_root(
-        roots[1],
+    status = scan_dataset(
+        config,
+        "trading_status",
+        context=read_context,
         partition_col="trade_date",
         start=start,
         end=end,
         symbols=symbols,
-        committed=False,
         canonical="trading_status",
     ).collect()
     if not {"source", "is_trading", "status"} <= set(status.columns):
@@ -271,21 +275,19 @@ def _bar_spans(
     """``symbol -> (first/last traded date)`` for existing daily bars."""
     if not symbols:
         return {}
-    root = read_root(config, "daily_bars", read_context)
-    if not dataset_has_parquet(root, committed=False):
+    if not has_dataset(config, "daily_bars", context=read_context):
         return {}
-    from cnequity.query.parquet_scan import scan_parquet_root
 
-    bars = scan_parquet_root(
-        root,
+    bars = scan_dataset(
+        config,
+        "daily_bars",
+        context=read_context,
         partition_col="trade_date",
         hive=False,
         traded_only=positive_volume_only,
         start=start,
         end=end,
         symbols=symbols,
-        dataset="daily_bars",
-        committed=False,
     )
     frame = (
         bars.group_by("symbol")
@@ -355,19 +357,16 @@ def delisted_coverage_report(
     symbols = sorted(set(candidates) | set(formal_in_window) | set(recent_in_window))
 
     spans: dict[str, tuple[date, date]] = {}
-    bars_root = read_root(config, "daily_bars", read_context)
-    if symbols and dataset_has_parquet(bars_root, committed=False):
-        from cnequity.query.parquet_scan import scan_parquet_root
-
-        bars = scan_parquet_root(
-            bars_root,
+    if symbols and has_dataset(config, "daily_bars", context=read_context):
+        bars = scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
             partition_col="trade_date",
             start=start,
             end=end,
             symbols=symbols,
             traded_only=True,
-            dataset="daily_bars",
-            committed=False,
         )
         # EastMoney and baostock may retain suspended/formally-delisting rows
         # with zero volume after the final actual trade. The catalogue records
