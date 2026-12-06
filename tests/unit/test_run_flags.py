@@ -21,7 +21,7 @@ from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore
 from cnequity.run_scope import RunFlags, run_flags_of, set_run_flags
 
 PACKAGE_ROOT = Path(cnequity.__file__).resolve().parent
-# The core reads a config handed to it too (the request pacer's limiters).
+# The core is handed a config too (the request pacer asks it for slots).
 SCANNED = (PACKAGE_ROOT, PACKAGE_ROOT.parent / "equitylake_core")
 
 
@@ -109,15 +109,14 @@ def test_a_legacy_scope_keeps_unrecorded_flags_as_they_are(tmp_path):
 
 #: What may still be read or written as a private attribute of a config.
 #: The run caches are shared on purpose and initialised atomically through
-#: ``run_scope.ensure_run_scoped``; ``_rate_limiters`` is a declared runtime
-#: field; ``_validate_source_limits`` is a Config method. Adding to this set
+#: ``run_scope.ensure_run_scoped``; ``_validate_source_limits`` is a Config
+#: method. Adding to this set
 #: means adding loose state to Config — put it in a frozen value instead.
 _ALLOWED_PRIVATE = {
     "_derivative_blocked_hosts",
     "_derivative_refreshed_requests",
     "_learned_suspensions",
     "_sina_bar_circuit",
-    "_rate_limiters",
     "_validate_source_limits",
 }
 _CONFIG_NAMES = {"config", "cfg", "step_config", "pipeline_config", "self.config"}
