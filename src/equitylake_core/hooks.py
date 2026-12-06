@@ -31,9 +31,19 @@ wait_scope: Callable[..., contextlib.AbstractContextManager] = _no_scope
 record_route: Callable[[str, str], None] = lambda source, event: None  # noqa: E731
 #: The group of sources that share one cooldown and one request ledger.
 source_family: Callable[[str], str] = lambda source: str(source).strip().lower()  # noqa: E731
+#: The command that upgrades a lake, named when a write is refused for want of one.
+upgrade_command: Callable[[], str] = lambda: "the market's upgrade command"  # noqa: E731
 
 _NAMES = frozenset(
-    {"redact", "holder_activity", "step_scope", "wait_scope", "record_route", "source_family"}
+    {
+        "redact",
+        "holder_activity",
+        "step_scope",
+        "wait_scope",
+        "record_route",
+        "source_family",
+        "upgrade_command",
+    }
 )
 
 

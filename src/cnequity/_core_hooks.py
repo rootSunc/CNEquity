@@ -56,4 +56,5 @@ hooks.install(
     wait_scope=_wait_scope,
     record_route=_record_route,
     source_family=_source_family,
+    upgrade_command=lambda: "`cne upgrade --apply`",
 )

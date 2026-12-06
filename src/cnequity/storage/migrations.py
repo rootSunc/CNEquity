@@ -80,6 +80,41 @@ def owed(config) -> list[Migration]:
     ]
 
 
+def bind(config, migration: Migration):
+    """*migration* as the core's upgrade runs it: on this lake, with its title."""
+    from functools import partial
+
+    from equitylake_core.upgrade import Migration as CoreMigration
+
+    return CoreMigration(
+        id=migration.id,
+        title=migration.title,
+        run=partial(migration.run, config),
+        introduced_in=migration.introduced_in,
+        optional=migration.optional,
+    )
+
+
+def format_migrations(config) -> tuple:
+    """The core's format migrations for this lake (``equitylake_core.upgrade``)."""
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.upgrade import format_migrations as core_format
+
+    return core_format(lake_root(config))
+
+
+def format_owed(config) -> list:
+    """The core's format migrations this lake owes; each says so from the catalog itself."""
+    from equitylake_core.upgrade import owed as owed_of
+
+    return owed_of({}, format_migrations(config))
+
+
+def all_owed(config) -> list:
+    """Everything ``cne upgrade --apply`` would run, in order: the core's, then this release's."""
+    return [*format_owed(config), *(bind(config, migration) for migration in owed(config))]
+
+
 def record(config, migration: Migration, report: dict) -> None:
     """Note in ``lake.json`` that *migration* ran here, applied or found nothing to do."""
     record_migration(config, migration.id, report)

@@ -179,7 +179,9 @@ def _check_migrations(config, findings: list[Finding]) -> None:
             )
         )
         return
-    pending = owed(config)
+    from cnequity.storage.migrations import format_owed
+
+    pending = [*format_owed(config), *owed(config)]
     if pending:
         findings.append(
             Finding(

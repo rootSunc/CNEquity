@@ -18,9 +18,11 @@ catalog database:
   snapshot holding the same rows.
 
 A lake whose ``_revisions`` still has the earlier shape (``run``,
-``partitions``, no revision ids) is brought to this one by :func:`prepare_record_tables`,
-which every writer calls: its rows move to the history at their own
-snapshots, numbered in publish order.
+``partitions``, no revision ids) is read as it is, but not written:
+:func:`prepare_record_tables`, which every writer calls, refuses it until the
+upgrade has moved its rows to the history (:func:`move_lean_records`, run by
+``equitylake_core.upgrade``). A column this shape gained is added by the
+writer, as a dataset's new column is.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from equitylake_core import snapshot_store
+from equitylake_core import hooks, snapshot_store
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalog, quote_literal
 from equitylake_core.catalog_cache import per_snapshot, read_with
 
@@ -81,16 +83,39 @@ def receipt_columns(receipt: dict) -> dict[str, object]:
 # --- writing -------------------------------------------------------------------
 
 
+class LakeMigrationRequired(RuntimeError):
+    """The lake stores something in an earlier shape; only an upgrade may rewrite it."""
+
+
+def lean_records(catalog: Catalog) -> bool:
+    """Whether ``_revisions`` still has the earlier shape (``run``, ``partitions``, no ids)."""
+    return catalog.has_table(REVISIONS_TABLE) and "revision_id" not in catalog.column_types(
+        REVISIONS_TABLE
+    )
+
+
+def lean_record_count(catalog: Catalog) -> int:
+    """How many records of the earlier shape :func:`move_lean_records` would move."""
+    if not lean_records(catalog):
+        return 0
+    row = catalog.execute(f"SELECT count(*) FROM {REVISIONS_TABLE}").fetchone()
+    return int(row[0]) if row else 0
+
+
 def prepare_record_tables(catalog: Catalog) -> None:
     """Make the record tables, in this shape, and keep their rows in the catalog database.
 
     Called by a writer outside its transaction: the catalog cannot set
-    inlining for a table the same transaction made.
+    inlining for a table the same transaction made. Raises
+    :class:`LakeMigrationRequired` on records of the earlier shape: moving
+    them is the upgrade's, not a write's.
     """
-    if catalog.has_table(REVISIONS_TABLE) and "revision_id" not in catalog.column_types(
-        REVISIONS_TABLE
-    ):
-        _from_lean_records(catalog)
+    if lean_records(catalog):
+        raise LakeMigrationRequired(
+            "this lake keeps its revision records in an earlier shape and must be upgraded "
+            f"before anything is written to it (owes core.revision-history): run "
+            f"{hooks.upgrade_command()}"
+        )
     for table in (CURRENT_TABLE, REVISIONS_TABLE):
         if not catalog.has_table(table):
             catalog.execute(f"CREATE TABLE {table} ({_KEYS})")
@@ -107,7 +132,7 @@ def prepare_record_tables(catalog: Catalog) -> None:
                 catalog.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
-def _from_lean_records(catalog: Catalog) -> None:
+def move_lean_records(catalog: Catalog) -> int:
     """Move records of the earlier shape (``run``, ``partitions``) into the history.
 
     A row's snapshot is its own ``snapshot_id``, which no update could keep, so
@@ -116,8 +141,12 @@ def _from_lean_records(catalog: Catalog) -> None:
     what it says with no snapshot (and no commit time). Revisions are
     numbered per dataset in publish order; the id is the snapshot and the
     number, so two copies of one lake name them alike. The latest of each
-    dataset becomes current.
+    dataset becomes current. Returns how many records moved; on a lake
+    already in this shape, 0.
     """
+    if not lean_records(catalog):
+        return 0
+    moved = lean_record_count(catalog)
     columns = set(catalog.column_types(REVISIONS_TABLE))
     rejected = "rejected" if "rejected" in columns else "NULL"
     with catalog.transaction(message="move revision records into the history"):
@@ -153,6 +182,9 @@ def _from_lean_records(catalog: Catalog) -> None:
             f"SELECT dataset, arg_max(revision_id, revision), NULL FROM {HISTORY_TABLE} "
             f"WHERE dataset NOT IN (SELECT dataset FROM {CURRENT_TABLE}) GROUP BY dataset"
         )
+    # Outside the transaction: the empty tables of this shape, kept inline.
+    prepare_record_tables(catalog)
+    return moved
 
 
 def next_revision(catalog: Catalog, dataset: str) -> int:

@@ -24,9 +24,9 @@ from cnequity.meta_layout import LAKE_DIR, LAKE_RECORD, META_DIR, STORAGE_RECORD
 
 def plan(config) -> dict:
     """What upgrading *config*'s lake would do."""
-    from cnequity.storage.migrations import owed, package_version, read_lake
+    from cnequity.storage.migrations import all_owed, package_version, read_lake
 
-    pending = [migration.id for migration in owed(config)]
+    pending = [migration.id for migration in all_owed(config)]
     return {
         "version": package_version(),
         "created_with": read_lake(config).get("created_with"),
@@ -82,25 +82,17 @@ def run(config, progress: Callable[[str, str, str], None] | None = None) -> dict
 
 
 def _run(config, progress) -> dict:
-    from cnequity.storage.migrations import affected, owed, record
+    from cnequity.storage.migrations import affected, all_owed, lake_path, package_version
+    from equitylake_core.upgrade import apply
 
-    results: list[dict] = []
-    for migration in owed(config):
-        started = datetime.now(timezone.utc)
-        try:
-            if progress is not None:
-                progress(migration.id, "repair", "")
-            report = migration.apply(config, apply=True)
-        except Exception as exc:  # noqa: BLE001 — reported; later ones may depend on it
-            results.append({"id": migration.id, "error": f"{type(exc).__name__}: {exc}"})
-            return {"done": False, "migrations": results}
-        record(config, migration, report)
-        results.append(
-            {
-                "id": migration.id,
-                "affected": affected(report),
-                "seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),
-                "report": report,
-            }
-        )
-    return {"done": True, "migrations": results}
+    def started(migration_id: str) -> None:
+        if progress is not None:
+            progress(migration_id, "repair", "")
+
+    return apply(
+        all_owed(config),
+        record_path=lake_path(config),
+        version=package_version(),
+        affected=affected,
+        progress=started,
+    )

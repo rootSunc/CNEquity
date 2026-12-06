@@ -104,8 +104,10 @@ def test_records_of_the_earlier_shape_move_into_the_history_at_their_snapshots(t
         ("bars", "b", ("2024-03",)),
     ]
     with Catalog(root) as catalog:
-        records.prepare_record_tables(catalog)
-        records.prepare_record_tables(catalog)  # a second time changes nothing
+        assert records.lean_record_count(catalog) == 3
+        assert records.move_lean_records(catalog) == 3
+        assert records.move_lean_records(catalog) == 0  # a second time changes nothing
+        assert not records.lean_records(catalog)
         history = catalog.execute(
             f"SELECT dataset, revision, revision_id, snapshot, run_id, changed_partitions, "
             f"rows, rejected FROM {records.HISTORY_TABLE} ORDER BY snapshot"
@@ -129,13 +131,21 @@ def test_records_of_the_earlier_shape_move_into_the_history_at_their_snapshots(t
     assert held.current["codes"].revision == 1
 
 
-def test_the_first_write_after_the_move_continues_the_numbering(tmp_path):
+def test_a_write_refuses_records_of_the_earlier_shape_and_continues_after_the_move(tmp_path):
+    """Moving them rewrites the record tables: the upgrade's work, never a write's."""
     root = tmp_path / "lake"
     try:
         _lean_lake(root)
     except ExtensionUnavailableError as exc:
         pytest.skip(str(exc))
     lake = Lake(root, REGISTRY)
+    with pytest.raises(records.LakeMigrationRequired, match="core.revision-history"):
+        _put(lake, date(2024, 4, 1), 4.0, run="c")
+    with Catalog(root, read_only=True) as catalog:
+        assert records.lean_records(catalog)  # the refused write left the records alone
+    assert len(lake.revisions("bars")) == 2
+    with Catalog(root) as catalog:
+        records.move_lean_records(catalog)
     _put(lake, date(2024, 4, 1), 4.0, run="c")
     found = lake.revisions("bars")
     assert [(row["revision"], row["run"]) for row in found] == [(1, "a"), (2, "b"), (3, "c")]
@@ -150,7 +160,7 @@ def test_a_record_whose_snapshot_expired_moves_without_one(tmp_path):
         pytest.skip(str(exc))
     with Catalog(root) as catalog:
         catalog.execute(f"CALL ducklake_expire_snapshots('lake', versions => [{bars_1}])")
-        records.prepare_record_tables(catalog)
+        records.move_lean_records(catalog)
         moved = catalog.execute(
             f"SELECT revision, revision_id, snapshot, committed_at, run_id FROM "
             f"{records.HISTORY_TABLE} WHERE dataset = 'bars' ORDER BY revision"

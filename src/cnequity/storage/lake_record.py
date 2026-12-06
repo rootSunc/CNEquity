@@ -13,15 +13,13 @@ from typing import Any
 
 from cnequity.meta_layout import LAKE_RECORD, LEGACY_STATE, STORAGE_RECORD
 from equitylake_core.files import write_json_atomic
+from equitylake_core.records import LakeMigrationRequired
+from equitylake_core.upgrade import FORMAT, note_migration, read_record, write_record
 
 LAKE_FILE = LAKE_RECORD
 #: Where it lived before 0.25 (``meta/state/``); moved on the first read.
 LEGACY_LAKE_FILE = LEGACY_STATE / LAKE_RECORD
-FORMAT = 1
-
-
-class LakeMigrationRequired(RuntimeError):
-    """The lake has to be upgraded before this release can use it."""
+__all__ = ["FORMAT", "LakeMigrationRequired"]
 
 
 #: The first release that reads only lakes on their catalog. Older lakes are
@@ -141,21 +139,11 @@ def lake_file(meta_root: Path) -> Path:
 
 def read_lake(config) -> dict:
     """``lake.json``, or an empty record for a lake from before it existed."""
-    import json
-
-    path = lake_path(config)
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+    return read_record(lake_path(config))
 
 
 def _write_lake(config, record: dict) -> None:
-    record.setdefault("format", FORMAT)
-    write_json_atomic(lake_path(config), record, indent=2, sort_keys=True)
+    write_record(lake_path(config), record)
 
 
 def stamp_new_lake(config) -> None:
@@ -212,13 +200,6 @@ def affected(report: Any) -> int:
 
 def record_migration(config, migration_id: str, report: dict) -> None:
     """Note in ``lake.json`` that the migration *migration_id* ran here, applied or found nothing."""
-    from datetime import datetime, timezone
-
-    lake = read_lake(config)
-    lake.setdefault("migrations", {})[migration_id] = {
-        "status": "applied" if affected(report) else "not_needed",
-        "affected": affected(report),
-        "at": datetime.now(timezone.utc).isoformat(),
-        "version": package_version(),
-    }
-    _write_lake(config, lake)
+    note_migration(
+        lake_path(config), migration_id, affected=affected(report), version=package_version()
+    )

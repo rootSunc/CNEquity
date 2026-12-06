@@ -191,12 +191,12 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
     import time
 
     from cnequity.ops import upgrade as upgrading
-    from cnequity.storage.migrations import MIGRATIONS
+    from cnequity.storage.migrations import MIGRATIONS, format_migrations
 
     cfg = _cfg(config_path)
     attach_log_file(cfg, "upgrade")
     plan = upgrading.plan(cfg)
-    titles = {migration.id: migration.title for migration in MIGRATIONS}
+    titles = {m.id: m.title for m in (*format_migrations(cfg), *MIGRATIONS)}
     if as_json and not apply:
         _emit({**plan, "applied": False})
         return
