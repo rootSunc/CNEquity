@@ -91,7 +91,7 @@ def _daily_bar_contracts(
 def _retire_daily_bar_previews(config: Config, merged_files: list[Path]) -> None:
     if not merged_files:
         return
-    from cnequity.research.preview import retire_preview_symbols
+    from cnequity.storage.bar_preview import retire_preview_symbols
 
     try:
         published_symbols = (

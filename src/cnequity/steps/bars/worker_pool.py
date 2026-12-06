@@ -739,7 +739,7 @@ def _fetch_daily_bars_parallel(
         if dataset != "daily_bars":
             return
         try:
-            from cnequity.research.preview import publish_daily_bar_preview
+            from cnequity.storage.bar_preview import publish_daily_bar_preview
 
             symbols_ready = publish_daily_bar_preview(config, run_id, batch_id)
         except Exception as exc:  # noqa: BLE001 — a preview miss must not fail a sealed batch

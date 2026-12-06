@@ -30,7 +30,12 @@ from cnequity.domain.pit import (
     retain_pit_vintages,
 )
 from cnequity.domain.schemas import DATASET_SCHEMAS, PRIMARY_KEYS, validate_dataframe
-from cnequity.query.market import LakeRead, market_adjustment, market_read_scope
+from cnequity.query.market import (
+    LakeRead,
+    market_adjustment,
+    market_read_scope,
+    unpublished_rows,
+)
 from cnequity.query.parquet_scan import (
     collect_parquet_root,
     dataset_has_parquet,
@@ -337,10 +342,10 @@ def _preview_can_answer(dataset: str, symbols, revision, read_context) -> bool:
     historical pin; a pin arrives as ``revision``.
     """
     del read_context
-    return dataset == "daily_bars" and bool(symbols) and revision is None
+    return unpublished_rows(dataset) is not None and bool(symbols) and revision is None
 
 
-def _with_daily_bar_preview(
+def _with_unpublished_rows(
     config: Config,
     df: pl.DataFrame,
     *,
@@ -351,11 +356,12 @@ def _with_daily_bar_preview(
     revision: RevisionRef | None,
     read_context: ReadContext | None,
 ) -> pl.DataFrame:
-    """Add sealed, not-yet-published bars for an explicit symbol list.
+    """Add finished, not-yet-published rows for an explicit symbol list.
 
-    A sweep publishes the whole market in one compact. Until then, finished
-    batches are readable only when the caller names symbols and does not pin a
-    revision. Adjusted columns still require published ``adj_factors``.
+    A sweep can publish the whole market in one compact. Until then, a dataset
+    that registered ``unpublished_rows`` is readable for symbols the caller
+    names, when no revision is pinned. Adjusted columns still need published
+    factors.
     """
     if not _preview_can_answer(dataset, symbols, revision, read_context):
         return df
@@ -365,9 +371,7 @@ def _with_daily_bar_preview(
     missing = [symbol for symbol in symbols or [] if symbol not in have]
     if not missing:
         return df
-    from cnequity.research.preview import read_daily_bar_preview
-
-    extra = read_daily_bar_preview(config, missing, start, end)
+    extra = unpublished_rows(dataset)(config, missing, start, end)
     if extra.is_empty():
         return df
     if df.is_empty():
@@ -433,7 +437,7 @@ def _read_dataset(
         except FileNotFoundError as exc:
             raise ReaderError(_missing_dataset_message(dataset, root, config)) from exc
     before_preview = df
-    df = _with_daily_bar_preview(
+    df = _with_unpublished_rows(
         config,
         df,
         dataset=dataset,

@@ -6,7 +6,11 @@ The market registers its implementations when its query package is imported
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import date
 from typing import NamedTuple
+
+import polars as pl
 
 from cnequity.config import Config
 from cnequity.storage.read_context import ReadContext
@@ -14,6 +18,11 @@ from equitylake_core.market import Adjustment, ReadScope
 
 _adjustment: Adjustment | None = None
 _read_scope: ReadScope | None = None
+
+#: Rows of a dataset that are finished but not yet published, for an explicit
+#: symbol list: ``rows(config, symbols, start, end)``.
+UnpublishedRows = Callable[[Config, list[str], date | None, date | None], pl.DataFrame]
+_unpublished: dict[str, UnpublishedRows] = {}
 
 
 class LakeRead(NamedTuple):
@@ -45,3 +54,16 @@ def market_read_scope() -> ReadScope:
     if _read_scope is None:
         raise LookupError("no market read scope registered; import the market's query package")
     return _read_scope
+
+
+def register_unpublished_rows(dataset: str, rows: UnpublishedRows) -> None:
+    """Let ``load(dataset, symbols=...)`` read finished, unpublished rows.
+
+    Only for an explicit symbol list and no pinned revision, so a partial
+    sweep cannot look like a complete market.
+    """
+    _unpublished[dataset] = rows
+
+
+def unpublished_rows(dataset: str) -> UnpublishedRows | None:
+    return _unpublished.get(dataset)

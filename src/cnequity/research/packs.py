@@ -199,7 +199,7 @@ def assess(config, names: Sequence[str] | None = None) -> list[dict[str, Any]]:
         catalog = _catalog(config)
     except (OSError, ValueError):
         catalog = {}
-    from cnequity.research.preview import preview_symbols
+    from cnequity.storage.bar_preview import preview_symbols
 
     preview = preview_symbols(config)
     reports: list[dict[str, Any]] = []
