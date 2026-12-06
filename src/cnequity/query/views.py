@@ -18,11 +18,10 @@ from cnequity.config.resources import resources_for
 from cnequity.domain.canonical import carried_evidence, merge_group, source_rank_sql
 from cnequity.domain.canonical import evidence_rank_sql as canonical_evidence_sql
 from cnequity.domain.datasets import DATASETS, EXTRA_VIEWS, DatasetSpec
-from cnequity.domain.market_profile import OTC_SCOPED_DATASETS, otc_quote_sql
 from cnequity.domain.partitions import uses_hive
 from cnequity.domain.schemas import DATASET_SCHEMAS, OPTIONAL_COLUMNS, PRIMARY_KEYS
 from cnequity.meta_layout import LAKE_DIR
-from cnequity.query.market import market_adjustment
+from cnequity.query.market import market_adjustment, market_read_scope
 from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.locator import layer_name, logical_root
 from cnequity.storage.revisions import is_lake_meta, resolve_committed_root
@@ -485,11 +484,12 @@ _ADJUST_MODES = ("qfq", "hfq", "total_return")
 def _composite_inputs() -> frozenset[str]:
     """Datasets the views defined after the per-dataset loop read."""
     adjustment = market_adjustment()
+    read_scope = market_read_scope()
+    scoped = {name: read_scope.views(name) for name in DATASETS}
     return frozenset(
         {
-            # The OTC views bind listing dates.
-            "instruments",
-            *OTC_SCOPED_DATASETS,
+            *(name for name, views in scoped.items() if views is not None),
+            *(name for views in scoped.values() if views is not None for name in views.inputs),
             *(name for name in _ADJUSTABLE if adjustment.views(name)),
             *(name for mode in _ADJUST_MODES for name in adjustment.inputs(mode)),
             *(name for name, spec in DATASETS.items() if spec.read_also is not None),
@@ -518,16 +518,17 @@ def _define_views(
     # On a lake, a dataset the catalog does not hold is empty, whatever a folder
     # under curated/ or derived/ still holds. A folder that is not a lake is read.
     catalog_lake = is_lake_meta(config.meta_root)
+    read_scope = market_read_scope()
     for name, spec in sorted(DATASETS.items()):
         if only is not None and name not in only:
             continue
         # A dataset that also reads another keeps its own rows under
         # <name>_legacy; its public view is defined below the loop.
         view_name = f"{name}_legacy" if spec.read_also is not None else name
-        if name in OTC_SCOPED_DATASETS:
-            # The public view leaves out Beijing NEEQ quotes, as load() does;
-            # it is defined below, once instruments exists to bind against.
-            view_name = f"{name}_including_otc"
+        if (scoped := read_scope.views(name)) is not None:
+            # The market's default scope defines the public view below, once
+            # the datasets it binds against exist.
+            view_name = scoped.stored_as
         glob_path, hive = _view_glob(root, spec)
         published = _catalog_table(config, name)
         if published is not None:
@@ -572,31 +573,18 @@ def _define_views(
         # The views below bind every file of the datasets they read (~3.5 s for
         # the daily_bars family); none of their inputs changed.
         return
-    instrument_columns = {row[0] for row in con.execute("DESCRIBE instruments").fetchall()}
-    # Without listing dates the cut is the select tier's opening alone, as in load().
-    listing = (
-        "SELECT symbol, MIN(list_date) AS list_date FROM instruments GROUP BY symbol"
-        if {"symbol", "list_date"} <= instrument_columns
-        else "SELECT NULL::VARCHAR AS symbol, NULL::DATE AS list_date WHERE FALSE"
-    )
-    for name in sorted(OTC_SCOPED_DATASETS):
-        date_col = DATASETS[name].date_col or DATASETS[name].partition_col or "trade_date"
-        con.execute(
-            f"""
-            CREATE OR REPLACE VIEW {name} AS
-            SELECT b.*
-            FROM {name}_including_otc b
-            LEFT JOIN ({listing}) i ON b.symbol = i.symbol
-            WHERE NOT COALESCE({otc_quote_sql("b.symbol", f"b.{date_col}", "i.list_date")}, FALSE)
-            """
-        )
+
+    def columns(view: str) -> set[str]:
+        return {row[0] for row in con.execute(f"DESCRIBE {view}").fetchall()}
+
+    for name in sorted(DATASETS):
+        if (scoped := read_scope.views(name)) is not None:
+            for statement in scoped.sql(columns):
+                con.execute(statement)
 
     for name, spec in sorted(DATASETS.items()):
         if spec.read_also is not None:
             con.execute(f"CREATE OR REPLACE VIEW {name} AS {spec.read_also.view_sql}")
-
-    def columns(view: str) -> set[str]:
-        return {row[0] for row in con.execute(f"DESCRIBE {view}").fetchall()}
 
     for view in EXTRA_VIEWS:
         con.execute(f"CREATE OR REPLACE VIEW {view.name} AS {view.sql(columns)}")

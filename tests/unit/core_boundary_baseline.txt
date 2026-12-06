@@ -1,3 +1,1 @@
 cnequity.query.reader -> names dataset daily_bars
-cnequity.query.views -> imports cnequity.domain.market_profile
-cnequity.query.views -> names dataset instruments

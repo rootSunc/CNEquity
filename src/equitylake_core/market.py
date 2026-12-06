@@ -75,6 +75,20 @@ class Adjustment(Protocol):
 
 
 @dataclass(frozen=True)
+class ScopedViews:
+    """How a market's default scope shows in the SQL views of one dataset.
+
+    The dataset's own rows are defined as ``stored_as``; the market's
+    statements (``sql``, given a defined view's column names) then define the
+    public view under the dataset's name, reading ``inputs`` as well.
+    """
+
+    stored_as: str
+    inputs: tuple[str, ...]
+    sql: Callable[[Callable[[str], set[str]]], Sequence[str]]
+
+
+@dataclass(frozen=True)
 class Scope:
     """A resolved universe for one read; which rows it keeps is the market's.
 
@@ -118,6 +132,10 @@ class ReadScope(Protocol):
 
     def verify(self, rows: pl.DataFrame, dataset: str, scope: Scope, lake: object) -> None:
         """Raise when a strict scope cannot prove what it promises for *rows*."""
+        ...
+
+    def views(self, dataset: str) -> ScopedViews | None:
+        """The SQL form of the default scope for *dataset*, or ``None`` when it has none."""
         ...
 
 

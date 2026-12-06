@@ -15,6 +15,7 @@ from cnequity.domain.market_profile import (
     exchange_start,
     otc_candidate_expr,
     otc_quote_expr,
+    otc_quote_sql,
 )
 from cnequity.domain.symbols import (
     CDR_PREFIXES,
@@ -35,7 +36,7 @@ from cnequity.query.parquet_scan import (
 )
 from cnequity.query.reader import DATE_COLUMNS, ReaderError
 from cnequity.storage.read_context import ReadContext, read_root
-from equitylake_core.market import Scope
+from equitylake_core.market import Scope, ScopedViews
 
 logger = logging.getLogger(__name__)
 
@@ -562,3 +563,30 @@ class ExchangeReadScope:
         profile = scope.detail[1]
         if profile is not None:
             _require_profile_delisting_evidence(lake.config, rows, profile, lake.read_context)
+
+    def views(self, dataset: str) -> ScopedViews | None:
+        if dataset not in OTC_SCOPED_DATASETS:
+            return None
+        # The public view leaves out Beijing NEEQ quotes, as load() does.
+        return ScopedViews(
+            f"{dataset}_including_otc",
+            ("instruments",),
+            lambda columns: (_otc_view_sql(dataset, columns("instruments")),),
+        )
+
+
+def _otc_view_sql(name: str, instrument_columns: set[str]) -> str:
+    # Without listing dates the cut is the select tier's opening alone, as in load().
+    listing = (
+        "SELECT symbol, MIN(list_date) AS list_date FROM instruments GROUP BY symbol"
+        if {"symbol", "list_date"} <= instrument_columns
+        else "SELECT NULL::VARCHAR AS symbol, NULL::DATE AS list_date WHERE FALSE"
+    )
+    date_col = DATASETS[name].date_col or DATASETS[name].partition_col or "trade_date"
+    return f"""
+            CREATE OR REPLACE VIEW {name} AS
+            SELECT b.*
+            FROM {name}_including_otc b
+            LEFT JOIN ({listing}) i ON b.symbol = i.symbol
+            WHERE NOT COALESCE({otc_quote_sql("b.symbol", f"b.{date_col}", "i.list_date")}, FALSE)
+            """
