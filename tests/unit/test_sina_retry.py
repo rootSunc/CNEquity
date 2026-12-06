@@ -7,13 +7,13 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from cnequity.domain import rate_limit
 from cnequity.sources import sina
 from cnequity.sources.sina import (
     SINA_FETCH_ATTEMPTS,
     SINA_RATE_LIMIT_COOLDOWN_SECONDS,
     sina_retry,
 )
+from equitylake_core import rate_limit
 
 
 class _Config:

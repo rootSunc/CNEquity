@@ -19,8 +19,8 @@ import math
 from dataclasses import dataclass
 from datetime import date
 
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.sources import eastmoney_dc
+from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.source import Fetcher, FetchError
 
 logger = logging.getLogger(__name__)

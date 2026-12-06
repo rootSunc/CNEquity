@@ -11,6 +11,7 @@ from tests.catalog_seed import publish_rows
 from tests.unit.test_lake_write import _bars
 
 from cnequity.config import Config
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore, digest
 
 DAY = date(2024, 6, 18)
@@ -137,11 +138,11 @@ def test_running_ingestion_and_invalid_manifest_block_purge(lake):
 def test_publication_lock_blocks_purge(lake):
     from concurrent.futures import ThreadPoolExecutor
 
-    from cnequity.file_lock import LockUnavailable, lake_mutation_lock
+    from equitylake_core.lock import LockUnavailable, lake_mutation_lock
 
     cfg, store = lake
     plan = matured(store)
-    with lake_mutation_lock(cfg.meta_root), ThreadPoolExecutor(max_workers=1) as pool:
+    with lake_mutation_lock(lake_dir(cfg.meta_root)), ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(store.purge, plan["plan_id"], maintenance=True)
         with pytest.raises(LockUnavailable):
             future.result(timeout=5)

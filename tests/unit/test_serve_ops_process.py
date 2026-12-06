@@ -6,10 +6,10 @@ from contextlib import contextmanager
 
 import pytest
 
-from cnequity import windows_process
 from cnequity.serve.ops import job, runner
 from cnequity.serve.ops.catalog import OpsError
 from cnequity.serve.ops.records import atomic_write, cancel_path
+from equitylake_core import windows_process
 
 
 @pytest.mark.parametrize("created,matched", [("old", False), (None, False), ("current", True)])

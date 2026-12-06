@@ -40,8 +40,7 @@ import polars as pl
 
 from cnequity.config.resources import resources_for
 from cnequity.domain.datasets import DATASETS
-from cnequity.file_lock import lake_mutation_lock
-from cnequity.meta_layout import LAKE_DIR
+from cnequity.meta_layout import LAKE_DIR, lake_dir
 from cnequity.storage.catalog_bridge import (
     _ensure_sync_table,
     _partition_key_column,
@@ -69,7 +68,7 @@ from equitylake_core.catalog import (
     quote_identifier,
     quote_literal,
 )
-from equitylake_core.lock import lake_read
+from equitylake_core.lock import lake_mutation_lock, lake_read
 from equitylake_core.write import (
     Write,
     WriteRejected,
@@ -703,7 +702,7 @@ class LakeWrite:
         if not changes:
             return {}
         root = lake_root(self.config)
-        with lake_mutation_lock(self.config.meta_root, blocking=True):
+        with lake_mutation_lock(lake_dir(self.config.meta_root), blocking=True):
             with Catalog(
                 root, **resources_for(self.config, "write").options(scratch=root / "tmp")
             ) as catalog:

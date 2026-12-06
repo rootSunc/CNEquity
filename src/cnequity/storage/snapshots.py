@@ -25,7 +25,7 @@ from typing import Any
 from cnequity.config import Config
 from cnequity.domain.contracts import contract_fingerprint, dataset_contract
 from cnequity.domain.datasets import DATASETS
-from cnequity.file_lock import lake_mutation_lock
+from cnequity.meta_layout import lake_dir
 from cnequity.progress import sweep_progress
 from cnequity.storage.lake_record import read_lake
 from cnequity.storage.provenance import runtime_lineage
@@ -35,6 +35,7 @@ from equitylake_core.files import (
     swap_with_backup,
     write_json_atomic,
 )
+from equitylake_core.lock import lake_mutation_lock
 
 logger = logging.getLogger(__name__)
 
@@ -828,7 +829,7 @@ class SnapshotStore:
         from equitylake_core.lock import lake_read
 
         with lake_read(lake_root(self.config)):
-            with lake_mutation_lock(self.config.meta_root, blocking=True):
+            with lake_mutation_lock(lake_dir(self.config.meta_root), blocking=True):
                 plan = self._plan_locked(name, datasets)
             return self._copy_and_publish(plan)
 
@@ -1194,7 +1195,7 @@ class SnapshotStore:
         """
         snapshot, _ = self._manifest(name)
         meta = self.config.meta_root
-        with lake_mutation_lock(meta):
+        with lake_mutation_lock(lake_dir(meta)):
             doomed = snapshot.with_name(f".deleting-{snapshot.name}-{uuid.uuid4().hex[:8]}")
             absolute = snapshot.absolute()
             replace_with_retry(snapshot, doomed)

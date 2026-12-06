@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.raw_pack import PACK_FILES, SIDECARS, is_packed, packed, packed_entries
 from cnequity.storage.raw_pack import stored_stat as _stored_stat
 from equitylake_core.files import publish_once, write_json_atomic
@@ -681,7 +682,7 @@ class RawPayloadArchive:
         paths through the same lake-local file. Existing local bytes remain
         readable while an operator copies and verifies the external archive.
         """
-        from cnequity.file_lock import lake_mutation_lock
+        from equitylake_core.lock import lake_mutation_lock
 
         if (
             not dataset
@@ -709,7 +710,7 @@ class RawPayloadArchive:
         lake = self.meta_root.absolute().parent
         if root == lake or lake in root.parents or root in self.meta_root.absolute().parents:
             raise RawArchiveError("external raw storage must be outside the lake")
-        with lake_mutation_lock(self.meta_root):
+        with lake_mutation_lock(lake_dir(self.meta_root)):
             locations = self.external_locations()
             previous = next((x for x in locations if x["prefix"] == location["prefix"]), None)
             if previous is not None and previous != location:

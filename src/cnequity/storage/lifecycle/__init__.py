@@ -24,12 +24,13 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.config.retention import DEFAULT_KEEP_GENERATIONS, revision_keep
-from cnequity.file_lock import lake_mutation_lock
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.revisions import (
     _reject_symlink_path,
     sha256_file,
 )
 from equitylake_core.files import write_json_atomic
+from equitylake_core.lock import lake_mutation_lock
 
 _TOKEN = re.compile(r"[a-zA-Z0-9_-]+\Z")
 
@@ -250,7 +251,7 @@ class LifecycleStore:
             raise LifecycleError(
                 "Reference roots are retired: hold each revision with `cne storage hold`"
             )
-        with lake_mutation_lock(self.meta):
+        with lake_mutation_lock(lake_dir(self.meta)):
             value = self.registry() or self._new_registry()
             cases = {case["case_id"]: case for case in value.get("cases", [])}
             incoming_cases = manifest.get("cases", [])
@@ -305,7 +306,7 @@ class LifecycleStore:
             raise LifecycleError("A hold requires a reason")
         if until is not None and until < date.today():
             raise LifecycleError("A hold's last day cannot be in the past")
-        with lake_mutation_lock(self.meta):
+        with lake_mutation_lock(lake_dir(self.meta)):
             value = self.registry() or self._new_registry()
             known = {o["object_id"] for o in self.inventory(measure=False)}
             known |= {f"revision/{d}/{rid}" for d, rid in self._catalog_revisions()}
@@ -327,7 +328,7 @@ class LifecycleStore:
         """
         if not note.strip():
             raise LifecycleError("A release requires a note")
-        with lake_mutation_lock(self.meta):
+        with lake_mutation_lock(lake_dir(self.meta)):
             value = self.registry(required=True)
             assert value is not None
             if not value["holds"].get(object_id):
@@ -361,7 +362,7 @@ class LifecycleStore:
         evidence = case.get("evidence")
         if not isinstance(evidence, list) or not evidence:
             raise LifecycleError("Case registration requires source evidence")
-        with lake_mutation_lock(self.meta, timeout=30):
+        with lake_mutation_lock(lake_dir(self.meta), timeout=30):
             for item in evidence:
                 path = Path(item["path"])
                 _reject_symlink_path(path)
@@ -384,19 +385,18 @@ class LifecycleStore:
 
     def _catalog_inventory(self, seen: set[tuple[str, str]]) -> list[dict]:
         """Live revisions stored in the lake catalog (not legacy generation directories)."""
-        from cnequity.meta_layout import LAKE_DIR
         from cnequity.storage import revision_records
         from cnequity.storage.catalog_bridge import revision_read_snapshots
         from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog
         from equitylake_core.lock import lake_read
 
-        lake_dir = self.meta.parent / LAKE_DIR
-        if not (lake_dir / CATALOG_FILE).is_file():
+        lake_path = lake_dir(self.meta)
+        if not (lake_path / CATALOG_FILE).is_file():
             return []
         records = revision_records.records_for(self.meta)
         if records is None:
             return []
-        with lake_read(lake_dir), Catalog(lake_dir, read_only=True) as catalog:
+        with lake_read(lake_path), Catalog(lake_path, read_only=True) as catalog:
             live_snaps = {
                 int(row[0])
                 for row in catalog.execute(
@@ -516,7 +516,7 @@ class LifecycleStore:
         """Save an immutable plan to delete exactly *selected_ids*; deletes nothing."""
         from cnequity.storage.lifecycle.purge import prepare_selected, unfinished
 
-        with lake_mutation_lock(self.meta):
+        with lake_mutation_lock(lake_dir(self.meta)):
             if unfinished(self):
                 raise LifecycleError("Resume unfinished purge before creating another plan")
             if self.registry() is None:

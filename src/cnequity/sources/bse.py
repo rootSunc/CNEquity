@@ -132,8 +132,8 @@ def _landing() -> Request:
 
 def policy(config, client: httpx.Client) -> Policy:
     """BSE requests under *config*'s shared lease, on *client* (which keeps the cookie)."""
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
 
     def transport(
         url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
@@ -184,7 +184,7 @@ def _kept_board(archive, day: date) -> tuple[list[dict[str, Any]], int] | None:
 
 
 def _walk(fetcher: Fetcher, config, label: str) -> tuple[list[dict[str, Any]], int]:
-    from cnequity.domain.http_policy import record_request_event
+    from equitylake_core.http_policy import record_request_event
 
     def land() -> None:
         # The landing page sets the WAF cookie. It may answer 302 to the same
@@ -256,8 +256,8 @@ def read_board(
     evidence of a halt. A custom *client* is a transport boundary (notably in
     offline tests), so it neither reuses nor keeps answers.
     """
-    from cnequity.domain.http_policy import record_cache_reuse
-    from cnequity.file_lock import exclusive_lock
+    from equitylake_core.http_policy import record_cache_reuse
+    from equitylake_core.lock import exclusive_lock
 
     archive = (
         exchange_boards.archive_for(config, SOURCE)

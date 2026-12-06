@@ -228,7 +228,7 @@ def test_delisted_sina_retries_transient_rate_limit(tmp_path, monkeypatch):
         return _bars(symbol, date(2016, 3, 1), date(2025, 4, 10))
 
     deferred: list[tuple[str, float]] = []
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.sleep", sleeps.append)
+    monkeypatch.setattr("equitylake_core.rate_limit.time.sleep", sleeps.append)
     monkeypatch.setattr(cfg, "defer_source", lambda source, s: deferred.append((source, s)))
     result = backfill_delisted_bars(cfg, "run-retry", _START, fetch=flaky)
 

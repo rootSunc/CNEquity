@@ -30,7 +30,6 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.query.parquet_scan import (
     has_dataset,
     scan_dataset,
@@ -41,6 +40,7 @@ from cnequity.sources.tushare import (
     tushare_enabled,
 )
 from equitylake_core.files import write_json_atomic
+from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
 

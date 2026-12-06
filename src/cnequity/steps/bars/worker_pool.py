@@ -18,7 +18,6 @@ import polars as pl
 from cnequity.config import Config, load_config
 from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
 from cnequity.domain.canonical import dedupe_by_primary_key
-from cnequity.domain.rate_limit import RateLimitSpec
 from cnequity.domain.request_meter import request_meter_scope
 from cnequity.domain.schemas import normalize_with_source
 from cnequity.i18n import N_, Message
@@ -29,6 +28,7 @@ from cnequity.progress import hms as _hms
 from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.steps.common import BACKFILL_START
 from cnequity.storage import StagingWriter
+from equitylake_core.rate_limit import RateLimitSpec
 
 logger = logging.getLogger(__name__)
 

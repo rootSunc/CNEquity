@@ -301,9 +301,9 @@ def _wait_until_released(config, seconds: float = 20.0) -> None:
     that ticks straight after the record turns terminal must wait out the same
     window instead of racing it.
     """
-    from cnequity.file_lock import is_locked
     from cnequity.serve.ops.preflight import scheduler_blockers
     from cnequity.serve.ops.records import slot_path
+    from equitylake_core.lock import is_locked
 
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline and (

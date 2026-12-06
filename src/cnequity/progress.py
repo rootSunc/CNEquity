@@ -25,7 +25,6 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from cnequity import file_lock
 from cnequity.i18n import N_, NP_, Message
 
 logger = logging.getLogger(__name__)
@@ -183,9 +182,6 @@ def current_step() -> str | None:
     return stack[-1] if stack else None
 
 
-file_lock.set_holder_activity(current_step)
-
-
 _details: dict[int, Callable[[], object]] = {}
 _stack_dumps = False
 _hinted = False
@@ -289,9 +285,6 @@ def wait_scope(label: str, describe: Callable[[], object] | None = None) -> Iter
         else:
             with detail_scope(describe):
                 yield
-
-
-file_lock.set_wait_activity(wait_scope)
 
 
 def running_steps() -> list[tuple[str, float]]:

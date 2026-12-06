@@ -144,7 +144,7 @@ def scheduler_blockers(config, lock_class: str) -> list[str]:
 
 def blockers(config, spec: OpSpec, *, storage_busy: bool, lock_class: str) -> list[str]:
     found: list[str] = []
-    from cnequity.file_lock import is_locked
+    from equitylake_core.lock import is_locked
 
     # The job reads the config file itself; started now it would work on a
     # lake other than the one every check below and the page are looking at.
@@ -324,9 +324,10 @@ def hints(config, spec: OpSpec, params: dict) -> list[str]:
 
 
 def _lake_locked(meta_root) -> bool:
-    from cnequity.file_lock import is_locked, lake_lock_file
+    from cnequity.meta_layout import lake_dir
+    from equitylake_core.lock import is_locked, lake_lock_path
 
-    return is_locked(lake_lock_file(meta_root))
+    return is_locked(lake_lock_path(lake_dir(meta_root)))
 
 
 def lock_class_waits_for_compact(spec: OpSpec) -> bool:

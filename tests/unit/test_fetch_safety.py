@@ -11,19 +11,19 @@ from click.testing import CliRunner
 
 from cnequity.cli.main import cli
 from cnequity.config import Config, load_config, validate_config
-from cnequity.domain.http_policy import (
+from equitylake_core.http_policy import (
     SourceCoolingDown,
     record_http_response,
     record_request_event,
     retry_after_seconds,
 )
-from cnequity.domain.rate_limit import RateLimiter
+from equitylake_core.rate_limit import RateLimiter
 
 
 def test_queued_wait_rechecks_new_cooldown(tmp_path, monkeypatch):
     now = [100.0]
     limiter = RateLimiter("source", 1.0, tmp_path)
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: now[0])
     sleeps = []
 
     def sleep(seconds):
@@ -32,7 +32,7 @@ def test_queued_wait_rechecks_new_cooldown(tmp_path, monkeypatch):
             limiter.defer(30)
         now[0] += seconds
 
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.sleep", sleep)
+    monkeypatch.setattr("equitylake_core.rate_limit.time.sleep", sleep)
     limiter.wait()
     limiter.wait()
     assert sleeps == [1.0, 29.0]
@@ -41,9 +41,9 @@ def test_queued_wait_rechecks_new_cooldown(tmp_path, monkeypatch):
 
 def test_zero_interval_still_honors_explicit_cooldown(tmp_path, monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: now[0])
     monkeypatch.setattr(
-        "cnequity.domain.rate_limit.time.sleep",
+        "equitylake_core.rate_limit.time.sleep",
         lambda seconds: now.__setitem__(0, now[0] + seconds),
     )
     limiter = RateLimiter("source", 0, tmp_path)
@@ -125,7 +125,7 @@ def test_optional_response_meter_failure_does_not_hide_refusal(tmp_path, monkeyp
     def fail_meter(*_args, **_kwargs):
         raise OSError("meter unavailable")
 
-    monkeypatch.setattr("cnequity.domain.http_policy._record_wire_response", fail_meter)
+    monkeypatch.setattr("equitylake_core.http_policy._record_wire_response", fail_meter)
     record_http_response(cfg, "sina", httpx.Response(429))
     with pytest.raises(SourceCoolingDown):
         with cfg.source_request("sina"):
@@ -201,10 +201,10 @@ def test_html_challenge_on_json_endpoint_starts_shared_cooldown(tmp_path):
 
 
 def test_only_one_recovery_probe_runs_and_success_reopens_source(tmp_path, monkeypatch):
-    from cnequity.domain.http_policy import cooldown_status
+    from equitylake_core.http_policy import cooldown_status
 
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.http_policy.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
     cfg = Config(data_root=tmp_path, source_intervals={"sina": 0})
     record_http_response(cfg, "sina", httpx.Response(429))
     now[0] = 401
@@ -220,10 +220,10 @@ def test_only_one_recovery_probe_runs_and_success_reopens_source(tmp_path, monke
 
 
 def test_failed_recovery_probe_restarts_cooldown(tmp_path, monkeypatch):
-    from cnequity.domain.http_policy import cooldown_status
+    from equitylake_core.http_policy import cooldown_status
 
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.http_policy.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
     cfg = Config(data_root=tmp_path, source_intervals={"sina": 0})
     record_http_response(cfg, "sina", httpx.Response(429))
     now[0] = 401
@@ -236,10 +236,10 @@ def test_failed_recovery_probe_restarts_cooldown(tmp_path, monkeypatch):
 
 
 def test_dead_recovery_probe_owner_does_not_block_next_attempt(tmp_path, monkeypatch):
-    from cnequity.domain.http_policy import cooldown_status
+    from equitylake_core.http_policy import cooldown_status
 
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.http_policy.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
     cfg = Config(data_root=tmp_path, source_intervals={"sina": 0})
     record_http_response(cfg, "sina", httpx.Response(429))
     path = cfg.rate_limit_root / "circuit-sina.json"
@@ -254,10 +254,10 @@ def test_dead_recovery_probe_owner_does_not_block_next_attempt(tmp_path, monkeyp
 
 
 def test_recovery_probe_auth_error_does_not_recool_shared_egress(tmp_path, monkeypatch):
-    from cnequity.domain.http_policy import cooldown_status
+    from equitylake_core.http_policy import cooldown_status
 
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.http_policy.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
     cfg = Config(data_root=tmp_path, source_intervals={"ths_official": 0})
     record_http_response(cfg, "ths_official", httpx.Response(429))
     now[0] = 401
@@ -276,7 +276,7 @@ def test_recovery_probe_auth_error_does_not_recool_shared_egress(tmp_path, monke
 
 def test_http_guard_expires_and_does_not_block_unrelated_source(tmp_path, monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("cnequity.domain.http_policy.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
     cfg = Config(data_root=tmp_path, source_intervals={"sina": 0})
     record_http_response(cfg, "sina", httpx.Response(429))
     with cfg.source_request("ths_official"):
@@ -431,7 +431,7 @@ def test_tdx_limits_use_daily_wire_width_when_global_workers_is_one(tmp_path):
 def test_source_limits_reports_effective_same_day_shared_policy(tmp_path, monkeypatch):
     import time
 
-    from cnequity.domain.rate_limit import _policy_day
+    from equitylake_core.rate_limit import _policy_day
 
     shared = tmp_path / "egress"
     shared.mkdir()

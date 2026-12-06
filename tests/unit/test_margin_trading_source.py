@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from cnequity.datasets.margin_trading import source as margin
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.sources import eastmoney_dc
+from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.source import Request, Retry
 
 DAY = date(2025, 1, 2)

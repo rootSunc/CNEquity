@@ -9,7 +9,7 @@ from curl_cffi import requests as cr
 
 from cnequity.config import Config
 from cnequity.datasets.macro_indicators import nbs_pmi as nbs
-from cnequity.domain.rate_limit import _read_json
+from equitylake_core.rate_limit import _read_json
 
 INDEX = '<a href="./202607/t20260731_1964253.html">2026年7月中国采购经理指数运行情况</a>'
 RELEASE = "<p>制造业采购经理指数（PMI）为49.2%</p>"

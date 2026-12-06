@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from cnequity.config import Config, WaveConfig, validate_config
-from cnequity.domain.http_policy import SourceCoolingDown, cooldown_status
 from cnequity.sources.baostock import access
 from cnequity.sources.baostock.access import (
     BLACKLIST_HOURS_PER_STRIKE,
@@ -24,6 +23,7 @@ from cnequity.sources.baostock.access import (
     status,
 )
 from cnequity.sources.baostock.session import fetch_per_symbol
+from equitylake_core.http_policy import SourceCoolingDown, cooldown_status
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 

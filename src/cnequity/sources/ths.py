@@ -62,8 +62,8 @@ def lane_of(url: str) -> str:
 
 def policy(config, lane: str, *, client: httpx.Client | None = None) -> Policy:
     """Requests on *lane* under *config*'s pacing; *client* for tests."""
-    from cnequity.domain.http_policy import record_business_refusal, record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_business_refusal, record_http_response
+    from equitylake_core.rate_limit import source_request
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         sent = dict(headers)

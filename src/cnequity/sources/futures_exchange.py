@@ -35,13 +35,13 @@ import httpx
 import polars as pl
 
 from cnequity.config.loader import rate_limit_root_override
-from cnequity.domain.http_policy import (
+from cnequity.run_scope import run_flags_of
+from equitylake_core.http_policy import (
     record_cache_reuse,
     record_http_response,
     record_request_event,
 )
-from cnequity.domain.rate_limit import source_request
-from cnequity.run_scope import run_flags_of
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 
@@ -187,9 +187,9 @@ def fetch_bytes(
     """
     from contextlib import nullcontext
 
-    from cnequity.file_lock import exclusive_lock
     from cnequity.storage.derivative_evidence import read_json
     from equitylake_core.files import write_json_atomic
+    from equitylake_core.lock import exclusive_lock
 
     if as_of is not None:
         from cnequity.domain.market_time import shanghai_today

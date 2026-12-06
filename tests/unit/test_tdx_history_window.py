@@ -210,7 +210,7 @@ def test_daily_seek_accounts_and_paces_every_actual_request(monkeypatch, tmp_pat
     from tests.tdx_fakes import install_bars_client
 
     from cnequity.datasets.daily_bars import tdx as daily
-    from cnequity.domain import rate_limit
+    from equitylake_core import rate_limit
 
     server = OffsetServer("daily")
     monkeypatch.setattr(daily, "PAGE_SIZE", 3)

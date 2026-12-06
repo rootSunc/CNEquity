@@ -203,6 +203,8 @@ def terminal_formatter(stream) -> RedactedFormatter:
 _CONSOLE = "cne_console"
 _FILE = "cne_file"
 _QUIET_LOGGERS = ("httpx", "httpcore", "urllib3", "curl_cffi")
+# Our loggers: the package and the core it runs on (lock waits log there).
+_PACKAGE_LOGGERS = ("cnequity", "equitylake_core")
 
 
 def _apply_logging_settings(config) -> None:
@@ -230,16 +232,17 @@ def _enable_package_logging(handlers, interval: int) -> None:
     from cnequity.progress import start_heartbeat
 
     threshold = min(h.level for h in handlers)
-    logging.getLogger("cnequity").setLevel(threshold)
+    for name in _PACKAGE_LOGGERS:
+        logging.getLogger(name).setLevel(threshold)
     start_heartbeat(interval if threshold <= logging.INFO else 0)
 
 
 def close_command_logging(ctx: click.Context) -> None:
     """Scope our handlers and heartbeat to a CLI invocation, including when embedded."""
     root = logging.getLogger()
-    package = logging.getLogger("cnequity")
     original = tuple(root.handlers)
-    root_level, package_level = root.level, package.level
+    root_level = root.level
+    package_levels = {name: logging.getLogger(name).level for name in _PACKAGE_LOGGERS}
     external_levels = {name: logging.getLogger(name).level for name in _QUIET_LOGGERS}
 
     def close():
@@ -255,7 +258,8 @@ def close_command_logging(ctx: click.Context) -> None:
                 handler.close()
         if ctx.meta.get("cne.logging.owned"):
             root.setLevel(root_level)
-            package.setLevel(package_level)
+            for name, level in package_levels.items():
+                logging.getLogger(name).setLevel(level)
             for name, level in external_levels.items():
                 logging.getLogger(name).setLevel(level)
 

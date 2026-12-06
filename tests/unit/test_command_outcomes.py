@@ -165,8 +165,8 @@ def test_capability_warning_without_usable_results_finishes_degraded(tmp_path):
 
 
 def test_source_cooling_defers_unswept_days_without_failed_request_counts(tmp_path):
-    from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.steps.common import walk_day_backfill
+    from equitylake_core.http_policy import SourceCoolingDown
 
     cfg = _config(tmp_path)
     set_backfill(cfg, start=date(2024, 6, 24), end=DAY)

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from cnequity import file_lock
-from cnequity.file_lock import LockUnavailable, exclusive_lock, is_locked, lake_mutation_lock
+from cnequity.meta_layout import lake_dir
+from equitylake_core import lock as file_lock
+from equitylake_core.lock import LockUnavailable, exclusive_lock, is_locked, lake_mutation_lock
 
 # ---------------------------------------------------------------- real backend
 
@@ -70,7 +71,7 @@ def test_a_writable_catalog_and_the_mutation_lock_are_one_lock(tmp_path):
     from equitylake_core.catalog import Catalog
 
     meta = tmp_path / "meta"
-    lake = file_lock.lake_lock_root(meta)
+    lake = lake_dir(meta)
     Catalog(lake, create=True).close()
     taken = threading.Event()
     release = threading.Event()
@@ -85,13 +86,13 @@ def test_a_writable_catalog_and_the_mutation_lock_are_one_lock(tmp_path):
     try:
         assert taken.wait(10)
         with pytest.raises(LockUnavailable):
-            with lake_mutation_lock(meta, blocking=False):
+            with lake_mutation_lock(lake_dir(meta), blocking=False):
                 pass
     finally:
         release.set()
         thread.join(10)
     # The thread that holds it opens writable connections inside, as compact does.
-    with lake_mutation_lock(meta):
+    with lake_mutation_lock(lake_dir(meta)):
         with Catalog(lake) as catalog:
             assert not catalog.read_only
 
@@ -174,7 +175,7 @@ def test_a_blocking_wait_announces_itself(tmp_path, caplog, monkeypatch):
     asserted is that a wait outlasting it gets announced."""
     import logging
 
-    from cnequity import file_lock as file_lock_mod
+    from equitylake_core import lock as file_lock_mod
 
     monkeypatch.setattr(file_lock_mod, "QUIET_LOCK_WAIT_SECONDS", 0.05)
     path = tmp_path / "compact.lock"
@@ -193,7 +194,7 @@ def test_a_blocking_wait_announces_itself(tmp_path, caplog, monkeypatch):
     thread.start()
     try:
         assert acquired.wait(10)
-        with caplog.at_level(logging.INFO, logger="cnequity.file_lock"):
+        with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
             with pytest.raises(LockUnavailable):
                 with exclusive_lock(path, blocking=True, timeout=0.5):
                     pass
@@ -207,7 +208,7 @@ def test_an_uncontended_blocking_acquire_says_nothing(tmp_path, caplog):
     """The announcement is for a queue, not for every lock in the lake."""
     import logging
 
-    with caplog.at_level(logging.INFO, logger="cnequity.file_lock"):
+    with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
         with exclusive_lock(tmp_path / "quiet.lock", blocking=True):
             pass
     assert not [r for r in caplog.records if "waiting for" in r.message]
@@ -229,7 +230,7 @@ def test_the_lake_mutation_lock_wait_is_bounded_by_default():
     number, not None."""
     import inspect
 
-    from cnequity.file_lock import DEFAULT_LOCK_WAIT_SECONDS
+    from equitylake_core.lock import DEFAULT_LOCK_WAIT_SECONDS
 
     signature = inspect.signature(lake_mutation_lock)
     assert signature.parameters["timeout"].default == DEFAULT_LOCK_WAIT_SECONDS
@@ -247,7 +248,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
     """
     import logging
 
-    from cnequity import file_lock as file_lock_mod
+    from equitylake_core import lock as file_lock_mod
 
     monkeypatch.setattr(file_lock_mod, "QUIET_LOCK_WAIT_SECONDS", 5.0)
     path = tmp_path / "concurrency-ths.lock"
@@ -266,7 +267,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
     entered_wait = threading.Event()
     saw_contention: list[bool] = []
     waiter = threading.current_thread()
-    real_acquire = file_lock_mod._acquire
+    real_acquire = file_lock_mod.acquire_handle
 
     def _acquire(handle, *, blocking, timeout=None):
         if threading.current_thread() is not waiter:
@@ -280,7 +281,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
         entered_wait.set()
         return real_acquire(handle, blocking=blocking, timeout=timeout)
 
-    monkeypatch.setattr(file_lock_mod, "_acquire", _acquire)
+    monkeypatch.setattr(file_lock_mod, "acquire_handle", _acquire)
 
     def _hold():
         with exclusive_lock(path, blocking=True, timeout=5):
@@ -294,7 +295,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
     thread.start()
     try:
         assert holding.wait(5), "holder never acquired the lock"
-        with caplog.at_level(logging.INFO, logger="cnequity.file_lock"):
+        with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
             with exclusive_lock(path, blocking=True, timeout=30.0):
                 acquired_at.append(time.monotonic())
     finally:
@@ -318,7 +319,7 @@ def _hold_mutation_lock(meta: str, seconds: float) -> int:
 
     from cnequity.progress import step_scope
 
-    with step_scope("derive_option_greeks"), lake_mutation_lock(Path(meta)):
+    with step_scope("derive_option_greeks"), lake_mutation_lock(lake_dir(Path(meta))):
         time.sleep(seconds)
     return os.getpid()
 
@@ -337,9 +338,9 @@ def test_the_lake_lock_keeps_a_holder_note_only_while_held(tmp_path):
 
     from cnequity.progress import step_scope
 
-    lock = file_lock.lake_lock_file(tmp_path / "meta")
+    lock = file_lock.lake_lock_path(lake_dir(tmp_path / "meta"))
     note = file_lock.holder_path(lock)
-    with step_scope("compact"), lake_mutation_lock(tmp_path / "meta"):
+    with step_scope("compact"), lake_mutation_lock(lake_dir(tmp_path / "meta")):
         record = json.loads(note.read_text(encoding="utf-8"))
         assert record["pid"] == os.getpid()
         assert record["activity"] == "compact"
@@ -367,7 +368,7 @@ def test_a_wait_names_the_thread_and_step_that_hold_the_lock(tmp_path, caplog, m
     release = threading.Event()
 
     def _hold():
-        with step_scope("derive_industry_index"), lake_mutation_lock(tmp_path / "meta"):
+        with step_scope("derive_industry_index"), lake_mutation_lock(lake_dir(tmp_path / "meta")):
             holding.set()
             release.wait(10)
 
@@ -375,9 +376,9 @@ def test_a_wait_names_the_thread_and_step_that_hold_the_lock(tmp_path, caplog, m
     thread.start()
     try:
         assert holding.wait(10)
-        with caplog.at_level(logging.INFO, logger="cnequity.file_lock"):
+        with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
             with pytest.raises(LockUnavailable) as exc:
-                with lake_mutation_lock(tmp_path / "meta", timeout=0.3):
+                with lake_mutation_lock(lake_dir(tmp_path / "meta"), timeout=0.3):
                     pass
     finally:
         release.set()
@@ -398,22 +399,22 @@ def test_a_queued_acquire_reports_how_long_it_waited(tmp_path, caplog, monkeypat
     holding = threading.Event()
 
     def _hold():
-        with lake_mutation_lock(tmp_path / "meta"):
+        with lake_mutation_lock(lake_dir(tmp_path / "meta")):
             holding.set()
             time.sleep(0.3)
 
     thread = threading.Thread(target=_hold)
     thread.start()
     assert holding.wait(10)
-    with caplog.at_level(logging.INFO, logger="cnequity.file_lock"):
-        with lake_mutation_lock(tmp_path / "meta", timeout=10):
+    with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
+        with lake_mutation_lock(lake_dir(tmp_path / "meta"), timeout=10):
             pass
     thread.join(10)
     assert any("acquired the lake lock after waiting" in r.getMessage() for r in caplog.records)
 
 
 def test_another_process_is_named_by_pid_step_and_command(tmp_path):
-    lock = file_lock.lake_lock_file(tmp_path / "meta")
+    lock = file_lock.lake_lock_path(lake_dir(tmp_path / "meta"))
     with ProcessPoolExecutor(max_workers=1) as pool:
         future = pool.submit(_hold_mutation_lock, str(tmp_path / "meta"), 1.0)
         _wait_for_note(lock)
@@ -459,9 +460,9 @@ def test_a_note_that_cannot_be_written_does_not_affect_the_lock(tmp_path, monkey
         return real_write(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "write_text", _fail)
-    with lake_mutation_lock(tmp_path / "meta"):
-        assert is_locked(file_lock.lake_lock_file(tmp_path / "meta"))
-    assert not file_lock.holder_path(file_lock.lake_lock_file(tmp_path / "meta")).exists()
+    with lake_mutation_lock(lake_dir(tmp_path / "meta")):
+        assert is_locked(file_lock.lake_lock_path(lake_dir(tmp_path / "meta")))
+    assert not file_lock.holder_path(file_lock.lake_lock_path(lake_dir(tmp_path / "meta"))).exists()
 
 
 def test_a_busy_run_lock_names_its_holder(tmp_path):

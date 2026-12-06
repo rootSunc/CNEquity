@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from cnequity.domain import http_policy
+from equitylake_core import http_policy
 
 
 def _cooled_and_due_for_probe(root, source="sse"):

@@ -37,8 +37,6 @@ from datetime import date
 import polars as pl
 
 from cnequity.datasets.daily_bars.baostock_history import query_history
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.valuation import (
     FLOAT_MV_TURN_IMPLIED,
     TOTAL_MV_YEAR_END_ESTIMATE,
@@ -49,6 +47,8 @@ from cnequity.sources.baostock.session import (
     fetch_per_symbol,
     to_baostock_symbol,
 )
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

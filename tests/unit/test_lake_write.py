@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from cnequity.config.loader import Config
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.catalog_bridge import (
     REVISIONS_TABLE,
     catalog_is_current,
@@ -266,12 +267,12 @@ def test_a_write_planned_before_another_publish_is_refused_though_its_checkout_i
 
 
 def test_a_scope_may_publish_a_dataset_twice_and_takes_no_lock_while_it_reads(cfg):
-    from cnequity.file_lock import lake_mutation_lock
     from cnequity.storage.lake_write import planned_on
+    from equitylake_core.lock import lake_mutation_lock
 
     with planned_on(cfg):
         # Nothing holds the lake lock while the writer reads and computes.
-        with lake_mutation_lock(cfg.meta_root, blocking=False):
+        with lake_mutation_lock(lake_dir(cfg.meta_root), blocking=False):
             pass
         for run_id, close in (("one", 1.0), ("two", 2.0)):
             with LakeWrite(cfg, run_id) as write:

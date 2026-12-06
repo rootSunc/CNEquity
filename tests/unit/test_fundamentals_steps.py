@@ -743,7 +743,7 @@ def test_two_failed_windows_in_a_row_stop_the_sweep(cfg, monkeypatch):
 
 
 def test_the_shared_cooldown_stops_the_sweep_at_once(cfg, monkeypatch):
-    from cnequity.domain.http_policy import SourceCoolingDown
+    from equitylake_core.http_policy import SourceCoolingDown
 
     result, calls = _sweep_failing(cfg, monkeypatch, {4}, SourceCoolingDown("cooling"))
     assert calls == [1, 4]

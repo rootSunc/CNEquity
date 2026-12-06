@@ -35,8 +35,8 @@ def policy(
     *source* names the pacing lane: ``exchange``, or another official
     publisher's (``cni``, ``sw``), which share this transport.
     """
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
 
     sent = {**(headers or {}), **({"Referer": referer} if referer else {})} or None
 
@@ -101,8 +101,8 @@ def impersonated_get(
     ``requests`` module) the caller holds across pages; sent once unless
     *attempts* says otherwise. A refusal raises ``FetchError``.
     """
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
     from equitylake_core.source import Fetcher, Request
 
     if session is None:

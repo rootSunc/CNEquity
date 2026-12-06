@@ -705,9 +705,9 @@ def _confirm(text: str) -> bool:
 
 def _staging_in_use_reason(cfg, run_id: str, holds: set[str]) -> str | None:
     """Why this staging run is still part of the live lake, or None if it is redundant."""
-    from cnequity.file_lock import is_locked
     from cnequity.orchestrator.manifest import Manifest
     from cnequity.storage.staging_cleanup import run_ready_for_staging_cleanup
+    from equitylake_core.lock import is_locked
 
     if f"staging/{run_id}" in holds:
         return "hold"

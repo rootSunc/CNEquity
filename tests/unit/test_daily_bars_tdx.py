@@ -212,7 +212,7 @@ def test_two_batches_reach_the_wire_at_once_on_their_own_connections(server, mon
 
 
 def test_the_shared_inflight_cap_bounds_concurrent_pages(server, tmp_path, monkeypatch):
-    from cnequity.domain.rate_limit import RateLimitSpec
+    from equitylake_core.rate_limit import RateLimitSpec
 
     active = peak = 0
     lock = threading.Lock()

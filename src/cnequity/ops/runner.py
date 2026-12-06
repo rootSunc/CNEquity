@@ -375,7 +375,7 @@ def _escalate(job_id: str, record_file: Path) -> None:
     if not pid:
         return
     if IS_WINDOWS:
-        from cnequity.windows_process import verified_process
+        from equitylake_core.windows_process import verified_process
 
         # Hold the handle through taskkill, closing the check-to-kill race.
         with verified_process(pid, current.get("process_created_at")) as matched:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from cnequity.domain import rate_limit
+from equitylake_core import rate_limit
 
 _installed = False
 

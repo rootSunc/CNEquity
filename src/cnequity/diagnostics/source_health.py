@@ -44,11 +44,11 @@ from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
 from cnequity.config import Config
-from cnequity.domain.http_policy import SourceCoolingDown, record_http_response
 from cnequity.domain.market_time import shanghai_today
-from cnequity.domain.rate_limit import source_request
 from cnequity.i18n import N_, Message, _
 from equitylake_core.files import write_json_atomic
+from equitylake_core.http_policy import SourceCoolingDown, record_http_response
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +190,7 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
         return ProbeStatus.BLOCKED, _detail(exc)
     if isinstance(exc, ProbeEmpty):
         return ProbeStatus.EMPTY, _detail(exc)
-    from cnequity.domain.rate_limit import http_status_of
+    from equitylake_core.rate_limit import http_status_of
 
     code = http_status_of(exc) if isinstance(exc, (httpx.HTTPStatusError, RuntimeError)) else None
     if code is not None:
@@ -411,7 +411,6 @@ def _probe_ths_pages(config: Config) -> str:
 
 
 def _probe_baostock(config: Config) -> str:
-    from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.sources.baostock.access import hold_baostock_connection
     from cnequity.sources.baostock.session import (
         _finish_session,
@@ -419,6 +418,7 @@ def _probe_baostock(config: Config) -> str:
         check_result,
         import_baostock,
     )
+    from equitylake_core.http_policy import SourceCoolingDown
 
     bs = import_baostock()
     blacklisted = False

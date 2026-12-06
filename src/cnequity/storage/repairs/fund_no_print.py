@@ -18,10 +18,11 @@ from cnequity.datasets.daily_bars.fund_quotes import (
 )
 from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.market_time import shanghai_today
-from cnequity.file_lock import lake_mutation_lock
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from equitylake_core.files import write_json_atomic
+from equitylake_core.lock import lake_mutation_lock
 
 
 def _owed_fund_sessions(config) -> list[dict]:
@@ -139,7 +140,7 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
         "deferred_sessions": max(0, len(days) - len(selected)),
         "scope": "SZSE zero-yuan turnover or SSE explicit absence of auction prices (not all transactions); no halt or synthetic bar.",
     }
-    with lake_mutation_lock(config.meta_root) if apply else nullcontext():
+    with lake_mutation_lock(lake_dir(config.meta_root)) if apply else nullcontext():
         if apply:
             for proof in candidates:
                 if proof["symbols"]:

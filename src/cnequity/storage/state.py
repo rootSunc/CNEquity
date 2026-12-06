@@ -11,8 +11,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import IO
 
-from cnequity.file_lock import exclusive_lock
 from equitylake_core.files import replace_with_retry
+from equitylake_core.lock import exclusive_lock
 
 
 class StateStore:

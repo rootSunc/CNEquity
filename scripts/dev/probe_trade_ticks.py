@@ -25,10 +25,10 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import load_config
-from cnequity.domain.rate_limit import wait_spec
 from cnequity.query.parquet_scan import parquet_glob
 from cnequity.sources.tdx_protocol._wire import MAX_TICK_PAGE
 from cnequity.sources.tdx_protocol.client import _quotes_client
+from equitylake_core.rate_limit import wait_spec
 
 # A liquidity spread plus the awkward cases: a fund (whose price coefficient is
 # 0.001, not the stocks' 0.01), and a Beijing name (which has no TDX route at

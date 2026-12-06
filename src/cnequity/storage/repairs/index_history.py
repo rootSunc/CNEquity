@@ -29,14 +29,14 @@ from cnequity.datasets.index_constituents.index_notices import (
     parse_star50_opening,
 )
 from cnequity.domain.datasets import granularity_for_dataset
-from cnequity.domain.http_policy import record_http_response
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.publish import PartitionRewrite
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.http_policy import record_http_response
 from equitylake_core.partitions import partition_value
+from equitylake_core.rate_limit import source_request
 
 pd = lazy_module("pandas")
 

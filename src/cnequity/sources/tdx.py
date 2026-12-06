@@ -79,8 +79,8 @@ class Session:
     def transport(
         self, url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
     ) -> Response:
-        from cnequity.domain.rate_limit import source_request_slot_spec, wait_spec
         from equitylake_core.lock import LockIOError, LockUnavailable
+        from equitylake_core.rate_limit import source_request_slot_spec, wait_spec
 
         if body is None:
             raise ValueError(f"a TDX request carries its packet as the body: {url}")

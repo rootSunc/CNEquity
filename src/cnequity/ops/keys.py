@@ -178,10 +178,10 @@ def _edit_config(
 
     from cnequity.config import load_config
     from cnequity.config.upgrade import _table_span, tomllib
-    from cnequity.file_lock import LockUnavailable, exclusive_lock
     from cnequity.ops.catalog import OpsError
     from cnequity.ops.scheduler import replace_config, state_dir
     from cnequity.ops.settings import _assignment, _backup, _read, _set_assignment
+    from equitylake_core.lock import LockUnavailable, exclusive_lock
 
     path = Path(config_path)
     name = f"{keyed.key}_file"

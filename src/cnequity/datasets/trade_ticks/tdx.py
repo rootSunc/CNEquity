@@ -9,14 +9,14 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.rate_limit import (
-    RateLimitSpec,
-)
 from cnequity.sources.tdx_protocol.client import (
     TdxSourceError,
     _close_quotes_client,
     _connect_with_retry,
     reset_tdx_server_cache,
+)
+from equitylake_core.rate_limit import (
+    RateLimitSpec,
 )
 
 logger = logging.getLogger(__name__)

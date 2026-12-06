@@ -115,7 +115,7 @@ def test_quote_keeps_exact_int64_volume_from_source_text(tmp_path, volume):
 
 
 def test_retries_a_same_endpoint_waf_redirect(tmp_path):
-    from cnequity.domain.rate_limit import _read_json
+    from equitylake_core.rate_limit import _read_json
 
     client = _Client({0: _jsonp([_row()], total=1)}, redirects=1)
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
@@ -136,7 +136,7 @@ def test_fails_loud_on_an_empty_page_before_advertised_total(tmp_path):
 
 
 def test_landing_refusal_stops_before_quotation_api(tmp_path):
-    from cnequity.domain.http_policy import SourceCoolingDown
+    from equitylake_core.http_policy import SourceCoolingDown
 
     client = _Client({}, landing_code=429)
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
@@ -149,7 +149,7 @@ def test_landing_refusal_stops_before_quotation_api(tmp_path):
 
 
 def test_quotation_challenge_cools_down_before_next_request(tmp_path):
-    from cnequity.domain.http_policy import SourceCoolingDown
+    from equitylake_core.http_policy import SourceCoolingDown
 
     client = _Client({0: "<html>captcha challenge</html>"})
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})

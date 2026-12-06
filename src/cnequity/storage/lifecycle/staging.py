@@ -9,7 +9,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from cnequity.config import Config
-from cnequity.file_lock import exclusive_lock, lake_lock_root, lake_mutation_lock
+from cnequity.meta_layout import lake_dir
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.storage.lifecycle import (
     LifecycleError,
@@ -27,7 +27,7 @@ from cnequity.storage.staging_cleanup import (
     staging_run_paths,
 )
 from equitylake_core.files import replace_with_retry, write_json_atomic
-from equitylake_core.lock import lake_maintenance
+from equitylake_core.lock import exclusive_lock, lake_maintenance, lake_mutation_lock
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ class StagingRetirement:
     def plan(self, *, phase="purge", selected_ids=None, require_registry: bool = True) -> dict:
         if phase != "purge":
             raise LifecycleError("Staging supports deletion review only")
-        with lake_mutation_lock(self.store.meta, blocking=False):
+        with lake_mutation_lock(lake_dir(self.store.meta), blocking=False):
             registry = self.store.registry(required=require_registry)
             if registry is None:
                 from cnequity.storage.lifecycle.snapshot import read_dependencies
@@ -167,8 +167,8 @@ class StagingRetirement:
         event_path = self.store.root / "staging-purges" / f"{plan_id}.json"
         _reject_symlink_path(event_path)
         with (
-            lake_maintenance(lake_lock_root(self.store.meta)),
-            lake_mutation_lock(self.store.meta, blocking=False),
+            lake_maintenance(lake_dir(self.store.meta)),
+            lake_mutation_lock(lake_dir(self.store.meta), blocking=False),
             ExitStack() as locks,
         ):
             check_idle(self.config.manifest_path)

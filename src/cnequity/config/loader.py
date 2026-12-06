@@ -30,13 +30,13 @@ from cnequity.config.retention import (
     revision_keep,
     revision_keep_days,
 )
-from cnequity.domain.rate_limit import RateLimitSpec
 from cnequity.domain.symbols import INGEST_UNIVERSES
 from cnequity.meta_layout import MANIFEST_FILE, META_DIR
 from cnequity.run_scope import (
     BackfillWindow,
     RunFlags,
 )
+from equitylake_core.rate_limit import RateLimitSpec
 
 logger = logging.getLogger(__name__)
 

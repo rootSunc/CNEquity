@@ -9,15 +9,15 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
-from cnequity.domain.rate_limit import (
-    RateLimitSpec,
-)
 from cnequity.run_scope import backfill_of
 from cnequity.sources.tdx_protocol.client import (
     _MOCK_SHORT_CIRCUIT,
     _fail_or_mock,
 )
 from cnequity.storage.raw_archive import RawArchiveError
+from equitylake_core.rate_limit import (
+    RateLimitSpec,
+)
 
 logger = logging.getLogger(__name__)
 

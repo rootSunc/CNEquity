@@ -36,8 +36,6 @@ BASELINE = Path(__file__).with_name("core_boundary_baseline.txt")
 # Modules another market would take as they are. A package name covers every
 # module below it.
 CORE: tuple[str, ...] = (
-    # Process and file utilities.
-    "cnequity.file_lock",
     # Publication: generations, receipts, watermarks, raw archive.
     "cnequity.storage.revisions",
     "cnequity.storage.state",
@@ -63,9 +61,7 @@ CORE: tuple[str, ...] = (
     "cnequity.query.reader",
     "cnequity.query.views",
     "cnequity.query.market",
-    # Policy with no market in it: partition naming, pacing, row order.
-    "cnequity.domain.rate_limit",
-    "cnequity.domain.http_policy",
+    # Row order.
     "cnequity.domain.canonical",
 )
 

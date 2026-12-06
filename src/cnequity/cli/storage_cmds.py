@@ -10,11 +10,11 @@ import click
 from cnequity.cli._root import cli
 from cnequity.cli._shared import _cfg, attach_log_file, config_option
 from cnequity.config.retention import revision_keep
-from cnequity.file_lock import LockUnavailable
 from cnequity.i18n import N_, _
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from cnequity.storage.revisions import RevisionConsistencyError
+from equitylake_core.lock import LockUnavailable
 
 
 class _LifecycleGroup(click.Group):

@@ -22,7 +22,6 @@ from cnequity.datasets.trading_calendar.exchange_calendar import (
 from cnequity.datasets.trading_calendar.source import fetch_trading_calendar
 from cnequity.datasets.trading_status.source import fetch_trading_status
 from cnequity.domain.frames import with_columns_unless_blank
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.market_profile import BSE_FIRST_SESSION, served
 from cnequity.domain.schemas import normalize_with_source, with_provenance
 from cnequity.domain.symbols import (
@@ -77,6 +76,7 @@ from cnequity.steps.common import (
 )
 from cnequity.steps.http_common import write_fetched
 from cnequity.storage.state import StateStore
+from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
 

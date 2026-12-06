@@ -29,9 +29,9 @@ import re
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 
-from cnequity.domain.http_policy import record_cache_reuse
-from cnequity.file_lock import exclusive_lock
 from equitylake_core.files import write_json_atomic
+from equitylake_core.http_policy import record_cache_reuse
+from equitylake_core.lock import exclusive_lock
 
 logger = logging.getLogger(__name__)
 

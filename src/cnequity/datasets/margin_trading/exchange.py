@@ -37,11 +37,11 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.domain.http_policy import record_http_response
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.source_gaps import record_source_gap
+from equitylake_core.http_policy import record_http_response
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

@@ -9,12 +9,12 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.frames import with_columns_unless_blank
-from cnequity.domain.rate_limit import (
-    source_request,
-)
 from cnequity.domain.schemas import MOCK_SOURCE
 from cnequity.sources.tdx_protocol.session import TDX_DISCOVERY_LOCK, close_quotes_client
 from equitylake_core.lock import LockIOError, LockUnavailable
+from equitylake_core.rate_limit import (
+    source_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +160,7 @@ def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> t
         # Discovery is a real TDX wire request too.  Bound it with the same
         # source lease as ordinary pages so a concurrent DAG wave cannot probe
         # an unbounded number of hosts while workers are already in flight.
-        from cnequity.domain.rate_limit import source_request
+        from equitylake_core.rate_limit import source_request
 
         with source_request(config, "tdx_protocol"):
             return _probe(host, port, timeout)

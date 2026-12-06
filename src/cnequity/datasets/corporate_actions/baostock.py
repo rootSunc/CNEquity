@@ -18,8 +18,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import parse_symbol
 from cnequity.sources.baostock.session import (
     capture_wire,
@@ -28,6 +26,8 @@ from cnequity.sources.baostock.session import (
     to_baostock_symbol,
 )
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

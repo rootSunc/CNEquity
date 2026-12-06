@@ -7,7 +7,6 @@ import pytest
 
 from cnequity.config import Config
 from cnequity.config.bootstrap import path_for_toml
-from cnequity.file_lock import exclusive_lock
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.storage import StagingWriter
 from cnequity.storage.staging_cleanup import (
@@ -16,6 +15,7 @@ from cnequity.storage.staging_cleanup import (
     preview_staging_cleanup,
     run_ready_for_staging_cleanup,
 )
+from equitylake_core.lock import exclusive_lock
 
 
 def _bar_row(symbol: str, trade_date: date) -> dict:
@@ -267,7 +267,7 @@ def test_clean_stale_lock_files_removes_old_unheld_lock(tmp_path):
 def test_clean_stale_lock_files_takes_a_crashed_holders_note_along(tmp_path):
     import os
 
-    from cnequity.file_lock import holder_path
+    from equitylake_core.lock import holder_path
 
     lock_dir = tmp_path / "meta" / "locks"
     lock_dir.mkdir(parents=True)
@@ -475,8 +475,8 @@ def test_the_stale_lock_sweep_never_leaves_two_lock_holders(tmp_path, monkeypatc
     import threading
     import time
 
-    from cnequity.file_lock import LockUnavailable
     from cnequity.storage import staging_cleanup
+    from equitylake_core.lock import LockUnavailable
 
     meta_root = tmp_path / "meta"
     lock_path = meta_root / "locks" / "compact.lock"

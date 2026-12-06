@@ -13,7 +13,6 @@ from pathlib import Path
 
 from cnequity.config import load_config
 from cnequity.config.upgrade import _table_span, tomllib
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import _, current_language, normalize_language
 from cnequity.meta_layout import SCHEDULER_SETTINGS, WEB_SCHEDULER
 from cnequity.ops.catalog import OpsError, config_file
@@ -21,6 +20,7 @@ from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
 from cnequity.orchestrator.scheduler_lock import lock_directory
 from equitylake_core.files import replace_with_retry
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 
 
 def state_dir(config) -> Path:

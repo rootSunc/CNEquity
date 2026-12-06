@@ -101,7 +101,7 @@ def test_sw_history_reuses_valid_bytes_and_refreshes_damaged_cache(tmp_path, mon
     assert [frame.height for frame in results] == [1, 1]
     assert len(calls) == 1
 
-    from cnequity.domain.rate_limit import _read_json
+    from equitylake_core.rate_limit import _read_json
 
     assert _read_json(config.rate_limit_root / "reuse-sw.json")["hits"] == 1
     path = next((config.meta_root / "source_cache" / "sw").glob("*.json"))

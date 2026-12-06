@@ -33,21 +33,22 @@ _RANKS: dict[str, int] = {
     "cnequity.i18n": 0,
     "cnequity.sqlite_readonly": 0,
     "cnequity._lazy": 0,
-    "cnequity.file_lock": 0,
     "cnequity.keep_awake": 0,
-    "cnequity.windows_process": 0,
     "cnequity.terminal_log": 0,
     "cnequity.progress": 0,
     "cnequity.run_scope": 0,
     # Registry, schemas, contracts, reference data: pure policy.
     "cnequity.domain": 10,
+    # The core's callbacks: progress, redaction, the request meter and source
+    # families. Each callback imports its module on first call.
+    "cnequity._core_hooks": 10,
     "cnequity.config": 20,
     "cnequity.compliance": 20,
     # The last verdict on each paid source's key: a JSON beside the lake's
     # metadata, read by the schedule policy; imports only config.
     "cnequity.storage.key_checks": 25,
     # Outcome vocabulary (error types, reason codes) adapters raise and steps
-    # report; no first-party imports. The run lock wraps file_lock only.
+    # report; no first-party imports. The run lock wraps the core lock only.
     "cnequity.orchestrator.outcomes": 25,
     "cnequity.orchestrator.run_lock": 25,
     # Per-step resource accounting; no first-party imports.

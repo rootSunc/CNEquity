@@ -32,10 +32,10 @@ from datetime import date, datetime, time
 
 from cnequity.domain.market_profile import EXCHANGES, serves
 from cnequity.domain.market_time import CONTINUOUS_SESSIONS
-from cnequity.domain.rate_limit import RateLimitSpec, source_request_slot_spec, wait_spec
 from cnequity.sources.tdx_protocol._wire import MAX_TICK_PAGE
 from cnequity.sources.tdx_protocol._wire.constants import SECURITY_COEFFICIENT
 from cnequity.sources.tdx_protocol._wire.helper import get_security_type
+from equitylake_core.rate_limit import RateLimitSpec, source_request_slot_spec, wait_spec
 
 logger = logging.getLogger(__name__)
 

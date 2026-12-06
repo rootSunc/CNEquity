@@ -16,11 +16,11 @@ from collections.abc import Callable
 from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import date
 
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import to_baostock_symbol  # noqa: F401 - re-exported
 from cnequity.sources.baostock.access import hold_baostock_connection, record_blacklist
 from cnequity.storage.raw_archive import RawArchiveError
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

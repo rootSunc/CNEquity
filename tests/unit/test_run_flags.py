@@ -21,6 +21,8 @@ from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore
 from cnequity.run_scope import RunFlags, run_flags_of, set_run_flags
 
 PACKAGE_ROOT = Path(cnequity.__file__).resolve().parent
+# The core reads a config handed to it too (the request pacer's limiters).
+SCANNED = (PACKAGE_ROOT, PACKAGE_ROOT.parent / "equitylake_core")
 
 
 def _config(tmp_path) -> Config:
@@ -133,8 +135,8 @@ def _dotted(node: ast.AST) -> str | None:
 
 def _private_config_attributes() -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
-    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
-        rel = path.relative_to(PACKAGE_ROOT).as_posix()
+    for base, path in sorted((pkg, p) for pkg in SCANNED for p in pkg.rglob("*.py")):
+        rel = path.relative_to(base).as_posix()
         if rel in _SKIP:
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

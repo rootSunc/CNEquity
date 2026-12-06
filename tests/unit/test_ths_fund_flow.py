@@ -244,7 +244,7 @@ def test_ths_fallback_archives_exact_pages_before_publishing(
     monkeypatch.setattr(stocks, "require_closed_session", lambda day: None)
     monkeypatch.setattr("cnequity.sources.ths_hexin.hexin_v", lambda config: "test-token")
     monkeypatch.setattr(
-        "cnequity.domain.rate_limit.source_request", lambda *args, **kwargs: nullcontext()
+        "equitylake_core.rate_limit.source_request", lambda *args, **kwargs: nullcontext()
     )
     served = []
 

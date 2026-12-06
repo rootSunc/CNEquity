@@ -17,7 +17,6 @@ from cnequity.datasets.adj_factors.sina import (
 )
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.adjustment import STORED_ADJUST_TYPE
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import is_cdr_symbol, parse_symbol
 from cnequity.meta_layout import DECISIONS
@@ -26,6 +25,7 @@ from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.state import StateStore
 from equitylake_core.files import write_parquet_atomic
 from equitylake_core.findings import finding
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 
@@ -706,7 +706,7 @@ def _resolve_factors(
             try:
                 factors = fetch_adj_factor_series(symbol, adjust_type, client=client)
             except httpx.HTTPStatusError as exc:
-                from cnequity.domain.http_policy import record_http_response
+                from equitylake_core.http_policy import record_http_response
 
                 # The Sina adapter already recorded this HTTP response at its
                 # wire boundary; this call only reinforces refusal handling.

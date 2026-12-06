@@ -175,7 +175,7 @@ def test_cni_validated_cache_reuses_per_index_and_refreshes(tmp_path, monkeypatc
     assert "indexcode=399001" in calls[0]
     assert "indexcode=399006" in calls[1]
 
-    from cnequity.domain.rate_limit import _read_json
+    from equitylake_core.rate_limit import _read_json
 
     assert _read_json(cfg.rate_limit_root / "reuse-cni.json")["hits"] == 1
     cached = cfg.meta_root / "source_cache" / "cni" / "adjustments-399001-"

@@ -5,10 +5,11 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-from cnequity.file_lock import lake_mutation_lock
+from cnequity.meta_layout import lake_dir
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore
 from cnequity.storage.lifecycle.snapshot import read_dependencies
 from cnequity.storage.revisions import _reject_symlink_path
+from equitylake_core.lock import lake_mutation_lock
 
 
 @contextmanager
@@ -19,7 +20,7 @@ def resource_holds(meta_root: Path, *, dry_run: bool = False):
     last day it was given, and force cleanup cannot bypass it.
     """
     store = LifecycleStore(meta_root)
-    with nullcontext() if dry_run else lake_mutation_lock(store.meta):
+    with nullcontext() if dry_run else lake_mutation_lock(lake_dir(store.meta)):
         registry = store.registry()
         if registry is None:
             if read_dependencies(store.meta) is not None:

@@ -19,13 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import _
 from cnequity.ops.preflight import engine_blockers, mark_due_daily_session, scheduler_names
 from cnequity.ops.records import update_record
 from cnequity.orchestrator.scheduler_lock import SchedulerLockError, lock_directory, scheduler_lock
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.terminal_log import configured_log_secrets, redact_log_text
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -94,7 +94,7 @@ def same_job(pid: int, job_id: str, process_created_at: str | None = None) -> bo
     if not pid_alive(pid):
         return False
     if IS_WINDOWS:
-        from cnequity.windows_process import verified_process
+        from equitylake_core.windows_process import verified_process
 
         with verified_process(pid, process_created_at) as matched:
             return matched
@@ -389,7 +389,7 @@ def execute(path: Path) -> None:
             return
         process_created_at = None
         if IS_WINDOWS:
-            from cnequity.windows_process import creation_time
+            from equitylake_core.windows_process import creation_time
 
             process_created_at = creation_time(os.getpid())
             if process_created_at is None:

@@ -217,7 +217,7 @@ def test_valid_year_file_is_shared_across_windows_and_refetched_if_damaged(tmp_p
     assert [len(rows) for rows in windows] == [1, 1]
     assert len(calls) == 1
 
-    from cnequity.domain.rate_limit import _read_json
+    from equitylake_core.rate_limit import _read_json
 
     assert _read_json(cfg.rate_limit_root / "reuse-ths.json")["hits"] == 1
     path = next((cfg.meta_root / "source_cache" / "ths_year").glob("*.json"))

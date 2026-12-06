@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from cnequity.file_lock import (
+from equitylake_core.lock import (
     DEFAULT_LOCK_WAIT_SECONDS,
     LockUnavailable,
     _held_count,

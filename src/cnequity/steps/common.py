@@ -1186,7 +1186,7 @@ def walk_day_backfill(
                 raise
             first_failure = first_failure or exc
             logger.warning("%s backfill: %s unavailable: %s", dataset, d, exc)
-            from cnequity.domain.http_policy import SourceCoolingDown
+            from equitylake_core.http_policy import SourceCoolingDown
 
             if isinstance(exc, SourceCoolingDown):
                 deferred_days = todo[i - 1 :]

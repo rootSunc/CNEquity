@@ -208,7 +208,7 @@ def test_the_market_comes_from_the_exchange_suffix(monkeypatch):
 def test_each_symbol_is_paced_and_reported(monkeypatch):
     install(monkeypatch)
     waits, progress = [], []
-    monkeypatch.setattr("cnequity.domain.rate_limit.wait_spec", lambda *a, **k: waits.append(1))
+    monkeypatch.setattr("equitylake_core.rate_limit.wait_spec", lambda *a, **k: waits.append(1))
     ca.fetch_corporate_actions_tdx(
         ["600519.SH", "000001.SZ", "920055.BJ"],
         on_progress=lambda done, total: progress.append((done, total)),

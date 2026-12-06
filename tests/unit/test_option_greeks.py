@@ -17,6 +17,7 @@ from cnequity.derive.option_greeks import (
 )
 from cnequity.domain.option_pricing import baw, black76
 from cnequity.domain.schemas import validate_dataframe, with_provenance
+from cnequity.meta_layout import lake_dir
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.lake_record import start_on_catalog
 
@@ -270,7 +271,7 @@ def test_a_newly_listed_contract_leaves_settled_sessions_alone(tmp_path):
 
 def test_the_derive_does_not_hold_the_lake_lock_while_computing(tmp_path, monkeypatch):
     from cnequity.derive import option_greeks as module
-    from cnequity.file_lock import LockUnavailable, lake_mutation_lock
+    from equitylake_core.lock import LockUnavailable, lake_mutation_lock
 
     cfg = _lake(tmp_path)
     seen: list[bool] = []
@@ -283,7 +284,7 @@ def test_the_derive_does_not_hold_the_lake_lock_while_computing(tmp_path, monkey
             # Another thread stands in for another process: lock re-entry is
             # tracked per thread, the file lock itself is not.
             try:
-                with lake_mutation_lock(cfg.meta_root, blocking=False):
+                with lake_mutation_lock(lake_dir(cfg.meta_root), blocking=False):
                     seen.append(True)
             except LockUnavailable:
                 seen.append(False)

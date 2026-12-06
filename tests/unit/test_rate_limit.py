@@ -9,15 +9,15 @@ from threading import Barrier, Event, Lock
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.rate_limit import (
+from equitylake_core import files as file_replace
+from equitylake_core.lock import LockUnavailable
+from equitylake_core.rate_limit import (
     RateLimiter,
     RateLimitSpec,
     SourceConcurrencyLimiter,
     source_request_slot_spec,
     wait_source,
 )
-from cnequity.file_lock import LockUnavailable
-from equitylake_core import files as file_replace
 
 INTERVAL = 0.1
 
@@ -158,8 +158,8 @@ def test_rate_limiter_enforces_minimum_interval(tmp_path, monkeypatch):
         slept.append(seconds)
         now[0] += seconds
 
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.time", lambda: now[0])
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.sleep", fake_sleep)
+    monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.rate_limit.time.sleep", fake_sleep)
 
     limiter = RateLimiter("test", INTERVAL, tmp_path / "rate_limits")
     limiter.wait()
@@ -172,7 +172,7 @@ def test_rate_limiter_enforces_minimum_interval(tmp_path, monkeypatch):
 def test_rate_limiter_defer_persists_a_shared_cooldown(tmp_path, monkeypatch):
     state_dir = tmp_path / "rate_limits"
     limiter = RateLimiter("sina_bars", 1.0, state_dir)
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.time", lambda: 100.0)
+    monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: 100.0)
 
     limiter.defer(30.0)
 
@@ -183,13 +183,13 @@ def test_rate_limiter_defer_persists_a_shared_cooldown(tmp_path, monkeypatch):
 def test_shared_egress_keeps_stricter_interval_from_another_config(tmp_path, monkeypatch):
     now = [100.0]
     slept = []
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.time", lambda: now[0])
+    monkeypatch.setattr("equitylake_core.rate_limit.time.time", lambda: now[0])
 
     def sleep(seconds):
         slept.append(seconds)
         now[0] += seconds
 
-    monkeypatch.setattr("cnequity.domain.rate_limit.time.sleep", sleep)
+    monkeypatch.setattr("equitylake_core.rate_limit.time.sleep", sleep)
     RateLimiter("sina", 2.0, tmp_path).wait()
     RateLimiter("sina", 0.0, tmp_path).wait()
     assert slept == [2.0]
@@ -264,7 +264,7 @@ def test_rate_limiter_propagates_lock_timeout_instead_of_bypassing(monkeypatch, 
         raise LockUnavailable("busy")
         yield  # pragma: no cover
 
-    monkeypatch.setattr("cnequity.domain.rate_limit.exclusive_lock", busy_lock)
+    monkeypatch.setattr("equitylake_core.rate_limit.exclusive_lock", busy_lock)
 
     with pytest.raises(LockUnavailable, match="busy"):
         RateLimiter("test", INTERVAL, tmp_path / "rate_limits").wait()
@@ -283,8 +283,8 @@ def test_wait_spec_propagates_custom_lock_timeout(tmp_path, monkeypatch):
             lock_timeout=lock_timeout,
         )
 
-    monkeypatch.setattr("cnequity.domain.rate_limit.wait_source", fake_wait_source)
-    from cnequity.domain.rate_limit import RateLimitSpec, wait_spec
+    monkeypatch.setattr("equitylake_core.rate_limit.wait_source", fake_wait_source)
+    from equitylake_core.rate_limit import RateLimitSpec, wait_spec
 
     wait_spec(RateLimitSpec(str(tmp_path), "tdx_protocol", 0.1, lock_timeout=3.5))
 
@@ -335,7 +335,7 @@ def test_source_concurrency_releases_slot_when_request_raises(tmp_path):
 
 def test_source_concurrency_retries_transient_windows_replace_denial(tmp_path, monkeypatch):
     """A destination briefly held open elsewhere must not fail the ledger write."""
-    import cnequity.domain.rate_limit as rate_limit
+    import equitylake_core.rate_limit as rate_limit
 
     real_replace = rate_limit.os.replace
     denials = {"left": 2}
@@ -361,7 +361,7 @@ def test_source_concurrency_retries_transient_windows_replace_denial(tmp_path, m
 
 def test_source_concurrency_release_denial_does_not_abort_or_leak_slot(tmp_path, monkeypatch):
     """A ledger stuck past the retries logs, and the stale lease is pruned next acquire."""
-    import cnequity.domain.rate_limit as rate_limit
+    import equitylake_core.rate_limit as rate_limit
 
     real_replace = rate_limit.os.replace
     deny = {"on": False}
@@ -677,7 +677,7 @@ def test_live_process_lease_is_not_reclaimed_or_terminated(tmp_path):
 def test_ledger_write_sweeps_temp_files_abandoned_by_killed_writers(tmp_path, monkeypatch):
     import os
 
-    import cnequity.domain.rate_limit as rate_limit
+    import equitylake_core.rate_limit as rate_limit
 
     monkeypatch.setattr(rate_limit, "_SWEPT_TMP_DIRS", set())
     state_dir = tmp_path / "rate_limits"

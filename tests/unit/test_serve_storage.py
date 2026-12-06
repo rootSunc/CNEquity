@@ -232,8 +232,8 @@ def test_staging_browser_confirmation_is_selected_and_leaves_incomplete_batches(
     ],
 )
 def test_staging_rechecks_all_selected_objects_before_deletion(web, change):
-    from cnequity.file_lock import exclusive_lock
     from cnequity.orchestrator.manifest import Manifest
+    from equitylake_core.lock import exclusive_lock
 
     client, cfg, store = web
     first, first_path = staged_run(cfg)

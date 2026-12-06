@@ -12,14 +12,13 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cnequity.file_lock import lake_lock_root, lake_mutation_lock
 from cnequity.i18n import _
-from cnequity.meta_layout import MANIFEST_FILE
+from cnequity.meta_layout import MANIFEST_FILE, lake_dir
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.lifecycle import LifecycleError, _read
 from cnequity.storage.revisions import _reject_symlink_path
 from equitylake_core.files import write_json_atomic
-from equitylake_core.lock import lake_maintenance
+from equitylake_core.lock import lake_maintenance, lake_mutation_lock
 
 
 def check_idle(manifest: Path) -> None:
@@ -90,8 +89,8 @@ def execute(store, plan_id: str, *, maintenance: bool, manifest: Path | None = N
     event_path = store.root / "purges" / f"{plan_id}.json"
     _reject_symlink_path(event_path)
     with (
-        lake_maintenance(lake_lock_root(store.meta)),
-        lake_mutation_lock(store.meta, blocking=False),
+        lake_maintenance(lake_dir(store.meta)),
+        lake_mutation_lock(lake_dir(store.meta), blocking=False),
     ):
         check_idle(manifest or store.meta / MANIFEST_FILE)
         registry = store.registry(required=True)
@@ -200,17 +199,16 @@ def execute(store, plan_id: str, *, maintenance: bool, manifest: Path | None = N
                 if journal["items"].get(obj["object_id"]) != "deleted"
             ]
             if pending_catalog:
-                from cnequity.meta_layout import LAKE_DIR
                 from cnequity.storage.catalog_bridge import FILE_GRACE_HOURS
                 from equitylake_core.catalog import ALIAS, Catalog
                 from equitylake_core.lock import lake_files
 
-                lake_dir = store.meta.parent / LAKE_DIR
+                lake_path = lake_dir(store.meta)
                 for obj in pending_catalog:
                     journal["items"][obj["object_id"]] = "deleting"
                 save()
                 snapshots = sorted({int(obj["snapshot"]) for obj in pending_catalog})
-                with lake_files(lake_dir, shared=False, timeout=0), Catalog(lake_dir) as catalog:
+                with lake_files(lake_path, shared=False, timeout=0), Catalog(lake_path) as catalog:
                     versions = "[" + ", ".join(map(str, snapshots)) + "]"
                     catalog.execute(
                         f"CALL ducklake_expire_snapshots('{ALIAS}', versions => {versions})"

@@ -873,16 +873,6 @@ msgstr "%s 共 %d 条"
 msgid "%s: %s symbol(s) over %s..%s → %d batch(es) of up to %d on %d lane(s)"
 msgstr "%s：%s 只证券，区间 %s..%s → %d 批，每批最多 %d 只，%d 路并行"
 
-#: cnequity/domain/http_policy.py
-#, python-format
-msgid "%s: HTTP %s; the shared cooldown has %d seconds left, so no request is sent this time. Wait for a later run; do not switch IPs or delete the cooldown state to probe repeatedly."
-msgstr "%s: HTTP %s；共享冷却剩余 %d 秒，本次不发请求。请等待后续跑；不要换 IP 或删除冷却状态反复探测。"
-
-#: cnequity/domain/http_policy.py
-#, python-format
-msgid "%s: a recovery probe after the cooldown is already running; no request is sent this time."
-msgstr "%s: 冷却后已有一个恢复探测在进行；本次不发请求。"
-
 #: cnequity/cli/_root.py
 #, python-format
 msgid "%s: aborted"

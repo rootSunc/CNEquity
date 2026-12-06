@@ -18,7 +18,7 @@ from cnequity.config.resources import resources_for
 from cnequity.config.retention import revision_keep, revision_keep_days
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.meta_layout import LAKE_DIR
+from cnequity.meta_layout import LAKE_DIR, lake_dir
 from cnequity.storage.revision_records import (
     ARCHIVE_TABLE,
     HISTORY_TABLE,
@@ -750,12 +750,12 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
     # One day while the disk is low on space ([storage.free_space].warn_gb).
     keep_days = effective_keep_days(config, revision_keep_days(config))
     apply = apply and keep > 0
-    from cnequity.file_lock import lake_mutation_lock
+    from equitylake_core.lock import lake_mutation_lock
 
     orphans = 0
     # Expiring snapshots and deleting files change the lake: the whole of it
     # runs under the lake lock, as a writable catalog connection must.
-    lock = lake_mutation_lock(config.meta_root, blocking=True) if apply else nullcontext()
+    lock = lake_mutation_lock(lake_dir(config.meta_root), blocking=True) if apply else nullcontext()
     with lock:
         registry = LifecycleStore(config.meta_root).retention_registry() if keep else None
         held = set(registry["holds"]) if registry else set()

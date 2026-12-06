@@ -18,11 +18,11 @@ from typing import Any
 
 import httpx
 
-from cnequity.domain.http_policy import SourceCoolingDown, record_http_response
 from cnequity.domain.market_time import SHANGHAI_TZ
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from cnequity.storage.raw_archive import RawArchiveError
+from equitylake_core.http_policy import SourceCoolingDown, record_http_response
+from equitylake_core.rate_limit import source_request
 
 # Epoch-millisecond bounds used to recognize a Unix ms timestamp regardless of
 # which of the three candidate keys carried it: 2000-01-01 / 2100-01-01 in

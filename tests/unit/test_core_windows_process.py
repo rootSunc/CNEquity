@@ -10,7 +10,7 @@ from ctypes import wintypes
 
 import pytest
 
-from cnequity import windows_process
+from equitylake_core import windows_process
 
 CREATED = (1 << 56) + 123
 

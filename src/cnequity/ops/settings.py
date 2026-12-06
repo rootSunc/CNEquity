@@ -23,11 +23,11 @@ from typing import Any
 
 from cnequity.config import load_config
 from cnequity.config.upgrade import _table_span, tomllib
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import N_, _, use_language
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.scheduler import replace_config, state_dir
 from cnequity.serve.display import en, zh
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 
 HOME_NOTE = N_(
     "These switches affect all future fetching, including scheduled daily updates and closing catch-up. Saving does not start fetching. Instrument lists, frequencies and exchanges stay in the config file."

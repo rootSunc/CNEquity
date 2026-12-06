@@ -9,7 +9,7 @@ import pytest
 
 from cnequity.config import Config
 from cnequity.datasets.daily_bars.baostock_history import FIELDS, query_history
-from cnequity.domain.http_policy import SourceCoolingDown, cooldown_status
+from equitylake_core.http_policy import SourceCoolingDown, cooldown_status
 
 
 class Result:

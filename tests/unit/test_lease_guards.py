@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from cnequity.domain.rate_limit import LeaseNesting, LeaseStalled, SourceConcurrencyLimiter
+from equitylake_core.rate_limit import LeaseNesting, LeaseStalled, SourceConcurrencyLimiter
 
 
 def _limiter(tmp_path, name="tdx_protocol", **kwargs) -> SourceConcurrencyLimiter:

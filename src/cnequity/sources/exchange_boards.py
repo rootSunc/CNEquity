@@ -92,8 +92,8 @@ def _headers_for(url: str) -> Mapping[str, str]:
 
 def policy(config, client_factory: Callable[[], object]) -> Policy:
     """Exchange requests under *config*'s shared lease, sent by *client_factory*'s client."""
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         with source_request(config, SOURCE):
@@ -135,8 +135,8 @@ def board(config, client_factory, request: Request, read: Callable[[bytes], obje
     *read* raises ``ValueError`` for an answer that is not this session's
     board; a kept one like that is passed over, a new one raises.
     """
-    from cnequity.domain.http_policy import record_cache_reuse
-    from cnequity.file_lock import exclusive_lock
+    from equitylake_core.http_policy import record_cache_reuse
+    from equitylake_core.lock import exclusive_lock
 
     archive = archive_for(config)
     lock = (

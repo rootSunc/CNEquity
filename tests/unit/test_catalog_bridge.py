@@ -202,9 +202,9 @@ def _stray(lake, name: str, *, days_old: float) -> Path:
 def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    from cnequity import file_lock
     from cnequity.storage.catalog_bridge import catalog_retention, revision_snapshot
     from cnequity.storage.lifecycle import LifecycleStore
+    from equitylake_core import lock as file_lock
 
     config = Config(data_root=tmp_path, revision_keep_generations=1)
     day = date(2024, 1, 2)

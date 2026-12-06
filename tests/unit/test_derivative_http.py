@@ -104,7 +104,7 @@ def test_first_request_removes_disk_entries_past_the_longest_ttl(tmp_path):
 
 
 def test_retry_event_counts_the_extra_admitted_send(tmp_path, monkeypatch):
-    from cnequity.domain.rate_limit import _read_json
+    from equitylake_core.rate_limit import _read_json
 
     cfg = Config(data_root=tmp_path / "lake", source_intervals={"sina": 0})
     monkeypatch.setattr(common.time, "sleep", lambda _seconds: None)

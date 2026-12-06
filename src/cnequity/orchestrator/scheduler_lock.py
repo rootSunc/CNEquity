@@ -26,8 +26,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from cnequity.config import Config
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from equitylake_core.files import write_json_atomic
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -79,7 +79,7 @@ def pid_alive(pid: int) -> bool:
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
     if IS_WINDOWS:
-        from cnequity.windows_process import pid_alive as windows_pid_alive
+        from equitylake_core.windows_process import pid_alive as windows_pid_alive
 
         return windows_pid_alive(pid)
     try:
@@ -144,7 +144,7 @@ def _machine_id() -> str | None:
 
 def process_start(pid: int) -> str | None:
     if IS_WINDOWS:
-        from cnequity.windows_process import creation_time
+        from equitylake_core.windows_process import creation_time
 
         return creation_time(pid)
     try:

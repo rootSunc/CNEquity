@@ -195,8 +195,8 @@ def policy(config) -> Policy:
     """PBOC requests: one attempt each, as before; a failed year is asked on the next run."""
     from curl_cffi import requests as cr
 
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         try:

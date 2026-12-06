@@ -26,8 +26,8 @@ ATTEMPTS = 6
 
 def policy(config, client: httpx.Client | None = None) -> Policy:
     """CNINFO requests under *config*'s shared lease; *client* for tests."""
-    from cnequity.domain.http_policy import record_http_response
-    from cnequity.domain.rate_limit import source_request
+    from equitylake_core.http_policy import record_http_response
+    from equitylake_core.rate_limit import source_request
 
     def transport(
         url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None

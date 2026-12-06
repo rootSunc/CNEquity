@@ -9,15 +9,15 @@ from pathlib import Path
 
 from cnequity.config import Config
 from cnequity.config.logging import DEFAULT_LOG_RETENTION_DAYS as DEFAULT_LOG_RETENTION_DAYS
-from cnequity.file_lock import (
+from cnequity.orchestrator.manifest import Manifest
+from cnequity.storage.lifecycle.resources import resource_holds
+from equitylake_core.lock import (
     IS_WINDOWS,
     LockUnavailable,
     exclusive_lock,
     holder_path,
     is_locked,
 )
-from cnequity.orchestrator.manifest import Manifest
-from cnequity.storage.lifecycle.resources import resource_holds
 
 
 @dataclass

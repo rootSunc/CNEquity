@@ -9,14 +9,14 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.datasets.trading_status.eastmoney import fetch_trading_status_eastmoney
-from cnequity.domain.rate_limit import (
-    RateLimitSpec,
-    wait_spec,
-)
 from cnequity.sources.tdx_protocol.client import (
     _MOCK_SHORT_CIRCUIT,
     _fail_or_mock,
     _mark_mock,
+)
+from equitylake_core.rate_limit import (
+    RateLimitSpec,
+    wait_spec,
 )
 
 logger = logging.getLogger(__name__)

@@ -33,8 +33,7 @@ from cnequity.domain.datasets import (
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.symbols import filter_ingest_universe, is_subscription_placeholder
 from cnequity.domain.trading_status import independent_suspension_keys
-from cnequity.file_lock import lake_mutation_lock
-from cnequity.meta_layout import LAKE_DIR
+from cnequity.meta_layout import LAKE_DIR, lake_dir
 from cnequity.query.calendar import list_trading_dates
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.catalog_bridge import lake_root, revision_snapshots
@@ -47,6 +46,7 @@ from cnequity.storage.instrument_catalog import (
 from equitylake_core import coverage as cov
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_literal
 from equitylake_core.coverage import Coverage
+from equitylake_core.lock import lake_mutation_lock
 from equitylake_core.market import Calendar, Universe
 from equitylake_core.plan import Declared, Scope, plan_all
 
@@ -709,7 +709,7 @@ def record_run_answers(config, run_id: str, findings: Iterable[dict]) -> int:
     has_refreshes = bool(refreshes(config.manifest_path, run_id=run_id))
     if not has_answers and not has_refreshes:
         return 0
-    with lake_mutation_lock(config.meta_root, blocking=True):
+    with lake_mutation_lock(lake_dir(config.meta_root), blocking=True):
         with Catalog(lake_root(config), create=True) as catalog:
             write = Write(catalog)
             count = attach_answers(write, run_id, findings) if has_answers else 0
@@ -727,7 +727,10 @@ def record_answers(config, run_id: str, findings: Iterable[dict]) -> int:
     findings = list(findings)
     if not any(item.get("check") in {ANSWER_CHECK, RECHECK_CHECK} for item in findings):
         return 0
-    with lake_mutation_lock(config.meta_root), Catalog(lake_root(config), create=True) as catalog:
+    with (
+        lake_mutation_lock(lake_dir(config.meta_root)),
+        Catalog(lake_root(config), create=True) as catalog,
+    ):
         write = Write(catalog)
         count = attach_answers(write, run_id, findings)
         if count:
@@ -757,7 +760,7 @@ def record_cell_answers(
     ]
     if not rows:
         return 0
-    with lake_mutation_lock(config.meta_root, blocking=True):
+    with lake_mutation_lock(lake_dir(config.meta_root), blocking=True):
         with Catalog(lake_root(config), create=True) as catalog:
             cov.record(catalog, pl.DataFrame(rows), message=f"{run}:answers")
     return len(rows)
@@ -786,6 +789,6 @@ def record_seeds(config, found: Iterable[Seed], *, run: str = "seed:meta-state")
     ]
     if not rows:
         return None
-    with lake_mutation_lock(config.meta_root, blocking=True):
+    with lake_mutation_lock(lake_dir(config.meta_root), blocking=True):
         with Catalog(lake_root(config), create=True) as catalog:
             return cov.record(catalog, pl.DataFrame(rows), message=run)

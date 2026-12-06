@@ -7,12 +7,12 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
 
-from cnequity.file_lock import LockUnavailable
 from cnequity.i18n import _
 from cnequity.serve.guard import check_browser
 from cnequity.serve.storage import StorageMaintenance
 from cnequity.storage.lifecycle import LifecycleError
 from cnequity.storage.revisions import RevisionConsistencyError
+from equitylake_core.lock import LockUnavailable
 
 
 class ReviewRequest(BaseModel):

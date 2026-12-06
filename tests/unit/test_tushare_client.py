@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.sources.tushare import (
     TUSHARE_API_URL,
     TushareClient,
@@ -18,6 +17,7 @@ from cnequity.sources.tushare import (
     probe_permissions,
     tushare_enabled,
 )
+from equitylake_core.http_policy import SourceCoolingDown
 
 
 def _cfg(tmp_path, **kw):

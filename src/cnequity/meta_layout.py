@@ -107,3 +107,8 @@ def meta_path(meta_root: Path | str, relative: Path | str) -> Path:
 def sector_bars_backfill_path(meta_root: Path | str, track: str | None = None) -> Path:
     name = "sector_bars_backfill.json" if track is None else f"sector_bars_backfill_{track}.json"
     return Path(meta_root) / CHECKPOINTS / name
+
+
+def lake_dir(meta_root: Path | str) -> Path:
+    """The lake directory beside a data root's ``meta`` directory."""
+    return Path(meta_root).parent / LAKE_DIR

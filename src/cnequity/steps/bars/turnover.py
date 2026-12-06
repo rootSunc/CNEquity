@@ -165,9 +165,9 @@ def repair_daily_bar_turnover(
     serve or that disagree keep their stored value and are counted.
     """
     from cnequity.datasets.daily_bars.baostock_delisted import fetch_delisted_bars
-    from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.domain.units import turnover_defect_expr
     from cnequity.steps.http_common import write_fetched
+    from equitylake_core.http_policy import SourceCoolingDown
 
     scope = bar_scope._resolve_daily_bar_scope(config, symbols) if symbols else None
     totals: dict[str, int] = dict.fromkeys(

@@ -29,12 +29,12 @@ import math
 from datetime import date
 
 from cnequity.datasets.daily_bars.baostock_history import query_history
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.numeric import finite_int64
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import from_baostock_symbol, is_baostock_stock
 from cnequity.sources.baostock.access import hold_baostock_connection
 from cnequity.sources.baostock.session import check_result, fetch_per_symbol, import_baostock
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

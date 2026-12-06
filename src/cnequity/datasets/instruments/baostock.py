@@ -24,8 +24,6 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import (
     from_baostock_symbol,
     is_cdr_symbol,
@@ -38,6 +36,8 @@ from cnequity.sources.baostock.session import (
     check_result,
     import_baostock,
 )
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

@@ -15,11 +15,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import _
 from cnequity.meta_layout import WEB_SCHEDULER
 from cnequity.ops.catalog import OpsError
 from cnequity.ops.environment import command_environment
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 
 NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 

@@ -35,8 +35,8 @@ from urllib.parse import urlparse
 
 import httpx
 
-from cnequity.domain.rate_limit import _write_json
-from cnequity.file_lock import exclusive_lock
+from equitylake_core.lock import exclusive_lock
+from equitylake_core.rate_limit import _write_json
 
 if TYPE_CHECKING:
     from cnequity.config import Config

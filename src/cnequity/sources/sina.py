@@ -21,7 +21,7 @@ from typing import TypeVar
 
 import httpx
 
-from cnequity.domain import rate_limit
+from equitylake_core import rate_limit
 from equitylake_core.source import Policy, Response
 
 logger = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ def policy(
 ) -> Policy:
     extra = headers
     """Sina requests under *config*'s shared pacing; *client* for tests."""
-    from cnequity.domain.http_policy import record_http_response
+    from equitylake_core.http_policy import record_http_response
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         own = client is None
@@ -147,7 +147,7 @@ def bars_policy(
 ) -> Policy:
     """K-line requests on the ``BARS`` lane, sent once on *client*; the caller retries."""
     extra = dict(headers or HEADERS)
-    from cnequity.domain.http_policy import record_http_response
+    from equitylake_core.http_policy import record_http_response
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         with rate_limit.source_request(config, BARS):

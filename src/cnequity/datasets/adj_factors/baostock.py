@@ -29,8 +29,8 @@ from datetime import date
 import polars as pl
 
 from cnequity.domain.market_profile import serves
-from cnequity.domain.rate_limit import source_request
 from cnequity.sources.baostock.session import check_result, fetch_per_symbol, to_baostock_symbol
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

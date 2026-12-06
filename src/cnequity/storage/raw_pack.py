@@ -287,7 +287,7 @@ def pack_candidates(meta_root: Path, *, after_days: int, today: date | None = No
 
 def pack_raw_archive(config, *, apply: bool, today: date | None = None) -> dict[str, Any]:
     """Preview, or with *apply* pack, every day of the archive older than ``pack_after_days``."""
-    from cnequity.file_lock import exclusive_lock
+    from equitylake_core.lock import exclusive_lock
 
     after = int(getattr(config, "raw_archive_pack_after_days", 7) or 0)
     meta = Path(config.meta_root)

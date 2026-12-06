@@ -38,9 +38,9 @@ from cnequity.datasets.eastmoney_windows import (
     _rows_in_date_window,
     read_window,
 )
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.sources.eastmoney_common import symbol_from_secucode
 from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
+from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
 

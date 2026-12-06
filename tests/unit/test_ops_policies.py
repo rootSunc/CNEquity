@@ -7,12 +7,12 @@ import pytest
 from cnequity.config import Config, load_config
 from cnequity.config.errors import ConfigError
 from cnequity.config.resources import resources_for
-from cnequity.domain.http_policy import record_http_response, record_request_event
 from cnequity.domain.request_meter import request_meter_scope
 from cnequity.notify import available as notify_available
 from cnequity.ops import scheduled
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.run_window import mark_done, pending_full_audit
+from equitylake_core.http_policy import record_http_response, record_request_event
 
 
 def test_duckdb_workloads_keep_independent_limits(tmp_path):

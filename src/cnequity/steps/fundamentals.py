@@ -19,7 +19,6 @@ from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
 )
 from cnequity.datasets.valuation_metrics.eastmoney_datacenter import fetch_valuation_metrics
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.symbols import is_all_a_symbol, parse_symbol
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
@@ -35,6 +34,7 @@ from cnequity.steps.common import (
 )
 from cnequity.steps.http_common import run_incremental_fetched, verify_raw_archive, write_fetched
 from cnequity.storage import StagingWriter
+from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
 

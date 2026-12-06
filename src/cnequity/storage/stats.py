@@ -59,10 +59,10 @@ import pyarrow.parquet as pq
 from cnequity.config import Config
 from cnequity.config.resources import resources_for
 from cnequity.domain.datasets import DATASETS, DatasetSpec
-from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.sqlite_readonly import connect_readonly
 from equitylake_core.files import write_json_atomic, write_parquet_atomic
+from equitylake_core.lock import LockUnavailable, exclusive_lock
 from equitylake_core.partitions import granularity_of, parse_partition
 
 PARTITION_STATS_FILE = "partition_stats.parquet"

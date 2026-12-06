@@ -12,13 +12,13 @@ import pytest
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.datasets.tushare import broker_forecasts as bf
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.domain.schemas import BROKER_FORECASTS_SCHEMA, validate_dataframe
 from cnequity.sources.tushare import (
     TushareClient,
     TushareNotConfigured,
     TusharePermissionDenied,
 )
+from equitylake_core.http_policy import SourceCoolingDown
 
 FIELDS = bf._FIELDS.split(",")
 

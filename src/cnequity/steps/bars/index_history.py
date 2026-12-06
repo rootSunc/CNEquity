@@ -304,9 +304,9 @@ def _delisted_universe(config: Config, start: date, end: date) -> list[str]:
     2016-06-30 and still 6.0% on 2020-06-30.
     """
     from cnequity.datasets.daily_bars.baostock_delisted import roster_on
-    from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.sources.baostock.access import hold_baostock_connection
     from cnequity.sources.baostock.session import _finish_session, _login, import_baostock
+    from equitylake_core.http_policy import SourceCoolingDown
 
     bars = scan_dataset(
         config, "daily_bars", partition_col="trade_date", hive=False, traded_only=True

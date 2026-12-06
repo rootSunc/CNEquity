@@ -8,9 +8,9 @@ from typing import Literal
 import httpx
 import polars as pl
 
-from cnequity.domain.http_policy import record_http_response
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.symbols import parse_symbol
+from equitylake_core.http_policy import record_http_response
+from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
 

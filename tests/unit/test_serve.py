@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.catalog_seed import commit_tree, publish_rows
 
+from cnequity.meta_layout import lake_dir
 from cnequity.serve.app import create_app
 from cnequity.storage.stats import rebuild_stats
 
@@ -160,8 +161,8 @@ def test_health_counts_every_registered_dataset(client):
 
 
 def test_ops_recognizes_a_catalog_only_lake_and_an_external_writer(config):
-    from cnequity.file_lock import lake_mutation_lock
     from cnequity.serve.ops.routes import accept_data_root
+    from equitylake_core.lock import lake_mutation_lock
 
     with TestClient(create_app(config, read_only=True), base_url="http://127.0.0.1") as client:
         assert client.get("/api/ops").json()["occupancy"]["lake_empty"] is True
@@ -172,7 +173,7 @@ def test_ops_recognizes_a_catalog_only_lake_and_an_external_writer(config):
         )
         assert not config.curated_root.exists()
         assert accept_data_root(str(config.data_root))[1]
-        with lake_mutation_lock(config.meta_root):
+        with lake_mutation_lock(lake_dir(config.meta_root)):
             occupancy = client.get("/api/ops").json()["occupancy"]
             assert occupancy["lake_empty"] is False
             assert occupancy["lake_write_locked"] is True

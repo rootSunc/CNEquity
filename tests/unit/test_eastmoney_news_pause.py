@@ -11,10 +11,10 @@ import pytest
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.datasets.news_headlines import eastmoney as adapter
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.sources import eastmoney_news_pause as news_pause
 from cnequity.steps import news_feed as step
+from equitylake_core.http_policy import SourceCoolingDown
 
 _COOLING = SourceCoolingDown("eastmoney: HTTP 403; shared cooldown")
 

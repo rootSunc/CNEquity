@@ -20,11 +20,9 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from cnequity.domain.rate_limit import _owner_is_alive, _read_json, _safe_source_name, _write_json
-from cnequity.domain.request_meter import record_source_route
-from cnequity.domain.source_routes import source_family as source_family
-from cnequity.file_lock import exclusive_lock
-from cnequity.i18n import N_, Message
+from equitylake_core import hooks
+from equitylake_core.lock import exclusive_lock
+from equitylake_core.rate_limit import _owner_is_alive, _read_json, _safe_source_name, _write_json
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +49,7 @@ def retry_after_seconds(value: str, *, now: float | None = None) -> float:
 
 
 def _path(root: Path, source: str) -> Path:
-    return root / f"circuit-{_safe_source_name(source_family(source))}.json"
+    return root / f"circuit-{_safe_source_name(hooks.source_family(source))}.json"
 
 
 def _deadline(value: object) -> float:
@@ -65,16 +63,10 @@ def check_source_cooldown(root: Path, source: str) -> None:
     until = _deadline(state.get("until"))
     if until > time.time():
         raise SourceCoolingDown(
-            Message(
-                N_(
-                    "%s: HTTP %s; the shared cooldown has %d seconds left, so no request is sent "
-                    "this time. Wait for a later run; do not switch IPs or delete the cooldown "
-                    "state to probe repeatedly."
-                ),
-                source_family(source),
-                state.get("status", "refusal"),
-                math.ceil(until - time.time()),
-            )
+            f"{hooks.source_family(source)}: HTTP {state.get('status', 'refusal')}; the shared "
+            f"cooldown has {math.ceil(until - time.time())} seconds left, so no request is "
+            "sent this time. Wait for a later run; do not switch IPs or delete the cooldown "
+            "state to probe repeatedly."
         )
 
 
@@ -84,7 +76,7 @@ def cooldown_status(root: Path, source: str) -> dict:
     until = _deadline(state.get("until"))
     now = time.time()
     return {
-        "source": source_family(source),
+        "source": hooks.source_family(source),
         "kind": state.get("kind"),
         "http_status": state.get("status"),
         "cooldown_until": until if until > now else None,
@@ -111,13 +103,8 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                 owner = {"pid": state.get("probe_pid"), "thread_id": state.get("probe_thread")}
                 if state.get("probe_token") and _owner_is_alive(owner):
                     raise SourceCoolingDown(
-                        Message(
-                            N_(
-                                "%s: a recovery probe after the cooldown is already running; "
-                                "no request is sent this time."
-                            ),
-                            source_family(source),
-                        )
+                        f"{hooks.source_family(source)}: a recovery probe after the cooldown "
+                        "is already running; no request is sent this time."
                     )
                 token = uuid.uuid4().hex
                 state["probe_token"] = token
@@ -177,7 +164,7 @@ def record_business_refusal(
     config: object | None, source: str, *, kind: str, cooldown_seconds: float = 300.0
 ) -> None:
     """Adapters call this only for a known refusal code or challenge page."""
-    record_source_route(source, "failed")
+    hooks.record_route(source, "failed")
     root = getattr(config, "rate_limit_root", None)
     if not isinstance(root, Path):
         return
@@ -211,9 +198,9 @@ def record_http_response(
     adapter. A later call (including another process/alias) fails locally.
     """
     status = status if status is not None else getattr(response, "status_code", None)
-    record_source_route(source, "attempted")
+    hooks.record_route(source, "attempted")
     if isinstance(status, int) and status >= 400:
-        record_source_route(source, "failed")
+        hooks.record_route(source, "failed")
     if meter:
         try:
             _record_wire_response(config, source, response, status=status)
@@ -284,7 +271,7 @@ def _record_wire_response(
         body_bytes = len(getattr(response, "content", b""))
     except (RuntimeError, TypeError, ValueError):
         body_bytes = 0
-    family = source_family(source)
+    family = hooks.source_family(source)
     name = _safe_source_name(family)
     path = root / f"wire-{name}.json"
     root.mkdir(parents=True, exist_ok=True)
@@ -316,7 +303,7 @@ def record_cache_reuse(config: object | None, source: str, cache_name: str) -> N
     root = getattr(config, "rate_limit_root", None)
     if not isinstance(root, Path):
         return
-    family = source_family(source)
+    family = hooks.source_family(source)
     name = _safe_source_name(family)
     label = _safe_source_name(cache_name)
     path = root / f"reuse-{name}.json"
@@ -347,11 +334,11 @@ def record_request_event(config: object | None, source: str, event: str) -> None
     """
     if event not in {"retry", "fallback"}:
         raise ValueError(f"unknown request event {event!r}")
-    record_source_route(source, event)
+    hooks.record_route(source, event)
     root = getattr(config, "rate_limit_root", None)
     if not isinstance(root, Path):
         return
-    family = source_family(source)
+    family = hooks.source_family(source)
     name = _safe_source_name(family)
     path = root / f"events-{name}.json"
     try:

@@ -14,10 +14,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from cnequity.domain.request_meter import record_source_route
-from cnequity.file_lock import exclusive_lock
-from cnequity.progress import step_scope, wait_scope
+from equitylake_core import hooks
 from equitylake_core.files import replace_with_retry
+from equitylake_core.lock import exclusive_lock
 
 DEFAULT_LOCK_TIMEOUT_SECONDS = 15.0
 # Pacing for a source no table names: never an unpaced request loop.
@@ -176,7 +175,7 @@ class RateLimiter:
             if delay < 3:
                 time.sleep(delay)
             else:
-                with wait_scope(f"{self.name} request pacing"):
+                with hooks.wait_scope(f"{self.name} request pacing"):
                     time.sleep(delay)
 
 
@@ -469,7 +468,7 @@ class SourceConcurrencyLimiter:
 
     def acquire(self, *, timeout: float | None = None, metrics: dict | None = None) -> str:
         """Reserve one in-flight slot and return its opaque lease token."""
-        with wait_scope(f"{self.name} concurrency slot (limit {self.limit})"):
+        with hooks.wait_scope(f"{self.name} concurrency slot (limit {self.limit})"):
             return self._acquire_slot(timeout=timeout, metrics=metrics)
 
     def _acquire_slot(self, *, timeout: float | None, metrics: dict | None) -> str:
@@ -633,12 +632,12 @@ def source_slot(
 
 @contextmanager
 def _route_attempt(source: str) -> Iterator[None]:
-    record_source_route(source, "attempted")
+    hooks.record_route(source, "attempted")
     try:
-        with step_scope(f"request {source}"):
+        with hooks.step_scope(f"request {source}"):
             yield
     except Exception:
-        record_source_route(source, "failed")
+        hooks.record_route(source, "failed")
         raise
 
 

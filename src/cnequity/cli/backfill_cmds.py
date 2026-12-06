@@ -676,7 +676,8 @@ def _derive_suspensions(cfg, start: date, end: date) -> dict:
 def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> dict:
     from cnequity.diagnostics.source_limits import effective_source_policy
     from cnequity.domain.datasets import history_mode_for
-    from cnequity.domain.http_policy import cooldown_status, source_family
+    from cnequity.domain.source_routes import source_family
+    from equitylake_core.http_policy import cooldown_status
 
     spec = get_dataset(dataset)
     registered = {

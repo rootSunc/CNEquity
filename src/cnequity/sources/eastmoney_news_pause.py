@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from cnequity.domain.http_policy import SourceCoolingDown
-from cnequity.domain.rate_limit import _read_json, _write_json
-from cnequity.file_lock import exclusive_lock
 from cnequity.orchestrator.outcomes import SourceUnavailableError
+from equitylake_core.http_policy import SourceCoolingDown
+from equitylake_core.lock import exclusive_lock
+from equitylake_core.rate_limit import _read_json, _write_json
 
 if TYPE_CHECKING:
     from cnequity.config import Config

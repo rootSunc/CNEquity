@@ -30,8 +30,6 @@ from urllib.parse import urlparse
 
 import httpx
 
-from cnequity.domain.http_policy import record_http_response, record_request_event
-from cnequity.domain.rate_limit import source_request
 from cnequity.domain.request_meter import count_request
 from cnequity.sources import eastmoney_host_guard as host_guard
 from cnequity.sources.eastmoney_host_guard import (  # noqa: F401 — re-exported
@@ -40,6 +38,8 @@ from cnequity.sources.eastmoney_host_guard import (  # noqa: F401 — re-exporte
     DatacenterBudgetExhaustedError,
     EastMoneyHostBlockedError,
 )
+from equitylake_core.http_policy import record_http_response, record_request_event
+from equitylake_core.rate_limit import source_request
 
 if TYPE_CHECKING:
     from cnequity.config import Config

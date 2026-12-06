@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import polars as pl
 import pytest
 
-from cnequity.file_lock import exclusive_lock
 from cnequity.storage import stats as stats_module
 from cnequity.storage.stats import (
     load_partition_stats,
@@ -19,6 +18,7 @@ from cnequity.storage.stats import (
     stats_freshness,
     stats_root,
 )
+from equitylake_core.lock import exclusive_lock
 
 FETCHED = datetime(2026, 7, 31, 12, 0, tzinfo=timezone.utc)
 

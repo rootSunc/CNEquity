@@ -8,8 +8,8 @@ from datetime import date
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.http_policy import SourceCoolingDown
 from cnequity.sources.baostock.session import fetch_per_symbol
+from equitylake_core.http_policy import SourceCoolingDown
 
 
 class _NoQueryBaostock:

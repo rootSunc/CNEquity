@@ -252,8 +252,8 @@ def test_a_slow_datacenter_report_is_not_a_refusal(tmp_path, monkeypatch):
 
 
 def test_datacenter_rate_limit_envelope_cools_after_one_attempt(tmp_path, monkeypatch):
-    from cnequity.domain.http_policy import SourceCoolingDown
     from cnequity.sources import eastmoney_dc
+    from equitylake_core.http_policy import SourceCoolingDown
     from equitylake_core.source import Fetcher
 
     monkeypatch.setattr(host_guard, "_today", lambda: date(2026, 9, 28))

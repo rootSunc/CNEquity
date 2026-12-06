@@ -42,8 +42,8 @@ from urllib.parse import quote
 
 import httpx
 
-from cnequity.domain.http_policy import SourceCoolingDown, record_business_refusal
 from cnequity.sources.eastmoney_common import DATACENTER_BASE
+from equitylake_core.http_policy import SourceCoolingDown, record_business_refusal
 from equitylake_core.source import FetchError, Policy, Request, Response, Retry
 
 logger = logging.getLogger(__name__)

@@ -176,7 +176,7 @@ def test_repair_replaces_only_rows_baostock_confirms(lake, monkeypatch):
 
 def test_access_limit_keeps_fetched_rows_and_the_next_run_skips_them(lake, monkeypatch):
     import cnequity.datasets.daily_bars.baostock_delisted as delisted
-    from cnequity.domain.http_policy import SourceCoolingDown
+    from equitylake_core.http_policy import SourceCoolingDown
 
     calls: list[list[str]] = []
 

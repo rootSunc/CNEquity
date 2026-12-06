@@ -342,8 +342,8 @@ def test_real_events_attempt_is_throttled_even_after_failure(automation, monkeyp
 def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
     automation, monkeypatch
 ):
-    from cnequity.file_lock import exclusive_lock
     from cnequity.serve.ops.records import slot_path
+    from equitylake_core.lock import exclusive_lock
 
     freeze_children(monkeypatch)
     plan = auto_preview(
