@@ -116,12 +116,6 @@ def _place(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def _protect(path: Path) -> None:
-    """A published file is never written again; make an attempt fail instead of corrupt it."""
-    if os.name != "nt":  # a read-only file cannot be deleted on Windows, and the catalog must
-        path.chmod(0o444)
-
-
 class InputChanged(WriteRejected):
     """A dataset the write read, or publishes, was published by another write meanwhile."""
 
@@ -1073,17 +1067,6 @@ def _revision_row(receipt: DatasetRevision) -> dict[str, object]:
 
 def _catalog_revision(catalog: Catalog, dataset: str) -> str | None:
     return synced_revision_id(catalog, dataset)
-
-
-def catalog_revision(store: RevisionStore, dataset: str) -> str | None:
-    """The revision id the catalog holds for *dataset*, or ``None`` without a catalog."""
-    from equitylake_core.catalog import CATALOG_FILE
-
-    root = Path(store.meta_root.parent) / LAKE_DIR
-    if not (root / CATALOG_FILE).exists():
-        return None
-    with Catalog(root, read_only=True) as catalog:
-        return _catalog_revision(catalog, dataset)
 
 
 def publish_frames(config, frames: dict[str, pl.DataFrame], *, run_id: str, message: str) -> dict:

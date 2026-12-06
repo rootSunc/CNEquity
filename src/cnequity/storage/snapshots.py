@@ -69,9 +69,6 @@ MAX_ARCHIVE_MEMBER_BYTES = 1 << 30  # 1 GiB per member
 MAX_ARCHIVE_TOTAL_BYTES = 8 << 30  # 8 GiB across the complete tar stream
 
 # More explicit aliases for integrations that describe this as tar safety.
-MAX_TAR_MEMBERS = MAX_ARCHIVE_MEMBERS
-MAX_TAR_MEMBER_BYTES = MAX_ARCHIVE_MEMBER_BYTES
-MAX_TAR_TOTAL_BYTES = MAX_ARCHIVE_TOTAL_BYTES
 
 
 def _check_manifest_format(manifest: Mapping[str, Any], path: Path) -> None:
@@ -426,42 +423,6 @@ def _tree_files_no_follow(
     if root_info is not None and stat.S_ISDIR(root_info.st_mode):
         visit(root, Path())
     return actual, unsafe
-
-
-def _safe_target_path(root: Path, relative: Path) -> Path:
-    """Validate all existing target ancestors and return a safe destination.
-
-    ``Path.resolve`` alone is insufficient for a dangling symlink: a missing
-    final component makes ``exists()`` false even though ``mkdir`` would still
-    follow its symlink parent.  Walk with lstat first, then verify the resolved
-    parent remains below the target root.
-    """
-
-    root = Path(root)
-    _reject_symlink_path(root, label="delta target root")
-    target = root.resolve(strict=False)
-    destination = target / relative
-    cursor = target
-    for index, part in enumerate(relative.parts):
-        cursor = cursor / part
-        info = _lstat(cursor)
-        if info is None:
-            # Once an ancestor is absent, all later components are absent for
-            # this preflight.  The parent resolve check below still catches a
-            # pre-existing link if the filesystem changed during the walk.
-            break
-        if stat.S_ISLNK(info.st_mode):
-            raise ValueError(f"delta target contains symlink ancestor: {cursor}")
-        if index < len(relative.parts) - 1 and not stat.S_ISDIR(info.st_mode):
-            raise ValueError(f"delta target ancestor is not a directory: {cursor}")
-
-    parent = destination.parent
-    try:
-        resolved_parent = parent.resolve(strict=False)
-        resolved_parent.relative_to(target)
-    except ValueError as exc:
-        raise ValueError(f"delta target parent escapes lake root: {relative}") from exc
-    return destination
 
 
 def _safe_relative(raw: str) -> Path:

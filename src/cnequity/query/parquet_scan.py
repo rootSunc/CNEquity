@@ -130,43 +130,12 @@ def partition_dir(root: Path, partition_col: str, value: str) -> Path:
     return root / f"{partition_col}={value}"
 
 
-def list_hive_partition_dates(root: Path, partition_col: str) -> list[date]:
-    """Period *start* dates of every partition, ascending.
-
-    For day granularity these are the covered dates themselves. For coarser
-    periods, prefer :func:`list_partitions` when the period end matters (e.g.
-    reporting coverage); this returns starts so ordering stays meaningful.
-    """
-    return [p.start for p in list_partitions(root, partition_col)]
-
-
-def coverage_start_from_partitions(root: Path, partition_col: str) -> date | None:
-    parts = list_partitions(root, partition_col)
-    return parts[0].start if parts else None
-
-
 def uses_hive_partitions(root: Path, partition_col: str | None) -> bool:
     if partition_col is None:
         return False
     if not root.exists():
         return False
     return bool(list_partitions(root, partition_col))
-
-
-def loose_root_files(root: Path) -> list[Path]:
-    """Parquet files directly in the folder *root*, outside any partition folder."""
-    refuse_lake_folder_read(root)
-    return sorted(root.glob("*.parquet")) if root.is_dir() else []
-
-
-def root_parquet_files(root: Path) -> list[Path]:
-    """Every parquet file under the folder *root*.
-
-    A folder, not a published dataset: list a lake's with :func:`dataset_files`.
-    """
-    refuse_lake_folder_read(root)
-    root = Path(root)
-    return sorted(root.rglob("*.parquet")) if root.is_dir() else []
 
 
 def partition_files_in_range(

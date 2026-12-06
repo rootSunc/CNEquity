@@ -205,15 +205,3 @@ def _utc_now(value: datetime | None = None) -> datetime:
     if value.tzinfo is None:
         raise ValueError("negative evidence clock must be timezone-aware")
     return value.astimezone(timezone.utc)
-
-
-def _parse_utc(value: object) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(timezone.utc)

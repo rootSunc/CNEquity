@@ -35,7 +35,6 @@ _SENSITIVE_KEY = re.compile(
     re.IGNORECASE,
 )
 _SAFE_SOURCE = re.compile(r"[^A-Za-z0-9._-]+")
-_SAFE_DATASET = re.compile(r"[^A-Za-z0-9._-]+")
 _ARCHIVE_SCHEMA_VERSION = 1
 #: Payload formats that are already compressed internally.
 _STORED_UNCOMPRESSED_FORMATS = frozenset({"pdf"})

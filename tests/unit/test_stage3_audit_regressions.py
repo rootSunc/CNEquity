@@ -318,10 +318,11 @@ def test_capture_derive_inputs_uses_explicit_trade_date(tmp_path, monkeypatch):
     assert seen and all(day == target for day in seen)
 
 
-def test_core_registry_and_open_lake_unify_cnequity_onto_equitylake_core(tmp_path):
+def test_core_registry_and_lake_unify_cnequity_onto_equitylake_core(tmp_path):
     from cnequity.domain.core_registry import core_registry, core_spec
     from cnequity.domain.datasets import DATASETS
-    from cnequity.storage.catalog_bridge import open_lake
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.lake import Lake
     from equitylake_core.spec import DatasetSpec
 
     reg = core_registry()
@@ -349,7 +350,7 @@ def test_core_registry_and_open_lake_unify_cnequity_onto_equitylake_core(tmp_pat
     init_data_layout(cfg)
     publish_rows(cfg, "daily_bars", _bars(date(2024, 6, 28)), run_id="u1")
 
-    lake = open_lake(cfg)
+    lake = Lake(lake_root(cfg), reg)
     loaded = lake.load("daily_bars", start=date(2024, 6, 1), end=date(2024, 6, 30))
     assert loaded.height == 1
     assert loaded["symbol"].to_list() == ["600519.SH"]

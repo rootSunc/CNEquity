@@ -44,14 +44,6 @@ def lake_root(config) -> Path:
     return Path(config.data_root) / LAKE_DIR
 
 
-def open_lake(config):
-    """Open *config*'s lake through the market-neutral :class:`equitylake_core.lake.Lake`."""
-    from cnequity.domain.core_registry import core_registry
-    from equitylake_core.lake import Lake
-
-    return Lake(lake_root(config), core_registry())
-
-
 def _scan(glob: str) -> str:
     return f"read_parquet({quote_literal(glob)}, union_by_name = true, hive_partitioning = false)"
 
@@ -703,13 +695,6 @@ def plan_retention(
     return RetentionPlan(chosen, reads, snapshots)
 
 
-def retained_snapshots(
-    catalog: Catalog, *, keep: int, held: set[str], keep_days: int = 0
-) -> set[int]:
-    """The snapshots :func:`plan_retention` keeps."""
-    return plan_retention(catalog, keep=keep, held=held, keep_days=keep_days).keep
-
-
 def _bytes_freed(catalog: Catalog, keep: set[int]) -> int | None:
     """Bytes of the data files that no snapshot in *keep* uses."""
     if catalog.metadata_format() not in KNOWN_METADATA_FORMATS:
@@ -896,14 +881,6 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
     }
 
 
-_ARCHIVE_PREFIX = "_held_"
-
-
-def archive_table_name(dataset: str, revision_id: str) -> str:
-    """The catalog table holding the archived rows of *dataset*'s revision *revision_id*."""
-    return f"{_ARCHIVE_PREFIX}{dataset}_{revision_id}"
-
-
 def archived_revisions(catalog: Catalog) -> list[tuple[str, str, str]]:
     """``(dataset, revision_id, table)`` of every revision archived into the catalog."""
     if not catalog.has_table(ARCHIVE_TABLE):
@@ -925,15 +902,6 @@ def archived_revision(catalog: Catalog, dataset: str, revision_id: str) -> str |
         [dataset, revision_id],
     ).fetchone()
     return None if row is None else row[0]
-
-
-class CatalogArchiveError(RuntimeError):
-    """A generation's rows did not arrive in its archive table unchanged; nothing was archived."""
-
-
-def _scan_files(paths: list[Path]) -> str:
-    listed = ", ".join(quote_literal(path.as_posix()) for path in paths)
-    return f"read_parquet([{listed}], union_by_name = true, hive_partitioning = false)"
 
 
 def drop_released_archives(catalog: Catalog, *, held: set[str], apply: bool) -> list[str]:

@@ -139,11 +139,6 @@ def is_packed(path: Path) -> bool:
     return entry is not None and path.name in entry[1]
 
 
-def packed_names(directory: Path, kind: str) -> list[str]:
-    entry = _index(directory / kind)
-    return [] if entry is None else sorted(entry[1])
-
-
 def packed_entries(directory: Path, kind: str) -> Iterator[tuple[str, bytes]]:
     """Every ``(name, bytes)`` of one pack of *directory*, a row group at a time."""
     pack = directory / kind

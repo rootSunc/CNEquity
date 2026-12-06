@@ -12,7 +12,7 @@ from cnequity.storage.catalog_bridge import (
     REVISIONS_TABLE,
     catalog_is_current,
     lake_root,
-    retained_snapshots,
+    plan_retention,
     revision_snapshot,
 )
 from cnequity.storage.lake_write import DatasetPublish, LakeWrite
@@ -155,7 +155,7 @@ def test_a_changed_partition_publishes_into_the_catalog_and_nothing_else_moves(c
         snapshot = lake.snapshot()
         assert revision_snapshot(lake, "daily_bars", receipt.revision_id) == (snapshot, True)
         assert lake.data_files("daily_bars", snapshot) is not None
-        assert snapshot in retained_snapshots(lake, keep=1, held=set())
+        assert snapshot in plan_retention(lake, keep=1, held=set()).keep
 
 
 def test_a_refused_check_publishes_nothing_and_keeps_the_checkout(cfg):

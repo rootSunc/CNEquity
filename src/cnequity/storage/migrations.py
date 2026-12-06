@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 # The lake record lives below the migrations that write to it: layout stamps
 # a new lake without importing the repairs these migrations run.
@@ -58,17 +57,6 @@ class Migration:
 
     def apply(self, config, *, apply: bool) -> dict:
         return self.run(config, apply=apply)
-
-
-def _repair(module: str, name: str, **kwargs: Any) -> Callable[..., dict]:
-    def run(config, *, apply: bool) -> dict:
-        import importlib
-
-        return getattr(importlib.import_module(f"cnequity.storage.repairs.{module}"), name)(
-            config, apply=apply, **kwargs
-        )
-
-    return run
 
 
 #: In the order they are applied. The ones 0.25.x ran to bring an older lake

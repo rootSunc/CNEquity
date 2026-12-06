@@ -1054,11 +1054,6 @@ def _revision_identity(cfg, dataset: str) -> dict:
     }
 
 
-def _payload_date(payload: dict, field: str) -> date | None:
-    value = payload.get(field)
-    return date.fromisoformat(str(value)) if value else None
-
-
 def freshness_date(config: Config, dataset: str) -> date | None:
     """The date ``list_datasets`` judges a watermarked dataset's freshness by.
 
