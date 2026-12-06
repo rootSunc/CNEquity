@@ -7,7 +7,10 @@ offline, instead of asking the source again (which may no longer say the same).
 Layout: ``raw/<source>/<UTC day fetched>/<sha256>.gz`` holds one body, and
 ``index.jsonl`` beside it one line per response: what was asked (the request's
 key, its URL and parameters, never its headers, which carry credentials), the
-status, the size and the digest that names the body file.
+status, the size and the digest that names the body file. A parameter or URL
+query value whose name says it is a credential (``apiKey``, ``access_token``,
+``client_secret``) is kept as ``<redacted>``, and a URL's user and password are
+dropped; a cursor such as ``page_token`` is kept, since a replay needs it.
 """
 
 from __future__ import annotations
@@ -16,14 +19,70 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import uuid
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from equitylake_core.lock import file_lock
 
 INDEX = "index.jsonl"
+REDACTED = "<redacted>"
+
+# Matched against a name with case and separators removed: the whole name, or
+# its ending, so ``page_token`` (a cursor) is not caught by ``token``.
+_CREDENTIAL_NAMES = frozenset({"key", "token", "sig", "auth"})
+_CREDENTIAL_ENDINGS = (
+    "apikey",
+    "accesskey",
+    "secretkey",
+    "privatekey",
+    "accesstoken",
+    "authtoken",
+    "refreshtoken",
+    "idtoken",
+    "sessiontoken",
+    "secret",
+    "password",
+    "passwd",
+    "signature",
+    "credential",
+    "credentials",
+    "authorization",
+    "cookie",
+)
+_SEPARATORS = re.compile(r"[^a-z0-9]")
+
+
+def is_credential_name(name: str) -> bool:
+    """Whether a parameter called *name* carries a credential."""
+    flat = _SEPARATORS.sub("", str(name).lower())
+    return flat in _CREDENTIAL_NAMES or flat.endswith(_CREDENTIAL_ENDINGS)
+
+
+def _safe_params(params: Mapping[str, str]) -> dict[str, str]:
+    return {key: REDACTED if is_credential_name(key) else value for key, value in params.items()}
+
+
+def _safe_url(url: str) -> str:
+    """*url* without user and password, and with credential query values masked.
+
+    A URL with neither is kept exactly as given, encoding included.
+    """
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.port is not None:
+            host = f"{host}:{parts.port}"
+    except ValueError:
+        return REDACTED
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    if "@" not in parts.netloc and not any(is_credential_name(key) for key, _ in pairs):
+        return url
+    query = [(key, REDACTED if is_credential_name(key) else value) for key, value in pairs]
+    return urlunsplit((parts.scheme, host, parts.path, urlencode(query), parts.fragment))
 
 
 class RawArchive:
@@ -58,8 +117,8 @@ class RawArchive:
                 raise
         entry = {
             "key": key,
-            "url": url,
-            "params": dict(params),
+            "url": _safe_url(url),
+            "params": _safe_params(params),
             "status": status,
             "bytes": len(body),
             "sha256": digest,

@@ -19,7 +19,6 @@ def init_data_layout(config: Config) -> None:
         config.meta_root / "seeds",
         config.meta_root / "on_demand",
         config.data_root / "duckdb",
-        config.data_root / "raw",
         config.data_root / "backups",
     ]
     from cnequity.storage.lake_record import stamp_new_lake
