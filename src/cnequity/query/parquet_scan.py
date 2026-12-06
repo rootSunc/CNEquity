@@ -684,3 +684,70 @@ def partition_col_for_dataset(dataset: str) -> str | None:
     from cnequity.domain.datasets import PARTITION_COLS
 
     return PARTITION_COLS.get(dataset)
+
+
+def _dataset_root(config, dataset: str, revision: int | str | None, context) -> tuple[Path, bool]:
+    """The root a scan of *dataset* starts from, and whether it still needs resolving.
+
+    Kept in one place so the way a revision is named can change behind
+    :func:`scan_dataset` and :func:`has_dataset` without touching their callers.
+    """
+    from cnequity.storage.locator import logical_root
+
+    if context is not None:
+        if revision is not None:
+            raise ValueError("pass a revision or a read context, not both")
+        # A missing dependency is a programming error, never permission to
+        # fall back to a newer revision halfway through a composed read.
+        return Path(context.roots[dataset]), False
+    return logical_root(config, dataset), True
+
+
+def scan_dataset(
+    config,
+    dataset: str,
+    *,
+    revision: int | str | None = None,
+    context=None,
+    partition_col: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    symbols: list[str] | None = None,
+    hive: bool | None = None,
+    traded_only: bool = False,
+    canonical: str | None = None,
+) -> pl.LazyFrame:
+    """A lazy scan of *dataset*'s published rows in *config*'s lake.
+
+    The current revision, or the one *revision* names, or the one *context*
+    (a :class:`~cnequity.storage.read_context.ReadContext`) pinned. Filters
+    mean what they mean in :func:`scan_parquet_root`. Raises
+    ``FileNotFoundError`` when the lake holds no rows of it.
+    """
+    root, committed = _dataset_root(config, dataset, revision, context)
+    return scan_parquet_root(
+        root,
+        partition_col=partition_col,
+        start=start,
+        end=end,
+        symbols=symbols,
+        hive=hive,
+        traded_only=traded_only,
+        dataset=dataset,
+        meta_root=config.meta_root,
+        revision=revision,
+        committed=committed,
+        canonical=canonical,
+    )
+
+
+def has_dataset(config, dataset: str, *, revision: int | str | None = None, context=None) -> bool:
+    """Whether *config*'s lake holds rows of *dataset* (at *revision*, or as *context* pinned it)."""
+    root, committed = _dataset_root(config, dataset, revision, context)
+    return dataset_has_parquet(
+        root,
+        dataset=dataset,
+        meta_root=config.meta_root,
+        revision=revision,
+        committed=committed,
+    )
