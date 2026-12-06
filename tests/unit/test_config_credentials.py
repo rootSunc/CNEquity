@@ -11,8 +11,8 @@ import pytest
 from cnequity.config import load_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.config.errors import ConfigError
+from cnequity.config.provenance import config_fingerprint
 from cnequity.diagnostics.report import Severity, build_report
-from cnequity.storage.provenance import config_fingerprint
 
 
 def _config(tmp_path, body: str):

@@ -52,7 +52,5 @@ cnequity.storage.parquet -> names dataset daily_bars
 cnequity.storage.parquet -> names dataset index_constituents
 cnequity.storage.parquet -> names dataset instruments
 cnequity.storage.parquet -> names dataset trading_status
-cnequity.storage.provenance -> names vendor eastmoney
-cnequity.storage.provenance -> names vendor tushare
 cnequity.storage.revisions -> names dataset adj_factors
 cnequity.storage.snapshots -> names dataset adj_factors

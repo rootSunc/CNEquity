@@ -20,6 +20,7 @@ import pytest
 
 import cnequity
 from cnequity.config import Config
+from cnequity.config.provenance import config_fingerprint
 from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore_backfill_scope
 from cnequity.run_scope import (
     LEGACY_BACKFILL_ATTRS,
@@ -29,7 +30,6 @@ from cnequity.run_scope import (
     backfill_override,
     set_backfill,
 )
-from cnequity.storage.provenance import config_fingerprint
 
 PACKAGE_ROOT = Path(cnequity.__file__).resolve().parent
 
@@ -124,7 +124,7 @@ def test_config_shaped_doubles_with_legacy_attributes_are_read(tmp_path):
 
 def test_the_config_fingerprint_hashes_the_window_under_its_old_names(tmp_path):
     """Provenance records this fingerprint; moving the fields must not change it."""
-    from cnequity.storage import provenance
+    from cnequity.config import provenance
 
     cfg = _config(tmp_path)
     set_backfill(cfg, active=True, symbols=["600000.SH"])
@@ -168,7 +168,7 @@ def test_a_scope_recorded_before_workers_existed_keeps_the_default(tmp_path):
 
 #: The double reader and the two places that keep the old names on purpose
 #: (the fingerprint and the recorded retry-scope key).
-_ALLOWED = {"run_scope.py", "storage/provenance.py"}
+_ALLOWED = {"run_scope.py", "config/provenance.py"}
 _ALLOWED_STRINGS = {"orchestrator/backfill_scope.py": {"_backfill_workers"}}
 
 

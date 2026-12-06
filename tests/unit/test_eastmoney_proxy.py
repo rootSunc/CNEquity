@@ -176,7 +176,7 @@ def test_a_refused_direct_host_is_not_blamed_on_the_proxy(tmp_path, monkeypatch)
 
 
 def test_proxy_hosts_do_not_change_the_config_fingerprint(tmp_path):
-    from cnequity.storage.provenance import config_fingerprint
+    from cnequity.config.provenance import config_fingerprint
 
     plain = Config(data_root=tmp_path / "data", eastmoney_proxy="http://127.0.0.1:7890")
     routed = Config(

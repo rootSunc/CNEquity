@@ -184,7 +184,7 @@ def test_the_config_fingerprint_does_not_depend_on_hash_order(tmp_path):
     script = (
         "from pathlib import Path\n"
         "from cnequity.config import Config\n"
-        "from cnequity.storage.provenance import config_fingerprint\n"
+        "from cnequity.config.provenance import config_fingerprint\n"
         "cfg = Config(data_root=Path('/tmp/x'))\n"
         "cfg.best_effort_enabled = frozenset({'fund_flow', 'hot_rank', 'news_headlines',"
         " 'broker_forecasts', 'chip_distribution', 'share_repurchases'})\n"
