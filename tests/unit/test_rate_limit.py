@@ -4,6 +4,7 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
+from multiprocessing import Manager
 from threading import Barrier, Event, Lock
 
 import pytest
@@ -586,14 +587,16 @@ def test_sina_endpoint_aliases_share_one_vendor_cap(tmp_path):
         assert state["limit"] == 2
 
 
-def _hold_source_slot(args: tuple[str, float, float]) -> tuple[float, float, float]:
-    state_dir, delay, start_at = args
+def _hold_source_slot(args) -> tuple[float, float, float]:
+    state_dir, delay, index, asked = args
     limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir)
-    # Both processes ask at the same moment, however late each one started.
-    time.sleep(max(0.0, start_at - time.time()))
     started = time.time()
+    asked[index].set()
     with limiter.slot():
         entered = time.time()
+        # Hold the slot until the other process has asked for it, however late it
+        # started, so the limiter is what makes it wait.
+        assert asked[1 - index].wait(60)
         time.sleep(delay)
         left = time.time()
     return started, entered, left
@@ -602,9 +605,11 @@ def _hold_source_slot(args: tuple[str, float, float]) -> tuple[float, float, flo
 def test_source_concurrency_is_cross_process_for_slow_requests(tmp_path):
     state_dir = str(tmp_path / "rate_limits")
     delay = 0.08
-    start_at = time.time() + 3
-    with ProcessPoolExecutor(max_workers=2) as pool:
-        holds = sorted(pool.map(_hold_source_slot, [(state_dir, delay, start_at)] * 2))
+    with Manager() as manager, ProcessPoolExecutor(max_workers=2) as pool:
+        asked = [manager.Event(), manager.Event()]
+        holds = list(
+            pool.map(_hold_source_slot, [(state_dir, delay, index, asked) for index in (0, 1)])
+        )
 
     # Both asked before either let go, so the limiter had to make one wait.
     assert max(started for started, _, _ in holds) < min(left for _, _, left in holds)
