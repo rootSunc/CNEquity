@@ -65,14 +65,13 @@ def _releasable(reason: dict) -> bool:
 
 
 def _lapsed(reason: dict, today: date) -> bool:
-    """Whether a manual hold's last day (``expires_at``) has passed."""
-    until = reason.get("expires_at") if isinstance(reason, dict) else None
-    if until is None:
-        return False
+    """Whether a manual hold's last day (``expires_at``) has passed (``equitylake_core.holds``)."""
+    from equitylake_core.holds import lapsed
+
     try:
-        return date.fromisoformat(until) < today
+        return lapsed(reason, today)
     except (TypeError, ValueError) as exc:
-        raise LifecycleError(f"Invalid hold expiry: {until!r}") from exc
+        raise LifecycleError(f"Invalid hold expiry: {reason.get('expires_at')!r}") from exc
 
 
 def case_holds(cases: list[dict]) -> dict[str, list[dict]]:
@@ -303,8 +302,28 @@ class LifecycleStore:
             return set()
         return records.revision_ids() | archived_ids(records.root)
 
+    def _catalog_snapshots(self) -> set[str]:
+        """``snapshot/<n>`` of every snapshot the lake catalog still has."""
+        from cnequity.storage.revision_records import records_for
+        from equitylake_core.catalog import ALIAS, Catalog
+        from equitylake_core.holds import snapshot_object
+
+        records = records_for(self.meta)
+        if records is None:
+            return set()
+        with Catalog(records.root, read_only=True) as catalog:
+            rows = catalog.execute(f"SELECT snapshot_id FROM ducklake_snapshots('{ALIAS}')")
+            return {snapshot_object(row[0]) for row in rows.fetchall()}
+
     def hold(self, object_id: str, reason: str, *, until: date | None = None) -> None:
-        """Keep *object_id* from retention, until the end of *until* if given."""
+        """Keep *object_id* from retention, until the end of *until* if given.
+
+        *object_id* is a revision (``revision/<dataset>/<revision_id>``), a
+        snapshot the catalog still has (``snapshot/<n>``) or another retained
+        object of the lake.
+        """
+        from equitylake_core.holds import entry, revision_object
+
         if not reason.strip():
             raise LifecycleError("A hold requires a reason")
         if until is not None and until < date.today():
@@ -312,15 +331,14 @@ class LifecycleStore:
         with lake_mutation_lock(lake_dir(self.meta)):
             value = self.registry() or self._new_registry()
             known = {o["object_id"] for o in self.inventory(measure=False)}
-            known |= {f"revision/{d}/{rid}" for d, rid in self._catalog_revisions()}
+            known |= {revision_object(d, rid) for d, rid in self._catalog_revisions()}
+            if object_id.startswith("snapshot/"):
+                known |= self._catalog_snapshots()
             from cnequity.storage.lifecycle.resources import resource_exists
 
             if object_id not in known and not resource_exists(self.meta, object_id):
                 raise LifecycleError(f"Unknown retained object: {object_id}")
-            entry = {"reason": reason, "created_at": datetime.now(timezone.utc).isoformat()}
-            if until is not None:
-                entry["expires_at"] = until.isoformat()
-            value["holds"].setdefault(object_id, []).append(entry)
+            value["holds"].setdefault(object_id, []).append(entry(reason, until=until))
             self._save(value)
 
     def release(self, object_id: str, note: str) -> dict:

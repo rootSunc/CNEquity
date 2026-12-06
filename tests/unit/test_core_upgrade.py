@@ -12,6 +12,7 @@ from equitylake_core import records
 from equitylake_core.catalog import CATALOG_FILE, REVISIONS_TABLE, Catalog
 from equitylake_core.catalog_cache import close_shared
 from equitylake_core.extensions import ExtensionUnavailableError
+from equitylake_core.holds import HoldStore
 from equitylake_core.lake import Lake
 from equitylake_core.spec import DatasetSpec, Registry
 from equitylake_core.upgrade import (
@@ -112,11 +113,18 @@ def test_upgrade_backs_up_moves_the_records_and_lets_writes_continue(tmp_path):
     assert dict(migrations[0].run(apply=False)) == {"affected": 2}  # a preview changes nothing
     assert [m.id for m in owed({}, migrations)] == ["core.revision-history"]
 
+    with Catalog(root, read_only=True) as catalog:
+        before = catalog.snapshot()
     result = upgrade(
         root, migrations, record_path=record_path, version="0.1", backup_to=tmp_path / "backup"
     )
 
     assert result["done"] is True
+    # The lake as the upgrade found it is held, with no last day.
+    assert result["held"] == f"snapshot/{before}"
+    holds = HoldStore(tmp_path / "holds.json")
+    assert holds.held() == {result["held"]}
+    assert "core.revision-history" in holds.holds()[result["held"]][0]["reason"]
     assert [(m["id"], m["affected"]) for m in result["migrations"]] == [
         ("core.revision-history", 2)
     ]
@@ -138,7 +146,7 @@ def test_upgrade_backs_up_moves_the_records_and_lets_writes_continue(tmp_path):
     again = upgrade(
         root, migrations, record_path=record_path, version="0.1", backup_to=tmp_path / "again"
     )
-    assert again["migrations"] == [] and again["backup"] is None
+    assert again["migrations"] == [] and again["backup"] is None and again["held"] is None
     assert not (tmp_path / "again").exists()
 
 

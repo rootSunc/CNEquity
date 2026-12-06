@@ -17,7 +17,7 @@ from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.ops import preflight
 from cnequity.quality import planned_coverage
 from cnequity.storage import revision_records
-from cnequity.storage.catalog_bridge import apply_retention, lake_root
+from cnequity.storage.catalog_bridge import lake_root
 from cnequity.storage.layout import init_data_layout
 from cnequity.storage.lifecycle import LifecycleStore
 from cnequity.storage.revisions import apply_configured_revision_retention
@@ -27,6 +27,7 @@ from equitylake_core.catalog import Catalog, copy_catalog
 from equitylake_core.coverage import Coverage
 from equitylake_core.plan import Declared, Scope, plan_all
 from equitylake_core.raw import RawArchive
+from equitylake_core.retention import apply_retention
 from equitylake_core.source import Fetcher, Policy, Request, Response
 
 

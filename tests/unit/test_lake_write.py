@@ -9,12 +9,13 @@ import pytest
 
 from cnequity.config.loader import Config
 from cnequity.meta_layout import lake_dir
-from cnequity.storage.catalog_bridge import catalog_is_current, lake_root, plan_retention
+from cnequity.storage.catalog_bridge import catalog_is_current, lake_root
 from cnequity.storage.lake_write import DatasetPublish, LakeWrite
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.catalog import REVISIONS_TABLE, Catalog
 from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.records import revision_snapshot
+from equitylake_core.retention import plan_retention
 from equitylake_core.write import Write, WriteRejected
 
 FETCHED = datetime(2024, 3, 1, tzinfo=timezone.utc)

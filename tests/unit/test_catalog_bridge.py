@@ -154,8 +154,8 @@ def test_a_read_pinned_to_an_earlier_revision_uses_that_snapshot(tmp_path, catal
 
 
 def test_retention_keeps_recent_and_held_revisions_and_deletes_after_the_grace(cfg, catalog_reads):
-    from cnequity.storage.catalog_bridge import apply_retention
     from cnequity.storage.revisions import RevisionStore
+    from equitylake_core.retention import apply_retention
 
     revisions = [RevisionStore(cfg.meta_root, cfg.curated_root).latest("daily_bars").revision_id]
     for month in range(3, 9):
@@ -397,7 +397,7 @@ def _live(root) -> set[int]:
 
 
 def test_retention_keeps_no_old_snapshot_for_a_dataset_that_has_not_changed(tmp_path):
-    from cnequity.storage.catalog_bridge import apply_retention, plan_retention
+    from equitylake_core.retention import apply_retention, plan_retention
 
     config = Config(data_root=tmp_path)
     root = lake_root(config)
@@ -421,7 +421,7 @@ def test_retention_keeps_no_old_snapshot_for_a_dataset_that_has_not_changed(tmp_
 
 
 def test_retention_moves_a_kept_revision_to_a_later_snapshot_with_the_same_rows(tmp_path):
-    from cnequity.storage.catalog_bridge import apply_retention
+    from equitylake_core.retention import apply_retention
 
     config = Config(data_root=tmp_path)
     root = lake_root(config)
@@ -455,7 +455,7 @@ def test_retention_moves_a_kept_revision_to_a_later_snapshot_with_the_same_rows(
 def test_retention_keeps_a_replaced_revision_only_within_the_days_unless_held(tmp_path):
     import time
 
-    from cnequity.storage.catalog_bridge import plan_retention
+    from equitylake_core.retention import plan_retention
 
     config = Config(data_root=tmp_path)
     root = lake_root(config)
@@ -474,3 +474,40 @@ def test_retention_keeps_a_replaced_revision_only_within_the_days_unless_held(tm
             first_recorded
             in plan_retention(catalog, keep=5, held=held, keep_days=1, now=later).keep
         )
+
+
+def test_an_upgrade_holds_the_lake_as_it_found_it_and_retention_keeps_it(tmp_path, monkeypatch):
+    """The hold names the snapshot before the first migration; retention honours it."""
+    from cnequity.ops import upgrade as upgrading
+    from cnequity.storage import migrations
+    from cnequity.storage.catalog_bridge import catalog_retention
+    from cnequity.storage.lifecycle import LifecycleStore
+
+    config = Config(data_root=tmp_path)
+    root = lake_root(config)
+    day = date(2024, 1, 2)
+    publish_rows(config, "daily_bars", _rows(day, {"600000.SH": 10.0}), run_id="bars-0")
+    found = _live(root)
+    publish_rows(config, "daily_bars", _rows(day, {"600000.SH": 11.0}), run_id="bars-1")
+    before = max(_live(root))
+    monkeypatch.setattr("cnequity.storage.lake_record.BRIDGE_MIGRATIONS", {})
+    ran = []
+
+    def fix(cfg, *, apply):
+        ran.append(apply)
+        return {"rows": 0}
+
+    monkeypatch.setattr(
+        migrations, "MIGRATIONS", (migrations.Migration("fix", "A fix", "99.0.0", fix),)
+    )
+
+    result = upgrading.run(config)
+
+    assert result["done"] and ran == [True]
+    holds = LifecycleStore(config.meta_root).registry()["holds"]
+    assert "fix" in holds[f"snapshot/{before}"][0]["reason"]
+    assert upgrading.plan(config)["migrations"] == []  # recorded, so not owed again
+    publish_rows(config, "daily_bars", _rows(day, {"600000.SH": 12.0}), run_id="bars-2")
+    catalog_retention(config, apply=True, keep=1)
+    assert before in _live(root)
+    assert not found & _live(root)  # an unheld older snapshot went

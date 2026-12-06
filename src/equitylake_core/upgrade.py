@@ -36,8 +36,9 @@ from pathlib import Path
 from typing import Any
 
 from equitylake_core import records
-from equitylake_core.catalog import CATALOG_FILE, Catalog, backup_sqlite
+from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, backup_sqlite
 from equitylake_core.files import write_json_atomic
+from equitylake_core.holds import HoldStore, snapshot_object
 from equitylake_core.lock import lake_maintenance
 from equitylake_core.records import LakeMigrationRequired
 
@@ -48,6 +49,7 @@ __all__ = [
     "apply",
     "back_up",
     "format_migrations",
+    "hold_current_state",
     "note_migration",
     "owed",
     "read_record",
@@ -242,6 +244,28 @@ def back_up(root: str | Path, target: str | Path, files: Iterable[str | Path] = 
     return target
 
 
+def hold_current_state(
+    root: str | Path, hold: Callable[[str, str], None], reason: str
+) -> str | None:
+    """Hold the lake's latest snapshot with *reason*; returns the object held.
+
+    A snapshot, not revisions: it is the whole lake as the upgrade found it,
+    and a lake that still owes ``core.revision-history`` has no revision ids
+    yet. The hold has no last day: it stays until someone releases it.
+    """
+    root = Path(root)
+    if not _has_catalog(root):
+        return None
+    with Catalog(root, read_only=True) as catalog:
+        row = catalog.execute(f"SELECT max(snapshot_id) FROM ducklake_snapshots('{ALIAS}')")
+        latest = row.fetchone()
+    if not latest or latest[0] is None:
+        return None
+    name = snapshot_object(int(latest[0]))
+    hold(name, reason)
+    return name
+
+
 #: How long an upgrade waits for reads already under way.
 READERS_WAIT_SECONDS = 30.0
 
@@ -253,24 +277,37 @@ def upgrade(
     record_path: str | Path,
     version: str,
     backup_to: str | Path | None,
+    hold: Callable[[str, str], None] | None = None,
     affected: Callable[[Mapping[str, Any]], int] = _affected,
     progress: Callable[[str], None] | None = None,
     readers_wait: float = READERS_WAIT_SECONDS,
 ) -> dict[str, Any]:
-    """Back up, then apply what the lake owes of *migrations*, with the lake held idle.
+    """Hold and back up the lake as it is, then apply what it owes of *migrations*.
 
     *migrations* lists every migration the market knows, the core's
-    :func:`format_migrations` first; only the owed ones run. *backup_to* is
-    the folder the backup goes in (``None``: no backup). Anything that keeps
-    reading the lake must be stopped first; a scan already running gets
-    *readers_wait* seconds.
+    :func:`format_migrations` first; only the owed ones run. Before any runs,
+    the latest snapshot is held (:func:`hold_current_state`) through *hold*,
+    by default a ``holds.json`` beside the record, and the catalog is copied
+    into *backup_to* (``None``: no copy). The lake is held idle throughout:
+    anything that keeps reading it must be stopped first; a scan already
+    running gets *readers_wait* seconds.
     """
+    if hold is None:
+        hold = partial(_hold_in, HoldStore(Path(record_path).with_name("holds.json")))
     with lake_maintenance(root, timeout=readers_wait):
         pending = owed(read_record(record_path), migrations)
-        backup = None
-        if pending and backup_to is not None:
-            backup = back_up(root, backup_to, [record_path])
+        backup = held = None
+        if pending:
+            held = hold_current_state(
+                root, hold, f"before the upgrade by {version} ({', '.join(m.id for m in pending)})"
+            )
+            if backup_to is not None:
+                backup = back_up(root, backup_to, [record_path])
         result = apply(
             pending, record_path=record_path, version=version, affected=affected, progress=progress
         )
-    return {**result, "backup": None if backup is None else str(backup)}
+    return {**result, "backup": None if backup is None else str(backup), "held": held}
+
+
+def _hold_in(store: HoldStore, name: str, reason: str) -> None:
+    store.hold(name, reason)

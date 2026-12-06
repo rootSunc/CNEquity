@@ -82,15 +82,26 @@ def run(config, progress: Callable[[str, str, str], None] | None = None) -> dict
 
 
 def _run(config, progress) -> dict:
+    from cnequity.storage.catalog_bridge import lake_root
+    from cnequity.storage.lifecycle import LifecycleStore
     from cnequity.storage.migrations import affected, all_owed, lake_path, package_version
-    from equitylake_core.upgrade import apply
+    from equitylake_core.upgrade import apply, hold_current_state
 
     def started(migration_id: str) -> None:
         if progress is not None:
             progress(migration_id, "repair", "")
 
+    pending = all_owed(config)
+    if pending:
+        # The lake as the upgrade found it stays readable until someone releases it.
+        hold_current_state(
+            lake_root(config),
+            LifecycleStore(config.meta_root).hold,
+            f"before the upgrade by cnequity {package_version()} "
+            f"({', '.join(migration.id for migration in pending)})",
+        )
     return apply(
-        all_owed(config),
+        pending,
         record_path=lake_path(config),
         version=package_version(),
         affected=affected,
