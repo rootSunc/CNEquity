@@ -18,7 +18,6 @@ from cnequity.config.resources import resources_for
 from cnequity.domain.canonical import carried_evidence, merge_group, source_rank_sql
 from cnequity.domain.canonical import evidence_rank_sql as canonical_evidence_sql
 from cnequity.domain.datasets import DATASETS, EXTRA_VIEWS, DatasetSpec
-from cnequity.domain.partitions import uses_hive
 from cnequity.domain.schemas import DATASET_SCHEMAS, OPTIONAL_COLUMNS, PRIMARY_KEYS
 from cnequity.meta_layout import LAKE_DIR
 from cnequity.query.market import market_adjustment, market_read_scope
@@ -26,6 +25,7 @@ from cnequity.storage.atomic import replace_with_retry
 from cnequity.storage.locator import layer_name, logical_root
 from cnequity.storage.revisions import is_lake_meta
 from equitylake_core.catalog import DATA_DIR
+from equitylake_core.partitions import uses_hive
 
 logger = logging.getLogger(__name__)
 

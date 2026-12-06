@@ -17,7 +17,6 @@ from cnequity.datasets.adj_factors.sina import (
 )
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.adjustment import STORED_ADJUST_TYPE
-from cnequity.domain.findings import finding
 from cnequity.domain.rate_limit import source_request
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import is_cdr_symbol, parse_symbol
@@ -26,6 +25,7 @@ from cnequity.progress import sweep_progress
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.atomic import write_parquet_atomic
 from cnequity.storage.state import StateStore
+from equitylake_core.findings import finding
 
 logger = logging.getLogger(__name__)
 
@@ -1940,8 +1940,8 @@ def _write_adj_partitions(
     """Persist aligned factors. Append-only merges into existing partitions unless *replace*."""
     from cnequity.domain.canonical import dedupe_by_primary_key
     from cnequity.domain.datasets import DATASETS
-    from cnequity.domain.partitions import partition_value
     from cnequity.storage.parquet import write_partition_rows
+    from equitylake_core.partitions import partition_value
 
     total = 0
     # One group per partition in the registry's period: a day directory per

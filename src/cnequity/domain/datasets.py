@@ -22,7 +22,6 @@ from cnequity.domain.central_banks import CENTRAL_BANK_RATES_VIEW
 from cnequity.domain.flash_news import FLASH_FROM_NEWS
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.membership import index_members_as_of
-from cnequity.domain.partitions import Granularity, partition_value
 
 # Re-export the storage contract from the registry module for callers that
 # already use ``domain.datasets`` as their metadata entry point.
@@ -34,10 +33,10 @@ from cnequity.domain.pit import (  # noqa: F401
     PitMode,
     PitQuality,
 )
-from cnequity.domain.read_rules import ExtraView, ReadAlso
-from cnequity.domain.row_rules import CarriedEvidence, EvidenceRule
 from cnequity.domain.value_rules import NO_RULES, ValueRules
 from cnequity.i18n import N_
+from equitylake_core.partitions import Granularity, partition_value
+from equitylake_core.spec import CarriedEvidence, EvidenceRule, ExtraView, ReadAlso
 
 if TYPE_CHECKING:
     import polars as pl
@@ -140,7 +139,7 @@ class DatasetSpec:
         whatever it holds, so a dataset with a handful of rows a day spends
         almost all its bytes and all its file opens on metadata. Rough bands
         used here: ≥1000 rows/day → ``day``, 50–1000 → ``month``, <50 → ``year``.
-        Only ``day`` values can be hive-parsed (see domain/partitions.py).
+        Only ``day`` values can be hive-parsed (see ``equitylake_core.partitions``).
     date_col:
         Column used for query date-range filters; defaults to ``partition_col``.
     fetch_semantics:

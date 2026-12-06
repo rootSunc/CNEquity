@@ -1,11 +1,12 @@
-"""Raise the open-file soft limit before a pipeline process does any work.
+"""File and process utilities a lake writer or reader needs.
 
-Polars' streaming engine holds a descriptor per partition file while it scans,
-and ``daily_bars`` alone is over 6,000 day files. A process started by launchd
-gets a soft limit of 256 and one started by cron or systemd usually 1024, so a
-streaming plan over that dataset failed with ``os error 24`` from the schedule
-while the same command passed in a terminal. Measured 2026-10-26: the
-``adj_factors`` self-heal scan failed at 256 and 1024 and passed at 4096.
+:func:`raise_open_file_limit` lifts the open-file soft limit before a process
+does any work. Polars' streaming engine holds a descriptor per partition file
+while it scans, and one large dataset can be thousands of files. A process
+started by launchd gets a soft limit of 256 and one started by cron or
+systemd usually 1024, so a streaming scan failed with ``os error 24`` from a
+schedule while the same command passed in a terminal. A whole-lake scan
+measured 2026-10-26 failed at 256 and 1024 and passed at 4096.
 
 The hard limit is left alone; only the soft limit is lifted toward it, which
 any unprivileged process may do. Child processes inherit the raised value.

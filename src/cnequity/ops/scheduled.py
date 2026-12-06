@@ -12,7 +12,6 @@ from pathlib import Path
 from cnequity.config import load_config
 from cnequity.config.logging import logging_settings
 from cnequity.domain.market_time import shanghai_today
-from cnequity.fd_limit import raise_open_file_limit
 from cnequity.file_lock import LockUnavailable, exclusive_lock
 from cnequity.i18n import _, use_language
 from cnequity.meta_layout import SCHEDULER_EVENTS_LAST
@@ -31,6 +30,7 @@ from cnequity.orchestrator.run_window import (
     pending_session,
 )
 from cnequity.terminal_log import diagnostic_formatter
+from equitylake_core.files import raise_open_file_limit
 
 
 def _daily_params(saved: dict, session) -> dict:

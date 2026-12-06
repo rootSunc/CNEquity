@@ -18,7 +18,6 @@ import polars as pl
 
 from cnequity.config.resources import resources_for
 from cnequity.domain.datasets import granularity_for_dataset
-from cnequity.domain.partitions import partition_value
 from cnequity.storage.catalog_bridge import (
     archived_revision,
     catalog_is_current,
@@ -29,6 +28,7 @@ from cnequity.storage.catalog_bridge import (
 )
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_identifier
 from equitylake_core.catalog_cache import OpenCatalogs
+from equitylake_core.partitions import partition_value
 
 logger = logging.getLogger(__name__)
 

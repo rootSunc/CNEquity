@@ -38,8 +38,8 @@ import polars as pl
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.market_time import shanghai_today
-from cnequity.domain.partitions import partition_value_expr
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from equitylake_core.partitions import partition_value_expr
 
 if TYPE_CHECKING:
     from cnequity.config import Config

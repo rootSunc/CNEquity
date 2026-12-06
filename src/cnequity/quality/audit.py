@@ -15,7 +15,6 @@ from cnequity.datasets.trading_calendar.exchange_calendar import (
     calendar_forward_coverage_days,
 )
 from cnequity.domain.datasets import PARTITION_COLS, curated_dataset_names, is_dataset_enabled
-from cnequity.domain.findings import checked_findings
 from cnequity.domain.holidays_cn import session_expr
 from cnequity.i18n import N_
 from cnequity.progress import step_scope
@@ -81,6 +80,7 @@ from cnequity.query.universe import (
 )
 from cnequity.storage.atomic import write_json_atomic
 from cnequity.storage.locator import logical_root
+from equitylake_core.findings import checked_findings
 
 logger = logging.getLogger(__name__)
 

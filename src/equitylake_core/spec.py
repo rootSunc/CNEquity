@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import re
 from calendar import monthrange
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
 from typing import Literal
+
+import polars as pl
 
 from equitylake_core.coverage import Coverage
 
@@ -215,3 +217,72 @@ class Registry:
 
     def names(self) -> list[str]:
         return list(self._specs)
+
+
+# --- rules a dataset declares beyond its columns ------------------------------------
+#
+# The instances are the market's and hang on its own dataset declarations; the
+# merge, the reader and the SQL views apply them without naming a dataset.
+
+
+@dataclass(frozen=True)
+class EvidenceRule:
+    """One dataset's authority ordering, written once for both read paths.
+
+    ``polars`` receives the frame schema and ``sql`` the column names (or the
+    DuckDB ``DESCRIBE`` mapping); each returns ``None`` when the columns it
+    needs are absent, and the caller then falls back to recency. A higher
+    value wins in both forms. Keeping the pair side by side lets one set of
+    fixtures hold them to the same answer: the frame read and the SQL views
+    must never pick different rows.
+    """
+
+    polars: Callable[[pl.Schema], pl.Expr | None]
+    sql: Callable[[Iterable[str] | Mapping[str, str]], str | None]
+
+
+@dataclass(frozen=True)
+class CarriedEvidence:
+    """Evidence a later observation of the same terms must not erase.
+
+    Within one primary key and identical ``terms``, the nearest earlier row
+    whose evidence is valid lends ``columns`` to a row whose first column is
+    empty. A row's own value is never rewritten.
+    """
+
+    #: The evidence columns, carried together; the first one says whether a
+    #: row has its own.
+    columns: tuple[str, ...]
+    #: Columns beside the key that must be equal for evidence to carry.
+    terms: tuple[str, ...]
+    #: Which rows' evidence counts, as a Polars expression and as SQL.
+    valid: Callable[[], pl.Expr]
+    valid_sql: str
+
+
+@dataclass(frozen=True)
+class ReadAlso:
+    """Another dataset whose rows a read of this one includes.
+
+    ``load`` reads both over the same window, reshapes the other's rows with
+    ``rows`` and keeps one row per primary key. The DuckDB view does the same
+    with ``view_sql``, a full ``SELECT`` over the two views; this dataset's own
+    rows are then under ``<name>_legacy``.
+    """
+
+    dataset: str
+    rows: Callable[[pl.DataFrame], pl.DataFrame]
+    view_sql: str
+
+
+@dataclass(frozen=True)
+class ExtraView:
+    """A DuckDB view that is not one dataset's: a join or a selection of several.
+
+    ``sql`` receives a function giving a defined view's column names (an older
+    lake may lack a later column) and returns the view's ``SELECT``.
+    """
+
+    name: str
+    inputs: tuple[str, ...]
+    sql: Callable[[Callable[[str], set[str]]], str]

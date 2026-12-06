@@ -1,7 +1,7 @@
 """This market's rules for which observation of a key wins.
 
 Each is attached to its dataset in ``domain/datasets``; see
-``domain/row_rules`` for what the shapes mean.
+``equitylake_core.spec`` for what the shapes mean.
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ import polars as pl
 from cnequity.domain.action_evidence import evidence_level_expr as _action_evidence_level
 from cnequity.domain.action_evidence import evidence_level_sql as _action_evidence_level_sql
 from cnequity.domain.action_evidence import valid_payment_expr
-from cnequity.domain.row_rules import CarriedEvidence, EvidenceRule
 from cnequity.domain.trading_status import evidence_rank_expr as _trading_status_evidence_rank
 from cnequity.domain.trading_status import evidence_rank_sql as _trading_status_evidence_sql
+from equitylake_core.spec import CarriedEvidence, EvidenceRule
 
 
 def _fsi_polars(schema: pl.Schema) -> pl.Expr | None:

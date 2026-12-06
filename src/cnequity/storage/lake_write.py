@@ -249,7 +249,7 @@ class Checkout:
         if self._folders is not False:
             return self._folders
         from cnequity.domain.datasets import granularity_for_dataset
-        from cnequity.domain.partitions import parse_partition, partition_value
+        from equitylake_core.partitions import parse_partition, partition_value
 
         catalog = self._write.catalog
         table = catalog.table_dir(self.dataset)

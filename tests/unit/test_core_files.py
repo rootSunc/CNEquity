@@ -6,7 +6,7 @@ import pytest
 
 resource = pytest.importorskip("resource")
 
-from cnequity.fd_limit import _DARWIN_OPEN_MAX, raise_open_file_limit  # noqa: E402
+from equitylake_core.files import _DARWIN_OPEN_MAX, raise_open_file_limit  # noqa: E402
 
 
 def _fake_limits(monkeypatch, soft, hard, refuse_above=None):

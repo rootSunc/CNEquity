@@ -13,7 +13,6 @@ import polars as pl
 
 from cnequity.domain.canonical import dedupe_by_primary_key, merge_group
 from cnequity.domain.datasets import PIT_DATASET_NAMES, granularity_for_dataset
-from cnequity.domain.partitions import Granularity, partition_value_expr
 from cnequity.domain.pit import (
     PIT_STORAGE_COLUMNS,
     normalize_pit_storage_columns,
@@ -30,6 +29,7 @@ from cnequity.domain.schemas import (
 from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
 from cnequity.storage.changes import summarize_changes
 from cnequity.storage.revisions import refuse_lake_folder_write, sha256_file
+from equitylake_core.partitions import Granularity, partition_value_expr
 
 logger = logging.getLogger(__name__)
 
@@ -675,7 +675,7 @@ def compact_dataset(
 
     Granularity decides how many dates share one partition directory; it comes
     from the dataset's registry entry unless overridden. See
-    ``domain/partitions.py`` for why it is not always a day.
+    ``equitylake_core.partitions`` for why it is not always a day.
 
     A large run is merged one partition at a time (``STREAMING_COMPACT_MIN_BYTES``;
     *partitionwise_min_bytes* overrides it, ``None`` disables it). The rows

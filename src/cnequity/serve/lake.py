@@ -43,7 +43,6 @@ from cnequity.domain.datasets import (
     history_mode_for,
 )
 from cnequity.domain.market_time import shanghai_today
-from cnequity.domain.partitions import parse_partition
 from cnequity.file_replace import replace_with_retry
 from cnequity.i18n import _, current_language
 from cnequity.orchestrator.run_window import current_anchor
@@ -56,6 +55,7 @@ from cnequity.storage.stats import (
     refresh_stats_if_stale,
     stats_freshness,
 )
+from equitylake_core.partitions import parse_partition
 
 logger = logging.getLogger(__name__)
 
@@ -849,7 +849,7 @@ class LakeView:
                 if day.isoformat() not in present:
                     missing.append(day.isoformat())
         else:
-            from cnequity.domain.partitions import partition_value
+            from equitylake_core.partitions import partition_value
 
             cursor = first
             while cursor <= last:

@@ -6,7 +6,7 @@ polars with ``hive_partitioning=True``. That is what lets a dataset partition by
 month or year at all: polars types the hive column from the matching file
 column, so a ``trade_date=2024`` directory next to a Date column raises
 ``could not find a 'date/datetime' pattern for '2024'``. See
-``domain/partitions.py`` for the period mapping.
+``equitylake_core.partitions`` for the period mapping.
 """
 
 from __future__ import annotations
@@ -21,13 +21,13 @@ import polars as pl
 
 from cnequity.domain.canonical import canonical_lazy
 from cnequity.domain.datasets import granularity_for_dataset
-from cnequity.domain.partitions import (
-    Partition,
+from cnequity.domain.schemas import PRIMARY_KEYS
+from cnequity.storage.revisions import refuse_lake_folder_read
+from equitylake_core.partitions import (
+    PartitionPeriod,
     parse_partition,
     partition_value,
 )
-from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.storage.revisions import refuse_lake_folder_read
 
 # Re-exported for callers that reach for it here; it is dataset registry
 # metadata and lives in the domain layer so `storage` can read it without
@@ -70,7 +70,7 @@ def _all_day_partitions(root: Path, partition_col: str | None) -> bool:
     return bool(parts) and all(p.start == p.end for p in parts)
 
 
-def list_partitions(root: Path, partition_col: str) -> list[Partition]:
+def list_partitions(root: Path, partition_col: str) -> list[PartitionPeriod]:
     """Partition directories under *root*, sorted by period start.
 
     The period comes from each directory's own value, not from the dataset's
@@ -96,19 +96,19 @@ def list_partitions(root: Path, partition_col: str) -> list[Partition]:
 # leave the mtime where the first one put it, and a listing cached in between
 # would hide the second. Within this window the directory is listed afresh and
 # nothing is cached — git's answer to the same "racy" timestamps.
-_PARTITION_CACHE: dict[tuple[str, str], tuple[int, tuple[Partition, ...]]] = {}
+_PARTITION_CACHE: dict[tuple[str, str], tuple[int, tuple[PartitionPeriod, ...]]] = {}
 _PARTITION_CACHE_MAX = 256
 _RACY_NS = 2_000_000_000
 
 
-def _cached_partitions(root: str, partition_col: str, mtime_ns: int) -> tuple[Partition, ...]:
+def _cached_partitions(root: str, partition_col: str, mtime_ns: int) -> tuple[PartitionPeriod, ...]:
     key = (root, partition_col)
     settled = time.time_ns() - mtime_ns >= _RACY_NS
     hit = _PARTITION_CACHE.get(key)
     if settled and hit is not None and hit[0] == mtime_ns:
         return hit[1]
     prefix = f"{partition_col}="
-    out: list[Partition] = []
+    out: list[PartitionPeriod] = []
     with os.scandir(root) as entries:
         for entry in entries:
             if not entry.name.startswith(prefix) or not entry.is_dir():
@@ -558,7 +558,7 @@ def _selection(
 
 def dataset_partitions(
     config, dataset: str, partition_col: str, *, revision: int | str | None = None, context=None
-) -> list[Partition]:
+) -> list[PartitionPeriod]:
     """The partitions holding *dataset*'s published rows, sorted by period start."""
     from cnequity.query.catalog_read import catalog_partition_values
 

@@ -1,28 +1,23 @@
-"""Partition period arithmetic — how a date maps to a partition directory.
+"""Partition period arithmetic: how a date maps to a partition label, and back.
 
-Every curated dataset is partitioned by a date column, but the *right* period
-per partition is not the same for all of them. Partitioning by day is correct
-for ``daily_bars`` (~4,900 rows a day) and pathological for ``trading_calendar``
-(one row a day): a Parquet file's footer and column metadata cost roughly a
-kilobyte regardless of content, so a one-row-per-day dataset spends 4,220 files
-and 16MB to store what fits in a single 50KB file, and every scan pays 4,220
-file opens to read it.
+Every partitioned dataset is split by a date column, but the right period per
+partition differs. Day partitions suit a dataset of thousands of rows a day
+and are pathological for one row a day: a Parquet file's footer and column
+metadata cost about a kilobyte whatever it holds, so a one-row-per-day
+dataset spent 4,220 files and 16 MB on what fits in one 50 KB file, and every
+scan paid 4,220 file opens to read it.
 
-``DatasetSpec.partition_granularity`` picks the period; this module owns the
-mapping between a date and its partition directory value, in both directions.
+The dataset's declaration picks the period; this module owns the mapping
+between a date and its partition label, in both directions. Labels stay
+unambiguous and sort lexicographically: ``2024-06-03`` (day), ``2024-06``
+(month), ``2024`` (year) and ``2016Q1`` (calendar quarter).
 
-Directory values stay unambiguous and lexicographically sortable:
-``trade_date=2024-06-03`` (day), ``trade_date=2024-06`` (month),
-``trade_date=2024`` (year). Report-period datasets also use self-describing
-``report_period=2016Q1`` (calendar quarter).
-
-**Hive partitioning is off for coarse periods, deliberately.** Polars infers the
-hive column's type from the matching file column, so a ``trade_date=2024``
-directory alongside a Date column raises ``could not find a 'date/datetime'
-pattern for '2024'``. The real date column lives in the file regardless, so
-nothing is lost by reading it from there; pruning is done by selecting
-directories whose period overlaps the query window, which is exact rather than
-approximate.
+**Hive partitioning is off for coarse periods, deliberately.** Polars infers
+the hive column's type from the matching file column, so a ``trade_date=2024``
+folder beside a Date column raises ``could not find a 'date/datetime' pattern
+for '2024'``. The real date column is in the file regardless, so nothing is
+lost by reading it from there; pruning selects the folders whose period
+overlaps the query window, which is exact rather than approximate.
 """
 
 from __future__ import annotations
@@ -40,7 +35,7 @@ GRANULARITIES: tuple[Granularity, ...] = ("day", "month", "quarter", "year")
 
 
 @dataclass(frozen=True)
-class Partition:
+class PartitionPeriod:
     """One partition directory: its literal value and the dates it covers."""
 
     value: str
@@ -80,7 +75,7 @@ def partition_value_expr(column: pl.Expr, granularity: Granularity) -> pl.Expr:
     return column.dt.strftime("%Y-%m-%d")
 
 
-def _parse_quarter(value: str) -> Partition | None:
+def _parse_quarter(value: str) -> PartitionPeriod | None:
     """``2016Q1`` … ``2016Q4`` → calendar-quarter bounds (report_period dirs)."""
     if len(value) != 6 or value[4] not in ("Q", "q"):
         return None
@@ -94,10 +89,10 @@ def _parse_quarter(value: str) -> Partition | None:
     start_month = 3 * (quarter - 1) + 1
     end_month = start_month + 2
     end_day = monthrange(year, end_month)[1]
-    return Partition(value, date(year, start_month, 1), date(year, end_month, end_day))
+    return PartitionPeriod(value, date(year, start_month, 1), date(year, end_month, end_day))
 
 
-def parse_partition(value: str) -> Partition | None:
+def parse_partition(value: str) -> PartitionPeriod | None:
     """Inverse of :func:`partition_value`, inferring the period from its shape.
 
     Deliberately *not* parameterised by the dataset's configured granularity.
@@ -122,20 +117,20 @@ def parse_partition(value: str) -> Partition | None:
             year = int(parts[0])
             if len(parts[0]) != 4:
                 return None
-            return Partition(value, date(year, 1, 1), date(year, 12, 31))
+            return PartitionPeriod(value, date(year, 1, 1), date(year, 12, 31))
         if len(parts) == 2:
             year, month = int(parts[0]), int(parts[1])
             last = monthrange(year, month)[1]
-            return Partition(value, date(year, month, 1), date(year, month, last))
+            return PartitionPeriod(value, date(year, month, 1), date(year, month, last))
         if len(parts) == 3:
             day = date.fromisoformat(value)
-            return Partition(value, day, day)
+            return PartitionPeriod(value, day, day)
         return None
     except (ValueError, TypeError):
         return None
 
 
-def granularity_of(part: Partition) -> Granularity:
+def granularity_of(part: PartitionPeriod) -> Granularity:
     """Which period *part* actually spans, as written on disk."""
     if part.start == part.end:
         return "day"
@@ -152,7 +147,7 @@ def granularity_of(part: Partition) -> Granularity:
     return "month"
 
 
-def previous_partition(part: Partition, granularity: Granularity | None = None) -> str:
+def previous_partition(part: PartitionPeriod, granularity: Granularity | None = None) -> str:
     """Directory value of the period immediately before *part*."""
     granularity = granularity or granularity_of(part)
     if granularity == "year":

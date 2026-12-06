@@ -6,19 +6,19 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.partitions import (
-    granularity_of,
-    parse_partition,
-    partition_value,
-    previous_partition,
-    uses_hive,
-)
 from cnequity.query.parquet_scan import (
     collect_folder,
     list_partitions,
     partition_files_in_range,
 )
 from cnequity.storage.parquet import StagingWriter, compact_dataset
+from equitylake_core.partitions import (
+    granularity_of,
+    parse_partition,
+    partition_value,
+    previous_partition,
+    uses_hive,
+)
 
 # --- period arithmetic ------------------------------------------------------
 

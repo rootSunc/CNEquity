@@ -12,7 +12,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.domain.read_rules import ReadAlso
+from equitylake_core.spec import ReadAlso
 
 
 def _item_hash(title: str, wire_source: str, published_at: str) -> str:

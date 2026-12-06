@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import NamedTuple
 
-from cnequity.domain.read_rules import ExtraView
+from equitylake_core.spec import ExtraView
 
 
 class RateSeries(NamedTuple):

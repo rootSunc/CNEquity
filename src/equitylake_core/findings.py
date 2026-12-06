@@ -1,9 +1,8 @@
 """Audit findings: one shape, one severity scale.
 
-A finding is a JSON object written to ``meta/quality`` and read by ``cne audit``,
-``cne check``, the dashboard and the gate (``quality.gate``). Every one carries
-``dataset``, ``check``, ``severity`` and a ``message`` a person can read; other
-keys are evidence for that check.
+A finding is a JSON object an audit writes and a gate, a dashboard or a person
+reads. Every one carries ``dataset``, ``check``, ``severity`` and a
+``message`` a person can read; other keys are evidence for that check.
 
 ``severity`` is one of :data:`SEVERITIES`:
 
@@ -11,10 +10,8 @@ keys are evidence for that check.
 * ``warning`` — worth a person's attention, but the data stands;
 * ``info`` — a record of what was done or found, for the evidence trail.
 
-Findings were untyped dicts built in some 240 places. The scale held, but
-nothing enforced it, and the adjust-factor findings, most of any lake's
-findings, went out with no message and printed as blank lines. New code builds
-them with :func:`finding`; :func:`checked_findings` guards the audit boundary.
+Build findings with :func:`finding`; :func:`checked_findings` guards the
+point where an audit writes them.
 """
 
 from __future__ import annotations

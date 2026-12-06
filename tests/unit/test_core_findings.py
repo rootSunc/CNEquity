@@ -1,11 +1,11 @@
-"""Audit findings have one shape and one severity scale (`domain.findings`)."""
+"""Audit findings have one shape and one severity scale (`equitylake_core.findings`)."""
 
 from __future__ import annotations
 
 import pytest
 
 from cnequity.derive.adj_factors import _factor_finding
-from cnequity.domain.findings import SEVERITIES, FindingError, checked_findings, finding
+from equitylake_core.findings import SEVERITIES, FindingError, checked_findings, finding
 
 
 def test_finding_refuses_what_the_gate_cannot_judge():

@@ -16,7 +16,6 @@ from cnequity.domain.datasets import (
     ROW_COUNT_MUTATION_MIN_BASELINE_ROWS,
     ROW_COUNT_MUTATION_MIN_RATIO,
 )
-from cnequity.domain.partitions import granularity_of, parse_partition
 from cnequity.domain.pit import normalize_pit_storage_columns
 from cnequity.domain.schemas import (
     DATASET_SCHEMAS,
@@ -41,6 +40,7 @@ from cnequity.query.parquet_scan import (
     scan_parquet_files,
 )
 from cnequity.storage.locator import logical_root
+from equitylake_core.partitions import granularity_of, parse_partition
 
 _AUDIT_SAMPLE_FILES = 20
 

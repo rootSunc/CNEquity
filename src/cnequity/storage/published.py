@@ -27,7 +27,7 @@ import polars as pl
 import pyarrow.parquet as pq
 
 from cnequity.domain.datasets import DATASETS
-from cnequity.domain.partitions import parse_partition
+from equitylake_core.partitions import parse_partition
 
 
 @dataclass(frozen=True)

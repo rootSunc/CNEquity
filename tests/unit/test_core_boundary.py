@@ -39,7 +39,6 @@ CORE: tuple[str, ...] = (
     # Process and file utilities.
     "cnequity.file_lock",
     "cnequity.file_replace",
-    "cnequity.fd_limit",
     # Publication: atomic writes, generations, receipts, watermarks, raw archive.
     "cnequity.storage.atomic",
     "cnequity.storage.revisions",
@@ -66,14 +65,10 @@ CORE: tuple[str, ...] = (
     "cnequity.query.reader",
     "cnequity.query.views",
     "cnequity.query.market",
-    # Policy with no market in it: partition naming, pacing, findings, row order.
-    "cnequity.domain.partitions",
+    # Policy with no market in it: partition naming, pacing, row order.
     "cnequity.domain.rate_limit",
     "cnequity.domain.http_policy",
-    "cnequity.domain.findings",
     "cnequity.domain.canonical",
-    "cnequity.domain.row_rules",
-    "cnequity.domain.read_rules",
 )
 
 # Packages that exist only for this market.

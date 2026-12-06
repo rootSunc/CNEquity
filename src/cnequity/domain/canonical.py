@@ -7,8 +7,8 @@ from collections.abc import Iterable, Mapping
 import polars as pl
 
 from cnequity.domain.datasets import DATASETS
-from cnequity.domain.row_rules import CarriedEvidence, EvidenceRule
 from cnequity.domain.schemas import PRIMARY_KEYS
+from equitylake_core.spec import CarriedEvidence, EvidenceRule
 
 _SOURCE_RANK = "__canonical_source_rank"
 _EVIDENCE_RANK = "__canonical_evidence_rank"

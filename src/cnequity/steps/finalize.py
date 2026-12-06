@@ -277,8 +277,8 @@ def _record_resume_units(
     """Record complete resume units when compact had no changed files to publish."""
     if not datasets:
         return []
-    from cnequity.domain.findings import finding
     from cnequity.storage import resume_units
+    from equitylake_core.findings import finding
 
     try:
         resume_units.record(config, run_id, findings, datasets)
@@ -302,8 +302,8 @@ def _record_answers(config: Config, run_id: str, answers: list[dict]) -> list[di
     they asked about and how it was answered. Refreshes of datasets refreshed
     as a whole come from the run records and are recorded beside them.
     """
-    from cnequity.domain.findings import finding
     from cnequity.quality.planned_coverage import record_run_answers
+    from equitylake_core.findings import finding
 
     try:
         record_run_answers(config, run_id, answers)

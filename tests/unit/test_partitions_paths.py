@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from cnequity.domain.datasets import DATASETS
-from cnequity.domain.partitions import partition_value, partition_value_expr
+from equitylake_core.partitions import partition_value, partition_value_expr
 
 
 @pytest.mark.parametrize("granularity", ["day", "month", "quarter", "year"])
