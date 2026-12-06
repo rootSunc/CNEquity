@@ -36,19 +36,12 @@ BASELINE = Path(__file__).with_name("core_boundary_baseline.txt")
 # Modules another market would take as they are. A package name covers every
 # module below it.
 CORE: tuple[str, ...] = (
-    # Publication: generations, receipts, watermarks, raw archive.
+    # Publication records and catalog upkeep, until they merge into the core.
     "cnequity.storage.revisions",
-    "cnequity.storage.state",
-    "cnequity.storage.raw_archive",
-    "cnequity.storage.provenance",
-    "cnequity.storage.parquet",
     "cnequity.storage.read_context",
     "cnequity.storage.partition_cache",
-    "cnequity.storage.snapshots",
-    "cnequity.storage.lake_write",
     "cnequity.storage.catalog_bridge",
     "cnequity.storage.revision_records",
-    "cnequity.storage.resume_units",
     # Scheduling: the step registry, the run ledger, the job engine.
     "cnequity.orchestrator.registry",
     "cnequity.orchestrator.manifest",
@@ -64,6 +57,21 @@ CORE: tuple[str, ...] = (
     # Row order.
     "cnequity.domain.canonical",
 )
+
+# Left out of CORE on purpose: they stay in this package for good, so the rule
+# above does not bind them.
+#
+# * storage.lake_write, storage.parquet: this package's folder-style writer and
+#   its adapter onto the core's Write. They go away once the writer hands files
+#   to the core directly; they will not become core.
+# * storage.snapshots: backup and restore of this lake's meta/ and catalog; the
+#   catalog backup itself is the core's backup_sqlite.
+# * storage.resume_units, storage.provenance, storage.state: backfill resume
+#   points, run identity in publication records, and small JSON records under
+#   meta/; every caller is a step or command of this market.
+# * storage.raw_archive: overlaps equitylake_core.raw, but this lake's archive
+#   layout and its callers live here. Whether to merge is a separate
+#   comparison of the two layouts.
 
 # Packages that exist only for this market.
 _MARKET_PACKAGES: tuple[str, ...] = (

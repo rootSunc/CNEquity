@@ -1,4 +1,4 @@
-"""Safe runtime identity attached to dataset revision receipts.
+"""Safe runtime identity for each dataset's publication record and for snapshots.
 
 Which settings count as data-affecting is the config's to say
 (:func:`cnequity.config.provenance.config_fingerprint`); this module adds the
@@ -56,7 +56,7 @@ def _git_identity() -> tuple[str | None, bool | None]:
 
 
 def runtime_lineage(config: Config) -> dict[str, Any]:
-    """Return non-secret code and configuration identity for a run receipt."""
+    """Return non-secret code and configuration identity for a run."""
     commit, dirty = _git_identity()
     return {
         "package_version": _package_version(),
