@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from equitylake_core import snapshot_store
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalog, quote_literal
 from equitylake_core.catalog_cache import per_snapshot, read_with
 
@@ -205,6 +206,19 @@ def _lookup(catalog: Catalog) -> _Lookup | None:
         kept = getattr(catalog, "_record_lookup", None)
     if kept is not None and kept[0] == current_snapshot:
         return kept[1]
+    ident = snapshot_store.identity(catalog, current_snapshot)
+    stored = snapshot_store.load(catalog.root, "lookup", ident)
+    if not snapshot_store.is_miss(stored):
+        found = stored
+    else:
+        found = _read_lookup(catalog)
+        snapshot_store.save(catalog.root, "lookup", ident, found)
+    with _lookup_lock:
+        catalog._record_lookup = (current_snapshot, found)
+    return found
+
+
+def _read_lookup(catalog: Catalog) -> _Lookup:
     tables = set(catalog.tables())
     current: dict[str, tuple[str, bool | None]] = {}
     if CURRENT_TABLE in tables:
@@ -212,10 +226,7 @@ def _lookup(catalog: Catalog) -> _Lookup | None:
             f"SELECT dataset, revision_id, unique_keys FROM {CURRENT_TABLE}"
         ).fetchall():
             current[dataset] = (revision_id, flag)
-    found = _Lookup(current, _snapshot_map(catalog, tables))
-    with _lookup_lock:
-        catalog._record_lookup = (current_snapshot, found)
-    return found
+    return _Lookup(current, _snapshot_map(catalog, tables))
 
 
 def _snapshot_map(catalog: Catalog, tables: set[str]) -> dict[tuple[str, str], tuple[int, bool]]:
@@ -479,4 +490,4 @@ def records(root: str | Path) -> Records | None:
             current = {row[0]: (None if row[1] is None else _revision(row)) for row in rows}
         return Records(root, int(snapshot), current)
 
-    return per_snapshot(root, "records", load)
+    return per_snapshot(root, "records", load, persist="records")

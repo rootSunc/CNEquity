@@ -108,3 +108,48 @@ def test_a_stale_connection_is_reopened_once(tmp_path, monkeypatch):
 
     again = catalog_cache.read_with(root, use)
     assert again is not first and calls == [first, again]
+
+
+def test_a_persisted_value_serves_the_next_process_until_a_commit(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    root = _lake(tmp_path / "lake")
+    reads = []
+
+    def count(catalog):
+        reads.append(1)
+        return catalog.execute("SELECT count(*) FROM t").fetchone()[0]
+
+    assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 1
+    catalog_cache.close_shared()  # what a new process sees: nothing kept in memory
+    assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 1
+    assert len(reads) == 1
+    # Reading never writes into the lake; the value sits in the user cache folder.
+    assert not list(root.rglob("*.pickle"))
+    assert any((tmp_path / "cache" / "equitylake").rglob("rows.pickle"))
+
+    with Catalog(root) as writer:
+        writer.execute("INSERT INTO t VALUES (2)")
+    catalog_cache.close_shared()
+    assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 2
+    assert len(reads) == 2
+
+
+def test_a_replaced_catalog_at_the_same_path_is_read_afresh(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    root = _lake(tmp_path / "lake")
+    assert catalog_cache.per_snapshot(root, "rows", lambda c: "old", persist="rows") == "old"
+    catalog_cache.close_shared()
+    # Same path and snapshot number, but a different catalog file (a restore).
+    catalog_file = root / "catalog.sqlite"
+    copy = catalog_file.with_suffix(".copy")
+    copy.write_bytes(catalog_file.read_bytes())
+    copy.replace(catalog_file)
+    assert catalog_cache.per_snapshot(root, "rows", lambda c: "new", persist="rows") == "new"
+
+
+def test_the_read_cache_can_be_turned_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("EQUITYLAKE_READ_CACHE", "0")
+    root = _lake(tmp_path / "lake")
+    assert catalog_cache.per_snapshot(root, "rows", lambda c: 1, persist="rows") == 1
+    assert not (tmp_path / "cache" / "equitylake").exists()

@@ -26,6 +26,7 @@ from typing import Any, TypeVar
 
 import duckdb
 
+from equitylake_core import snapshot_store
 from equitylake_core.catalog import Catalog
 from equitylake_core.lock import lake_read
 
@@ -95,13 +96,16 @@ def read_with(root: str | Path, use: Callable[[Catalog], T], options: Options | 
     raise AssertionError("unreachable")
 
 
-def per_snapshot(root: str | Path, key: Hashable, compute: Callable[[Catalog], T]) -> T:
+def per_snapshot(
+    root: str | Path, key: Hashable, compute: Callable[[Catalog], T], *, persist: str | None = None
+) -> T:
     """``compute(catalog)`` for the lake at *root*, kept while its latest snapshot is the same.
 
     For a value read from catalog tables that many callers of one pass ask for.
     The check is one query, and none inside
     :func:`~equitylake_core.catalog.pinned_snapshots`. Callers must not change
-    what they get back.
+    what they get back. With *persist* (a file name) the value is also kept on
+    disk for the next process (:mod:`equitylake_core.snapshot_store`); it must pickle.
     """
     root = Path(root).resolve()
 
@@ -110,7 +114,17 @@ def per_snapshot(root: str | Path, key: Hashable, compute: Callable[[Catalog], T
         found = _memo.get((root, key))
         if found is not None and found[0] == snapshot:
             return found[1]
-        value = compute(catalog)
+        value: T
+        if persist:
+            ident = snapshot_store.identity(catalog, snapshot)
+            stored = snapshot_store.load(root, persist, ident)
+            if snapshot_store.is_miss(stored):
+                value = compute(catalog)
+                snapshot_store.save(root, persist, ident, value)
+            else:
+                value = stored
+        else:
+            value = compute(catalog)
         _memo[(root, key)] = (snapshot, value)
         return value
 

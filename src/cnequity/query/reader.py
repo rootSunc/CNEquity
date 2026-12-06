@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Mapping
 from datetime import date
@@ -43,6 +44,7 @@ from cnequity.query.parquet_scan import (
     scan_published,
 )
 from cnequity.storage.read_context import ReadContext
+from equitylake_core.catalog import pinned_snapshots
 from equitylake_core.market import AdjustmentUnavailable, Read, Scope
 
 logger = logging.getLogger(__name__)
@@ -725,6 +727,22 @@ def read_dependencies(
     return dependencies
 
 
+def _one_snapshot(read):
+    """Run *read* against one catalog snapshot.
+
+    A single read asks for the latest snapshot about two dozen times, each a
+    catalog query; pinned, it asks once and every part of the read agrees.
+    """
+
+    @functools.wraps(read)
+    def pinned(*args, **kwargs):
+        with pinned_snapshots():
+            return read(*args, **kwargs)
+
+    return pinned
+
+
+@_one_snapshot
 def load(
     dataset: str,
     *,
