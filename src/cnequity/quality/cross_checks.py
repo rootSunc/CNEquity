@@ -34,8 +34,8 @@ from cnequity.quality.ex_events import (
     unexplained_factor_steps,
 )
 from cnequity.query.parquet_scan import (
+    dataset_partitions,
     has_dataset,
-    list_partitions,
     scan_dataset,
 )
 
@@ -343,17 +343,16 @@ def last_dense_valuation_date(
     Walks partitions newest→oldest so a sparse tip (partial baostock refill)
     cannot pin the watermark or history-end past a complete EastMoney day.
     """
-    from cnequity.query.parquet_scan import list_partitions, loose_root_files
+    from cnequity.query.parquet_scan import dataset_loose_files, dataset_partitions
 
-    val_root = config.curated_root / "valuation_metrics"
     if not has_dataset(config, "valuation_metrics"):
         return None
-    parts = list_partitions(val_root, "trade_date")
+    parts = dataset_partitions(config, "valuation_metrics", "trade_date")
     # A partially migrated valuation root can still contain loose legacy
     # parquet beside partition directories. The normal reader includes those
     # rows, so the dense-tip gate must include their dates too; otherwise a
     # complete legacy tip is mistaken for an older watermark.
-    root_files = loose_root_files(val_root)
+    root_files = dataset_loose_files(config, "valuation_metrics")
     candidate_dates: set[date] = set()
     if parts and all(part.start == part.end for part in parts) and not root_files:
         candidate_dates = {part.end for part in parts}
@@ -539,10 +538,9 @@ def _adjusted_returns(
     time and carry only each symbol's last joined row across the boundary;
     retain only rows that can enter either reconciliation bucket.
     """
-    bars_root = config.curated_root / "daily_bars"
     if not has_dataset(config, "daily_bars") or not has_dataset(config, "adj_factors"):
         return None
-    bar_parts = list_partitions(bars_root, "trade_date")
+    bar_parts = dataset_partitions(config, "daily_bars", "trade_date")
     if not bar_parts:
         return None
     first_date = bar_parts[0].start

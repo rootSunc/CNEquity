@@ -262,11 +262,12 @@ class RevisionStore:
         ``None`` when the lake has published none of it (or has no catalog).
         Raises like :meth:`current_root` for a revision it does not retain.
         """
-        if self.current_root(dataset, revision=revision) is None:
-            return None
         records = self._catalog_records()
         if revision is None:
-            return str(records.pointer(dataset)["revision_id"])
+            pointer = None if records is None else records.pointer(dataset)
+            return None if pointer is None else str(pointer["revision_id"])
+        # Raises for a revision the lake does not retain.
+        self.current_root(dataset, revision=revision)
         return str(records.find(dataset, revision).revision_id)
 
     def publishes_to_catalog(self) -> bool:

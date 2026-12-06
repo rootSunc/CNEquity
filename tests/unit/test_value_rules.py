@@ -213,13 +213,7 @@ def test_the_audit_names_stored_placeholders_instead_of_failing(tmp_path):
     from cnequity.quality.dataset_checks import audit_curated_dataset
 
     cfg, store = _bond_lake(tmp_path)
-    findings = audit_curated_dataset(
-        "convertible_bond_bars",
-        "trade_date",
-        store.current_root("convertible_bond_bars"),
-        DAY,
-        full=True,
-    )
+    findings = audit_curated_dataset(cfg, "convertible_bond_bars", "trade_date", DAY, full=True)
     by_check = {f["check"]: f for f in findings}
     assert "schema_contract" not in by_check
     assert by_check["stored_value_placeholders"]["fields"]["open"] == 1

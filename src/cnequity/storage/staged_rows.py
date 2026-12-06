@@ -14,6 +14,13 @@ from cnequity.storage.parquet import StagedRows
 logger = logging.getLogger(__name__)
 
 
+def _lake(curated_root: Path):
+    """The lake whose ``curated/`` is *curated_root*, to read its datasets by name."""
+    from cnequity.config import Config
+
+    return Config(data_root=Path(curated_root).parent)
+
+
 def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame:
     """Keep an old successful staging batch from resurrecting invalid statuses."""
     from cnequity.domain.trading_status import (
@@ -21,12 +28,12 @@ def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame
         impossible_delistings,
         split_before_listing,
     )
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
-    instruments = curated_root / "instruments"
-    if rows.is_empty() or not dataset_has_parquet(instruments):
+    lake = _lake(curated_root)
+    if rows.is_empty() or not has_dataset(lake, "instruments"):
         return rows
-    spans = scan_parquet_root(instruments, hive=False).collect()
+    spans = scan_dataset(lake, "instruments", hive=False).collect()
     for column in ("list_date", "delist_date"):
         if column not in spans.columns:
             spans = spans.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
@@ -47,11 +54,11 @@ def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame
     )
     if not candidates.is_empty() or not late.is_empty():
         affected = sorted(set(candidates["symbol"]) | set(late["symbol"]))
-        bars = curated_root / "daily_bars"
-        if dataset_has_parquet(bars):
+        if has_dataset(lake, "daily_bars"):
             first = (
-                scan_parquet_root(
-                    bars,
+                scan_dataset(
+                    lake,
+                    "daily_bars",
                     partition_col="trade_date",
                     traded_only=True,
                     symbols=affected,

@@ -121,7 +121,7 @@ def load_seed_calendar(path: Path | None = None) -> pl.DataFrame:
     return df.with_columns(pl.col("trade_date").str.to_date(strict=False))
 
 
-def _bar_dates(curated_root: Path, dataset: str) -> set[date]:
+def _bar_dates(lake, dataset: str) -> set[date]:
     """Return dates with usable rows from one curated bar dataset.
 
     A stock daily-bar placeholder (flat OHLC, ``volume=0``) means that the
@@ -130,10 +130,9 @@ def _bar_dates(curated_root: Path, dataset: str) -> set[date]:
     their historical row-presence semantics. Index bars are also kept row-based
     because index volume has different units and zero can be a valid quote.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet, root_parquet_files
+    from cnequity.query.parquet_scan import dataset_files, has_dataset
 
-    root = curated_root / dataset
-    if not dataset_has_parquet(root):
+    if not has_dataset(lake, dataset):
         return set()
     if dataset == "daily_bars":
         # The per-file fallback below deliberately isolates corrupt fragments,
@@ -143,16 +142,16 @@ def _bar_dates(curated_root: Path, dataset: str) -> set[date]:
         # the isolated fallback so calendar derivation remains best-effort when
         # one historical fragment is unreadable.
         try:
-            from cnequity.query.parquet_scan import scan_parquet_root
+            from cnequity.query.parquet_scan import scan_dataset
 
-            scan = scan_parquet_root(root, partition_col="trade_date", traded_only=True)
+            scan = scan_dataset(lake, dataset, partition_col="trade_date", traded_only=True)
             scan = scan.filter(exchange_may_open_expr())
             values = scan.select("trade_date").collect().get_column("trade_date").drop_nulls()
             return set(values.to_list())
         except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
             logger.warning("Falling back to per-file %s bar dates: %s", dataset, exc)
     dates: set[date] = set()
-    for path in root_parquet_files(root):
+    for path in dataset_files(lake, dataset):
         try:
             scan = pl.scan_parquet(str(path))
             names = scan.collect_schema().names()
@@ -174,14 +173,17 @@ def _bar_dates(curated_root: Path, dataset: str) -> set[date]:
     return dates
 
 
-def curated_bar_dates(curated_root: Path, dataset: str) -> set[date]:
-    """Public helper for calendar/reference steps to share bar-date semantics."""
+def curated_bar_dates(lake, dataset: str) -> set[date]:
+    """Public helper for calendar/reference steps to share bar-date semantics.
+
+    *lake* is the lake's config, whose published bars are read.
+    """
     if dataset not in {"daily_bars", "index_bars"}:
         raise ValueError(f"unsupported bar dataset: {dataset!r}")
-    return _bar_dates(curated_root, dataset)
+    return _bar_dates(lake, dataset)
 
 
-def _trading_days_from_bars(curated_root: Path) -> set[date]:
+def _trading_days_from_bars(lake) -> set[date]:
     """Dates any bar dataset recorded — a session nobody traded does not exist.
 
     Reads ``index_bars`` and ``daily_bars`` both. index_bars alone was enough
@@ -193,7 +195,7 @@ def _trading_days_from_bars(curated_root: Path) -> set[date]:
     """
     days: set[date] = set()
     for dataset in ("index_bars", "daily_bars"):
-        days |= curated_bar_dates(curated_root, dataset)
+        days |= curated_bar_dates(lake, dataset)
     return days
 
 
@@ -202,10 +204,12 @@ def build_trading_calendar(
     end: date,
     *,
     seed_path: Path | None = None,
-    curated_root: Path | None = None,
+    lake=None,
     known: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """Return calendar rows for [start, end] from published rows, seed, or bars.
+
+    *lake* (a config) is the lake whose published bars fill dates the seed lacks.
 
     Published calendar rows take precedence. The seed comes next: bar
     derivation only fills dates outside its range — future dates past the bundled
@@ -222,10 +226,10 @@ def build_trading_calendar(
             .iter_rows()
         )
     bar_trading_days: set[date] = set()
-    if curated_root is not None and len(sessions) < (end - start).days + 1:
+    if lake is not None and len(sessions) < (end - start).days + 1:
         # Only consider bar-derived trading days for dates the seed does not
         # cover; within the seed range the seed wins outright.
-        bar_trading_days = _trading_days_from_bars(curated_root) - sessions.keys()
+        bar_trading_days = _trading_days_from_bars(lake) - sessions.keys()
 
     if end > _SEED_END:
         unknown_weekdays: list[date] = []

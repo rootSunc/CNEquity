@@ -61,10 +61,9 @@ from cnequity.config.resources import resources_for
 from cnequity.domain.datasets import DATASETS, DatasetSpec
 from cnequity.domain.partitions import granularity_of, parse_partition
 from cnequity.file_lock import LockUnavailable, exclusive_lock
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.atomic import write_json_atomic, write_parquet_atomic
-from cnequity.storage.locator import logical_root
 
 PARTITION_STATS_FILE = "partition_stats.parquet"
 PROVENANCE_STATS_FILE = "provenance_stats.parquet"
@@ -147,10 +146,6 @@ def summary_path(config: Config) -> Path:
     return stats_root(config) / STATS_SUMMARY_FILE
 
 
-def dataset_root(config: Config, spec: DatasetSpec) -> Path:
-    return logical_root(config, spec)
-
-
 def _partition_of(file_path: str, partition_col: str | None) -> str | None:
     """Partition value owning *file_path*, read back from its directory name.
 
@@ -171,10 +166,10 @@ def _partition_of(file_path: str, partition_col: str | None) -> str | None:
     return folder if parse_partition(folder) is not None else None
 
 
-def _file_groups(root: Path, spec: DatasetSpec) -> dict[str | None, list[Path]]:
-    """Parquet files under *root*, grouped by the partition value owning them."""
+def _file_groups(config: Config, spec: DatasetSpec) -> dict[str | None, list[Path]]:
+    """*spec*'s published files, grouped by the partition value owning them."""
     groups: dict[str | None, list[Path]] = {}
-    for path in root_parquet_files(root):
+    for path in dataset_files(config, spec.name):
         groups.setdefault(_partition_of(str(path), spec.partition_col), []).append(path)
     return groups
 
@@ -315,8 +310,7 @@ def _stats_for_dataset(
     config: Config, spec: DatasetSpec
 ) -> tuple[pl.DataFrame, pl.DataFrame] | None:
     """Both tables for one dataset, or None when it holds no parquet."""
-    root = dataset_root(config, spec)
-    groups = _file_groups(root, spec)
+    groups = _file_groups(config, spec)
     if not groups:
         return None
 

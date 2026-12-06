@@ -123,11 +123,11 @@ def test_bar_dates_and_stats_groups_see_catalog_files(cfg):
     )
     assert not (cfg.curated_root / "daily_bars").exists()
 
-    assert curated_bar_dates(cfg.curated_root, "daily_bars") == {
+    assert curated_bar_dates(cfg, "daily_bars") == {
         date(2024, 1, 2),
         date(2024, 2, 1),
     }
-    groups = stats._file_groups(cfg.curated_root / "daily_bars", DATASETS["daily_bars"])
+    groups = stats._file_groups(cfg, DATASETS["daily_bars"])
     assert sorted(groups) == ["2024-01", "2024-02"]
     assert all(len(files) == 1 for files in groups.values())
 

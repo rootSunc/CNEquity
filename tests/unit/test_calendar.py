@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
+from cnequity.config import Config
 from cnequity.datasets.trading_calendar.exchange_calendar import (
     build_trading_calendar,
     calendar_forward_coverage_days,
@@ -73,12 +74,12 @@ def test_new_year_holiday_not_trading():
 def test_seed_is_authoritative_over_index_bars(tmp_path):
     # A spurious index_bars row on a seed holiday must not flip it to trading.
     holiday = date(2027, 1, 1)
-    bars_dir = tmp_path / "index_bars" / f"trade_date={holiday.isoformat()}"
+    bars_dir = tmp_path / "curated" / "index_bars" / f"trade_date={holiday.isoformat()}"
     bars_dir.mkdir(parents=True)
     pl.DataFrame({"trade_date": [holiday], "symbol": ["000001"]}).write_parquet(
         bars_dir / "part.parquet"
     )
-    cal = build_trading_calendar(holiday, holiday, curated_root=tmp_path)
+    cal = build_trading_calendar(holiday, holiday, lake=Config(data_root=tmp_path))
     assert cal["is_trading"][0] is False
 
 
@@ -95,7 +96,7 @@ def test_daily_placeholder_does_not_create_pre_seed_session(tmp_path):
     ).write_parquet(root / "part-000.parquet")
 
     cal = build_trading_calendar(
-        date(2010, 2, 10), date(2010, 2, 24), curated_root=tmp_path / "curated"
+        date(2010, 2, 10), date(2010, 2, 24), lake=Config(data_root=tmp_path)
     )
     assert date(2010, 2, 17) not in set(cal.filter(pl.col("is_trading"))["trade_date"])
 
@@ -118,7 +119,7 @@ def test_daily_retry_uses_canonical_row_before_creating_pre_seed_session(tmp_pat
         }
     ).write_parquet(root / "part-retry.parquet")
 
-    cal = build_trading_calendar(day, day, curated_root=tmp_path / "curated")
+    cal = build_trading_calendar(day, day, lake=Config(data_root=tmp_path))
 
     assert cal["is_trading"][0] is False
 
@@ -131,7 +132,7 @@ def test_weekend_index_bar_does_not_create_pre_seed_session(tmp_path):
         root / "part-000.parquet"
     )
 
-    cal = build_trading_calendar(saturday, saturday, curated_root=tmp_path / "curated")
+    cal = build_trading_calendar(saturday, saturday, lake=Config(data_root=tmp_path))
 
     assert cal["is_trading"][0] is False
 
@@ -144,7 +145,7 @@ def test_known_historical_holiday_overrides_bar_evidence(tmp_path):
         root / "part-000.parquet"
     )
 
-    cal = build_trading_calendar(holiday, holiday, curated_root=tmp_path / "curated")
+    cal = build_trading_calendar(holiday, holiday, lake=Config(data_root=tmp_path))
 
     assert cal["is_trading"][0] is False
 
@@ -158,7 +159,7 @@ def test_corrupt_bar_file_does_not_abort_calendar_derivation(tmp_path):
     )
     (root / "broken.parquet").write_bytes(b"not a parquet file")
 
-    cal = build_trading_calendar(valid_date, valid_date, curated_root=tmp_path / "curated")
+    cal = build_trading_calendar(valid_date, valid_date, lake=Config(data_root=tmp_path))
 
     assert cal["is_trading"][0] is True
 

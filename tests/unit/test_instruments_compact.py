@@ -300,9 +300,7 @@ def test_compact_instruments_removes_stale_siblings(tmp_path):
     )
 
     layer = tmp_path / "out" / "curated"
-    compact_instruments(
-        cfg.staging_root, cfg.curated_root, run_id, date(2024, 6, 28), out_root=layer
-    )
+    compact_instruments(cfg, run_id, date(2024, 6, 28), out_root=layer)
     canonical = layer / "instruments" / "part-merged.parquet"
     canonical.with_name("part-old.parquet").write_bytes(canonical.read_bytes())
     nested = canonical.parent / ".old-fragments"
@@ -316,8 +314,7 @@ def test_compact_instruments_removes_stale_siblings(tmp_path):
         pl.DataFrame([_instrument("600519.SH", list_date=date(2001, 8, 27))]),
     )
     compact_instruments(
-        cfg.staging_root,
-        cfg.curated_root,
+        cfg,
         "run-inst-fragments-2",
         date(2024, 6, 29),
         out_root=layer,
@@ -336,8 +333,7 @@ def test_compact_instruments_does_not_rewrite_mutable_file_for_immutable_base_re
     layer = tmp_path / "out" / "curated"
     changed: list = []
     compact_instruments(
-        cfg.staging_root,
-        cfg.curated_root,
+        cfg,
         "run-instruments-v1",
         date(2024, 6, 28),
         changed_files=changed,
@@ -355,8 +351,7 @@ def test_compact_instruments_does_not_rewrite_mutable_file_for_immutable_base_re
     before_mtime = mutable.stat().st_mtime_ns
     second_changed: list = []
     compact_instruments(
-        cfg.staging_root,
-        cfg.curated_root,
+        cfg,
         "run-instruments-v2",
         date(2024, 6, 29),
         changed_files=second_changed,
@@ -388,8 +383,7 @@ def test_compact_instruments_preserves_rows_from_nested_legacy_fragments(tmp_pat
     )
 
     compact_instruments(
-        cfg.staging_root,
-        cfg.curated_root,
+        cfg,
         "run-legacy-fragments",
         date(2024, 6, 28),
         out_root=layer,
@@ -653,7 +647,7 @@ def test_absence_does_not_delist_a_security_that_never_traded(tmp_path, pending_
     for run, day in (("run-nt-1", date(2026, 9, 10)), ("run-nt-2", date(2026, 9, 11))):
         writer.write_batch("instruments", run, "batch-0", pl.DataFrame(filler))
         # A scratch layer, not a lake: each run merges into what the last one wrote.
-        compact_instruments(staging, curated, run, day, out_root=curated)
+        compact_instruments(Config(data_root=tmp_path), run, day, out_root=curated)
 
     out = pl.read_parquet(curated / "instruments" / "part-merged.parquet")
     marks = dict(zip(out["symbol"].to_list(), out["delist_date"].to_list(), strict=True))
@@ -796,7 +790,7 @@ def test_inferred_delist_date_is_the_last_bar_before_the_first_absence(tmp_path)
     for run, day in (("run-1", date(2026, 10, 19)), ("run-2", date(2026, 10, 20))):
         writer.write_batch("instruments", run, "batch-0", pl.DataFrame(filler))
         # A scratch layer, not a lake: each run merges into what the last one wrote.
-        compact_instruments(staging, curated, run, day, out_root=curated)
+        compact_instruments(Config(data_root=tmp_path), run, day, out_root=curated)
 
     out = pl.read_parquet(curated / "instruments" / "part-merged.parquet")
     marks = dict(zip(out["symbol"].to_list(), out["delist_date"].to_list(), strict=True))

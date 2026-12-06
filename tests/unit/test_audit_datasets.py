@@ -16,6 +16,7 @@ from cnequity.quality.dataset_checks import (
     audit_curated_dataset,
     check_partition_row_mutation,
 )
+from cnequity.storage.locator import logical_root
 
 
 def _bar_row(symbol: str, trade_date: date) -> dict:
@@ -168,12 +169,7 @@ def test_audit_row_count_mutation_detects_daily_bars_drop(tmp_path):
     _write_daily_bars_partition(cfg, prev_date, prev_symbols)
     _write_daily_bars_partition(cfg, trade_date, cur_symbols)
 
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        trade_date,
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date)
     mutation = [f for f in findings if f.get("check") == "row_count_mutation"]
     assert len(mutation) == 1
     assert mutation[0]["current_rows"] == 40
@@ -189,12 +185,7 @@ def test_audit_flags_mock_rows_in_trade_date_partition(tmp_path):
     row["source"] = MOCK_SOURCE
     pl.DataFrame([row]).write_parquet(path / "part-0.parquet")
 
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        trade_date,
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date)
     mock = [f for f in findings if f.get("check") == "mock_source"]
     assert len(mock) == 1
     assert mock[0]["severity"] == "error"
@@ -237,9 +228,7 @@ def test_audit_checks_pk_duplicates_beyond_sample_files(tmp_path):
     # The old audit sampled the first 20 files, so this duplicate was invisible.
     pl.DataFrame([_bar_row("600000.SH", trade_date)]).write_parquet(path / "part-20.parquet")
 
-    findings = audit_curated_dataset(
-        "daily_bars", "trade_date", cfg.curated_root / "daily_bars", trade_date
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date)
     duplicate = [f for f in findings if f.get("check") == "pk_unique"]
     assert duplicate and duplicate[0]["message"].startswith("1 duplicate PK rows")
 
@@ -253,9 +242,7 @@ def test_audit_checks_required_nulls_across_partition(tmp_path):
     row["close"] = None
     pl.DataFrame([row]).write_parquet(path / "part-0.parquet")
 
-    findings = audit_curated_dataset(
-        "daily_bars", "trade_date", cfg.curated_root / "daily_bars", trade_date
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date)
     required = [f for f in findings if f.get("check") == "required_non_null"]
     assert required and required[0]["null_counts"] == {"close": 1}
 
@@ -277,21 +264,10 @@ def test_full_audit_scans_historical_schema_contract(tmp_path):
     pl.DataFrame([old]).write_parquet(old_path)
     _write_daily_bars_partition(cfg, current_date, ["600519.SH"])
 
-    light = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        current_date,
-    )
+    light = audit_curated_dataset(cfg, "daily_bars", "trade_date", current_date)
     assert not [f for f in light if f.get("check") == "schema_contract"]
 
-    full = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        current_date,
-        full=True,
-    )
+    full = audit_curated_dataset(cfg, "daily_bars", "trade_date", current_date, full=True)
     contract = [f for f in full if f.get("check") == "schema_contract"]
     assert len(contract) == 1
     assert contract[0]["invalid_files"] == 1
@@ -345,12 +321,13 @@ def test_stored_market_contract_rejects_the_same_impossible_rows_as_writers(
     frame = _market_contract_frame(dataset).with_columns(pl.lit(value).alias(column))
     with pytest.raises(SchemaValidationError, match="invariants"):
         validate_dataframe(frame, dataset)
-    root = tmp_path / dataset
+    cfg = Config(data_root=tmp_path)
+    root = logical_root(cfg, dataset)
     part = root / "trade_date=2024-06-28"
     part.mkdir(parents=True)
     frame.write_parquet(part / "part.parquet")
 
-    findings = audit_curated_dataset(dataset, "trade_date", root, date(2024, 6, 28), full=full)
+    findings = audit_curated_dataset(cfg, dataset, "trade_date", date(2024, 6, 28), full=full)
 
     contract = [finding for finding in findings if finding["check"] == "schema_contract"]
     assert len(contract) == 1
@@ -374,11 +351,12 @@ def test_stored_market_contract_preserves_valid_placeholders_and_nullable_evolut
         pl.lit(value).alias(column) for column, value in updates.items()
     )
     validate_dataframe(frame, dataset)
-    root = tmp_path / dataset
-    root.mkdir()
+    cfg = Config(data_root=tmp_path)
+    root = logical_root(cfg, dataset)
+    root.mkdir(parents=True)
     frame.drop(omit).write_parquet(root / "part.parquet")
 
-    findings = audit_curated_dataset(dataset, "trade_date", root, date(2024, 6, 28), full=True)
+    findings = audit_curated_dataset(cfg, dataset, "trade_date", date(2024, 6, 28), full=True)
 
     assert not [finding for finding in findings if finding["check"] == "schema_contract"]
 
@@ -392,13 +370,7 @@ def test_full_audit_isolates_an_unreadable_historical_parquet(tmp_path):
     broken.mkdir(parents=True)
     (broken / "part-broken.parquet").write_bytes(b"not a parquet file")
 
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        current_date,
-        full=True,
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", current_date, full=True)
 
     contract = [f for f in findings if f.get("check") == "schema_contract"]
     assert contract and contract[0]["invalid_files"] == 1
@@ -647,24 +619,12 @@ def test_historical_contract_requires_core_fields_but_allows_nullable_evolution(
     pl.DataFrame([row]).write_parquet(path / "part-0.parquet")
     pl.DataFrame([_bar_row("600520.SH", trade_date)]).write_parquet(path / "part-1.parquet")
 
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        trade_date,
-        full=True,
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date, full=True)
     assert not [f for f in findings if f.get("check") == "schema_contract"]
 
     row.pop("close")
     pl.DataFrame([row]).write_parquet(path / "part-0.parquet")
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        cfg.curated_root / "daily_bars",
-        trade_date,
-        full=True,
-    )
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date, full=True)
     contract = [f for f in findings if f.get("check") == "schema_contract"]
     assert contract and "missing required columns" in contract[0]["sample"][0]["message"]
 
@@ -773,7 +733,7 @@ def test_a_lagging_dataset_audits_its_newest_partition_not_the_whole_history(tmp
     cfg = Config(data_root=tmp_path / "data")
     for day in (date(2024, 6, 25), date(2024, 6, 26), date(2024, 6, 27)):
         _write_daily_bars_partition(cfg, day, ["600519.SH"])
-    root = cfg.curated_root / "daily_bars"
+    cfg.curated_root / "daily_bars"
 
     scanned: list[list] = []
     import cnequity.quality.dataset_checks as checks
@@ -787,7 +747,7 @@ def test_a_lagging_dataset_audits_its_newest_partition_not_the_whole_history(tmp
     checks.scan_parquet_files = spy
     try:
         # Audited day is long after the last partition.
-        audit_curated_dataset("daily_bars", "trade_date", root, date(2026, 9, 15), full=False)
+        audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2026, 9, 15), full=False)
     finally:
         checks.scan_parquet_files = real
 
@@ -806,7 +766,7 @@ def test_the_current_partition_still_wins_when_one_covers_the_day(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     for day in (date(2024, 6, 26), date(2024, 6, 27)):
         _write_daily_bars_partition(cfg, day, ["600519.SH"])
-    root = cfg.curated_root / "daily_bars"
+    cfg.curated_root / "daily_bars"
 
     scanned: list[list] = []
     import cnequity.quality.dataset_checks as checks
@@ -819,7 +779,7 @@ def test_the_current_partition_still_wins_when_one_covers_the_day(tmp_path):
 
     checks.scan_parquet_files = spy
     try:
-        audit_curated_dataset("daily_bars", "trade_date", root, date(2024, 6, 26), full=False)
+        audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2024, 6, 26), full=False)
     finally:
         checks.scan_parquet_files = real
 
@@ -831,7 +791,7 @@ def test_full_audit_still_reads_every_historical_file(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     for day in (date(2024, 6, 25), date(2024, 6, 26), date(2024, 6, 27)):
         _write_daily_bars_partition(cfg, day, ["600519.SH"])
-    root = cfg.curated_root / "daily_bars"
+    cfg.curated_root / "daily_bars"
 
     scanned: list[list] = []
     import cnequity.quality.dataset_checks as checks
@@ -844,7 +804,7 @@ def test_full_audit_still_reads_every_historical_file(tmp_path):
 
     checks.scan_parquet_files = spy
     try:
-        audit_curated_dataset("daily_bars", "trade_date", root, date(2026, 9, 15), full=True)
+        audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2026, 9, 15), full=True)
     finally:
         checks.scan_parquet_files = real
 
@@ -863,10 +823,10 @@ def test_a_stale_dataset_shrink_is_reported_without_accusing_the_data(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     _write_daily_bars_partition(cfg, date(2024, 6, 26), [f"60{i:04d}.SH" for i in range(400)])
     _write_daily_bars_partition(cfg, date(2024, 6, 27), ["600519.SH"])
-    root = cfg.curated_root / "daily_bars"
+    cfg.curated_root / "daily_bars"
 
-    fresh = audit_curated_dataset("daily_bars", "trade_date", root, date(2024, 6, 27))
-    behind = audit_curated_dataset("daily_bars", "trade_date", root, date(2024, 6, 27), stale=True)
+    fresh = audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2024, 6, 27))
+    behind = audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2024, 6, 27), stale=True)
 
     hot = next(f for f in fresh if f["check"] == "row_count_mutation")
     cold = next(f for f in behind if f["check"] == "row_count_mutation")
@@ -885,9 +845,9 @@ def test_a_dataset_behind_the_audited_day_is_treated_as_stale(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     _write_daily_bars_partition(cfg, date(2024, 6, 26), [f"60{i:04d}.SH" for i in range(400)])
     _write_daily_bars_partition(cfg, date(2024, 6, 27), ["600519.SH"])
-    root = cfg.curated_root / "daily_bars"
+    cfg.curated_root / "daily_bars"
 
-    findings = audit_curated_dataset("daily_bars", "trade_date", root, date(2024, 7, 5))
+    findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", date(2024, 7, 5))
 
     mutation = next(f for f in findings if f["check"] == "row_count_mutation")
     assert mutation["severity"] == "info"
@@ -994,12 +954,8 @@ def test_a_lake_without_a_retired_dataset_lacks_nothing(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     trade_date = date(2024, 6, 28)
 
-    retired = audit_curated_dataset(
-        "northbound_flows", "trade_date", cfg.curated_root / "northbound_flows", trade_date
-    )
-    fetched = audit_curated_dataset(
-        "daily_bars", "trade_date", cfg.curated_root / "daily_bars", trade_date
-    )
+    retired = audit_curated_dataset(cfg, "northbound_flows", "trade_date", trade_date)
+    fetched = audit_curated_dataset(cfg, "daily_bars", "trade_date", trade_date)
     assert retired == []
     assert [f["check"] for f in fetched] == ["exists"]
 

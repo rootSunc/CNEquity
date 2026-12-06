@@ -122,7 +122,7 @@ def list_trading_dates(
         start,
         end,
         seed_path=seed_path if seed_path.exists() else None,
-        curated_root=config.curated_root,
+        lake=config,
         known=cal,
     )
     return calendar.filter(session_expr())["trade_date"].sort().to_list()

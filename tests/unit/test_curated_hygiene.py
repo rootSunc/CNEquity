@@ -72,9 +72,7 @@ def test_flags_a_dataset_that_is_almost_all_parquet_footer(tmp_path):
     days = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
     _write_days(cfg, "trading_calendar", "trade_date", days, rows_per_day=1)
 
-    finding = check_partition_fragmentation(
-        "trading_calendar", "trade_date", cfg.curated_root / "trading_calendar"
-    )
+    finding = check_partition_fragmentation(cfg, "trading_calendar", "trade_date")
 
     assert finding is not None
     assert finding["check"] == "partition_fragmentation"
@@ -88,10 +86,7 @@ def test_a_well_filled_dataset_is_not_flagged(tmp_path):
     days = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
     _write_days(cfg, "daily_bars", "trade_date", days, rows_per_day=100)
 
-    assert (
-        check_partition_fragmentation("daily_bars", "trade_date", cfg.curated_root / "daily_bars")
-        is None
-    )
+    assert check_partition_fragmentation(cfg, "daily_bars", "trade_date") is None
 
 
 def test_too_few_partitions_to_judge(tmp_path):
@@ -99,12 +94,7 @@ def test_too_few_partitions_to_judge(tmp_path):
     days = [date(2024, 1, 1) + timedelta(days=i) for i in range(5)]
     _write_days(cfg, "trading_calendar", "trade_date", days, rows_per_day=1)
 
-    assert (
-        check_partition_fragmentation(
-            "trading_calendar", "trade_date", cfg.curated_root / "trading_calendar"
-        )
-        is None
-    )
+    assert check_partition_fragmentation(cfg, "trading_calendar", "trade_date") is None
 
 
 # --- mixed partition granularity --------------------------------------------
@@ -135,7 +125,7 @@ def test_mixed_day_and_year_partitions_are_an_error(tmp_path):
     _calendar_part(root, "2024", day)
     _calendar_part(root, day.isoformat(), day, fetched_at="2026-01-01T00:00:00+00:00")
 
-    finding = check_mixed_partition_granularity("trading_calendar", "trade_date", root)
+    finding = check_mixed_partition_granularity(cfg, "trading_calendar", "trade_date")
 
     assert finding is not None
     assert finding["check"] == "mixed_partition_granularity"
@@ -152,7 +142,7 @@ def test_year_only_layout_matching_registry_is_clean(tmp_path):
     _calendar_part(root, "2024", date(2024, 6, 3))
     _calendar_part(root, "2025", date(2025, 1, 6))
 
-    assert check_mixed_partition_granularity("trading_calendar", "trade_date", root) is None
+    assert check_mixed_partition_granularity(cfg, "trading_calendar", "trade_date") is None
 
 
 def test_day_granularity_dataset_is_not_flagged_for_day_dirs(tmp_path):
@@ -165,4 +155,4 @@ def test_day_granularity_dataset_is_not_flagged_for_day_dirs(tmp_path):
         part / "part-merged.parquet"
     )
 
-    assert check_mixed_partition_granularity("option_bars", "trade_date", root) is None
+    assert check_mixed_partition_granularity(cfg, "option_bars", "trade_date") is None

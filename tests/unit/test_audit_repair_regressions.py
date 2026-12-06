@@ -67,9 +67,9 @@ def test_scoped_full_audit_reads_changed_partitions_but_checks_foreign_keys_glob
     ).write_parquet(other)
 
     findings = audit_curated_dataset(
+        config,
         "regulatory_events",
         "event_date",
-        root,
         date(2026, 1, 2),
         full=True,
         partitions=frozenset({"event_date=2026"}),
@@ -85,7 +85,7 @@ def test_lake_findings_scope_skips_datasets_outside_it(tmp_path, monkeypatch):
 
     seen = []
 
-    def record(dataset, *args, partitions=None, **kwargs):
+    def record(config, dataset, *args, partitions=None, **kwargs):
         seen.append((dataset, partitions))
         return []
 

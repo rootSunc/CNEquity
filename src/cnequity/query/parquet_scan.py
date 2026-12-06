@@ -766,13 +766,115 @@ def has_dataset(config, dataset: str, *, revision: int | str | None = None, cont
     )
 
 
-def dataset_files(
+def _selection(
+    config, dataset: str, revision: int | str | None, context
+) -> tuple[str | None, Path | None]:
+    """``(revision_id, folder)`` a listing of *dataset* reads.
+
+    A lake answers by revision id from its catalog, and has no folder to walk;
+    a folder of Parquet without a catalog is walked as it is. ``(None, None)``
+    when the lake has published none of it.
+    """
+    from cnequity.storage.locator import logical_root
+    from cnequity.storage.read_context import revision_store
+    from cnequity.storage.revisions import is_lake_meta
+
+    if context is not None:
+        if revision is not None:
+            raise ValueError("pass a revision or a read context, not both")
+        selected = context.revisions[dataset]
+    else:
+        selected = revision_store(config).revision_id(dataset, revision=revision)
+    if selected is not None:
+        return selected, None
+    if is_lake_meta(config.meta_root):
+        return None, None
+    return None, logical_root(config, dataset)
+
+
+def dataset_partitions(
+    config, dataset: str, partition_col: str, *, revision: int | str | None = None, context=None
+) -> list[Partition]:
+    """The partitions holding *dataset*'s published rows, sorted by period start."""
+    from cnequity.query.catalog_read import catalog_partition_values
+
+    selected, folder = _selection(config, dataset, revision, context)
+    if selected is not None:
+        values = catalog_partition_values(config, dataset, selected, column=partition_col)
+        parts = [part for part in map(parse_partition, values or []) if part is not None]
+        return sorted(parts, key=lambda p: p.start)
+    if folder is None or not folder.is_dir():
+        return []
+    return list_partitions(folder, partition_col, resolve=False)
+
+
+def dataset_loose_files(
     config, dataset: str, *, revision: int | str | None = None, context=None
 ) -> list[Path]:
-    """Every parquet file of *dataset*'s published rows (current, at *revision*, or as *context* pinned)."""
-    root, revision, committed = _dataset_root(config, dataset, revision, context)
-    if committed:
-        root = resolve_committed_root(
-            root, dataset=dataset, meta_root=config.meta_root, revision=revision
-        )
-    return root_parquet_files(root, resolve=False)
+    """Parquet files of *dataset* outside any partition folder.
+
+    Only a folder without a catalog can hold them: the lake catalog files every
+    row of a partitioned dataset under its partition.
+    """
+    _, folder = _selection(config, dataset, revision, context)
+    return sorted(folder.glob("*.parquet")) if folder is not None and folder.is_dir() else []
+
+
+def dataset_partition_files(
+    config,
+    dataset: str,
+    partition_col: str,
+    value: str,
+    *,
+    revision: int | str | None = None,
+    context=None,
+) -> list[Path]:
+    """The files of one partition of *dataset*; *value* is its label (a day, month or year)."""
+    selected, folder = _selection(config, dataset, revision, context)
+    if selected is not None:
+        # The catalog lays a file out in a folder named by the bare value.
+        named = {value, f"{partition_col}={value}"}
+        files = dataset_files(config, dataset, revision=revision, context=context)
+        return [path for path in files if path.parent.name in named]
+    if folder is None:
+        return []
+    part_dir = folder / f"{partition_col}={value}"
+    return sorted(part_dir.glob("**/*.parquet")) if part_dir.is_dir() else []
+
+
+def dataset_files(
+    config,
+    dataset: str,
+    *,
+    revision: int | str | None = None,
+    context=None,
+    start: date | None = None,
+    end: date | None = None,
+) -> list[Path]:
+    """Every parquet file of *dataset*'s published rows (current, at *revision*, or as *context* pinned).
+
+    With *start* or *end*, only files whose partition overlaps ``[start, end]``;
+    files outside any partition are always kept (the rows still need filtering).
+    """
+    from cnequity.query.catalog_read import published_files
+
+    selected, folder = _selection(config, dataset, revision, context)
+    if selected is not None:
+        found = published_files(config, dataset, selected)
+        files = [] if found is None else sorted(Path(path) for path in found[0])
+    elif folder is not None and folder.is_dir():
+        if start is not None or end is not None:
+            column = partition_col_for_dataset(dataset)
+            if column is not None:
+                return partition_files_in_range(folder, column, start=start, end=end, resolve=False)
+        files = sorted(folder.rglob("*.parquet"))
+    else:
+        files = []
+    if start is None and end is None:
+        return files
+    kept = []
+    for path in files:
+        part = parse_partition(path.parent.name)
+        if part is None or part.overlaps(start, end):
+            kept.append(path)
+    return kept

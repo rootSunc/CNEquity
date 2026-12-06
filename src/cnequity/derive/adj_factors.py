@@ -123,10 +123,9 @@ def _adj_factors_watermark(config: Config) -> date | None:
     is only its first day, which would read every session after the 1st as not
     yet derived; then the date comes from the rows of the newest period.
     """
-    from cnequity.query.parquet_scan import list_partitions
+    from cnequity.query.parquet_scan import dataset_partitions
 
-    root = config.derived_root / "adj_factors"
-    parts = list_partitions(root, "trade_date")
+    parts = dataset_partitions(config, "adj_factors", "trade_date")
     if not parts:
         return None
     newest = parts[-1]

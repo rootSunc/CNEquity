@@ -172,14 +172,11 @@ def build_sector_routing(
 
 
 def _latest_em_boards_from_lake(config: Config) -> list[dict]:
-    from cnequity.query.parquet_scan import (
-        list_partitions,
-    )
+    from cnequity.query.parquet_scan import dataset_partitions
 
-    root = config.curated_root / "sector_bars"
     if not has_dataset(config, "sector_bars"):
         return []
-    parts = list_partitions(root, "trade_date")
+    parts = dataset_partitions(config, "sector_bars", "trade_date")
     if not parts:
         return []
     latest = parts[-1]

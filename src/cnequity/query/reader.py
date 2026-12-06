@@ -257,14 +257,13 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     those datasets, not their announcement dates.
     """
     spec = DATASETS[dataset]
-    root = _dataset_root(config, dataset)
     if not has_dataset(config, dataset) or spec.partition_col is None:
         return None, None
 
-    from cnequity.query.parquet_scan import list_partitions, loose_root_files
+    from cnequity.query.parquet_scan import dataset_loose_files, dataset_partitions
 
-    parts = list_partitions(root, spec.partition_col)
-    root_files = loose_root_files(root)
+    parts = dataset_partitions(config, dataset, spec.partition_col)
+    root_files = dataset_loose_files(config, dataset)
     if parts and spec.partition_granularity == "quarter" and not root_files:
         return parts[0].start, parts[-1].end
     if parts and spec.query_date_col != spec.partition_col and not root_files:

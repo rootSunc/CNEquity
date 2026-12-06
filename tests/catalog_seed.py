@@ -220,8 +220,7 @@ def compact_into_lake(config, dataset: str, run_id: str, **kwargs) -> int:
             from cnequity.storage.instruments import compact_instruments
 
             rows, _findings = compact_instruments(
-                config.staging_root,
-                config.curated_root,
+                config,
                 run_id,
                 kwargs.pop("trade_date", date.today()),
                 base_root=checkout.root,

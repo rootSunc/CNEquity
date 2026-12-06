@@ -164,12 +164,10 @@ def stamp_new_lake(config) -> None:
     Only an empty lake is stamped: an old lake re-running `cne init` must not
     claim this version built it, or every migration it still owes would vanish.
     """
-    from cnequity.query.parquet_scan import dataset_has_parquet
-
     if lake_path(config).exists():
         return
     curated = Path(config.curated_root)
-    if curated.is_dir() and any(dataset_has_parquet(p) for p in curated.iterdir() if p.is_dir()):
+    if curated.is_dir() and any(curated.glob("*/**/*.parquet")):
         return
     _write_lake(config, {"created_with": package_version(), "migrations": {}})
     start_on_catalog(config)

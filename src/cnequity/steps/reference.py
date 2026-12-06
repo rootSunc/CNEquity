@@ -704,7 +704,7 @@ def _earliest_bar_date(config: Config) -> date | None:
     """
     earliest: date | None = None
     for dataset in ("index_bars", "daily_bars"):
-        dates = curated_bar_dates(config.curated_root, dataset)
+        dates = curated_bar_dates(config, dataset)
         if not dates:
             continue
         first = min(dates)
@@ -783,7 +783,7 @@ def step_trading_calendar(config: Config, trade_date: date, run_id: str, context
         end,
         rate_limit=rl,
         allow_mock=config.tdx_allow_mock,
-        curated_root=config.curated_root,
+        lake=config,
         seed_path=seed_path if seed_path.exists() else None,
         known=known,
     )

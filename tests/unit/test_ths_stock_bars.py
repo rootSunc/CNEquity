@@ -238,6 +238,7 @@ def test_calendar_derives_sessions_from_bars_and_closes_the_rest(tmp_path):
     """
     import polars as pl
 
+    from cnequity.config import Config
     from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
     root = tmp_path / "curated" / "daily_bars"
@@ -251,7 +252,7 @@ def test_calendar_derives_sessions_from_bars_and_closes_the_rest(tmp_path):
     )
 
     cal = build_trading_calendar(
-        date(2010, 2, 10), date(2010, 2, 24), curated_root=tmp_path / "curated"
+        date(2010, 2, 10), date(2010, 2, 24), lake=Config(data_root=tmp_path)
     )
     trading = set(cal.filter(pl.col("is_trading"))["trade_date"].to_list())
     assert trading == set(sessions)
@@ -264,6 +265,7 @@ def test_seed_still_wins_inside_its_own_range(tmp_path):
     """A stray bar row must not flip a known holiday to a trading day."""
     import polars as pl
 
+    from cnequity.config import Config
     from cnequity.datasets.trading_calendar.exchange_calendar import build_trading_calendar
 
     root = tmp_path / "curated" / "daily_bars"
@@ -274,7 +276,7 @@ def test_seed_still_wins_inside_its_own_range(tmp_path):
     )
 
     cal = build_trading_calendar(
-        date(2024, 9, 30), date(2024, 10, 2), curated_root=tmp_path / "curated"
+        date(2024, 9, 30), date(2024, 10, 2), lake=Config(data_root=tmp_path)
     )
     row = cal.filter(pl.col("trade_date") == date(2024, 10, 1))
     assert not bool(row["is_trading"][0])

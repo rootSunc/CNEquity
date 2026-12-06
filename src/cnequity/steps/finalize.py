@@ -450,8 +450,7 @@ def _compact_datasets(
         merge_base, out_root, candidate_root = checkout.root, checkout.layer_root, checkout.root
         if ds == "instruments":
             rows, inst_findings = compact_instruments(
-                config.staging_root,
-                config.curated_root,
+                config,
                 run_id,
                 trade_date,
                 changed_files=changed_files,

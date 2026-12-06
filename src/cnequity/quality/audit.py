@@ -70,7 +70,6 @@ from cnequity.quality.unit_checks import (
 )
 from cnequity.query.calendar import last_trading_day
 from cnequity.query.parquet_scan import (
-    dataset_has_parquet,
     has_dataset,
     scan_dataset,
 )
@@ -81,6 +80,7 @@ from cnequity.query.universe import (
     trading_status_coverage_start,
 )
 from cnequity.storage.atomic import write_json_atomic
+from cnequity.storage.locator import logical_root
 
 logger = logging.getLogger(__name__)
 
@@ -357,10 +357,8 @@ def _lake_findings(
     for ds, pcol in PARTITION_COLS.items():
         if scope is not None and ds not in scope:
             continue
-        root = config.curated_root / ds
-        # The path names the dataset; its published rows may live only in the
-        # lake catalog, with no directory here.
-        present = root.exists() or dataset_has_parquet(root)
+        # A folder still on disk counts: its rows are what the audit reports on.
+        present = logical_root(config, ds).exists() or has_dataset(config, ds)
         if demo_lake and not present:
             continue
         # An opt-in capture that was never switched on has nothing to audit;
@@ -371,9 +369,9 @@ def _lake_findings(
         with step_scope(f"audit {ds}"):
             logger.debug("auditing dataset %s", ds)
             dataset_findings = audit_curated_dataset(
+                config,
                 ds,
                 pcol,
-                root,
                 trade_date,
                 full=full,
                 stale=ds in stale_datasets,
@@ -396,12 +394,12 @@ def _lake_findings(
             # re-confirm a layout nobody touched. They belong to the weekly
             # whole-lake sweep, which is also when a repartition would be
             # reviewed.
-            mixed = check_mixed_partition_granularity(ds, pcol, root)
+            mixed = check_mixed_partition_granularity(config, ds, pcol)
             if mixed is not None:
                 findings.append(mixed)
             # A demo or sample lake holds a handful of symbols, so near-empty
             # day partitions are by construction, not a layout problem.
-            fragmented = None if demo_lake else check_partition_fragmentation(ds, pcol, root)
+            fragmented = None if demo_lake else check_partition_fragmentation(config, ds, pcol)
             if fragmented is not None:
                 findings.append(fragmented)
 
