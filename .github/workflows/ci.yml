@@ -112,7 +112,7 @@ jobs:
       - name: Type check (new findings only)
         # .basedpyright/baseline.json holds the findings that predate the check;
         # fixing one shrinks it (`basedpyright --writebaseline`), adding one fails.
-        run: basedpyright
+        run: basedpyright --baselinemode=discard
 
       - name: Commit messages and identity
         env:

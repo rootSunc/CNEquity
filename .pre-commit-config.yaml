@@ -44,7 +44,7 @@ repos:
       # Same ratchet as CI: only type errors missing from the baseline fail.
       - id: basedpyright
         name: type check (new findings only)
-        entry: .venv/bin/basedpyright
+        entry: .venv/bin/basedpyright --baselinemode=discard
         language: system
         types: [python]
         pass_filenames: false
