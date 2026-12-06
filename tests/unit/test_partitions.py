@@ -14,7 +14,7 @@ from cnequity.domain.partitions import (
     uses_hive,
 )
 from cnequity.query.parquet_scan import (
-    collect_parquet_root,
+    collect_folder,
     list_partitions,
     partition_files_in_range,
 )
@@ -115,7 +115,7 @@ def test_reads_a_lake_holding_both_day_and_year_directories(tmp_path):
     _write_partition(root, "trade_date", "2023", [date(2023, 3, 1), date(2023, 9, 1)])
     _write_partition(root, "trade_date", "2024-06-03", [date(2024, 6, 3)])
 
-    df = collect_parquet_root(root, partition_col="trade_date")
+    df = collect_folder(root, partition_col="trade_date")
 
     assert sorted(df["trade_date"].to_list()) == [
         date(2023, 3, 1),
@@ -135,7 +135,7 @@ def test_range_query_prunes_whole_periods_but_still_filters_edges(tmp_path):
     assert len(files) == 1, "the 2023 directory must not be opened at all"
 
     # The surviving period still spans days outside the window.
-    df = collect_parquet_root(
+    df = collect_folder(
         root, partition_col="trade_date", start=date(2024, 6, 1), end=date(2024, 12, 31)
     )
     assert df["trade_date"].to_list() == [date(2024, 9, 1)]
@@ -148,7 +148,7 @@ def test_range_query_keeps_root_files_in_a_mixed_layout(tmp_path):
         root / "part-legacy.parquet"
     )
 
-    df = collect_parquet_root(
+    df = collect_folder(
         root, partition_col="trade_date", start=date(2024, 6, 27), end=date(2024, 6, 30)
     )
 
@@ -170,11 +170,11 @@ def test_reads_legacy_and_current_files_with_different_columns(tmp_path):
         }
     ).write_parquet(root / "current.parquet")
 
-    df = collect_parquet_root(root, partition_col="trade_date")
+    df = collect_folder(root, partition_col="trade_date")
 
     assert sorted(df["trade_date"].to_list()) == [date(2024, 6, 27), date(2024, 6, 28)]
     assert df.sort("trade_date")["volume"].to_list() == [None, 100]
-    traded = collect_parquet_root(root, partition_col="trade_date", traded_only=True)
+    traded = collect_folder(root, partition_col="trade_date", traded_only=True)
     assert sorted(traded["trade_date"].to_list()) == [date(2024, 6, 27), date(2024, 6, 28)]
 
 
@@ -199,7 +199,7 @@ def test_traded_only_canonicalizes_before_filtering_volume(tmp_path):
         }
     ).write_parquet(root / "part-new.parquet")
 
-    traded = collect_parquet_root(root, partition_col="trade_date", traded_only=True)
+    traded = collect_folder(root, partition_col="trade_date", traded_only=True)
 
     assert traded.is_empty()
 
@@ -208,7 +208,7 @@ def test_window_outside_coverage_returns_empty_not_error(tmp_path):
     root = tmp_path / "curated" / "index_bars"
     _write_partition(root, "trade_date", "2024", [date(2024, 3, 1)])
 
-    df = collect_parquet_root(
+    df = collect_folder(
         root, partition_col="trade_date", start=date(2030, 1, 1), end=date(2030, 12, 31)
     )
     assert df.is_empty()
@@ -220,7 +220,7 @@ def test_stray_directory_is_not_read_as_a_partition(tmp_path):
     _write_partition(root, "trade_date", "backup-copy", [date(2024, 3, 1)])
 
     assert [p.value for p in list_partitions(root, "trade_date")] == ["2024"]
-    assert collect_parquet_root(root, partition_col="trade_date").height == 1
+    assert collect_folder(root, partition_col="trade_date").height == 1
 
 
 # --- compact writes at the configured granularity ---------------------------
@@ -260,7 +260,7 @@ def test_compact_groups_a_year_granularity_dataset_into_one_directory(tmp_path):
 
     root = out / "index_bars"
     assert sorted(p.value for p in list_partitions(root, "trade_date")) == ["2024", "2025"]
-    assert collect_parquet_root(root, partition_col="trade_date").height == 4
+    assert collect_folder(root, partition_col="trade_date").height == 4
 
 
 def test_compact_merges_into_an_existing_period_partition(tmp_path):
@@ -272,7 +272,7 @@ def test_compact_merges_into_an_existing_period_partition(tmp_path):
     _stage_bars(cfg, "index_bars", "run-2", [date(2024, 6, 3)])
     compact_dataset(cfg.staging_root, cfg.curated_root, "index_bars", "run-2", out_root=out)
 
-    df = collect_parquet_root(out / "index_bars", partition_col="trade_date")
+    df = collect_folder(out / "index_bars", partition_col="trade_date")
     assert sorted(df["trade_date"].to_list()) == [date(2024, 1, 4), date(2024, 6, 3)]
 
 
@@ -348,11 +348,11 @@ def test_list_partitions_sees_a_directory_added_within_one_mtime_tick(tmp_path):
 
     (tmp_path / "trade_date=2024-01-02").mkdir()
     stamp = os.stat(tmp_path).st_mtime_ns
-    assert len(list_partitions(tmp_path, "trade_date", resolve=False)) == 1
+    assert len(list_partitions(tmp_path, "trade_date")) == 1
     (tmp_path / "trade_date=2024-01-03").mkdir()
     os.utime(tmp_path, ns=(stamp, stamp))  # what one coarse tick looks like
 
-    assert [p.value for p in list_partitions(tmp_path, "trade_date", resolve=False)] == [
+    assert [p.value for p in list_partitions(tmp_path, "trade_date")] == [
         "2024-01-02",
         "2024-01-03",
     ]
@@ -362,15 +362,11 @@ def test_list_partitions_cache_sees_added_and_removed_directories(tmp_path):
     from cnequity.query.parquet_scan import list_partitions
 
     (tmp_path / "trade_date=2024-01-02").mkdir()
-    assert [p.value for p in list_partitions(tmp_path, "trade_date", resolve=False)] == [
-        "2024-01-02"
-    ]
+    assert [p.value for p in list_partitions(tmp_path, "trade_date")] == ["2024-01-02"]
     (tmp_path / "trade_date=2024-01-03").mkdir()
-    assert [p.value for p in list_partitions(tmp_path, "trade_date", resolve=False)] == [
+    assert [p.value for p in list_partitions(tmp_path, "trade_date")] == [
         "2024-01-02",
         "2024-01-03",
     ]
     (tmp_path / "trade_date=2024-01-02").rmdir()
-    assert [p.value for p in list_partitions(tmp_path, "trade_date", resolve=False)] == [
-        "2024-01-03"
-    ]
+    assert [p.value for p in list_partitions(tmp_path, "trade_date")] == ["2024-01-03"]

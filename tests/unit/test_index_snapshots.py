@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 import pandas as pd
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
 from cnequity.datasets.index_constituents.index_snapshots import CSI_ROOT, parse_index_snapshot
@@ -58,13 +58,6 @@ def test_incomplete_or_misidentified_books_rejected(args):
         parse_index_snapshot(workbook(**args), "000688.SH", weights=True)
 
 
-def _published(root):
-    """The rows of a published root, whether a directory or a catalog revision."""
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    return scan_parquet_root(root, committed=False).collect()
-
-
 def test_replace_whole_book_and_keep_old_revision(tmp_path, monkeypatch, settle):
     cfg = Config(data_root=tmp_path / "lake")
     monkeypatch.setattr(
@@ -108,7 +101,7 @@ def test_replace_whole_book_and_keep_old_revision(tmp_path, monkeypatch, settle)
         schema_version=1,
         contract_fingerprint="fixture",
     )
-    old_root = store.current_root("index_constituents")
+    old_root = store.revision_id("index_constituents")
     archive = RawPayloadArchive(cfg.meta_root, enabled=True, datasets=["index_constituents"])
     for kind, weighted in [("cons", False), ("closeweight", True)]:
         record = archive.archive(
@@ -131,11 +124,11 @@ def test_replace_whole_book_and_keep_old_revision(tmp_path, monkeypatch, settle)
     assert repair_index_snapshots(cfg, indices=["000688.SH"])["weighted_rows"] == 50
     result = repair_index_snapshots(cfg, indices=["000688.SH"], apply=True)
     assert result["applied"] and result["revision"] == 2
-    current = _published(store.current_root("index_constituents"))
+    current = revision_rows(store, "index_constituents")
     assert current.height == 51
     assert "688999.SH" not in current["symbol"].to_list()
     assert current.filter(pl.col("index_symbol") == "000688.SH")["weight"].null_count() == 0
-    assert _published(old_root).height == 2
+    assert revision_rows(store, "index_constituents", old_root).height == 2
     assert not repair_index_snapshots(cfg, indices=["000688.SH"], apply=True)["applied"]
     # A subsequent failed weight download must not replace a validated book
     # with an unweighted cohort, even if that cohort differs on the same date.
@@ -144,4 +137,4 @@ def test_replace_whole_book_and_keep_old_revision(tmp_path, monkeypatch, settle)
     result = repair_index_snapshots(cfg, indices=["000688.SH"], apply=True)
     assert not result["applied"] and result["snapshots_retained_weights"]
     assert any("conflicts" in f["error"] for f in result["failures"])
-    assert _published(store.current_root("index_constituents")).equals(current)
+    assert revision_rows(store, "index_constituents").equals(current)

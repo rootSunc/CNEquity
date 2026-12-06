@@ -143,8 +143,7 @@ def test_a_successful_old_staging_batch_cannot_resurrect_deleted_statuses(lake, 
         schema=DATASET_SCHEMAS["trading_status"],
     )
     StagingWriter(lake.staging_root).write_batch("trading_status", "old-run", "old-0", rows)
-    store = RevisionStore(lake.meta_root, lake.curated_root, lake.derived_root)
-    base = store.current_root("trading_status")
+    base = None
     compact_dataset(
         lake.staging_root,
         lake.curated_root,

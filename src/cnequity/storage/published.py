@@ -242,14 +242,15 @@ def published(config, dataset: str, read_context=None) -> Published:
     A lake reads only its catalog; a folder without one is read as it is.
     """
     from cnequity.storage.locator import logical_root
-    from cnequity.storage.revisions import UNPUBLISHED, is_lake_meta
+    from cnequity.storage.revisions import is_lake_meta
 
     found = catalog_published(config, dataset, read_context)
     if found is not None:
         return found
     root = logical_root(config, dataset)
     if is_lake_meta(config.meta_root):
-        root = root / UNPUBLISHED
+        # A lake that has published none of it holds no rows.
+        return Published(dataset, root, (), False, False)
     return _from_generation(dataset, root)
 
 

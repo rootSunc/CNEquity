@@ -79,6 +79,6 @@ def test_exchange_dates_fill_only_null_funds_and_do_not_activate_future_listings
 
 def _rows(root):
     """The rows of a published root, whether a directory or a catalog revision."""
-    from cnequity.query.parquet_scan import scan_parquet_root
+    from cnequity.query.parquet_scan import scan_folder
 
-    return scan_parquet_root(root, committed=False).collect()
+    return scan_folder(root).collect()

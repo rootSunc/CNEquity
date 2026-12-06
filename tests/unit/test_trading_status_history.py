@@ -6,7 +6,7 @@ from tests.catalog_seed import compact_into_lake, publish_folders
 
 from cnequity.config import Config
 from cnequity.derive.trading_status_history import derive_suspension_history
-from cnequity.query.parquet_scan import root_parquet_files, scan_parquet_root
+from cnequity.query.parquet_scan import dataset_files, scan_dataset
 from cnequity.run_scope import set_backfill
 from cnequity.storage.lake_record import start_on_catalog
 from cnequity.storage.lake_write import LakeWrite
@@ -62,7 +62,7 @@ def _derive_and_publish(cfg, *, run_id: str = "run-derive", **window) -> int:
 
 def _status_files(cfg) -> list:
     """The files of the published trading_status."""
-    return root_parquet_files(cfg.curated_root / "trading_status")
+    return dataset_files(cfg, "trading_status")
 
 
 def _status(cfg, month: str) -> pl.DataFrame:
@@ -891,7 +891,7 @@ def _halt_lake(tmp_path):
 
 def _derived_labels(cfg):
     published = (
-        scan_parquet_root(cfg.curated_root / "trading_status", partition_col="trade_date")
+        scan_dataset(cfg, "trading_status", partition_col="trade_date")
         .filter(pl.col("source") == "derived_bar_gap")
         .collect()
     )

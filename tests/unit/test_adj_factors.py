@@ -20,7 +20,7 @@ from cnequity.derive.adj_factors import (
     _write_adj_partitions,
     compute_adj_factors,
 )
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.lake_record import start_on_catalog
 from cnequity.storage.revisions import RevisionStore
 
@@ -68,7 +68,7 @@ def _derive(cfg, **kwargs):
 
 def _factor_files(cfg, day: date | None = None) -> list:
     """The published adj_factors files, only those holding *day*'s rows when given."""
-    files = root_parquet_files(cfg.derived_root / "adj_factors")
+    files = dataset_files(cfg, "adj_factors")
     if day is None:
         return files
     return [

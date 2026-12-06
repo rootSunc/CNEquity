@@ -6,11 +6,10 @@ site (``derived_root if spec.layer == "derived" else curated_root``) — about
 twenty of them across storage, query, quality, serve and the CLI — so a new
 layer or a moved root would have had to find each one.
 
-These helpers return the *logical* (mutable, compatibility) directory. A
-reader that needs the committed generation resolves it with
-``query.parquet_scan.scan_dataset`` or a scanner's ``committed=True``; this
-module deliberately does not, so it stays usable for writers, repairs and
-candidate views as well.
+These helpers return the dataset's folder. On a lake that reads only its
+catalog the folder holds no rows: readers go by name
+(``query.parquet_scan.scan_dataset``). A folder without a catalog, a
+checkout and a candidate view are read through it.
 
 ``roots`` is anything carrying ``curated_root`` and ``derived_root``: a
 ``Config``, or the candidate view the publication gate builds.

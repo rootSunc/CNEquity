@@ -12,7 +12,7 @@ from cnequity.derive.minute_resample import (
     resample_session,
     stale_sessions,
 )
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.revisions import RevisionStore
 from cnequity.storage.state import StateStore
 
@@ -65,7 +65,7 @@ def _derive(config: Config, dataset: str, **kwargs) -> dict:
 
 def _published(config: Config, dataset: str) -> pl.DataFrame:
     """Every row the lake publishes for *dataset* (a derived resample)."""
-    files = root_parquet_files(config.derived_root / dataset)
+    files = dataset_files(config, dataset)
     return pl.concat([pl.read_parquet(path) for path in files], how="diagonal_relaxed")
 
 
@@ -144,7 +144,7 @@ def test_restored_input_with_an_older_mtime_is_still_detected(tmp_path):
     _derive(config, "minute_bars_15m")
     # A rollback or backup restore: different content, preserved older mtime.
     _write(config, "minute_bars_5m", OLD, _bars("603869.SH", OLD, 5, 6, volume=50))
-    _age(root_parquet_files(config.curated_root / "minute_bars_5m"), 3600)
+    _age(dataset_files(config, "minute_bars_5m"), 3600)
     assert stale_sessions(config, "minute_bars_15m") == [OLD]
 
 
@@ -185,7 +185,7 @@ def test_sessions_without_a_full_interval_are_counted_not_written(tmp_path):
     summary = _derive(config, "minute_bars_60m", full=True)
     assert summary["rows"] == 0
     assert (summary["skipped_partial_session_1m"], summary["skipped_partial_session_5m"]) == (1, 1)
-    assert root_parquet_files(config.derived_root / "minute_bars_60m") == []
+    assert dataset_files(config, "minute_bars_60m") == []
 
 
 @pytest.fixture

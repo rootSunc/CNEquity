@@ -17,7 +17,7 @@ from cnequity.config import load_config, validate_config
 from cnequity.config.bootstrap import path_for_toml
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.orchestrator.registry import STEP_REGISTRY, StepEntry
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 
 
 def _inst_frame(symbols: list[str]) -> pl.DataFrame:
@@ -857,7 +857,9 @@ def test_cne_demo_intraday_offline(tmp_path, monkeypatch):
         assert "是完整的 240 根/日" in result.output
         assert "bar_time 是这一分钟的**收盘**时刻" in result.output
         assert 'load("minute_bars"' in result.output
-        assert root_parquet_files(data_root / "curated" / "minute_bars")
+        from cnequity.config import Config
+
+        assert dataset_files(Config(data_root=data_root), "minute_bars")
     finally:
         STEP_REGISTRY.update(originals)
 

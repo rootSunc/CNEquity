@@ -17,7 +17,7 @@ from tests.catalog_seed import compact_into_lake
 
 from cnequity.config import Config
 from cnequity.meta_layout import SOURCE_CACHE
-from cnequity.query.parquet_scan import collect_parquet_root
+from cnequity.query.parquet_scan import collect_folder
 from cnequity.storage.parquet import (
     MAX_PARTITION_FILES,
     MERGED_FILE,
@@ -90,7 +90,7 @@ def test_new_keys_land_in_a_new_file_and_leave_the_old_one_untouched(tmp_path):
 
     assert _stamp(base) == before  # never read in full, never rewritten
     assert len(changed) == 1 and changed[0] != base
-    rows = collect_parquet_root(_out(cfg) / _DATASET, partition_col="trade_date")
+    rows = collect_folder(_out(cfg) / _DATASET, partition_col="trade_date")
     assert sorted(rows["symbol"].to_list()) == ["000001.SH", "000016.SH", "000300.SH"]
 
 
@@ -124,7 +124,7 @@ def test_a_key_split_across_files_is_repaired_when_its_partition_is_written(tmp_
 
     _compact(cfg, "run-1", _bars(["000300.SH"]))
 
-    rows = collect_parquet_root(_out(cfg) / _DATASET, partition_col="trade_date")
+    rows = collect_folder(_out(cfg) / _DATASET, partition_col="trade_date")
     assert sorted(rows["symbol"].to_list()) == ["000001.SH", "000300.SH"]
     assert [path.name for path in part.glob("*.parquet")] == [MERGED_FILE]
 
@@ -141,7 +141,7 @@ def test_a_partition_past_the_file_cap_folds_its_small_files(tmp_path):
     files = list(part.glob("*.parquet"))
     assert len(files) <= MAX_PARTITION_FILES
     assert _stamp(base) == before  # the big file is never part of the fold
-    rows = collect_parquet_root(_out(cfg) / _DATASET, partition_col="trade_date")
+    rows = collect_folder(_out(cfg) / _DATASET, partition_col="trade_date")
     assert rows.height == 50 + MAX_PARTITION_FILES + 2
 
 
@@ -189,7 +189,7 @@ def test_a_large_partition_is_bucketed_and_an_update_rewrites_one_bucket(tmp_pat
 
     moved = [p.name for p in part.glob("*.parquet") if _stamp(p) != stamps.get(p.name)]
     assert len(moved) == 1  # one bucket, not the partition
-    rows = collect_parquet_root(_out(cfg) / _DATASET, partition_col="trade_date")
+    rows = collect_folder(_out(cfg) / _DATASET, partition_col="trade_date")
     assert rows.height == 50
     assert rows.filter(pl.col("symbol") == "000007.SH")["close"].to_list() == [3.0]
 

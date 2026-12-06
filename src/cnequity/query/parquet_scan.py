@@ -27,7 +27,7 @@ from cnequity.domain.partitions import (
     partition_value,
 )
 from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.storage.revisions import refuse_lake_folder_read, resolve_committed_root
+from cnequity.storage.revisions import refuse_lake_folder_read
 
 # Re-exported for callers that reach for it here; it is dataset registry
 # metadata and lives in the domain layer so `storage` can read it without
@@ -35,61 +35,16 @@ from cnequity.storage.revisions import refuse_lake_folder_read, resolve_committe
 __all__ = ["granularity_for_dataset"]
 
 
-def _resolved_root(
-    root: Path,
-    *,
-    dataset: str | None = None,
-    meta_root: Path | None = None,
-    revision: int | str | None = None,
-) -> Path:
-    """Return one committed generation, retaining legacy-layout fallback."""
-    return resolve_committed_root(
-        root,
-        dataset=dataset,
-        meta_root=meta_root,
-        revision=revision,
-    )
+def folder_has_parquet(root: Path) -> bool:
+    """Whether the folder *root* holds a parquet file.
 
-
-def _current_from_catalog_only(resolved: Path, *, meta_root: Path | None, current: bool) -> bool:
-    """Whether a read of *resolved* may only be answered by the lake catalog.
-
-    The current revision of a lake that reads only its catalog comes from the
-    catalog or not at all: a generation folder left on disk is never read in
-    its place. A read pinned to a revision (``revision=``, a read context) may
-    still read a generation kept on disk: a held revision from before the
-    catalog has no other copy.
+    A folder of Parquet, not a published dataset: ask a lake with
+    :func:`has_dataset`. Refuses a dataset folder of a lake on its catalog,
+    which holds no rows.
     """
-    from cnequity.query.catalog_read import generation_identity
-
-    del meta_root
-    return current and generation_identity(resolved) is not None
-
-
-def dataset_has_parquet(
-    root: Path,
-    *,
-    dataset: str | None = None,
-    meta_root: Path | None = None,
-    revision: int | str | None = None,
-    committed: bool = True,
-) -> bool:
-    if not committed:
-        refuse_lake_folder_read(root)
-    resolved = (
-        _resolved_root(root, dataset=dataset, meta_root=meta_root, revision=revision)
-        if committed
-        else Path(root)
-    )
-    # A published revision the lake catalog holds has data whether or not its
-    # generation directory is on disk.
-    if _scan_catalog_files(resolved, config_root=meta_root)[0] is not None:
-        return True
-    if _current_from_catalog_only(
-        resolved, meta_root=meta_root, current=committed and revision is None
-    ):
-        return False
-    return resolved.exists() and any(resolved.rglob("*.parquet"))
+    refuse_lake_folder_read(root)
+    root = Path(root)
+    return root.exists() and any(root.rglob("*.parquet"))
 
 
 def parquet_glob(root: Path) -> str:
@@ -101,12 +56,7 @@ def parquet_glob(root: Path) -> str:
     return f"{Path(root).resolve().as_posix()}/**/*.parquet"
 
 
-def _all_day_partitions(
-    root: Path,
-    partition_col: str | None,
-    *,
-    resolve: bool = True,
-) -> bool:
+def _all_day_partitions(root: Path, partition_col: str | None) -> bool:
     """Whether every partition on disk is a single day.
 
     Decides hive parsing from the actual layout rather than from the registry:
@@ -116,16 +66,11 @@ def _all_day_partitions(
     """
     if partition_col is None:
         return False
-    parts = list_partitions(root, partition_col, resolve=resolve)
+    parts = list_partitions(root, partition_col)
     return bool(parts) and all(p.start == p.end for p in parts)
 
 
-def list_partitions(
-    root: Path,
-    partition_col: str,
-    *,
-    resolve: bool = True,
-) -> list[Partition]:
+def list_partitions(root: Path, partition_col: str) -> list[Partition]:
     """Partition directories under *root*, sorted by period start.
 
     The period comes from each directory's own value, not from the dataset's
@@ -133,27 +78,11 @@ def list_partitions(
     correctly throughout. Directories that do not parse as a period are skipped:
     they are stray artefacts, not data this dataset owns.
     """
-    if resolve:
-        root = _resolved_root(root)
     try:
         mtime_ns = os.stat(root).st_mtime_ns
     except FileNotFoundError:
-        # A revision published only into the lake catalog has no directories;
-        # its partitions are the dataset's own periods that hold rows.
-        return _catalog_partitions(Path(root), partition_col)
-    return list(_cached_partitions(str(root), partition_col, mtime_ns))
-
-
-def _catalog_partitions(root: Path, partition_col: str) -> list[Partition]:
-    from cnequity.query.catalog_read import catalog_partition_values, generation_identity
-
-    identity = generation_identity(root)
-    if identity is None:
         return []
-    meta = root.parents[3]
-    values = catalog_partition_values(_ConfigRoots(meta), *identity, column=partition_col)
-    parts = [part for part in map(parse_partition, values or []) if part is not None]
-    return sorted(parts, key=lambda p: p.start)
+    return list(_cached_partitions(str(root), partition_col, mtime_ns))
 
 
 # A directory's mtime changes whenever an entry is added, removed or renamed,
@@ -216,48 +145,28 @@ def coverage_start_from_partitions(root: Path, partition_col: str) -> date | Non
     return parts[0].start if parts else None
 
 
-def uses_hive_partitions(
-    root: Path,
-    partition_col: str | None,
-    *,
-    resolve: bool = True,
-) -> bool:
+def uses_hive_partitions(root: Path, partition_col: str | None) -> bool:
     if partition_col is None:
         return False
     if not root.exists():
         return False
-    return bool(list_partitions(root, partition_col, resolve=resolve))
+    return bool(list_partitions(root, partition_col))
 
 
 def loose_root_files(root: Path) -> list[Path]:
-    """Parquet files directly under *root*'s committed revision, outside any partition.
+    """Parquet files directly in the folder *root*, outside any partition folder."""
+    refuse_lake_folder_read(root)
+    return sorted(root.glob("*.parquet")) if root.is_dir() else []
 
-    Only a generation directory can hold them: the lake catalog files every
-    row of a partitioned dataset under its partition.
+
+def root_parquet_files(root: Path) -> list[Path]:
+    """Every parquet file under the folder *root*.
+
+    A folder, not a published dataset: list a lake's with :func:`dataset_files`.
     """
-    resolved = _resolved_root(root)
-    return sorted(resolved.glob("*.parquet")) if resolved.is_dir() else []
-
-
-def root_parquet_files(root: Path, *, resolve: bool = True) -> list[Path]:
-    """Every parquet file of *root*'s committed revision, one only the lake catalog holds included.
-
-    A revision published into the catalog names a generation directory that
-    is never created, so walking it finds nothing; its files are the
-    catalog's.
-    """
-    if resolve:
-        root = _resolved_root(root)
+    refuse_lake_folder_read(root)
     root = Path(root)
-    if root.is_dir():
-        return sorted(root.rglob("*.parquet"))
-    from cnequity.query.catalog_read import generation_identity, published_files
-
-    identity = generation_identity(root)
-    if identity is None:
-        return []
-    found = published_files(_ConfigRoots(root.parents[3]), *identity)
-    return [] if found is None else sorted(Path(path) for path in found[0])
+    return sorted(root.rglob("*.parquet")) if root.is_dir() else []
 
 
 def partition_files_in_range(
@@ -266,30 +175,21 @@ def partition_files_in_range(
     *,
     start: date | None = None,
     end: date | None = None,
-    resolve: bool = True,
 ) -> list[Path]:
     """Parquet files relevant to ``[start, end]`` in mixed layouts.
 
     Root-level files have no directory period to prune, so keep them whenever
     partition directories coexist. The column filter applied by
-    :func:`scan_parquet_root` removes out-of-range rows afterward. Dropping
+    :func:`scan_folder` removes out-of-range rows afterward. Dropping
     these loose files would make a partially migrated lake return incomplete
     history only for ranged queries, while an unbounded query still appeared
     correct.
     """
-    if resolve:
-        root = _resolved_root(root)
+    refuse_lake_folder_read(root)
     if not root.is_dir():
-        # A revision only the lake catalog holds: its files sit in folders
-        # named by their partition's value.
-        out = []
-        for path in root_parquet_files(root, resolve=False):
-            part = parse_partition(path.parent.name)
-            if part is None or part.overlaps(start, end):
-                out.append(path)
-        return out
+        return []
     files = sorted(root.glob("*.parquet"))
-    for part in list_partitions(root, partition_col, resolve=False):
+    for part in list_partitions(root, partition_col):
         if not part.overlaps(start, end):
             continue
         files.extend(sorted(partition_dir(root, partition_col, part.value).glob("**/*.parquet")))
@@ -396,7 +296,7 @@ def _scan_parquet_paths(
     return pl.concat(scans, how="diagonal_relaxed")
 
 
-def scan_parquet_root(
+def scan_folder(
     root: Path,
     *,
     partition_col: str | None = None,
@@ -406,79 +306,33 @@ def scan_parquet_root(
     hive: bool | None = None,
     traded_only: bool = False,
     dataset: str | None = None,
-    meta_root: Path | None = None,
-    revision: int | str | None = None,
-    committed: bool = True,
     canonical: str | None = None,
 ) -> pl.LazyFrame:
-    """A lazy scan of *root*'s rows, filtered by partition range and symbols.
+    """A lazy scan of the Parquet folder *root*, filtered by partition range and symbols.
 
+    A folder, not a published dataset: read a lake with :func:`scan_dataset`.
+    *dataset* names the rows' dataset when the folder is not named after it.
     With *canonical* set to a dataset name, the rows are that dataset's
-    canonical rows: one per primary key. The key collapse is skipped when the
-    lake catalog records that the scanned revision already has unique keys.
+    canonical rows: one per primary key. Refuses a dataset folder of a lake
+    on its catalog, and raises ``FileNotFoundError`` for a folder without
+    Parquet.
     """
-    # Resolve once at scan construction.  A LazyFrame may be collected after a
-    # concurrent compact publishes another revision; retaining this concrete
-    # generation path makes the whole query internally consistent.
+    root = Path(root)
     logical_dataset = dataset or root.name
-    current = committed and revision is None
-    if committed:
-        root = _resolved_root(
-            root,
-            dataset=dataset,
-            meta_root=meta_root,
-            revision=revision,
-        )
-    else:
-        refuse_lake_folder_read(root)
-    if not dataset_has_parquet(
-        root,
-        # ``root`` has already been resolved above.  Resolving the concrete
-        # generation a second time loses the inferred meta root (its parent is
-        # ``meta/revisions/data/<dataset>``) and can incorrectly fall back to
-        # the deleted mutable path in direct scanner callers.
-        committed=False,
-    ):
-        msg = f"no parquet data under {root}"
-        raise FileNotFoundError(msg)
-
-    lf, unique_keys = _scan_catalog_files(root, config_root=meta_root)
-    if lf is not None:
-        return _filter_scan(
-            lf,
-            partition_col=partition_col,
-            start=start,
-            end=end,
-            symbols=symbols,
-            traded_only=traded_only,
-            logical_dataset=logical_dataset,
-            canonical=canonical,
-            unique_keys=unique_keys,
-        )
-    if _current_from_catalog_only(root, meta_root=meta_root, current=current):
-        raise FileNotFoundError(f"the lake catalog does not hold the current revision under {root}")
-
-    partitioned = uses_hive_partitions(root, partition_col, resolve=False)
-    use_hive = (
-        (partitioned and _all_day_partitions(root, partition_col, resolve=False))
-        if hive is None
-        else hive
-    )
+    if not folder_has_parquet(root):
+        raise FileNotFoundError(f"no parquet data under {root}")
+    unique_keys = False
+    partitioned = uses_hive_partitions(root, partition_col)
+    use_hive = (partitioned and _all_day_partitions(root, partition_col)) if hive is None else hive
 
     lf: pl.LazyFrame | None = None
     if partitioned and partition_col and (start is not None or end is not None):
         # Directory-level pruning: skip whole periods before touching a footer.
-        files = partition_files_in_range(
-            root,
-            partition_col,
-            start=start,
-            end=end,
-            resolve=False,
-        )
+        files = partition_files_in_range(root, partition_col, start=start, end=end)
         if not files:
             # Window is outside the lake's coverage — return an empty frame with
             # the real schema rather than raising, so callers can filter freely.
-            all_files = partition_files_in_range(root, partition_col, resolve=False)
+            all_files = partition_files_in_range(root, partition_col)
             if all_files:
                 return _scan_parquet_paths(
                     all_files, hive=use_hive, traded_only=traded_only
@@ -489,7 +343,7 @@ def scan_parquet_root(
         lf = _scan_parquet_paths(files, hive=use_hive, traded_only=traded_only)
     if lf is None:
         if partitioned and partition_col:
-            files = partition_files_in_range(root, partition_col, resolve=False)
+            files = partition_files_in_range(root, partition_col)
             if files:
                 lf = _scan_parquet_paths(files, hive=use_hive, traded_only=traded_only)
             else:
@@ -561,32 +415,23 @@ def _filter_scan(
     return lf
 
 
-def _scan_catalog_files(
-    root: Path, *, config_root: Path | None
-) -> tuple[pl.LazyFrame | None, bool]:
-    """Scan the lake catalog's files for this generation, when the catalog holds it.
+def _scan_revision(config, dataset: str, revision_id: str) -> tuple[pl.LazyFrame, bool]:
+    """Scan the lake catalog's files of *dataset* at *revision_id*.
 
-    Returned with whether the catalog records one row per key for that revision.
-
-    The catalog's files carry exactly the generation's rows (checked by the
-    sync and by ``Catalog.data_files``), sorted by key, so a filtered scan
-    skips row groups the generation's per-partition files could not.
+    Returned with whether the catalog records one row per key for that
+    revision. The files carry exactly the revision's rows, sorted by key, so
+    a filtered scan skips row groups. Raises ``FileNotFoundError`` when the
+    catalog does not hold the revision.
     """
-    from cnequity.query.catalog_read import generation_identity, published_files, published_table
+    from cnequity.query.catalog_read import published_files, published_table
 
-    identity = generation_identity(Path(root))
-    meta = Path(config_root) if config_root is not None else None
-    if identity is None:
-        return None, False
-    if meta is None:
-        # ``<data>/meta/revisions/data/<dataset>/<revision>``
-        meta = Path(root).parents[3]
-    roots = _ConfigRoots(meta)
-    found = published_files(roots, *identity)
+    found = published_files(config, dataset, revision_id)
     if found is None:
-        return None, False
+        raise FileNotFoundError(
+            f"the lake catalog does not hold revision {revision_id} of {dataset}"
+        )
     files, schema = found
-    table = published_table(roots, *identity)
+    table = published_table(config, dataset, revision_id)
     return pl.scan_parquet(
         files,
         schema=schema,
@@ -594,16 +439,6 @@ def _scan_catalog_files(
         missing_columns="insert",
         extra_columns="ignore",
     ), table is not None and table.unique_keys
-
-
-class _ConfigRoots:
-    """The roots the catalog reader needs, derived from a metadata root."""
-
-    def __init__(self, meta_root: Path):
-        self.meta_root = meta_root
-        self.data_root = meta_root.parent
-        self.curated_root = self.data_root / "curated"
-        self.derived_root = self.data_root / "derived"
 
 
 def scan_parquet_files(
@@ -636,33 +471,9 @@ def scan_parquet_files(
     )
 
 
-def collect_parquet_root(
-    root: Path,
-    *,
-    partition_col: str | None = None,
-    start: date | None = None,
-    end: date | None = None,
-    symbols: list[str] | None = None,
-    hive: bool | None = None,
-    traded_only: bool = False,
-    dataset: str | None = None,
-    meta_root: Path | None = None,
-    revision: int | str | None = None,
-    committed: bool = True,
-) -> pl.DataFrame:
-    return scan_parquet_root(
-        root,
-        partition_col=partition_col,
-        start=start,
-        end=end,
-        symbols=symbols,
-        hive=hive,
-        traded_only=traded_only,
-        dataset=dataset,
-        meta_root=meta_root,
-        revision=revision,
-        committed=committed,
-    ).collect()
+def collect_folder(root: Path, **filters) -> pl.DataFrame:
+    """:func:`scan_folder`, collected."""
+    return scan_folder(root, **filters).collect()
 
 
 def lazy_row_count(lf: pl.LazyFrame) -> int:
@@ -690,32 +501,6 @@ def partition_col_for_dataset(dataset: str) -> str | None:
     return PARTITION_COLS.get(dataset)
 
 
-def _dataset_root(
-    config, dataset: str, revision: int | str | None, context
-) -> tuple[Path, int | str | None, bool]:
-    """Where a scan of *dataset* starts, the revision it reads, and whether to resolve it.
-
-    Kept in one place so the way a revision is named can change behind
-    :func:`scan_dataset` and :func:`has_dataset` without touching their callers.
-    """
-    from cnequity.storage.locator import logical_root
-    from cnequity.storage.revisions import UNPUBLISHED, is_lake_meta
-
-    root = logical_root(config, dataset)
-    if context is None:
-        return root, revision, True
-    if revision is not None:
-        raise ValueError("pass a revision or a read context, not both")
-    # A missing dependency is a programming error, never permission to
-    # fall back to a newer revision halfway through a composed read.
-    pinned = context.revisions[dataset]
-    if pinned is not None:
-        return root, pinned, True
-    # Nothing was published when the context was captured: on a lake that
-    # stays so for this read; a folder without a catalog is read as it is.
-    return (root / UNPUBLISHED if is_lake_meta(config.meta_root) else root), None, False
-
-
 def scan_dataset(
     config,
     dataset: str,
@@ -734,12 +519,27 @@ def scan_dataset(
 
     The current revision, or the one *revision* names, or the one *context*
     (a :class:`~cnequity.storage.read_context.ReadContext`) pinned. Filters
-    mean what they mean in :func:`scan_parquet_root`. Raises
+    mean what they mean in :func:`scan_folder`. Raises
     ``FileNotFoundError`` when the lake holds no rows of it.
     """
-    root, revision, committed = _dataset_root(config, dataset, revision, context)
-    return scan_parquet_root(
-        root,
+    selected, folder = _selection(config, dataset, revision, context)
+    if selected is not None:
+        lf, unique_keys = _scan_revision(config, dataset, selected)
+        return _filter_scan(
+            lf,
+            partition_col=partition_col,
+            start=start,
+            end=end,
+            symbols=symbols,
+            traded_only=traded_only,
+            logical_dataset=dataset,
+            canonical=canonical,
+            unique_keys=unique_keys,
+        )
+    if folder is None:
+        raise FileNotFoundError(f"the lake has published no rows of {dataset}")
+    return scan_folder(
+        folder,
         partition_col=partition_col,
         start=start,
         end=end,
@@ -747,23 +547,18 @@ def scan_dataset(
         hive=hive,
         traded_only=traded_only,
         dataset=dataset,
-        meta_root=config.meta_root,
-        revision=revision,
-        committed=committed,
         canonical=canonical,
     )
 
 
 def has_dataset(config, dataset: str, *, revision: int | str | None = None, context=None) -> bool:
     """Whether *config*'s lake holds rows of *dataset* (at *revision*, or as *context* pinned it)."""
-    root, revision, committed = _dataset_root(config, dataset, revision, context)
-    return dataset_has_parquet(
-        root,
-        dataset=dataset,
-        meta_root=config.meta_root,
-        revision=revision,
-        committed=committed,
-    )
+    from cnequity.query.catalog_read import published_files
+
+    selected, folder = _selection(config, dataset, revision, context)
+    if selected is not None:
+        return published_files(config, dataset, selected) is not None
+    return folder is not None and folder_has_parquet(folder)
 
 
 def _selection(
@@ -805,7 +600,7 @@ def dataset_partitions(
         return sorted(parts, key=lambda p: p.start)
     if folder is None or not folder.is_dir():
         return []
-    return list_partitions(folder, partition_col, resolve=False)
+    return list_partitions(folder, partition_col)
 
 
 def dataset_loose_files(
@@ -866,7 +661,7 @@ def dataset_files(
         if start is not None or end is not None:
             column = partition_col_for_dataset(dataset)
             if column is not None:
-                return partition_files_in_range(folder, column, start=start, end=end, resolve=False)
+                return partition_files_in_range(folder, column, start=start, end=end)
         files = sorted(folder.rglob("*.parquet"))
     else:
         files = []

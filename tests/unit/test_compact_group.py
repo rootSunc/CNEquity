@@ -5,7 +5,7 @@ import polars as pl
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
 from cnequity.query import dataset_state
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.steps.finalize import step_compact
 from cnequity.storage import StagingWriter, compact_dataset
 
@@ -38,8 +38,8 @@ def test_compact_only_merges_datasets_staged_in_run(tmp_path):
 
     out = step_compact(cfg, date(2024, 6, 28), run_id, {})
     assert out["rows_written"] == 1
-    assert root_parquet_files(cfg.curated_root / "fund_flow")
-    assert not root_parquet_files(cfg.curated_root / "daily_bars")
+    assert dataset_files(cfg, "fund_flow")
+    assert not dataset_files(cfg, "daily_bars")
     assert out["dataset_revisions"]["fund_flow"]["revision"] == 1
     state = dataset_state("fund_flow", config=cfg)
     assert state.revision == 1

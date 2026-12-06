@@ -40,12 +40,6 @@ def _folders(cfg) -> dict[str, list[str]]:
     return out
 
 
-def RevisionStore_root(cfg):
-    from cnequity.storage.revisions import RevisionStore
-
-    return RevisionStore(cfg.meta_root, cfg.curated_root).current_root("daily_bars")
-
-
 def test_a_checkout_is_the_published_files_and_a_publish_registers_what_was_written(cfg):
     before = _lake_files(cfg)
     with LakeWrite(cfg, "r1") as write:

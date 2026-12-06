@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 import polars as pl
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
 from cnequity.domain.schemas import VALUATION_METRICS_SCHEMA
-from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.storage.repairs.valuation_orphans import purge_valuation_orphan_symbols
 from cnequity.storage.revisions import RevisionStore
 
@@ -80,8 +79,7 @@ def _lake(tmp_path, valuation: dict[date, list[str]]) -> Config:
 
 
 def _published_symbols(cfg: Config, revision: int | None = None) -> list[str]:
-    root = _store(cfg).current_root("valuation_metrics", revision=revision)
-    return sorted(pl.read_parquet(root_parquet_files(root))["symbol"].to_list())
+    return sorted(revision_rows(cfg, "valuation_metrics", revision)["symbol"].to_list())
 
 
 def test_purge_publishes_a_revision_without_symbols_absent_from_bars(tmp_path):

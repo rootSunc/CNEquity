@@ -8,7 +8,7 @@ from tests.catalog_seed import compact_into_lake
 
 from cnequity.config import Config
 from cnequity.datasets.instruments.baostock import fetch_instrument_basics
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.run_scope import set_backfill
 from cnequity.steps.delisted import known_delisted_instruments
 from cnequity.steps.reference import _merge_delisted_instruments
@@ -186,7 +186,7 @@ def _stage(cfg, run_id, df):
 
 def _published(cfg) -> pl.DataFrame:
     """The instruments the lake publishes."""
-    files = root_parquet_files(cfg.curated_root / "instruments")
+    files = dataset_files(cfg, "instruments")
     return pl.concat([pl.read_parquet(path) for path in files], how="diagonal_relaxed")
 
 

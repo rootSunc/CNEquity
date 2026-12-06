@@ -35,7 +35,7 @@ def _interleaved(root: Path, days: int = 12) -> list[Path]:
     for offset in range(days):
         day = date(2024, 1, 1 + offset)
         _write(root / f"trade_date={day}", day, with_pre_close=offset % 3 != 0)
-    return ps.partition_files_in_range(root, "trade_date", resolve=False)
+    return ps.partition_files_in_range(root, "trade_date")
 
 
 def _diagonal(files: list[Path], *, hive: bool, monkeypatch) -> pl.DataFrame:
@@ -68,7 +68,7 @@ def test_a_dtype_conflict_keeps_the_diagonal_supertype_path(tmp_path, monkeypatc
         with_pre_close=True,
         close_dtype=pl.Float32,
     )
-    files = ps.partition_files_in_range(tmp_path, "trade_date", resolve=False)
+    files = ps.partition_files_in_range(tmp_path, "trade_date")
     schemas = [pl.read_parquet_schema(str(f)) for f in files]
     assert ps._additive_union(schemas) is None
     frame = ps._scan_parquet_paths(files, hive=False).collect()

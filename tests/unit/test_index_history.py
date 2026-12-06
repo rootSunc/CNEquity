@@ -8,7 +8,7 @@ import httpx
 import pandas as pd
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -124,15 +124,8 @@ def seed(cfg, frame):
     return store
 
 
-def _published(root):
-    """The rows of a published root, whether a directory or a catalog revision."""
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    return scan_parquet_root(root, committed=False).collect()
-
-
 def current(store):
-    return _published(store.current_root("index_constituents"))
+    return revision_rows(store, "index_constituents")
 
 
 def no_requests(monkeypatch):
@@ -161,7 +154,7 @@ def test_replace_range_keep_actual_weights_other_indices_and_old_revision(
     )
     store = seed(cfg, before)
     settle(cfg)
-    old = store.current_root("index_constituents")
+    old = store.revision_id("index_constituents")
     preview = history.repair_index_history(cfg)
     assert (
         not preview["applied"]
@@ -186,9 +179,9 @@ def test_replace_range_keep_actual_weights_other_indices_and_old_revision(
     weighted = frame.filter(pl.col("as_of_date") == date(2015, 9, 30))
     assert weighted["weight"].sum() == pytest.approx(1)
     assert weighted["source"].unique().to_list() == ["cni_weights"]
-    assert _published(old).height == 504
+    assert revision_rows(store, "index_constituents", old).height == 504
     assert not history.repair_index_history(cfg, apply=True)["applied"]
-    assert store.current_root("index_constituents") != old
+    assert store.revision_id("index_constituents") != old
     assert (
         current(store)
         .sort("index_symbol", "as_of_date", "symbol")
@@ -204,10 +197,10 @@ def test_conflicting_weights_block_all_mutation(tmp_path, monkeypatch):
     no_requests(monkeypatch)
     wrong = catalog["closing_reference"]["members"][:-1] + ["000502.SZ"]
     store = seed(cfg, book(date(2015, 9, 30), wrong, weighted=True))
-    old = store.current_root("index_constituents")
+    old = store.revision_id("index_constituents")
     result = history.repair_index_history(cfg, apply=True)
     assert not result["applied"] and "conflicts" in result["failures"][0]["error"]
-    assert store.current_root("index_constituents") == old
+    assert store.revision_id("index_constituents") == old
     assert "000502.SZ" in current(store)["symbol"]
 
 
@@ -376,7 +369,7 @@ def test_star50_apply_complete_books_after_close_preserve_other_indices(
         cfg, pl.concat([other, weighted, book(date(2024, 9, 30), ["688001.SH"], index="000688.SH")])
     )
     settle(cfg)
-    old = store.current_root("index_constituents")
+    old = store.revision_id("index_constituents")
     result = history.repair_index_history(cfg, index_symbol="000688.SH", apply=True)
     assert result["applied"] and result["rows"] == 100 and result["snapshots"] == 2
     assert result["retained_weighted_rows"] == 50 and len(result["source_receipts"]) == 4
@@ -393,9 +386,9 @@ def test_star50_apply_complete_books_after_close_preserve_other_indices(
     held = frame.filter(pl.col("as_of_date") == date(2024, 12, 31))
     assert held.sort(held.columns).equals(weighted.sort(weighted.columns))
     assert frame.filter(pl.col("as_of_date") == date(2024, 12, 16)).is_empty()
-    assert _published(old).height == 52
+    assert revision_rows(store, "index_constituents", old).height == 52
     assert not history.repair_index_history(cfg, index_symbol="000688.SH", apply=True)["applied"]
-    assert store.current_root("index_constituents") != old
+    assert store.revision_id("index_constituents") != old
 
 
 @pytest.mark.parametrize("field", ["opening_date", "effective_date", "no_change"])

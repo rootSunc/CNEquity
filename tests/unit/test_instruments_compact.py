@@ -8,7 +8,7 @@ from tests.catalog_seed import commit_tree, compact_into_lake, publish_rows
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.steps.common import instrument_metadata, load_symbols
 from cnequity.steps.finalize import step_compact
 from cnequity.storage import StagingWriter
@@ -70,7 +70,7 @@ def _seed(cfg, rows: list[dict]) -> None:
 
 def _published(cfg) -> pl.DataFrame:
     """The instruments the lake publishes."""
-    files = root_parquet_files(cfg.curated_root / "instruments")
+    files = dataset_files(cfg, "instruments")
     return pl.concat([pl.read_parquet(path) for path in files], how="diagonal_relaxed")
 
 
@@ -285,7 +285,7 @@ def test_compact_instruments_via_step_respects_manifest_gate(tmp_path):
     )
 
     step_compact(cfg, trade_date, run_id, {})
-    assert root_parquet_files(cfg.curated_root / "instruments")
+    assert dataset_files(cfg, "instruments")
 
 
 def test_compact_instruments_removes_stale_siblings(tmp_path):

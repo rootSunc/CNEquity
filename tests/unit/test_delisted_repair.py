@@ -8,7 +8,7 @@ from tests.catalog_seed import commit_tree
 
 from cnequity.config import Config
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.steps.delisted import (
     _ingested_symbols,
     catalog_path,
@@ -139,7 +139,7 @@ def test_repair_and_compact_publish_a_catalog_without_subscription_placeholders(
     step_compact(cfg, date(2026, 7, 24), "run-1", {})
 
     # The stub must leave the catalog readers see, not only the mutable tree.
-    published = pl.read_parquet(root_parquet_files(store.current_root("instruments")))
+    published = pl.read_parquet(dataset_files(cfg, "instruments"))
     assert sorted(published["symbol"].to_list()) == ["600070.SH", "600519.SH"]
 
 

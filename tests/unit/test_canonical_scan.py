@@ -9,7 +9,7 @@ from tests.catalog_seed import publish_rows
 
 from cnequity.config import Config
 from cnequity.domain import canonical
-from cnequity.query.parquet_scan import scan_parquet_root
+from cnequity.query.parquet_scan import scan_dataset, scan_folder
 
 
 def _bars(days: list[date], closes: list[float], fetched: list[str]) -> pl.DataFrame:
@@ -42,9 +42,7 @@ def test_unique_published_keys_are_not_collapsed_again(tmp_path, monkeypatch):
     monkeypatch.setattr(canonical, "dedupe_lazy_by_primary_key", no_collapse)
 
     rows = (
-        scan_parquet_root(
-            cfg.curated_root / "daily_bars", partition_col="trade_date", canonical="daily_bars"
-        )
+        scan_dataset(cfg, "daily_bars", partition_col="trade_date", canonical="daily_bars")
         .collect()
         .sort("trade_date")
     )
@@ -63,8 +61,6 @@ def test_repeated_keys_still_read_as_the_latest_row(tmp_path):
         part.mkdir(parents=True, exist_ok=True)
         _bars([day], [close], [fetched]).write_parquet(part / f"{name}.parquet")
 
-    rows = scan_parquet_root(
-        root, partition_col="trade_date", committed=False, canonical="daily_bars"
-    ).collect()
+    rows = scan_folder(root, partition_col="trade_date", canonical="daily_bars").collect()
 
     assert rows["close"].to_list() == [10.5]

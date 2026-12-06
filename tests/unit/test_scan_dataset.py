@@ -88,16 +88,16 @@ def test_filters_apply_and_an_unpublished_dataset_has_no_rows(cfg):
 
 
 def test_a_lake_folder_scanned_as_a_plain_folder_fails_loudly(cfg, tmp_path):
-    from cnequity.query.parquet_scan import dataset_has_parquet, scan_parquet_root
+    from cnequity.query.parquet_scan import folder_has_parquet, scan_folder
     from cnequity.storage.revisions import LakeFolderRead
 
     publish_rows(cfg, "daily_bars", _bars(date(2024, 6, 18), 10.0), run_id="a")
     folder = cfg.curated_root / "daily_bars"
 
     with pytest.raises(LakeFolderRead, match="scan_dataset"):
-        dataset_has_parquet(folder, committed=False)
+        folder_has_parquet(folder)
     with pytest.raises(LakeFolderRead):
-        scan_parquet_root(folder, committed=False)
+        scan_folder(folder)
     # The lake's own answers pass: a published revision, and "no revision yet".
     assert has_dataset(cfg, "daily_bars")
     assert not has_dataset(cfg, "valuation_metrics")
@@ -105,4 +105,4 @@ def test_a_lake_folder_scanned_as_a_plain_folder_fails_loudly(cfg, tmp_path):
     assert has_dataset(cfg, "daily_bars", context=pinned)
     assert not has_dataset(cfg, "valuation_metrics", context=pinned)
     # A folder outside any lake is scanned as it is.
-    assert not dataset_has_parquet(tmp_path / "elsewhere" / "daily_bars", committed=False)
+    assert not folder_has_parquet(tmp_path / "elsewhere" / "daily_bars")

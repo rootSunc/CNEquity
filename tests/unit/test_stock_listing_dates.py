@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 import httpx
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
 from cnequity.datasets.instruments.cninfo_listings import (
@@ -65,13 +65,6 @@ def test_daily_calendar_reuses_verified_archive_and_refreshes_wrong_identity(tmp
         assert len(requests) == 2
 
 
-def _rows(root):
-    """The rows of a published root, whether a directory or a catalog revision."""
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    return scan_parquet_root(root, committed=False).collect()
-
-
 def test_offline_repair_is_retained_and_idempotent(tmp_path, settle):
     cfg = Config(data_root=tmp_path / "lake")
     now = datetime(2026, 10, 12, tzinfo=timezone.utc)
@@ -112,7 +105,7 @@ def test_offline_repair_is_retained_and_idempotent(tmp_path, settle):
         schema_version=1,
         contract_fingerprint="fixture",
     )
-    old = store.current_root("instruments")
+    old = store.revision_id("instruments")
     bars = cfg.curated_root / "daily_bars"
     bars.mkdir(parents=True)
     path = bars / "part-0.parquet"
@@ -158,10 +151,10 @@ def test_offline_repair_is_retained_and_idempotent(tmp_path, settle):
     assert repair_stock_listing_dates(cfg)["rows"] == 1
     result = repair_stock_listing_dates(cfg, apply=True)
     assert result["applied"] and result["revision"] == 2
-    current = _rows(store.current_root("instruments"))
+    current = revision_rows(store, "instruments")
     assert current.filter(pl.col("symbol") == "920025.BJ")["list_date"][0] == date(2026, 9, 23)
     assert current.filter(pl.col("symbol") == "301660.SZ")["list_date"][0] is None
-    assert _rows(old)["list_date"].null_count() == 2
+    assert revision_rows(store, "instruments", old)["list_date"].null_count() == 2
     assert repair_stock_listing_dates(cfg)["rows"] == 0
     cache.write_text("{}")
     # No unexplained row can be inferred from the bar when the proof is missing.
@@ -218,17 +211,17 @@ def archive_listing_day(cfg, day):
 
 def test_explicit_event_can_fill_a_stock_without_any_bars_and_is_retained(tmp_path):
     cfg, store = seed_listing_catalog(tmp_path)
-    old = store.current_root("instruments")
+    old = store.revision_id("instruments")
     day = date(2026, 9, 23)
     archive_listing_day(cfg, day)
     assert repair_stock_listing_dates(cfg)["rows"] == 0
     assert repair_stock_listing_dates(cfg, event_dates=[day])["rows"] == 1
     result = repair_stock_listing_dates(cfg, event_dates=[day], apply=True)
     assert result["applied"] and result["rows"] == 1
-    current = _rows(store.current_root("instruments"))
+    current = revision_rows(store, "instruments")
     assert current.filter(pl.col("symbol") == "920025.BJ")["list_date"][0] == day
     assert current.filter(pl.col("symbol") == "301660.SZ")["list_date"][0] is None
-    assert _rows(old)["list_date"].null_count() == 2
+    assert revision_rows(store, "instruments", old)["list_date"].null_count() == 2
     assert repair_stock_listing_dates(cfg, event_dates=[day])["rows"] == 0
     assert not (cfg.curated_root / "daily_bars").exists()
 
@@ -321,13 +314,13 @@ def test_official_listing_clears_only_an_impossible_earlier_end_date(tmp_path, d
         schema_version=1,
         contract_fingerprint="fixture",
     )
-    old = store.current_root("instruments")
+    old = store.revision_id("instruments")
     day = date(2026, 9, 23)
     archive_listing_day(cfg, day)
     preview = repair_stock_listing_dates(cfg, event_dates=[day])
     assert preview["cleared_invalid_delist_dates"] == (expected is None)
     result = repair_stock_listing_dates(cfg, event_dates=[day], apply=True)
     assert result["cleared_invalid_delist_dates"] == (expected is None)
-    current = _rows(store.current_root("instruments"))
+    current = revision_rows(store, "instruments")
     assert current.filter(pl.col("symbol") == "920025.BJ")["delist_date"][0] == expected
-    assert _rows(old)["delist_date"][0] == delisted
+    assert revision_rows(store, "instruments", old)["delist_date"][0] == delisted

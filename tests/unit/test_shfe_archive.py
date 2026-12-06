@@ -12,7 +12,7 @@ from cnequity.cli.backfill_cmds import _run_shfe_annual_archive
 from cnequity.config import Config
 from cnequity.datasets.derivatives import shfe_archive
 from cnequity.datasets.derivatives.shfe_archive import HEADER, parse_workbook
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.sources.futures_exchange import FuturesPayloadError
 from cnequity.steps.derivative_archive import import_shfe_annual
 from cnequity.storage.parquet import StagingWriter
@@ -217,7 +217,7 @@ def test_annual_import_retains_zip_and_protects_full_daily_rows(tmp_path):
     assert shfe_archive.pl.read_parquet(staged[0])["symbol"].to_list() == ["AL2608.SHF"]
     compact_into_lake(config, dataset, "annual")
     rows = shfe_archive.pl.concat(
-        [shfe_archive.pl.read_parquet(p) for p in root_parquet_files(config.curated_root / dataset)]
+        [shfe_archive.pl.read_parquet(p) for p in dataset_files(config, dataset)]
     )
     assert rows.height == 2
     assert rows.filter(shfe_archive.pl.col("symbol") == "CU2608.SHF")["oi_change"][0] == 7
@@ -232,7 +232,7 @@ def test_annual_import_retains_zip_and_protects_full_daily_rows(tmp_path):
     assert correction["rows_written"] == 1
     compact_into_lake(config, dataset, "revision")
     rows = shfe_archive.pl.concat(
-        [shfe_archive.pl.read_parquet(p) for p in root_parquet_files(config.curated_root / dataset)]
+        [shfe_archive.pl.read_parquet(p) for p in dataset_files(config, dataset)]
     )
     assert rows.filter(shfe_archive.pl.col("symbol") == "AL2608.SHF")["close"][0] == 106
 
@@ -266,4 +266,4 @@ def test_annual_import_uses_manifest_and_compact_without_network(tmp_path):
     )
     assert result["status"] == "success"
     assert result["compact"]["status"] == "success"
-    assert root_parquet_files(config.curated_root / "futures_bars")
+    assert dataset_files(config, "futures_bars")

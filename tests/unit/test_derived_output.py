@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 from tests.unit.test_minute_resample_derive import NEW, OLD, _lake
 
 from cnequity.config import Config
@@ -69,11 +69,7 @@ def lake(tmp_path, settle, monkeypatch) -> Config:
 
 def _closes(cfg: Config, revision: int | None = None) -> dict[date, float]:
     """The published rows as stored (these bare rows would not pass a validated load)."""
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
-    root = store.current_root(DATASET, revision=revision)
-    rows = scan_parquet_root(root, committed=False).collect().sort("trade_date")
+    rows = revision_rows(cfg, DATASET, revision).sort("trade_date")
     return dict(zip(rows["trade_date"], rows["close"], strict=True))
 
 

@@ -19,7 +19,7 @@ from cnequity.config import Config
 from cnequity.derive import adj_factors as derive
 from cnequity.domain import datasets as registry
 from cnequity.domain.schemas import with_provenance
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.derived_output import DerivedOutput
 from cnequity.storage.lake_record import start_on_catalog
 
@@ -69,7 +69,7 @@ def _labels(cfg) -> list[str]:
 
 
 def _stored(cfg) -> pl.DataFrame:
-    files = root_parquet_files(cfg.derived_root / "adj_factors")
+    files = dataset_files(cfg, "adj_factors")
     return pl.concat([pl.read_parquet(f) for f in files])
 
 

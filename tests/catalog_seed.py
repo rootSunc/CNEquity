@@ -284,3 +284,15 @@ def derive_into_lake(config, dataset: str, derive, *args, run_id: str = "test-de
             )
     catalog_read.close(config)
     return result
+
+
+def revision_rows(lake, dataset: str, revision: int | str | None = None) -> pl.DataFrame:
+    """The rows of *dataset*'s current revision, or of *revision* (a number or id).
+
+    *lake* is a config or a ``RevisionStore`` of a lake in the usual layout.
+    """
+    from cnequity.config import Config
+    from cnequity.query.parquet_scan import scan_dataset
+
+    config = lake if hasattr(lake, "data_root") else Config(data_root=Path(lake.meta_root).parent)
+    return scan_dataset(config, dataset, revision=revision).collect()

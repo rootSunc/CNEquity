@@ -254,7 +254,7 @@ def test_stale_plan_cannot_change_the_lake(tmp_path):
 def test_publish_failure_preserves_source_and_generation(tmp_path, monkeypatch):
     cfg = _lake(tmp_path)
     store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
-    old = store.current_root("adj_factors")
+    old = store.revision_id("adj_factors")
 
     def fail(*args, **kwargs):
         raise RuntimeError("publication failed")
@@ -262,7 +262,7 @@ def test_publish_failure_preserves_source_and_generation(tmp_path, monkeypatch):
     monkeypatch.setattr("cnequity.quality.publication.check_repair_publication", fail)
     with pytest.raises(RuntimeError, match="publication failed"):
         repair_adj_factors(cfg, symbols=["600001.SH"], apply=True)
-    assert store.current_root("adj_factors") == old
+    assert store.revision_id("adj_factors") == old
     assert (
         pl.scan_parquet(str(cfg.derived_root / "adj_factors" / "**/*.parquet"))
         .collect()["factor"]

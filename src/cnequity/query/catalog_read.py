@@ -12,7 +12,6 @@ import logging
 import re
 import threading
 from datetime import date
-from pathlib import Path
 from typing import NamedTuple
 
 import polars as pl
@@ -85,7 +84,7 @@ def read_published(
 ) -> CatalogRows | None:
     """The committed rows of *dataset* in the requested range, or ``None`` to scan instead.
 
-    Filters mean what they mean in ``scan_parquet_root``: inclusive bounds on
+    Filters mean what they mean in ``scan_folder``: inclusive bounds on
     the partition column, and membership in *symbols*. With *revision_id* the
     catalog answers only if it holds that revision; without, only if it holds
     the committed one.
@@ -155,18 +154,6 @@ def read_published(
     except Exception as exc:  # noqa: BLE001 - the scan is always a correct answer
         logger.warning("catalog read of %s failed, scanning instead: %s", dataset, exc)
         return None
-
-
-def generation_identity(root: Path) -> tuple[str, str] | None:
-    """``(dataset, revision_id)`` when *root* is a committed generation directory.
-
-    Generations live at ``<meta>/revisions/data/<dataset>/<revision_id>``.
-    """
-    root = Path(root)
-    parts = root.parts
-    if len(parts) >= 4 and parts[-3] == "data" and parts[-4] == "revisions":
-        return parts[-2], parts[-1]
-    return None
 
 
 def _resolve_revision(

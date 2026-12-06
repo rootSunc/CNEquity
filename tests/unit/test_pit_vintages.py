@@ -9,7 +9,7 @@ from tests.catalog_seed import compact_into_lake
 from cnequity.config import Config
 from cnequity.domain.schemas import PRIMARY_KEYS
 from cnequity.query import load, load_with_receipt
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.query.reader import ReaderError
 from cnequity.storage.parquet import StagingWriter, compact_dataset
 
@@ -391,7 +391,7 @@ def test_same_announce_date_correction_preserves_original_and_first_observation(
     all_rows = load(_DATASET, config=cfg, as_of="2024-07-01", items=["revenue"], all_vintages=True)
     assert sorted(all_rows["item_value"].to_list()) == [90.0, 100.0]
     published = pl.concat(
-        [pl.read_parquet(path) for path in root_parquet_files(cfg.curated_root / _DATASET)],
+        [pl.read_parquet(path) for path in dataset_files(cfg, _DATASET)],
         how="diagonal_relaxed",
     )
     # No physical vintage (the primary key plus `revision_id`) is stored twice.

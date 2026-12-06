@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 
 import polars as pl
 import pytest
-from tests.catalog_seed import commit_tree
+from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
 from cnequity.datasets.daily_bars.fund_volume import (
@@ -126,7 +126,7 @@ def test_offline_repair_is_retained_idempotent_and_requires_same_prices(
             schema_version=1,
             contract_fingerprint="fixture",
         )
-    old = store.current_root("daily_bars")
+    old = store.revision_id("daily_bars")
     archive = RawPayloadArchive(cfg.meta_root, enabled=True, datasets=["daily_bars"])
     receipt = archive.archive(
         "daily_bars",
@@ -186,7 +186,5 @@ def test_offline_repair_is_retained_idempotent_and_requires_same_prices(
         if peer == "raw_only":
             assert (cfg.meta_root / f"source_cache/fund_volume/{symbol}-peer.json").exists()
             assert len(report["source_receipts"]) == 2
-    from cnequity.query.parquet_scan import scan_parquet_root
-
-    assert scan_parquet_root(old, committed=False).collect().height == 1
+    assert revision_rows(cfg, "daily_bars", old).height == 1
     assert not repair_fund_volume(cfg, apply=True)["applied"]

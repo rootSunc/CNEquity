@@ -465,14 +465,14 @@ def _compact_datasets(
             if inst_findings:
                 audit_findings.extend(inst_findings)
             if changed_files:
-                from cnequity.query.parquet_scan import collect_parquet_root, scan_dataset
+                from cnequity.query.parquet_scan import collect_folder, scan_dataset
                 from cnequity.storage.changes import summarize_changes
 
                 try:
                     previous = scan_dataset(config, ds, hive=False).collect()
                 except FileNotFoundError:
                     previous = pl.DataFrame()
-                current = collect_parquet_root(candidate_root, hive=False, committed=False)
+                current = collect_folder(candidate_root, hive=False)
                 change_log.append({"partition": None, **summarize_changes(previous, current, ds)})
         else:
             hooks = hooks_for(ds)

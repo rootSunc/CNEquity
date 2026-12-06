@@ -17,7 +17,7 @@ from cnequity.derive.option_greeks import (
 )
 from cnequity.domain.option_pricing import baw, black76
 from cnequity.domain.schemas import validate_dataframe, with_provenance
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.lake_record import start_on_catalog
 
 DAY = date(2026, 9, 24)
@@ -169,7 +169,7 @@ def test_sessions_recompute_when_their_bars_are_rewritten(tmp_path):
     assert stale_sessions(config) == []
     assert _derive(config)["rows"] == 0
     # Touching files without changing rows is not a reason to recompute.
-    greeks = root_parquet_files(config.derived_root / "option_greeks")
+    greeks = dataset_files(config, "option_greeks")
     held = pl.concat([pl.read_parquet(file, columns=["trade_date"]) for file in greeks])
     assert set(held["trade_date"]) == {date(2026, 9, 23), DAY}
     _age(greeks, 60)

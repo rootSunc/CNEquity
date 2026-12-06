@@ -1069,12 +1069,8 @@ def test_retry_requires_exactly_one_scope(cfg_path):
 @pytest.mark.usefixtures("chinese_output")
 def test_derive_adj_factors(cfg_path, monkeypatch):
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
-    )
-    # Every input is published.
-    monkeypatch.setattr(
-        "cnequity.storage.revisions.RevisionStore.current_root",
-        lambda self, dataset, revision=None: self.meta_root,
+        "cnequity.query.parquet_scan.has_dataset",
+        lambda *a, **kwargs: True,  # every input is published
     )
     monkeypatch.setattr(
         "cnequity.cli.maintain_cmds.compute_adj_factors",
@@ -1089,12 +1085,8 @@ def test_derive_adj_factors(cfg_path, monkeypatch):
 
 def test_derive_industry_index(cfg_path, monkeypatch):
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
-    )
-    # Every input is published.
-    monkeypatch.setattr(
-        "cnequity.storage.revisions.RevisionStore.current_root",
-        lambda self, dataset, revision=None: self.meta_root,
+        "cnequity.query.parquet_scan.has_dataset",
+        lambda *a, **kwargs: True,  # every input is published
     )
     monkeypatch.setattr(
         "cnequity.derive.industry_index.derive_industry_index",
@@ -1553,7 +1545,7 @@ def test_derive_trading_status_and_orphans(cfg_path, monkeypatch):
         return 7
 
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
+        "cnequity.query.parquet_scan.folder_has_parquet", lambda _root, **kwargs: True
     )
     monkeypatch.setattr(
         "cnequity.derive.trading_status_history.derive_suspension_history", fake_derive
@@ -1594,7 +1586,7 @@ def test_derive_trading_status_failure_is_persisted_and_exits_nonzero(cfg_path, 
         raise RuntimeError("cannot derive suspension history")
 
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
+        "cnequity.query.parquet_scan.folder_has_parquet", lambda _root, **kwargs: True
     )
     monkeypatch.setattr(
         "cnequity.derive.trading_status_history.derive_suspension_history", fail_derive
@@ -2118,7 +2110,7 @@ def test_cli_derive_publishes_new_revision_and_preserves_old_reader(cfg_path, mo
     from cnequity.storage.revisions import RevisionStore
 
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
+        "cnequity.query.parquet_scan.folder_has_parquet", lambda _root, **kwargs: True
     )
     cfg = load_config(cfg_path)
     frame = pl.DataFrame(
@@ -2176,12 +2168,8 @@ def _cli_bar(day: date) -> pl.DataFrame:
 
 def test_cli_derive_source_limit_finishes_with_fallback(cfg_path, monkeypatch):
     monkeypatch.setattr(
-        "cnequity.query.parquet_scan.dataset_has_parquet", lambda _root, **kwargs: True
-    )
-    # Every input is published.
-    monkeypatch.setattr(
-        "cnequity.storage.revisions.RevisionStore.current_root",
-        lambda self, dataset, revision=None: self.meta_root,
+        "cnequity.query.parquet_scan.has_dataset",
+        lambda *a, **kwargs: True,  # every input is published
     )
     monkeypatch.setattr(
         "cnequity.cli.maintain_cmds.compute_adj_factors",

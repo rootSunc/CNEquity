@@ -88,6 +88,6 @@ def test_invalid_vendor_levels_cannot_create_guessed_factors(factor):
 
 def _rows(root):
     """The rows of a published root, whether a directory or a catalog revision."""
-    from cnequity.query.parquet_scan import scan_parquet_root
+    from cnequity.query.parquet_scan import scan_folder
 
-    return scan_parquet_root(root, committed=False).collect()
+    return scan_folder(root).collect()

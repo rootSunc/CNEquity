@@ -195,16 +195,16 @@ def diff_dataset(
     candidate_root: Path | None = None,
 ) -> list[dict]:
     from cnequity.query.parquet_scan import (
-        dataset_has_parquet,
+        folder_has_parquet,
         has_dataset,
         scan_dataset,
-        scan_parquet_root,
+        scan_folder,
     )
 
     curated_has_data = (
         has_dataset(config, spec.name)
         if candidate_root is None
-        else dataset_has_parquet(Path(candidate_root), committed=False)
+        else folder_has_parquet(Path(candidate_root))
     )
 
     date_col = _date_column(spec.name)
@@ -213,7 +213,7 @@ def diff_dataset(
         lf = (
             scan_dataset(config, spec.name, **window)
             if candidate_root is None
-            else scan_parquet_root(Path(candidate_root), committed=False, **window)
+            else scan_folder(Path(candidate_root), **window)
         )
         if "source" in lf.collect_schema().names():
             lf = lf.filter(pl.col("source") == spec.primary)

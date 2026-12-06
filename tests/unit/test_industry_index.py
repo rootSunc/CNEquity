@@ -24,7 +24,7 @@ from cnequity.derive.industry_index import (
     derive_industry_index,
 )
 from cnequity.quality.verify import covered_through
-from cnequity.query.parquet_scan import root_parquet_files
+from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.lake_record import start_on_catalog
 
 
@@ -37,7 +37,7 @@ def _publish(cfg: Config, *datasets: str) -> None:
 
 def _index_files(cfg: Config) -> list:
     """The published industry_index files."""
-    return root_parquet_files(cfg.derived_root / "industry_index")
+    return dataset_files(cfg, "industry_index")
 
 
 def _members(rows: list[tuple[str, str, date]]) -> pl.DataFrame:

@@ -13,11 +13,11 @@ from datetime import date
 
 import polars as pl
 import pytest
+from tests.catalog_seed import revision_rows
 from tests.coverage_fakes import covered
 
 from cnequity.config import Config
 from cnequity.datasets.margin_trading import exchange as em
-from cnequity.query.parquet_scan import root_parquet_files
 from cnequity.run_scope import set_backfill
 from cnequity.steps.capital import _fetch_margin_via_exchange, _margin_source
 
@@ -267,7 +267,6 @@ def test_partial_exchange_publishes_and_the_retry_fetches_the_missing_exchange(
 ):
     from cnequity.orchestrator.engine import JobEngine
     from cnequity.quality import planned_coverage
-    from cnequity.storage.revisions import RevisionStore
 
     cfg = _cfg(tmp_path)
     cfg.margin_trading_source = source
@@ -319,8 +318,7 @@ def test_partial_exchange_publishes_and_the_retry_fetches_the_missing_exchange(
     assert first["usable_result"] is True
     # The day is held only in part: the planner still owes it.
     assert TD in planned_coverage.partial_days(cfg, "margin_trading")
-    root = RevisionStore(cfg.meta_root, cfg.curated_root).current_root("margin_trading")
-    assert pl.read_parquet(root_parquet_files(root)).height == 60
+    assert revision_rows(cfg, "margin_trading").height == 60
 
     again = JobEngine(cfg).run_job(
         job, TD, steps=["margin_trading", "compact"], backfill=job == "backfill"
@@ -328,8 +326,7 @@ def test_partial_exchange_publishes_and_the_retry_fetches_the_missing_exchange(
     assert len(calls) == 2
     assert again["status"] == "success", again
     assert TD not in planned_coverage.partial_days(cfg, "margin_trading")
-    root = RevisionStore(cfg.meta_root, cfg.curated_root).current_root("margin_trading")
-    assert pl.read_parquet(root_parquet_files(root)).height == 120
+    assert revision_rows(cfg, "margin_trading").height == 120
 
 
 def test_the_exchange_is_the_default_owner(tmp_path):
