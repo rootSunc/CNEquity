@@ -8,6 +8,7 @@ protocols are all the core knows of either.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
@@ -70,6 +71,53 @@ class Adjustment(Protocol):
         They read the dataset's view and the views of ``inputs``; empty when
         the market offers none for it.
         """
+        ...
+
+
+@dataclass(frozen=True)
+class Scope:
+    """A resolved universe for one read; which rows it keeps is the market's.
+
+    ``name`` identifies it to research policies and read receipts. ``detail``
+    is the market's own and is passed back to it untouched.
+    """
+
+    name: str
+    strict: bool
+    detail: object = None
+
+
+class ReadScope(Protocol):
+    """Which rows one read keeps: the market's universes and quote venues.
+
+    The planner's ``Universe`` says which securities are owed data; this says
+    which stored rows a reader returns. ``lake`` is the reader's own handle on
+    the lake for this read, passed through untouched.
+    """
+
+    def resolve(self, universe: str | None, profile: object | None, strict: bool) -> Scope | None:
+        """The scope a read asked for, or ``None`` for none; raise on a bad request."""
+        ...
+
+    def inputs(
+        self, dataset: str, scope: Scope | None, include_otc: bool, lake: object
+    ) -> tuple[str, ...]:
+        """The datasets the read must pin besides *dataset* to apply its scope."""
+        ...
+
+    def apply(
+        self,
+        rows: pl.DataFrame,
+        dataset: str,
+        scope: Scope | None,
+        include_otc: bool,
+        lake: object,
+    ) -> pl.DataFrame:
+        """*rows* as the scope keeps them (before schema validation)."""
+        ...
+
+    def verify(self, rows: pl.DataFrame, dataset: str, scope: Scope, lake: object) -> None:
+        """Raise when a strict scope cannot prove what it promises for *rows*."""
         ...
 
 

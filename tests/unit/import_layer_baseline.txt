@@ -15,11 +15,11 @@ cnequity.config.loader -> cnequity.steps
 cnequity.derive.adj_factors -> cnequity.steps.bars.bar_scope
 cnequity.derive.adj_factors -> cnequity.steps.common
 cnequity.steps.bars.worker_pool -> cnequity.research.preview
-cnequity.query.reader -> cnequity.quality.delisted_coverage
 cnequity.query.reader -> cnequity.quality.verify
 cnequity.query.reader -> cnequity.research.packs
 cnequity.query.reader -> cnequity.research.preview
 cnequity.query.receipt -> cnequity.quality.factor_diagnostics
+cnequity.query.universe -> cnequity.quality.delisted_coverage
 cnequity.query.universe -> cnequity.quality.st_coverage
 cnequity.steps.compact_hooks -> cnequity.research.preview
 cnequity.steps.http_common -> cnequity.diagnostics.source_health

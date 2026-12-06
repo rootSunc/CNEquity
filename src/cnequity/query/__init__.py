@@ -9,7 +9,7 @@ from cnequity.domain.universe_profiles import (
     scope_hash,
     show_universe_profile,
 )
-from cnequity.query.market import register_adjustment
+from cnequity.query.market import register_adjustment, register_read_scope
 from cnequity.query.profile import ProfileError, load_profile
 from cnequity.query.reader import (
     dataset_schema,
@@ -28,9 +28,11 @@ from cnequity.query.state import (
     dataset_revisions,
     dataset_state,
 )
+from cnequity.query.universe import ExchangeReadScope
 
 # How this market adjusts prices; the reader asks it for every adjust= load.
 register_adjustment(ExchangeAdjustment())
+register_read_scope(ExchangeReadScope())
 
 __all__ = [
     "DatasetState",

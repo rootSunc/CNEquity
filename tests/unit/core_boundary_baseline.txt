@@ -1,8 +1,3 @@
-cnequity.query.reader -> imports cnequity.domain.market_profile
-cnequity.query.reader -> imports cnequity.domain.universe_profiles
 cnequity.query.reader -> names dataset daily_bars
-cnequity.query.reader -> names dataset instruments
-cnequity.query.reader -> names dataset trading_calendar
-cnequity.query.reader -> names dataset trading_status
 cnequity.query.views -> imports cnequity.domain.market_profile
 cnequity.query.views -> names dataset instruments

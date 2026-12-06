@@ -13,8 +13,8 @@ from cnequity.domain.universe_profiles import (
     profile_scope_hash,
     resolve_universe_profile,
 )
-from cnequity.query.reader import (
-    ReaderError,
+from cnequity.query.reader import ReaderError
+from cnequity.query.universe import (
     _require_profile_delisting_evidence,
     _resolve_reader_scope,
 )

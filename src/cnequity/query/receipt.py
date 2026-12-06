@@ -23,13 +23,13 @@ from cnequity.query.reader import (
     ADJUSTABLE_DATASETS,
     DATE_COLUMNS,
     PIT_DATASETS,
-    _has_listing_dates,
     _merge_revision_selection,
     _revision_for_dataset,
     load,
     resolve_config,
 )
 from cnequity.query.state import DatasetState, dataset_state
+from cnequity.query.universe import has_listing_dates
 from cnequity.storage.revisions import RevisionStore
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def _dependencies(dataset: str, options: Mapping[str, Any], config: Config) -> s
     if (
         dataset in OTC_SCOPED_DATASETS
         and not options.get("include_otc")
-        and _has_listing_dates(config)
+        and has_listing_dates(config)
     ):
         dependencies.add("instruments")
     return dependencies
