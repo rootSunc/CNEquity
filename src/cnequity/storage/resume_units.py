@@ -20,6 +20,7 @@ import polars as pl
 from cnequity.meta_layout import lake_dir
 from cnequity.storage.catalog_bridge import lake_root
 from equitylake_core.catalog import CATALOG_FILE, Catalog
+from equitylake_core.catalog_cache import reading
 from equitylake_core.lock import lake_mutation_lock
 from equitylake_core.write import Write
 
@@ -98,7 +99,7 @@ def published(config, dataset: str, scope: str, *, now: datetime | None = None) 
     root = lake_root(config)
     if not (root / CATALOG_FILE).exists():
         return set()
-    with Catalog(root, read_only=True) as catalog:
+    with reading(root) as catalog:
         if not catalog.has_table(TABLE):
             return set()
         rows = catalog.records(TABLE)

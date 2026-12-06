@@ -384,32 +384,6 @@ def _filter_scan(
     return lf
 
 
-def _scan_revision(config, dataset: str, revision_id: str) -> tuple[pl.LazyFrame, bool]:
-    """Scan the lake catalog's files of *dataset* at *revision_id*.
-
-    Returned with whether the catalog records one row per key for that
-    revision. The files carry exactly the revision's rows, sorted by key, so
-    a filtered scan skips row groups. Raises ``FileNotFoundError`` when the
-    catalog does not hold the revision.
-    """
-    from cnequity.query.catalog_read import published_files, published_table
-
-    found = published_files(config, dataset, revision_id)
-    if found is None:
-        raise FileNotFoundError(
-            f"the lake catalog does not hold revision {revision_id} of {dataset}"
-        )
-    files, schema = found
-    table = published_table(config, dataset, revision_id)
-    return pl.scan_parquet(
-        files,
-        schema=schema,
-        hive_partitioning=False,
-        missing_columns="insert",
-        extra_columns="ignore",
-    ), table is not None and table.unique_keys
-
-
 def scan_parquet_files(
     files: list[Path],
     *,
@@ -491,9 +465,48 @@ def scan_dataset(
     mean what they mean in :func:`scan_folder`. Raises
     ``FileNotFoundError`` when the lake holds no rows of it.
     """
+    return scan_published(
+        config,
+        dataset,
+        revision=revision,
+        context=context,
+        partition_col=partition_col,
+        start=start,
+        end=end,
+        symbols=symbols,
+        hive=hive,
+        traded_only=traded_only,
+        canonical=canonical,
+    )[0]
+
+
+def scan_published(
+    config,
+    dataset: str,
+    *,
+    revision: int | str | None = None,
+    context=None,
+    partition_col: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    symbols: list[str] | None = None,
+    hive: bool | None = None,
+    traded_only: bool = False,
+    canonical: str | None = None,
+) -> tuple[pl.LazyFrame, bool]:
+    """:func:`scan_dataset`, with whether the catalog records one row per key for what it reads."""
+    from cnequity.query.catalog_read import scan_revision
+
     selected, folder = _selection(config, dataset, revision, context)
     if selected is not None:
-        lf, unique_keys = _scan_revision(config, dataset, selected)
+        found = scan_revision(
+            config, dataset, selected, partition_col=partition_col, start=start, end=end
+        )
+        if found is None:
+            raise FileNotFoundError(
+                f"the lake catalog does not hold revision {selected} of {dataset}"
+            )
+        lf, unique_keys = found
         return _filter_scan(
             lf,
             partition_col=partition_col,
@@ -504,7 +517,7 @@ def scan_dataset(
             logical_dataset=dataset,
             canonical=canonical,
             unique_keys=unique_keys,
-        )
+        ), unique_keys
     if folder is None:
         raise FileNotFoundError(f"the lake has published no rows of {dataset}")
     return scan_folder(
@@ -517,7 +530,7 @@ def scan_dataset(
         traded_only=traded_only,
         dataset=dataset,
         canonical=canonical,
-    )
+    ), False
 
 
 def has_dataset(config, dataset: str, *, revision: int | str | None = None, context=None) -> bool:

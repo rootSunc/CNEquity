@@ -536,14 +536,14 @@ def last_published_day(config, dataset: str) -> date | None:
     """
     from cnequity.quality.planned_coverage import MARKET_ZONE, last_written
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core.catalog import Catalog
+    from equitylake_core.catalog_cache import reading
 
     root = lake_root(config)
     if not (root / CATALOG_FILE).exists():
         return None
     from equitylake_core import coverage as cov
 
-    with Catalog(root, read_only=True) as catalog:
+    with reading(root) as catalog:
         # A capture that found nothing new publishes no revision but is
         # recorded as a refresh in ``_attempts``.
         moments = [last_written(catalog).get(dataset)]

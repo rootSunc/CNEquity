@@ -397,6 +397,8 @@ def test_a_read_takes_a_date_range_columns_and_a_snapshot(lake):
         date(2024, 3, 1)
     ]
     assert lake.load("bars").height == 4
+    # The last day of the calendar is no bound at all, not an overflow.
+    assert lake.load("bars", start="2024-02-01", end=date.max).height == 2
     with pytest.raises(ValueError, match="no column"):
         lake.load("bars", columns=["volume"])
     with pytest.raises(ValueError, match="no time column"):

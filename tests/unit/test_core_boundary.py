@@ -48,12 +48,6 @@ CORE: tuple[str, ...] = (
     "cnequity.orchestrator.outcomes",
     "cnequity.orchestrator.run_lock",
     "cnequity.orchestrator.engine",
-    # Reading: partition scans, the load() core, SQL views.
-    "cnequity.query.catalog_read",
-    "cnequity.query.parquet_scan",
-    "cnequity.query.reader",
-    "cnequity.query.views",
-    "cnequity.query.market",
     # Row order.
     "cnequity.domain.canonical",
 )
@@ -72,6 +66,10 @@ CORE: tuple[str, ...] = (
 # * storage.raw_archive: overlaps equitylake_core.raw, but this lake's archive
 #   layout and its callers live here. Whether to merge is a separate
 #   comparison of the two layouts.
+# * query.reader, query.parquet_scan, query.catalog_read, query.views,
+#   query.market: this market's read facade. Rows are read by
+#   equitylake_core.read.scan; what stays is choosing the revision, adjustment,
+#   universe and PIT rules, and the SQL views built on them.
 
 # Packages that exist only for this market.
 _MARKET_PACKAGES: tuple[str, ...] = (

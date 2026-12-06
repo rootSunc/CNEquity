@@ -40,6 +40,7 @@ from cnequity.query.parquet_scan import (
     has_dataset,
     partition_col_for_dataset,
     scan_dataset,
+    scan_published,
 )
 from cnequity.storage.read_context import ReadContext
 from equitylake_core.market import AdjustmentUnavailable, Read, Scope
@@ -387,26 +388,11 @@ def _read_dataset(
 
     partition_col = DATE_COLUMNS.get(dataset) or partition_col_for_dataset(dataset)
     df = pl.DataFrame()
-    from_catalog = None
-    if published and revision is None:
-        from cnequity.query.catalog_read import read_published
-
-        # A read context pins one revision per dataset; the catalog answers
-        # only for that one.
-        from_catalog = read_published(
-            config,
-            dataset,
-            partition_col=partition_col,
-            start=start,
-            end=end,
-            symbols=symbols,
-            revision_id=read_context.revisions[dataset] if read_context else None,
-        )
-    if from_catalog is not None:
-        df = from_catalog.frame
-    elif published:
+    unique_keys = False
+    if published:
         try:
-            df = scan_dataset(
+            # A read context pins one revision per dataset; it is read as pinned.
+            scanned, unique_keys = scan_published(
                 config,
                 dataset,
                 revision=pinned,
@@ -415,7 +401,8 @@ def _read_dataset(
                 start=start,
                 end=end,
                 symbols=symbols,
-            ).collect()
+            )
+            df = scanned.collect()
         except FileNotFoundError as exc:
             raise ReaderError(_missing_dataset_message(dataset, root, config)) from exc
     before_preview = df
@@ -449,7 +436,7 @@ def _read_dataset(
         df = validate_dataframe(df, dataset)
         if dataset in PIT_DATASETS:
             return retain_pit_vintages(df, dataset)
-        if from_catalog is not None and from_catalog.unique_keys and not previewed:
+        if unique_keys and not previewed:
             # The catalog already holds one row per key: nothing to dedupe.
             return authoritative_rows_only(df, dataset)
         return dedupe_by_primary_key(df, dataset)

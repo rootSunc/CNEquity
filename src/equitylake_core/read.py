@@ -16,7 +16,7 @@ from pathlib import Path
 
 import polars as pl
 
-from equitylake_core.catalog import Catalog, quote_identifier
+from equitylake_core.catalog import Catalog, pinned_snapshots, quote_identifier
 from equitylake_core.spec import DatasetSpec
 
 
@@ -67,24 +67,51 @@ def load(
     lake as it was at that version; it stays readable until its files are
     cleaned up.
     """
+    with pinned_snapshots():
+        frame = scan(catalog, spec, start=start, end=end, snapshot=snapshot, where=where)
+        if sort:
+            frame = frame.sort(list(spec.order), maintain_order=True)
+        wanted = list(columns) if columns is not None else list(spec.columns)
+        unknown = [column for column in wanted if column not in spec.columns]
+        if unknown:
+            raise ValueError(f"{spec.name} has no column(s) {', '.join(unknown)}")
+        return frame.select(wanted).collect()
+
+
+def scan(
+    catalog: Catalog,
+    spec: DatasetSpec,
+    *,
+    start: date | str | None = None,
+    end: date | str | None = None,
+    snapshot: int | None = None,
+    where: pl.Expr | None = None,
+    table: str | None = None,
+) -> pl.LazyFrame:
+    """A lazy scan of the rows :func:`load` returns, unsorted, with every declared column.
+
+    The catalog is asked only while this runs: the frame reads the files it
+    named, so the caller keeps them in place (``lake_read``) until it collects.
+    *table* reads another table holding this dataset's rows (a kept copy of
+    an old version, say) instead of the one named after it.
+    """
     first, last = _day(start), _day(end)
     if (first is not None or last is not None) and spec.time is None:
         raise ValueError(f"{spec.name} has no time column to take a date range on")
-    wanted = list(columns) if columns is not None else list(spec.columns)
-    unknown = [column for column in wanted if column not in spec.columns]
-    if unknown:
-        raise ValueError(f"{spec.name} has no column(s) {', '.join(unknown)}")
+    if last == date.max:
+        last = None  # the end of the calendar bounds nothing
+    name = table or spec.name
     schema = empty(catalog, spec)
-    if not catalog.has_table(spec.name):
-        return schema.select(wanted)
-    files = catalog.data_files(spec.name, snapshot)
+    if not catalog.has_table(name):
+        return schema.lazy()
+    files = catalog.data_files(name, snapshot)
     if files is None:
-        frame = _through_catalog(catalog, spec, snapshot)
+        frame = _through_catalog(catalog, spec, name, snapshot)
     else:
-        home = catalog.table_dir(spec.name)
+        home = catalog.table_dir(name)
         files = [path for path in files if _in_range(spec, path, home, first, last)]
         if not files:
-            return schema.select(wanted)
+            return schema.lazy()
         frame = pl.scan_parquet(
             files,
             schema=schema.schema,
@@ -111,13 +138,13 @@ def load(
             frame = frame.filter(moment < high)
     if where is not None:
         frame = frame.filter(where)
-    if sort:
-        frame = frame.sort(list(spec.order), maintain_order=True)
-    return frame.select(wanted).collect()
+    return frame
 
 
-def _through_catalog(catalog: Catalog, spec: DatasetSpec, snapshot: int | None) -> pl.LazyFrame:
+def _through_catalog(
+    catalog: Catalog, spec: DatasetSpec, table: str, snapshot: int | None
+) -> pl.LazyFrame:
     """The table as the catalog serves it, for one whose files alone do not hold its rows."""
     at = "" if snapshot is None else f" AT (VERSION => {int(snapshot)})"
     select = ", ".join(quote_identifier(column) for column in spec.columns)
-    return catalog.relation(f"SELECT {select} FROM {quote_identifier(spec.name)}{at}").pl().lazy()
+    return catalog.relation(f"SELECT {select} FROM {quote_identifier(table)}{at}").pl().lazy()

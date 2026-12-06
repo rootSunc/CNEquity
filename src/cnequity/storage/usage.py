@@ -190,12 +190,13 @@ def _lake_file_states(config) -> tuple[dict[str, str], dict[str, Any]] | None:
     ``None`` without a catalog whose layout this code reads.
     """
     from cnequity.storage.catalog_bridge import FILE_GRACE_HOURS, lake_root
-    from equitylake_core.catalog import CATALOG_FILE, KNOWN_METADATA_FORMATS, METADATA, Catalog
+    from equitylake_core.catalog import CATALOG_FILE, KNOWN_METADATA_FORMATS, METADATA
+    from equitylake_core.catalog_cache import reading
 
     root = lake_root(config)
     if not (root / CATALOG_FILE).is_file():
         return None
-    with Catalog(root, read_only=True) as catalog:
+    with reading(root) as catalog:
         if catalog.metadata_format() not in KNOWN_METADATA_FORMATS:
             return None
         data_path = str(

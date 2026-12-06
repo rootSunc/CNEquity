@@ -387,8 +387,8 @@ class LifecycleStore:
         """Live revisions stored in the lake catalog (not legacy generation directories)."""
         from cnequity.storage import revision_records
         from cnequity.storage.catalog_bridge import revision_read_snapshots
-        from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog
-        from equitylake_core.lock import lake_read
+        from equitylake_core.catalog import ALIAS, CATALOG_FILE
+        from equitylake_core.catalog_cache import reading
 
         lake_path = lake_dir(self.meta)
         if not (lake_path / CATALOG_FILE).is_file():
@@ -396,7 +396,7 @@ class LifecycleStore:
         records = revision_records.records_for(self.meta)
         if records is None:
             return []
-        with lake_read(lake_path), Catalog(lake_path, read_only=True) as catalog:
+        with reading(lake_path) as catalog:
             live_snaps = {
                 int(row[0])
                 for row in catalog.execute(

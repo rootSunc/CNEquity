@@ -397,8 +397,8 @@ class RevisionStore:
 def _snapshot_live(records, record) -> bool:
     """Whether the catalog still holds the snapshot *record* was read from."""
     from cnequity.storage.catalog_bridge import revision_snapshot
-    from cnequity.storage.revision_records import _with_reader
     from equitylake_core.catalog import ALIAS
+    from equitylake_core.catalog_cache import read_with
 
     if (record.dataset, record.revision_id) in records.archived():
         return True  # an archived revision is a table of its own, outside the snapshots
@@ -414,7 +414,7 @@ def _snapshot_live(records, record) -> bool:
         ).fetchone()
         return bool(count)
 
-    return _with_reader(records.root, live)
+    return read_with(records.root, live)
 
 
 class LakeFolderWrite(RuntimeError):

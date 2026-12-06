@@ -171,3 +171,21 @@ def test_a_lake_spills_into_itself_not_the_working_directory(lake, tmp_path, mon
     monkeypatch.chdir(tmp_path)
     spill = lake.execute("SELECT current_setting('temp_directory')").fetchone()[0]
     assert spill == (lake.root / "staging" / "duckdb-tmp").as_posix()
+
+
+def test_file_lists_are_remembered_only_for_the_latest_snapshot(lake):
+    from pathlib import Path
+
+    lake.execute("CREATE TABLE t AS SELECT 1 AS x")
+    first = lake.snapshot()
+    lake.execute("INSERT INTO t VALUES (2)")
+    with Catalog(lake.root, read_only=True) as reader:
+        older = reader.data_files("t", first)
+        latest = reader.data_files("t")
+        assert older and latest and set(older) < set(latest)
+        lake.execute("INSERT INTO t VALUES (3)")
+        # A commit moves the latest snapshot, so the list is read again.
+        assert len(reader.data_files("t")) == len(latest) + 1
+        # An older snapshot is not remembered: a cleaned-up file shows at once.
+        Path(older[0]).unlink()
+        assert reader.data_files("t", first) is None

@@ -14,7 +14,6 @@ from cnequity.storage.derived_output import DerivedOutput
 from cnequity.storage.lake_record import start_on_catalog
 from cnequity.storage.parquet import CuratedWriter, compact_dataset
 from cnequity.storage.revisions import LakeFolderWrite, refuse_lake_folder_write
-from equitylake_core.catalog_cache import OpenCatalogs
 
 
 def _bars() -> pl.DataFrame:
@@ -80,43 +79,14 @@ def test_a_derivation_and_a_compact_name_where_they_write():
         compact_dataset("staging", "curated", "daily_bars", "run")  # type: ignore[call-arg]
 
 
-class _Closable:
-    def __init__(self):
-        self.closed = False
-
-    def close(self):
-        self.closed = True
-
-
-def test_open_catalogs_closes_the_least_recently_used_beyond_its_limit(tmp_path):
-    cache = OpenCatalogs(limit=2)
-    a, b, c = _Closable(), _Closable(), _Closable()
-    cache.put(tmp_path / "a", a)
-    cache.put(tmp_path / "b", b)
-    assert cache.get(tmp_path / "a") is a  # now the most recent
-    cache.put(tmp_path / "c", c)
-    assert b.closed and not a.closed and not c.closed
-    assert cache.roots() == [tmp_path / "a", tmp_path / "c"]
-
-
-def test_open_catalogs_reopens_when_the_options_differ(tmp_path):
-    cache = OpenCatalogs(limit=2)
-    first = _Closable()
-    cache.put(tmp_path / "a", first, "4GB")
-    assert cache.get(tmp_path / "a", "8GB") is None
-    assert first.closed and tmp_path / "a" not in cache
-
-
 def test_reading_many_lakes_keeps_only_a_few_catalogs_open(tmp_path):
     from tests.catalog_seed import publish_rows
 
-    from cnequity.query import catalog_read
     from cnequity.query.reader import load
-    from cnequity.storage import revision_records
+    from equitylake_core import catalog_cache
 
     for index in range(6):
         cfg = Config(data_root=tmp_path / f"lake-{index}")
         publish_rows(cfg, "daily_bars", _bars())
         assert load("daily_bars", config=cfg).height == 1
-    assert len(catalog_read._open) <= catalog_read._open.limit
-    assert len(revision_records._readers) <= revision_records._readers.limit
+    assert len(catalog_cache._pool) <= catalog_cache._LIMIT

@@ -81,17 +81,19 @@ def catalog_reads(monkeypatch):
 
 
 def test_catalog_reads_filter_like_the_partition_scan(cfg, catalog_reads):
-    everything = catalog_reads.read_published(cfg, "daily_bars", partition_col="trade_date").frame
+    from cnequity.query.parquet_scan import scan_dataset
+
+    everything = scan_dataset(cfg, "daily_bars", partition_col="trade_date").collect()
     assert everything.height == 3
     assert everything.schema["fetched_at"] == pl.Datetime("us", "UTC")
-    ranged = catalog_reads.read_published(
+    ranged = scan_dataset(
         cfg,
         "daily_bars",
         partition_col="trade_date",
         start=date(2024, 1, 2),
         end=date(2024, 1, 31),
         symbols=["600000.SH"],
-    ).frame
+    ).collect()
     assert ranged.select("symbol", "trade_date").rows() == [("600000.SH", date(2024, 1, 2))]
 
 

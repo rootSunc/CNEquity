@@ -12,15 +12,13 @@ pointer and receipt files say, apart from the receipt's per-file lists.
 
 Every read of a dataset resolves its current revision, so the answer is cached
 per catalog and kept for as long as the catalog's latest snapshot is the same.
-The snapshot number comes from DuckLake's ``current_snapshot()`` on a read-only
-connection this module keeps open, which sees every later commit: about
-1.4 ms on a real lake. A read resolves a few revisions, so that is well under
-1% of it.
+The snapshot comes from the process's shared read-only connection
+(``equitylake_core.catalog_cache``), which sees every later commit: about
+1.4 ms on a real lake, and once per pass inside ``pinned_snapshots``.
 """
 
 from __future__ import annotations
 
-import atexit
 import json
 import threading
 from dataclasses import dataclass, field
@@ -28,9 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.meta_layout import LAKE_DIR, REVISION_DATA, REVISION_RECORDS
-from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalog
-from equitylake_core.catalog_cache import OpenCatalogs
-from equitylake_core.lock import lake_read
+from equitylake_core.catalog import CATALOG_FILE, REVISIONS_TABLE
+from equitylake_core.catalog_cache import close_shared, read_with
 
 #: The migration that imports the receipts; until a lake has had it, its files are read.
 MIGRATION_ID = "revision-records"
@@ -233,43 +230,28 @@ class CatalogRecords:
 #: its own (``storage.catalog_bridge.archive_generation``).
 ARCHIVE_TABLE = "_archived_revisions"
 
+#: Guards the cache; queries go through the shared catalog of each lake.
 _lock = threading.Lock()
-#: Revision records are small metadata reads: one DuckDB thread each, and only
-#: the few lakes this process reads lately stay open (see OpenCatalogs).
-_READER_THREADS = 1
-_readers = OpenCatalogs(limit=4)
 _cache: dict[Path, CatalogRecords] = {}
 
 
-def _with_reader(root: Path, use):
-    """Call *use* with the open read-only catalog of *root*, reopening once if it went stale."""
-    with lake_read(root), _lock:
-        for attempt in (0, 1):
-            catalog = _readers.get(root)
-            if catalog is None:
-                catalog = _readers.put(root, Catalog(root, read_only=True, threads=_READER_THREADS))
-            try:
-                return use(catalog)
-            except Exception:
-                # A stale connection (the lake was moved or rebuilt): open it once more.
-                _readers.close(root)
-                if attempt:
-                    raise
-    raise AssertionError("unreachable")
-
-
 def _query(root: Path, sql: str, parameters: list | None = None) -> list:
-    return _with_reader(root, lambda catalog: catalog.execute(sql, parameters).fetchall())
+    return read_with(root, lambda catalog: catalog.execute(sql, parameters).fetchall())
 
 
 def latest_snapshot(root: Path) -> int | None:
-    """The latest snapshot of the catalog at *root*, through DuckLake's public interface."""
-    (row,) = _query(root, f"SELECT id FROM {ALIAS}.current_snapshot()")
-    return None if row[0] is None else int(row[0])
+    """The latest snapshot of the catalog at *root*.
+
+    Answered once per read-only catalog inside
+    :func:`equitylake_core.catalog.pinned_snapshots`, so a pass that asks for
+    every dataset's records confirms the snapshot once.
+    """
+    value = read_with(root, lambda catalog: catalog.snapshot())
+    return None if value is None else int(value)
 
 
 def _has_tables(root: Path, *names: str) -> bool:
-    return _with_reader(root, lambda catalog: all(catalog.has_table(name) for name in names))
+    return read_with(root, lambda catalog: all(catalog.has_table(name) for name in names))
 
 
 def _load_current(root: Path) -> dict[str, RevisionRecord | None]:
@@ -310,18 +292,13 @@ def records_for(meta_root: Path) -> CatalogRecords | None:
 
 
 def forget(meta_root: Path | None = None) -> None:
-    """Drop cached records and close readers (all of them, or *meta_root*'s lake)."""
-    with _lock:
-        roots = (
-            _readers.roots()
-            if meta_root is None
-            else [(Path(meta_root).parent / LAKE_DIR).resolve()]
-        )
-        for root in roots:
-            _cache.pop(root, None)
-            _readers.close(root)
-        if meta_root is None:
+    """Drop cached records and close the shared reader (of every lake, or *meta_root*'s)."""
+    if meta_root is None:
+        with _lock:
             _cache.clear()
-
-
-atexit.register(forget)
+        close_shared()
+        return
+    root = (Path(meta_root).parent / LAKE_DIR).resolve()
+    with _lock:
+        _cache.pop(root, None)
+    close_shared(root)

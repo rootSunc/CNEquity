@@ -45,6 +45,7 @@ from cnequity.storage.instrument_catalog import (
 )
 from equitylake_core import coverage as cov
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_literal
+from equitylake_core.catalog_cache import per_snapshot, reading
 from equitylake_core.coverage import Coverage
 from equitylake_core.lock import lake_mutation_lock
 from equitylake_core.market import Calendar, Universe
@@ -83,7 +84,7 @@ def ledger(config) -> Iterator[Catalog]:
             _EMPTY_LAKE_PARENT = parent
             _EMPTY_LAKE = made
         root = _EMPTY_LAKE
-    with Catalog(root, read_only=True) as catalog:
+    with reading(root) as catalog:
         yield catalog
 
 
@@ -535,13 +536,20 @@ def last_answered(config, dataset: str) -> date | None:
 def last_answered_days(config) -> dict[str, date]:
     """:func:`last_answered` for every dataset the ledger holds, from one read.
 
-    Opening the ledger and reading its attempts costs the same for one dataset
-    as for all of them; a caller judging many datasets asks once.
+    Reading the attempts costs the same for one dataset as for all of them, so
+    the answer is kept until the next commit: a pass judging every dataset
+    reads them once.
     """
-    with ledger(config) as catalog:
-        if not catalog.has_table(cov.ATTEMPTS):
-            return {}
-        rows = catalog.records(cov.ATTEMPTS, "*, snapshot_id")
+    root = lake_root(config)
+    if not (root / CATALOG_FILE).exists():
+        return {}
+    return dict(per_snapshot(root, "last_answered_days", _last_answered_days))
+
+
+def _last_answered_days(catalog: Catalog) -> dict[str, date]:
+    if not catalog.has_table(cov.ATTEMPTS):
+        return {}
+    rows = catalog.records(cov.ATTEMPTS, "*, snapshot_id")
     if rows.is_empty():
         return {}
     # As ``cov.attempted``: a cell's answer is its latest attempt's, and a row

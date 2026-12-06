@@ -68,6 +68,7 @@ from equitylake_core.catalog import (
     quote_identifier,
     quote_literal,
 )
+from equitylake_core.catalog_cache import reading
 from equitylake_core.lock import lake_mutation_lock, lake_read
 from equitylake_core.write import (
     Write,
@@ -163,7 +164,7 @@ def planned_on(config) -> Iterator[PlanScope | None]:
     if not (root / CATALOG_FILE).exists():
         yield None
         return
-    with Catalog(root, read_only=True) as catalog:
+    with reading(root) as catalog:
         scope = PlanScope(synced_revision_ids(catalog))
     token = _SCOPE.set(scope)
     try:

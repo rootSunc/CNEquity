@@ -237,6 +237,7 @@ def _enable_wal(path: Path) -> None:
 #: Read-only catalogs whose latest snapshot is held for the current block; see
 #: :func:`pinned_snapshots`.
 _PINNED: ContextVar[dict | None] = ContextVar("equitylake_pinned_snapshots", default=None)
+_LIST_MISS = object()
 
 
 @contextmanager
@@ -325,6 +326,10 @@ class Catalog:
         self._rows_in_files: bool | None = None
         self._format: str | None = None
         self._records: dict[tuple[str, str], tuple[int, Any]] = {}
+        # Latest-snapshot file lists. ``ducklake_list_files`` rereads the whole
+        # lake's file table; a page of small reads otherwise pays that on every
+        # dataset. Keyed by the snapshot id, so a new commit misses.
+        self._listed_files: dict[tuple[str, int], tuple[str, ...] | None] = {}
         catalog_path = self.root / CATALOG_FILE
         if not create and not catalog_path.exists():
             raise CatalogError(f"no lake catalog at {catalog_path}")
@@ -334,20 +339,18 @@ class Catalog:
             # Instants read back in UTC whatever zone this machine is in, and a
             # date taken from one (a partition, a filter) is the same everywhere.
             self.con.execute("SET TimeZone = 'UTC'")
-            if memory_limit:
-                self.con.execute(f"SET memory_limit = {quote_literal(memory_limit)}")
+            # A library writes nothing to the terminal: a slow query would
+            # otherwise draw DuckDB's progress bar into the caller's stdout.
+            self.con.execute("SET enable_progress_bar = false")
             # DuckDB spills to ".tmp" under the process's working directory unless
             # told otherwise; a scheduled job runs from "/", which is read-only, and
             # a commit check that spills there fails. A lake spills into itself.
-            temp_directory = temp_directory or self.root / TEMP_DIR
-            if temp_directory:
-                self.con.execute(
-                    f"SET temp_directory = {quote_literal(Path(temp_directory).as_posix())}"
-                )
-            if threads is not None:
-                self.con.execute("SET threads = ?", [threads])
-            if max_temp_directory_size is not None:
-                self.con.execute("SET max_temp_directory_size = ?", [max_temp_directory_size])
+            self.configure(
+                memory_limit=memory_limit,
+                temp_directory=temp_directory or self.root / TEMP_DIR,
+                threads=threads,
+                max_temp_directory_size=max_temp_directory_size,
+            )
             ensure_extensions(self.con, local_dir=extension_dir, mirror=extension_mirror)
             if created:
                 (self.root / DATA_DIR).mkdir(parents=True, exist_ok=True)
@@ -368,6 +371,29 @@ class Catalog:
         except Exception:
             self.con.close()
             raise
+
+    #: The settings :meth:`configure` takes, which an open catalog can change.
+    SETTINGS = frozenset({"memory_limit", "temp_directory", "threads", "max_temp_directory_size"})
+
+    def configure(
+        self,
+        *,
+        memory_limit: str | None = None,
+        temp_directory: str | Path | None = None,
+        threads: int | None = None,
+        max_temp_directory_size: str | None = None,
+    ) -> None:
+        """Set the connection's resource limits; a setting left ``None`` stays as it is."""
+        if memory_limit:
+            self.con.execute(f"SET memory_limit = {quote_literal(memory_limit)}")
+        if temp_directory:
+            self.con.execute(
+                f"SET temp_directory = {quote_literal(Path(temp_directory).as_posix())}"
+            )
+        if threads is not None:
+            self.con.execute("SET threads = ?", [threads])
+        if max_temp_directory_size is not None:
+            self.con.execute("SET max_temp_directory_size = ?", [max_temp_directory_size])
 
     def close(self) -> None:
         try:
@@ -652,18 +678,38 @@ class Catalog:
         """
         if not self.rows_in_files():
             return None
-        version = "" if snapshot is None else f", snapshot_version => {int(snapshot)}"
+        # A read-only catalog remembers the latest snapshot's file lists: listing
+        # rereads the lake's whole file table, and a page of watermark checks
+        # asks for every dataset. Only the latest snapshot is kept, because its
+        # files cannot have been cleaned up; an older one is listed and its
+        # files checked every time.
+        latest = self.snapshot() if self.read_only else None
+        listed_at = latest if snapshot is None or int(snapshot) == latest else None
+        if listed_at is not None:
+            hit = self._listed_files.get((table, listed_at), _LIST_MISS)
+            if hit is not _LIST_MISS:
+                return None if hit is None else list(hit)
+        # A remembered list names the snapshot it lists, so a commit landing
+        # between the two queries cannot file newer files under an older id.
+        at = listed_at if listed_at is not None else snapshot
+        version = "" if at is None else f", snapshot_version => {int(at)}"
         listed = self.con.execute(
             f"SELECT data_file, delete_file FROM "
             f"ducklake_list_files({quote_literal(ALIAS)}, ?{version})",
             [table],
         ).fetchall()
         if any(delete is not None for _, delete in listed):
-            return None
-        paths = [file_key(path) for path, _ in listed]
-        if snapshot is not None and not all(Path(path).is_file() for path in paths):
-            return None
-        return paths
+            paths = None
+        else:
+            paths = [file_key(path) for path, _ in listed]
+            if listed_at is None and snapshot is not None:
+                if not all(Path(path).is_file() for path in paths):
+                    return None
+        if listed_at is not None:
+            if len(self._listed_files) > 64:
+                self._listed_files.clear()
+            self._listed_files[(table, listed_at)] = None if paths is None else tuple(paths)
+        return None if paths is None else paths
 
     def metadata_format(self) -> str | None:
         """The DuckLake format version of this catalog, or ``None`` if it does not say."""

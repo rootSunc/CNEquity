@@ -1,9 +1,9 @@
-"""Read a dataset's committed rows from the lake catalog instead of scanning its generation.
+"""A dataset's revisions as the lake catalog holds them: files, schema, statistics, scans.
 
-On whenever the lake has a catalog. The
-catalog answers only when its table holds exactly the revision the read is
-pinned to; in every other case the caller gets ``None`` and scans the
-revision store, so the catalog can never return older data than the scan.
+A revision is the dataset's table at the snapshot that published it, or the
+archive table a kept pre-0.25 revision was moved into. Every answer is for
+exactly the revision asked for; ``None`` when the catalog does not hold it.
+Rows are read by the core (``equitylake_core.read.scan``).
 """
 
 from __future__ import annotations
@@ -11,149 +11,55 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from typing import NamedTuple
 
 import polars as pl
 
 from cnequity.config.resources import resources_for
-from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.storage.catalog_bridge import (
     archived_revision,
-    catalog_is_current,
     keys_unique,
     lake_root,
     revision_snapshot,
     synced_revision_id,
 )
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_identifier
-from equitylake_core.catalog_cache import OpenCatalogs
-from equitylake_core.partitions import partition_value
+from equitylake_core.catalog_cache import close_shared, reading
 
 logger = logging.getLogger(__name__)
 
+#: Guards the memos below; the catalog itself is the process's shared one
+#: (``equitylake_core.catalog_cache.reading``), held per lake while in use.
 _lock = threading.Lock()
-#: One open catalog per lake read lately. Each holds DuckDB's scan threads (one
-#: per core by default), so a process reading many lakes keeps two open, not one
-#: per lake it ever read (see OpenCatalogs); a third lake costs a reopen.
-_open = OpenCatalogs(limit=2)
 
 
-class CatalogRows(NamedTuple):
-    frame: pl.DataFrame
-    # One row per primary key: nothing left to dedupe.
-    unique_keys: bool
-
-
-def _catalog(config) -> Catalog | None:
+@contextmanager
+def _reading(config) -> Iterator[Catalog | None]:
+    """The shared read-only catalog of *config*'s lake, opened with its read budget; ``None`` without one."""
     root = lake_root(config).resolve()
     if not (root / CATALOG_FILE).exists():
-        return None
-    budget = resources_for(config, "read")
-    catalog = _open.get(root, budget)
-    if catalog is None:
-        catalog = _open.put(root, Catalog(root, read_only=True, **budget.options()), budget)
-    return catalog
+        yield None
+        return
+    with reading(root, resources_for(config, "read").options()) as catalog:
+        yield catalog
 
 
 def close(config) -> None:
-    """Close the cached connection to *config*'s lake, so the next read sees it as it is now."""
-    root = lake_root(config).resolve()
+    """Close the shared connection to *config*'s lake, so the next read sees it as it is now."""
     with _lock:
         _tables.clear()
         _schemas.clear()
-        _open.close(root)
+    close_shared(lake_root(config))
 
 
 def close_all() -> None:
     with _lock:
         _tables.clear()
         _schemas.clear()
-        _open.close()
-
-
-def read_published(
-    config,
-    dataset: str,
-    *,
-    partition_col: str | None,
-    start: date | None = None,
-    end: date | None = None,
-    symbols: list[str] | None = None,
-    revision_id: str | None = None,
-) -> CatalogRows | None:
-    """The committed rows of *dataset* in the requested range, or ``None`` to scan instead.
-
-    Filters mean what they mean in ``scan_folder``: inclusive bounds on
-    the partition column, and membership in *symbols*. With *revision_id* the
-    catalog answers only if it holds that revision; without, only if it holds
-    the committed one.
-    """
-    try:
-        with _lock:
-            catalog = _catalog(config)
-            if catalog is None:
-                return None
-            if revision_id is None:
-                if not catalog_is_current(config, catalog, dataset):
-                    return None
-            else:
-                if synced_revision_id(catalog, dataset) != revision_id:
-                    return None
-            table = quote_identifier(dataset)
-            types = {row[0]: row[1] for row in catalog.execute(f"DESCRIBE {table}").fetchall()}
-            unique = bool(keys_unique(catalog, dataset))
-            from cnequity.domain.core_registry import core_spec
-            from cnequity.domain.datasets import DATASETS
-            from equitylake_core import read as core_read
-
-            if dataset in DATASETS:
-                spec = core_spec(dataset, columns=types)
-                date_bounds = start is not None or end is not None
-                can_use_core = (not date_bounds) or (
-                    partition_col == spec.time
-                    and spec.time is not None
-                    and types.get(spec.time) != "VARCHAR"
-                )
-                if can_use_core:
-                    where = (
-                        pl.col("symbol").is_in(symbols)
-                        if (symbols and "symbol" in spec.columns)
-                        else None
-                    )
-                    frame = core_read.load(
-                        catalog,
-                        spec,
-                        start=start if date_bounds else None,
-                        end=end if date_bounds else None,
-                        where=where,
-                        sort=False,
-                    )
-                    return CatalogRows(frame, unique)
-            clauses: list[str] = []
-            values: list[object] = []
-            if partition_col and partition_col in types and (start is not None or end is not None):
-                low, high = start, end
-                if types[partition_col] == "VARCHAR":
-                    granularity = granularity_for_dataset(dataset)
-                    low = partition_value(start, granularity) if start is not None else None
-                    high = partition_value(end, granularity) if end is not None else None
-                column = quote_identifier(partition_col)
-                if low is not None:
-                    clauses.append(f"{column} >= ?")
-                    values.append(low)
-                if high is not None:
-                    clauses.append(f"{column} <= ?")
-                    values.append(high)
-            if symbols and "symbol" in types:
-                clauses.append("symbol IN (" + ", ".join("?" for _ in symbols) + ")")
-                values.extend(symbols)
-            where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-            relation = catalog.relation(f"SELECT * FROM {ALIAS}.{table}{where_sql}", values)
-            return CatalogRows(relation.pl(), unique)
-    except Exception as exc:  # noqa: BLE001 - the scan is always a correct answer
-        logger.warning("catalog read of %s failed, scanning instead: %s", dataset, exc)
-        return None
+    close_shared()
 
 
 def _resolve_revision(
@@ -218,19 +124,20 @@ def published_table(config, dataset: str, revision_id: str) -> PublishedTable | 
     file-complete; the caller then reads the generation.
     """
     try:
-        with _lock:
-            catalog = _catalog(config)
+        with _reading(config) as catalog:
             if catalog is None:
                 return None
             # Determined by the catalog's snapshot and the revision: a summary
             # asks the same question several times per dataset per page.
             key = (catalog, catalog.snapshot(), dataset, revision_id)
-            if key in _tables:
-                return _tables[key]
+            with _lock:
+                if key in _tables:
+                    return _tables[key]
             table = _published_table(catalog, dataset, revision_id)
-            if len(_tables) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _tables):
-                _tables.clear()
-            _tables[key] = table
+            with _lock:
+                if len(_tables) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _tables):
+                    _tables.clear()
+                _tables[key] = table
             return table
     except Exception as exc:  # noqa: BLE001 - the generation is always a correct answer
         logger.warning("catalog files of %s unavailable, reading the generation: %s", dataset, exc)
@@ -243,10 +150,10 @@ def published_files(config, dataset: str, revision_id: str) -> tuple[list[str], 
     if table is None:
         return None
     try:
-        with _lock:
-            catalog = _catalog(config)
+        with _reading(config) as catalog:
             key = (catalog, catalog.snapshot(), dataset, revision_id)
-            schema = _schemas.get(key)
+            with _lock:
+                schema = _schemas.get(key)
             if schema is None:
                 table_name, snapshot, _ = _resolve_revision(catalog, dataset, revision_id) or (
                     dataset,
@@ -257,13 +164,61 @@ def published_files(config, dataset: str, revision_id: str) -> tuple[list[str], 
                     f"SELECT * FROM {ALIAS}.{quote_identifier(table_name)}{_at(snapshot)} LIMIT 0"
                 )
                 schema = relation.pl().schema
-                if len(_schemas) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _schemas):
-                    _schemas.clear()
-                _schemas[key] = schema
+                with _lock:
+                    if len(_schemas) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _schemas):
+                        _schemas.clear()
+                    _schemas[key] = schema
     except Exception as exc:  # noqa: BLE001
         logger.warning("catalog schema of %s unavailable, scanning instead: %s", dataset, exc)
         return None
     return table.files, schema
+
+
+def scan_revision(
+    config,
+    dataset: str,
+    revision_id: str,
+    *,
+    partition_col: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> tuple[pl.LazyFrame, bool] | None:
+    """A lazy scan of exactly that revision of *dataset*, with whether its keys are unique.
+
+    Read by the core (``equitylake_core.read.scan``): the files of the
+    revision's snapshot, or the catalog's own answer for a table whose files
+    alone do not hold its rows. When *partition_col* is the dataset's date
+    column, whole partition files outside [*start*, *end*] are skipped; the
+    caller still filters rows. ``None`` when the catalog does not hold the
+    revision or it has no rows.
+    """
+    from cnequity.domain.core_registry import core_spec
+    from equitylake_core import read as core_read
+
+    with _reading(config) as catalog:
+        if catalog is None:
+            return None
+        resolved = _resolve_revision(catalog, dataset, revision_id)
+        if resolved is None:
+            return None
+        table, snapshot, unique = resolved
+        if catalog.data_files(table, snapshot) == []:
+            return None
+        described = catalog.execute(
+            f"DESCRIBE SELECT * FROM {ALIAS}.{quote_identifier(table)}{_at(snapshot)}"
+        ).fetchall()
+        spec = core_spec(dataset, columns={row[0]: row[1] for row in described})
+        prune = partition_col is not None and partition_col == spec.time
+        prune = prune and spec.columns[spec.time] == "DATE"
+        frame = core_read.scan(
+            catalog,
+            spec,
+            snapshot=snapshot,
+            table=table,
+            start=start if prune else None,
+            end=end if prune else None,
+        )
+        return frame, unique
 
 
 def files_sql(table: PublishedTable, con) -> str:
@@ -290,8 +245,7 @@ def published_stats(config, dataset: str, revision_id: str, *, column: str | Non
     ``None`` under the same conditions as :func:`published_table`.
     """
     try:
-        with _lock:
-            catalog = _catalog(config)
+        with _reading(config) as catalog:
             if catalog is None:
                 return None
             resolved = _resolve_revision(catalog, dataset, revision_id)
