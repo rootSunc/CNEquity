@@ -346,9 +346,7 @@ def _fixture_pipeline(root: Path) -> dict[str, Any]:
 
         queried = load("daily_bars", config=cfg, start=DAY1, end=DAY1)
         _assert(queried.height == len(SYMBOLS), f"query returned {queried.height} fixture rows")
-        findings = audit_curated_dataset(
-            "daily_bars", "trade_date", cfg.curated_root / "daily_bars", DAY1, full=True
-        )
+        findings = audit_curated_dataset(cfg, "daily_bars", "trade_date", DAY1, full=True)
         errors = [item for item in findings if item.get("severity") == "error"]
         _assert(not errors, f"baseline audit errors: {errors}")
         return {"config": cfg, "run_id": run_id, "revision": pointer, "query_rows": queried.height}
@@ -446,13 +444,7 @@ def _snapshot_and_delta(source_cfg: Config, work: Path) -> dict[str, Any]:
         current_revision.sort("symbol")["close"].to_list() == [21.0, 11.0],
         "current revision query is wrong",
     )
-    findings = audit_curated_dataset(
-        "daily_bars",
-        "trade_date",
-        restored_cfg.curated_root / "daily_bars",
-        DAY2,
-        full=True,
-    )
+    findings = audit_curated_dataset(restored_cfg, "daily_bars", "trade_date", DAY2, full=True)
     errors = [item for item in findings if item.get("severity") == "error"]
     _assert(not errors, f"post-update audit errors: {errors}")
     return {

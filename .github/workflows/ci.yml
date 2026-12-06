@@ -143,6 +143,10 @@ jobs:
           python scripts/dev/check_release_contract.py --current "$contract" \
             --output "${RUNNER_TEMP}/contract-diff.json"
 
+      - name: Fresh-lake snapshot recovery drill
+        # Release runs it too; here a refactor that breaks it fails before a tag does.
+        run: python scripts/dev/fresh_lake_e2e.py --skip-wheel-smoke
+
       - name: Public package boundary
         run: |
           uv build --sdist --wheel
