@@ -59,7 +59,8 @@ class RetentionResult:
 
 @dataclass(frozen=True)
 class RetentionPlan:
-    #: Snapshots that stay: the latest and one per group of kept revisions.
+    #: Snapshots that stay: the latest, the latest that changed a table, one per
+    #: group of kept revisions, and the held ones.
     keep: set[int]
     #: (dataset, revision_id) -> (snapshot, unique_keys) for each kept
     #: revision now read from a snapshot other than the one it was recorded at.
@@ -206,7 +207,9 @@ def plan_retention(
             if recent or revision_object(dataset, revision_id) in held:
                 wanted.append((end, start, dataset, revision_id, flag))
 
-    chosen = {latest} | (held_snapshots(held) & set(snapshots))
+    # The latest snapshot that changed a table stays too: it serves current
+    # revisions when the latest is retention's own commit.
+    chosen = {latest, serving[-1]} | (held_snapshots(held) & set(snapshots))
     reads: dict[tuple[str, str], tuple[int, bool]] = {}
     for end, start, dataset, revision_id, flag in sorted(wanted):
         # The latest live snapshot in [start, end): the greedy choice for

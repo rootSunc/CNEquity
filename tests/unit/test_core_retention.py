@@ -98,9 +98,11 @@ def test_retention_settles_its_own_bookkeeping(tmp_path):
         with Catalog(lake.root) as catalog:
             return apply_retention(catalog, keep=1, apply=True, grace_hours=0)
 
+    data = max(_live(lake.root))
     assert run().snapshots_expired > 0
     run()  # the snapshot that only created the reads table goes
     settled = _live(lake.root)
+    assert data in settled  # current revisions read from the last data snapshot
     again = run()
     assert again.snapshots_expired == 0 and _live(lake.root) == settled
     assert lake.load("bars")["close"].to_list() == [1.0]
