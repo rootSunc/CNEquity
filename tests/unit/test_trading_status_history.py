@@ -335,8 +335,8 @@ def test_derive_suspension_from_bar_gaps(tmp_path):
     n = _derive_and_publish(cfg)
     assert n == 1  # only 000001 on 2024-06-27
 
-    # trading_status is month-partitioned (DatasetSpec); never write day dirs.
-    assert _status_labels(cfg) == ["trade_date=2024-06"]
+    # trading_status is year-partitioned (DatasetSpec); never write day dirs.
+    assert _status_labels(cfg) == ["trade_date=2024"]
 
     ts = _status(cfg, "2024-06")
     assert (

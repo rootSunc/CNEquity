@@ -177,6 +177,7 @@ def test_a_large_partition_is_bucketed_and_an_update_rewrites_one_bucket(tmp_pat
     import cnequity.storage.parquet as storage
 
     monkeypatch.setattr(storage, "BUCKET_ROWS", 10)
+    monkeypatch.setattr(storage, "BUCKET_MIN_BYTES", 0)
     cfg = Config(data_root=tmp_path / "data")
     part = _out(cfg) / _DATASET / _YEAR
     symbols = [f"{i:06d}.SH" for i in range(50)]
@@ -192,6 +193,17 @@ def test_a_large_partition_is_bucketed_and_an_update_rewrites_one_bucket(tmp_pat
     rows = collect_folder(_out(cfg) / _DATASET, partition_col="trade_date")
     assert rows.height == 50
     assert rows.filter(pl.col("symbol") == "000007.SH")["close"].to_list() == [3.0]
+
+
+def test_a_partition_with_many_rows_but_a_small_file_stays_one_file(tmp_path, monkeypatch):
+    """Buckets save rewriting a large file; a partition that compresses small has none to save."""
+    import cnequity.storage.parquet as storage
+
+    monkeypatch.setattr(storage, "BUCKET_ROWS", 10)
+    cfg = Config(data_root=tmp_path / "data")
+    _compact(cfg, "run-1", _bars([f"{i:06d}.SH" for i in range(50)]))
+    files = sorted((_out(cfg) / _DATASET / _YEAR).glob("*.parquet"))
+    assert [p.name for p in files] == [storage.MERGED_FILE]
 
 
 def test_views_are_rebuilt_only_when_a_pointer_moves(tmp_path):

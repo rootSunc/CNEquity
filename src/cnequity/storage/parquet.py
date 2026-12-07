@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import logging
 import re
@@ -277,6 +278,11 @@ MAX_PARTITION_FILES = 8
 #: a key column, so that an update rewrites one bucket rather than, say, a
 #: whole 14M-row day of ticks. Partitions below it stay one file.
 BUCKET_ROWS = 200_000
+#: ...unless its file would be smaller than this: rewriting it whole costs less
+#: than reading eight files. A year of trading_status is 1.6M rows in 0.1 MB,
+#: where the smallest bucketed partition holds 2 MB (2026-12-08).
+BUCKET_MIN_BYTES = 1 << 20
+_SIZE_SAMPLE_ROWS = 50_000
 _BUCKET_FILE = re.compile(r"^part-b(\d{3})-of-(\d{3})\.parquet$")
 
 
@@ -301,6 +307,14 @@ def bucket_column(frame: pl.DataFrame, dataset: str) -> str | None:
         if key in frame.columns and frame.schema[key] in (pl.String, pl.Categorical):
             return key
     return None
+
+
+def _estimated_bytes(frame: pl.DataFrame) -> float:
+    """The compressed size of *frame* as one file, from a contiguous sample of its rows."""
+    sample = frame.slice(max(0, (frame.height - _SIZE_SAMPLE_ROWS) // 2), _SIZE_SAMPLE_ROWS)
+    buffer = io.BytesIO()
+    sample.write_parquet(buffer, compression="zstd")
+    return buffer.tell() * frame.height / max(sample.height, 1)
 
 
 def _bucket_count(rows: int) -> int:
@@ -360,7 +374,10 @@ def emit_partition(
     counts = {count for _, count in buckets}
     whole = not existing or merged_name in names or len(affected) == len(existing)
     column = bucket_column(merged, dataset)
-    bucketed = column is not None and (bool(buckets) or (whole and merged.height > BUCKET_ROWS))
+    bucketed = column is not None and (
+        bool(buckets)
+        or (whole and merged.height > BUCKET_ROWS and _estimated_bytes(merged) >= BUCKET_MIN_BYTES)
+    )
     written: list[Path] = []
     if not bucketed:
         if whole:

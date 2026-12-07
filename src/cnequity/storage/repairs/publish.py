@@ -98,6 +98,10 @@ class PartitionRewrite:
         """Every published partition, as ``<column>=<value>``."""
         return [] if self._checkout is None else self._checkout.labels()
 
+    def laid_out(self) -> bool:
+        """Whether every published file sits in the folder of one partition the spec names."""
+        return self._checkout is None or self._checkout._by_folder() is not None
+
     def rows(self, label: str) -> pl.DataFrame | None:
         """The published rows of *label*, or ``None`` when it holds none."""
         if self._checkout is None:

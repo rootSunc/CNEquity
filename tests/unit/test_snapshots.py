@@ -50,7 +50,7 @@ def _lake_file(cfg: Config) -> Path:
 
 
 def test_snapshot_create_verify_and_restore(tmp_path):
-    from cnequity.storage.migrations import owed
+    from cnequity.storage.migrations import _parse, owed, package_version
 
     cfg = Config(data_root=tmp_path / "lake")
     _write_bars(cfg)
@@ -76,7 +76,9 @@ def test_snapshot_create_verify_and_restore(tmp_path):
     assert covered_through(restored_cfg, "daily_bars") == covered_through(cfg, "daily_bars")
     # A lake on its catalog that owes nothing.
     assert json.loads((restored / "meta" / "storage.json").read_text())["publish"] == "catalog"
-    assert owed(restored_cfg) == []
+    # Only a migration of the release still in development, whose version
+    # this build does not carry yet.
+    assert all(_parse(m.introduced_in) > _parse(package_version()) for m in owed(restored_cfg))
 
 
 def test_a_restored_lake_keeps_each_revision_and_reads_it_pinned(tmp_path):

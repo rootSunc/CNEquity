@@ -218,7 +218,7 @@ def test_derived_rows_survive_the_next_compact(tmp_path):
     )
 
     published = pl.read_parquet(
-        curated / "trading_status" / "trade_date=2024-06" / "part-merged.parquet"
+        curated / "trading_status" / "trade_date=2024" / "part-merged.parquet"
     )
     assert published.height == 1
     assert published["source"][0] == DERIVED_BAR_GAP_SOURCE

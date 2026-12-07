@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -208,3 +209,70 @@ def test_a_lake_built_on_this_release_needs_no_bridge(config):
 
     init_data_layout(config)
     assert bridge_owed(config) == []
+
+
+def test_trading_status_moves_from_month_to_year_files(config, monkeypatch):
+    """The rows stay; each year's months become one file in that year's folder."""
+    import dataclasses
+    from datetime import date, datetime, timezone
+
+    import polars as pl
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.domain.datasets import DATASETS
+    from cnequity.query import load
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import Catalog
+
+    init_data_layout(config)
+    days = [date(2023, 12, 29), date(2024, 1, 2), date(2024, 2, 1), date(2024, 6, 28)]
+    rows = pl.DataFrame(
+        {
+            "symbol": ["600519.SH", "000001.SZ"] * len(days),
+            "trade_date": [day for day in days for _ in range(2)],
+            "is_trading": [True] * (2 * len(days)),
+            "status": ["normal"] * (2 * len(days)),
+            "risk_warning": [False] * (2 * len(days)),
+            "source": ["exchange"] * (2 * len(days)),
+            "data_version": ["v1"] * (2 * len(days)),
+            "fetched_at": [datetime(2026, 1, 1, tzinfo=timezone.utc)] * (2 * len(days)),
+        }
+    )
+    month = dataclasses.replace(DATASETS["trading_status"], partition_granularity="month")
+    with monkeypatch.context() as patch:
+        patch.setitem(DATASETS, "trading_status", month)
+        publish_rows(config, "trading_status", rows)
+
+    def folders():
+        with Catalog(lake_root(config), read_only=True) as catalog:
+            table = catalog.table_dir("trading_status")
+            files = catalog.execute(
+                "SELECT data_file FROM ducklake_list_files('lake', ?)", ["trading_status"]
+            ).fetchall()
+        return sorted({Path(path).relative_to(table).parts[0] for (path,) in files})
+
+    assert folders() == [
+        "2023-12",
+        "2024-01",
+        "2024-02",
+        "2024-06",
+    ]
+    migration = next(m for m in MIGRATIONS if m.id == "trading-status-year-partitions")
+    preview = migration.run(config, apply=False)
+    assert preview["rows_changed"] == 8 and preview["partitions"] == 2
+    assert folders() == [
+        "2023-12",
+        "2024-01",
+        "2024-02",
+        "2024-06",
+    ]
+
+    applied = migration.run(config, apply=True)
+    assert applied["rows_changed"] == 8 and applied["revision"]
+    assert folders() == ["2023", "2024"]
+    key = ["symbol", "trade_date"]
+    assert (
+        load("trading_status", config=config).sort(key).select(rows.columns).equals(rows.sort(key))
+    )
+    # Laid out by year now, so a second run has nothing to do.
+    assert migration.run(config, apply=True)["rows_changed"] == 0

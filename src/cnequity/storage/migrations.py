@@ -25,6 +25,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from cnequity.i18n import N_
+
 # The lake record lives below the migrations that write to it: layout stamps
 # a new lake without importing the repairs these migrations run.
 from cnequity.storage.lake_record import (  # noqa: F401 — re-exported
@@ -59,10 +61,57 @@ class Migration:
         return self.run(config, apply=apply)
 
 
+def _repartition(dataset: str) -> Callable[..., dict]:
+    """Rewrite *dataset* into the partitions its spec now names, one gated revision.
+
+    Each new partition reads the rows of the old files that fall in it and is
+    written whole; the old files leave with it. Rows do not change.
+    """
+
+    def run(config, *, apply: bool) -> dict:
+        from contextlib import nullcontext
+        from datetime import datetime, timezone
+
+        from cnequity.storage.lake_write import planned_on
+        from cnequity.storage.repairs.publish import PartitionRewrite
+        from cnequity.storage.revisions import RevisionStore
+
+        run_id = f"repartition-{dataset}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+        store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
+        report = {"dataset": dataset, "partitions": 0, "rows_changed": 0}
+        with (
+            planned_on(config) if apply else nullcontext(),
+            PartitionRewrite(config, store, dataset, run_id=run_id, apply=apply) as rewrite,
+        ):
+            if rewrite.laid_out():
+                return report
+            for label in rewrite.labels():
+                frame = rewrite.rows(label)
+                if frame is None:
+                    continue
+                report["partitions"] += 1
+                report["rows_changed"] += frame.height
+                if apply:
+                    rewrite.replace(label, frame)
+            if apply:
+                published = rewrite.publish({"reason": "repartition"})
+                report["revision"] = published and published["revision"]
+        return report
+
+    return run
+
+
 #: In the order they are applied. The ones 0.25.x ran to bring an older lake
 #: onto its catalog are gone with that upgrade (see
 #: ``lake_record.BRIDGE_MIGRATIONS``): a lake that did not finish it is refused.
-MIGRATIONS: tuple[Migration, ...] = ()
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(
+        "trading-status-year-partitions",
+        N_("Rewrite trading_status from one file per month into one file per year"),
+        "0.28.0",
+        _repartition("trading_status"),
+    ),
+)
 
 
 def owed(config) -> list[Migration]:

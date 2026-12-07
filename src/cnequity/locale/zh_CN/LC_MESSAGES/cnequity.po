@@ -4803,6 +4803,10 @@ msgstr "把完整配置改写为继承内置默认值，只保留不同的设置
 msgid "Rewrite all partitions of adj_factors / industry_index / option_greeks / minute_bars_15m|30m|60m (default: incremental only)."
 msgstr "重写 adj_factors / industry_index / option_greeks / minute_bars_15m|30m|60m 的全部分区（默认只补增量）。"
 
+#: cnequity/storage/migrations.py
+msgid "Rewrite trading_status from one file per month into one file per year"
+msgstr "把 trading_status 从每月一个文件重写为每年一个文件"
+
 #: cnequity/domain/datasets.py
 msgid "Risk and compliance"
 msgstr "风险合规"

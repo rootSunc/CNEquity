@@ -1327,7 +1327,11 @@ _SPECS = [
         backup_source="eastmoney",
         tier="L0",
         partition_col="trade_date",
-        partition_granularity="month",
+        # A year per file: about 1.3 million rows a year compress to ~0.1 MB,
+        # so month files were 391 files of ~17 KB. Rows are written in key
+        # order (symbol first), so one symbol's history is one short range per
+        # year: 45 → 31 ms to read it through the catalog (2026-12-08).
+        partition_granularity="year",
         # EastMoney's daily ST board is a live current-state snapshot; the
         # dedicated backfill path uses baostock history.  Marking the daily
         # contract as by_date would replay today's labels into missed past
