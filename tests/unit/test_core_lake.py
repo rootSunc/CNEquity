@@ -185,6 +185,18 @@ def test_a_write_that_changes_nothing_makes_no_snapshot(lake):
     assert [row["snapshot"] for row in lake.revisions("bars")] == [first.snapshot]
 
 
+def test_a_revision_keeps_its_time_after_its_snapshot_expires(lake):
+    # Retention keeps a revision's rows, read from a later snapshot, not its own.
+    first = _put(lake, "bars", _bars((date(2024, 1, 2), "A", 1.0, 2.0)))
+    _put(lake, "codes", pl.DataFrame({"code": ["A"], "name": ["a"], "seen_at": [None]}))
+    before = lake.revisions("bars")
+    with lake.catalog(read_only=False) as catalog:
+        expired, _ = catalog.expire_snapshots([first.snapshot])
+    assert expired == 1
+    assert lake.revisions("bars") == before
+    assert before[0]["committed_at"].tzinfo is timezone.utc
+
+
 def test_replace_removes_the_rows_it_does_not_hold(lake):
     _put(
         lake,

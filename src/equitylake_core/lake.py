@@ -250,29 +250,35 @@ class Lake:
             if lean:
                 # Not written since the record tables took their present shape.
                 sources = [
-                    "SELECT dataset, snapshot_id AS snapshot, run, "
+                    "SELECT dataset, snapshot_id AS snapshot, NULL::VARCHAR AS committed, run, "
                     "to_json(string_split(coalesce(partitions, ''), ','))::VARCHAR AS parts, "
                     "rows, rejected, NULL::BIGINT AS revision, NULL AS revision_id "
                     f"FROM {REVISIONS}"
                 ]
             else:
                 select = (
-                    "SELECT dataset, {snapshot} AS snapshot, run_id AS run, "
-                    "changed_partitions AS parts, rows, rejected, revision, revision_id FROM {table}"
+                    "SELECT dataset, {snapshot} AS snapshot, committed_at AS committed, "
+                    "run_id AS run, changed_partitions AS parts, rows, rejected, revision, "
+                    "revision_id FROM {table}"
                 )
                 sources = [select.format(snapshot="snapshot_id", table=REVISIONS)]
                 if catalog.has_table(HISTORY_TABLE):
                     sources.append(
                         select.format(snapshot="snapshot", table=HISTORY_TABLE)
-                        + " WHERE snapshot IS NOT NULL AND revision IS NOT NULL"
+                        + " WHERE revision IS NOT NULL"
                     )
-            scope = "" if dataset is None else "WHERE r.dataset = ?"
+            # A record says when it was committed; its snapshot may have expired
+            # since (retention keeps a revision's rows, not its own snapshot).
+            # Only a record of the earlier shape takes the time from its snapshot,
+            # and one with neither is left out: nothing says when it happened.
+            scope = "" if dataset is None else "AND r.dataset = ?"
             cursor = catalog.execute(
-                "SELECT r.dataset, r.snapshot, (s.snapshot_time AT TIME ZONE 'UTC') AS committed_at, "
-                "r.run, r.parts, r.rows, r.rejected, r.revision, r.revision_id "
+                "SELECT * FROM (SELECT r.dataset, r.snapshot, coalesce("
+                "TRY_CAST(r.committed AS TIMESTAMPTZ), s.snapshot_time) AT TIME ZONE 'UTC' "
+                "AS committed_at, r.run, r.parts, r.rows, r.rejected, r.revision, r.revision_id "
                 f"FROM ({' UNION ALL BY NAME '.join(sources)}) r "
-                "JOIN ducklake_snapshots('lake') s ON s.snapshot_id = r.snapshot "
-                f"{scope} ORDER BY r.snapshot, r.dataset",
+                "LEFT JOIN ducklake_snapshots('lake') s ON s.snapshot_id = r.snapshot) r "
+                f"WHERE r.committed_at IS NOT NULL {scope} ORDER BY r.snapshot, r.dataset",
                 [dataset] if dataset is not None else None,
             )
             names = [column[0] for column in cursor.description]
