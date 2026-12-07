@@ -34,6 +34,14 @@ class TdxSourceError(RuntimeError):
     reason_code = "source_unavailable"
 
 
+class TdxNoDataError(TdxSourceError):
+    """Hosts took the connection but none answered with bars.
+
+    Not a network fault: the session has no market-data access, which is how a
+    handshake the servers no longer honour shows (#72).
+    """
+
+
 # A validated (host, port) reused across fetches in this process. An upstream
 # bestip scan is slow (~75s) and intermittently selects a server that then
 # fails the actual fetch. Worse, some bundled hosts are TCP-reachable but
@@ -140,8 +148,11 @@ def _candidate_servers(config: Config | None) -> list[tuple[str, int]]:
     return out
 
 
-def _probe(host: str, port: int, timeout: int) -> bool:
-    return _reachable(host, port) and _serves_data(host, port, timeout)
+def _probe(host: str, port: int, timeout: int) -> str:
+    """``"ok"``, ``"empty"`` (connected, no full page of bars) or ``"down"``."""
+    if not _reachable(host, port):
+        return "down"
+    return "ok" if _serves_data(host, port, timeout) else "empty"
 
 
 def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> tuple[str, int]:
@@ -156,7 +167,7 @@ def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> t
     if not candidates:
         raise TdxSourceError("no TDX candidate servers configured or bundled")
 
-    def _probe_one(host: str, port: int) -> bool:
+    def _probe_one(host: str, port: int) -> str:
         # Discovery is a real TDX wire request too.  Bound it with the same
         # source lease as ordinary pages so a concurrent DAG wave cannot probe
         # an unbounded number of hosts while workers are already in flight.
@@ -167,15 +178,23 @@ def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> t
 
     pool = ThreadPoolExecutor(max_workers=min(len(candidates), _TDX_PROBE_CONCURRENCY))
     futures = {pool.submit(_probe_one, h, p): (h, p) for h, p in candidates}
+    empty = 0
     try:
         for fut in _as_completed(futures):
-            if fut.result():
+            outcome = fut.result()
+            if outcome == "ok":
                 return futures[fut]
+            empty += outcome == "empty"
     finally:
         # Not a `with` block: leaving one waits for every probe already
         # running, so the first live host (1.6s) was returned only when the
         # slowest dead one gave up (4s+). The stragglers finish on their own.
         pool.shutdown(wait=False, cancel_futures=True)
+    if empty:
+        raise TdxNoDataError(
+            f"{empty} of {len(candidates)} TDX host(s) connected but returned no bars "
+            "(the session has no market-data access; the handshake may no longer be honoured)"
+        )
     raise TdxSourceError(
         f"no TDX server responded with data (probed {len(candidates)} host(s); "
         "network down or all feeds degraded)"
@@ -280,7 +299,11 @@ def _mock_bars(symbols: list[str], start: date, end: date) -> pl.DataFrame:
 
 
 def _fail_or_mock(
-    dataset: str, reason: str, allow_mock: bool, mock_df: pl.DataFrame
+    dataset: str,
+    reason: str,
+    allow_mock: bool,
+    mock_df: pl.DataFrame,
+    cause: BaseException | None = None,
 ) -> pl.DataFrame:
     if not allow_mock:
         # No `allow_mock` hint here. This message reaches operators in a real
@@ -289,7 +312,7 @@ def _fail_or_mock(
         # whole premise is that every row is traceable to a source.
         raise TdxSourceError(
             f"{dataset}: {reason} (check the source with `cne sources probe --only tdx_protocol`)"
-        )
+        ) from cause
     logger.warning("%s: %s; returning mock rows labeled source=%s", dataset, reason, MOCK_SOURCE)
     return mock_df
 

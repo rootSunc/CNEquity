@@ -27,7 +27,6 @@ from cnequity.sources.tdx_protocol._wire.exceptions import (
 from cnequity.sources.tdx_protocol._wire.parser.setup_commands import (
     SetupCmd1,
     SetupCmd2,
-    SetupCmd3,
 )
 from cnequity.sources.tdx_protocol._wire.parser.std.get_history_transaction_data import (
     GetHistoryTransactionDataCmd,
@@ -79,9 +78,11 @@ class TdxWireClient(BaseSocketClient):
     """The standard-market calls the lake needs, and nothing else."""
 
     def setup(self):
+        # Two frames, not upstream's three. Hosts accept a session that also
+        # sends upstream's third login frame, then answer its bars, quotes and
+        # same-day ticks with zero rows (#72). With no handshake nothing answers.
         SetupCmd1(self.client).call_api()
         SetupCmd2(self.client).call_api()
-        SetupCmd3(self.client).call_api()
 
     @last_ack_time
     def get_security_bars(self, category: int, market: int, code: str, start: int, count: int):

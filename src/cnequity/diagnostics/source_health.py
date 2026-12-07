@@ -206,16 +206,25 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
 
 def _probe_tdx(config: Config) -> str:
     from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
+    from cnequity.sources.tdx_protocol.client import TdxNoDataError, TdxSourceError
 
     end = _recent_weekday()
-    df = fetch_daily_bars(
-        ["600519.SH"],
-        end - timedelta(days=10),
-        end,
-        rate_limit=config.tdx_rate_limit_spec(),
-        allow_mock=False,
-        config=config,
-    )
+    try:
+        df = fetch_daily_bars(
+            ["600519.SH"],
+            end - timedelta(days=10),
+            end,
+            rate_limit=config.tdx_rate_limit_spec(),
+            allow_mock=False,
+            config=config,
+        )
+    except TdxSourceError as exc:
+        # Hosts that connect and answer nothing are not a network outage (#72).
+        if isinstance(exc.__cause__, TdxNoDataError):
+            raise ProbeEmpty(
+                Message(N_("TDX hosts connected but returned no bars (no market-data access)"))
+            ) from exc
+        raise
     if df.is_empty():
         raise ProbeEmpty(Message(N_("The quote host connected but returned no bars")))
     return Message(N_("%d daily bars"), df.height)

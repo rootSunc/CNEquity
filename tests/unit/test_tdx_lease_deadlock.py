@@ -72,7 +72,7 @@ def test_instruments_discovers_a_server_at_a_tdx_cap_of_one(cap_one_config, monk
         # The real ``_probe_one`` around this still takes the TDX lease in a
         # pool thread; only the network check itself is faked.
         probed.append(threading.current_thread().name)
-        return True
+        return "ok"
 
     monkeypatch.setattr(tdx_client, "_TDX_SERVER_CACHE", None)
     monkeypatch.setattr(tdx_client, "_probe", probe)
@@ -128,7 +128,7 @@ def test_a_dead_cached_server_is_replaced_by_discovery(cap_one_config, monkeypat
     monkeypatch.setattr(tdx_client, "_TDX_SERVER_CACHE", ("10.255.255.1", 7709))
     monkeypatch.setattr(tdx_client, "_CONNECT_RETRY_BACKOFF_SEC", 0.0)
     monkeypatch.setattr(tdx_client, "_candidate_servers", lambda config: [("192.0.2.7", 7709)])
-    monkeypatch.setattr(tdx_client, "_probe", lambda host, port, timeout: True)
+    monkeypatch.setattr(tdx_client, "_probe", lambda host, port, timeout: "ok")
     monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     monkeypatch.setattr(tdx, "send", lambda quotes, packet: tdx.frame(answers[bytes(packet)]))
 

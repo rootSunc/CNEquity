@@ -122,7 +122,8 @@ def test_heartbeat_asks_shenzhen_for_a_security_count(recorded):
     assert recorded == [("GetSecurityCountCmd", (MARKET_SZ,))]
 
 
-def test_setup_runs_the_three_handshake_commands_in_order(monkeypatch):
+def test_setup_sends_two_handshake_frames_and_not_upstreams_third(monkeypatch):
+    """Upstream's third login frame leaves a session with no bars or quotes (#72)."""
     order: list[str] = []
 
     def recorder(name):
@@ -135,12 +136,13 @@ def test_setup_runs_the_three_handshake_commands_in_order(monkeypatch):
 
         return _Recorder
 
-    for attr in ("SetupCmd1", "SetupCmd2", "SetupCmd3"):
+    for attr in ("SetupCmd1", "SetupCmd2"):
         monkeypatch.setattr(_wire, attr, recorder(attr))
 
     TdxWireClient().setup()
 
-    assert order == ["SetupCmd1", "SetupCmd2", "SetupCmd3"]
+    assert order == ["SetupCmd1", "SetupCmd2"]
+    assert not hasattr(_wire, "SetupCmd3")
 
 
 def test_to_df_refuses_rather_than_quietly_building_a_frame():

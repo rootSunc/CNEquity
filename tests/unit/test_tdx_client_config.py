@@ -95,7 +95,7 @@ def test_pick_reachable_server_returns_first_functional(monkeypatch):
 
     # only 8.8.8.8 serves data
     def fake_probe(host, port, timeout):
-        return host == "8.8.8.8"
+        return "ok" if host == "8.8.8.8" else "down"
 
     monkeypatch.setattr(tdx, "_probe", fake_probe)
     monkeypatch.setattr(
@@ -106,10 +106,29 @@ def test_pick_reachable_server_returns_first_functional(monkeypatch):
 
 def test_pick_reachable_server_raises_when_none_live(monkeypatch):
     _install_fake_quotes(monkeypatch)
-    monkeypatch.setattr(tdx, "_probe", lambda h, p, t: False)
+    monkeypatch.setattr(tdx, "_probe", lambda h, p, t: "down")
     monkeypatch.setattr(tdx, "_candidate_servers", lambda config: [("9.9.9.9", 7709)])
-    with pytest.raises(tdx.TdxSourceError, match="no TDX server responded"):
+    with pytest.raises(tdx.TdxSourceError, match="no TDX server responded") as raised:
         tdx._pick_reachable_server(None)
+    assert not isinstance(raised.value, tdx.TdxNoDataError)
+
+
+def test_pick_reachable_server_names_hosts_that_connect_without_data(monkeypatch):
+    """Connected-but-empty is a session problem, not a network one (#72)."""
+    _install_fake_quotes(monkeypatch)
+    outcomes = {"9.9.9.9": "empty", "8.8.8.8": "down"}
+    monkeypatch.setattr(tdx, "_probe", lambda h, p, t: outcomes[h])
+    monkeypatch.setattr(
+        tdx, "_candidate_servers", lambda config: [("9.9.9.9", 7709), ("8.8.8.8", 7709)]
+    )
+    with pytest.raises(tdx.TdxNoDataError, match="1 of 2 TDX host"):
+        tdx._pick_reachable_server(None)
+
+
+def test_probe_separates_unreachable_from_empty(monkeypatch):
+    monkeypatch.setattr(tdx, "_reachable", lambda h, p: h != "down")
+    monkeypatch.setattr(tdx, "_serves_data", lambda h, p, t: h == "ok")
+    assert [tdx._probe(h, 7709, 5) for h in ("ok", "empty", "down")] == ["ok", "empty", "down"]
 
 
 def test_serves_data_true_when_a_full_page_returns(monkeypatch):

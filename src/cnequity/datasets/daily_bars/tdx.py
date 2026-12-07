@@ -331,12 +331,14 @@ def fetch_daily_bars(
     sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tdx-daily")
     rows: list[dict] = []
     reason = "TDX returned no bars"
+    failure: BaseException | None = None
     try:
         try:
             sender.submit(session.open).result(timeout=SYMBOL_TIMEOUT_SECONDS)
         except Exception as exc:  # noqa: BLE001 — no connection: the batch has nothing
             reset_tdx_server_cache()
             reason = f"TDX fetch failed: {exc}"
+            failure = exc
         else:
             for symbol in symbols:
                 if on_heartbeat is not None:
@@ -367,7 +369,7 @@ def fetch_daily_bars(
             metrics["rows_read"] = max(int(metrics.get("rows_read", 0)), frame.height)
             metrics["bytes_read"] = max(int(metrics.get("bytes_read", 0)), frame.estimated_size())
         return frame
-    return _fail_or_mock(DATASET, reason, False, _mock_bars(symbols, start, end))
+    return _fail_or_mock(DATASET, reason, False, _mock_bars(symbols, start, end), cause=failure)
 
 
 def replay(

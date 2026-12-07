@@ -496,3 +496,29 @@ def test_a_sole_probe_names_the_core_datasets_its_source_serves():
         and name not in probes[spec.primary_source][0].powers
     )
     assert not unlisted
+
+
+def test_tdx_probe_reports_hosts_without_data_as_empty_not_down(config, monkeypatch):
+    """A session the hosts accept but serve nothing is `empty`, not `unreachable` (#72)."""
+    from cnequity.sources.tdx_protocol import client as tdx
+
+    def fetch(*args, **kwargs):
+        cause = tdx.TdxNoDataError("11 of 16 TDX host(s) connected but returned no bars")
+        raise tdx.TdxSourceError("daily_bars: TDX fetch failed") from cause
+
+    monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", fetch)
+    with pytest.raises(sh.ProbeEmpty) as raised:
+        sh._probe_tdx(config)
+    assert sh._classify(raised.value)[0] is sh.ProbeStatus.EMPTY
+
+
+def test_tdx_probe_keeps_a_network_failure_down(config, monkeypatch):
+    from cnequity.sources.tdx_protocol import client as tdx
+
+    def fetch(*args, **kwargs):
+        raise tdx.TdxSourceError("daily_bars: TDX fetch failed: no TDX server responded")
+
+    monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", fetch)
+    with pytest.raises(tdx.TdxSourceError) as raised:
+        sh._probe_tdx(config)
+    assert sh._classify(raised.value)[0] is sh.ProbeStatus.DOWN
