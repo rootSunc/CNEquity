@@ -20,11 +20,13 @@ import json
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import polars as pl
 
 from cnequity.domain.frames import is_blank
 from cnequity.domain.market_time import SHANGHAI_ZONE
+from equitylake_core.read import known_by
 
 PitMode = Literal["strict", "best_effort"]
 PitQuality = Literal["strict", "reconstructed", "snapshot_only", "not_applicable"]
@@ -269,8 +271,6 @@ def classify_pit_rows(
 
     out = out.with_columns(
         _date_expr(out, "announce_date").alias("__pit_announce_date"),
-        _date_expr(out, "available_at").alias("__pit_available_date"),
-        _date_expr(out, "source_published_at").alias("__pit_source_published_date"),
         _date_expr(out, "observed_at").alias("__pit_observed_date"),
         _date_expr(out, "fetched_at").alias("__pit_fetched_date")
         if "fetched_at" in out.columns
@@ -299,22 +299,21 @@ def classify_pit_rows(
         )
     out = out.with_columns(reconstructed.alias("__pit_is_reconstructed_source"))
 
-    cutoff = pl.lit(as_of)
-    visible = (
-        pl.col("__pit_announce_date").is_not_null()
-        & (pl.col("__pit_announce_date") <= cutoff)
-        & (pl.col("__pit_available_date").is_null() | (pl.col("__pit_available_date") <= cutoff))
-        & (
-            pl.col("__pit_source_published_date").is_null()
-            | (pl.col("__pit_source_published_date") <= cutoff)
-        )
-    )
+    # The announcement is required; a known publication or availability
+    # moment after as_of hides the row too. The core says what "known by a
+    # Shanghai business date" means for a date and for an instant.
+    zone = ZoneInfo(SHANGHAI_ZONE)
+    announced = known_by(pl.col("__pit_announce_date"), pl.Date, as_of, zone)
+    visible = announced.fill_null(False)
+    for column in ("available_at", "source_published_at"):
+        moment = pl.col(column)
+        visible &= moment.is_null() | known_by(moment, out.schema[column], as_of, zone)
     observed = pl.max_horizontal(pl.col("__pit_observed_date"), pl.col("__pit_fetched_date"))
     exact = (
         visible
         & ~pl.col("__pit_is_reconstructed_source")
         & observed.is_not_null()
-        & (observed <= cutoff)
+        & (observed <= pl.lit(as_of))
     )
     out = out.filter(visible if pit_mode == "best_effort" else exact).with_columns(
         exact.alias("pit_is_exact")
@@ -328,8 +327,6 @@ def classify_pit_rows(
     return out.drop(
         [
             "__pit_announce_date",
-            "__pit_available_date",
-            "__pit_source_published_date",
             "__pit_observed_date",
             "__pit_fetched_date",
             "__pit_is_reconstructed_source",

@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 import polars as pl
 
 from cnequity.domain.datasets import DATASETS
+from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.schemas import DATASET_SCHEMAS, PRIMARY_KEYS
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec as CoreDatasetSpec
@@ -109,6 +111,10 @@ def _build_core_spec(
             coverage.entity is not None and coverage.entity not in sql_columns
         ):
             coverage = None
+    # A point-in-time dataset is known from its announcement and keeps every
+    # version of a fact: the key without the announcement names the fact.
+    available = "announce_date" if spec.pit and "announce_date" in sql_columns else None
+    fact = tuple(c for c in key if c != "announce_date") if available else ()
     return CoreDatasetSpec(
         name=dataset,
         columns=sql_columns,
@@ -117,10 +123,14 @@ def _build_core_spec(
         partition=partition,
         description=str(getattr(spec, "summary", None) or getattr(spec, "description", None) or ""),
         coverage=coverage,
+        available=available,
+        fact=fact,
     )
 
 
 @lru_cache(maxsize=1)
 def core_registry() -> Registry:
     """Every registered CNEquity dataset compiled into an :class:`equitylake_core.spec.Registry`."""
-    return Registry(_default_core_spec(name) for name in sorted(DATASETS))
+    return Registry(
+        (_default_core_spec(name) for name in sorted(DATASETS)), zone=ZoneInfo(SHANGHAI_ZONE)
+    )

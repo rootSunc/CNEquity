@@ -11,13 +11,16 @@ return the same rows in the same positions.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import polars as pl
 
 from equitylake_core.catalog import Catalog, pinned_snapshots, quote_identifier
-from equitylake_core.spec import DatasetSpec
+from equitylake_core.spec import DatasetSpec, Lookup, Registry
+
+#: The column a read adds while it needs a looked-up availability.
+_AVAILABLE = "__available"
 
 
 def _day(value: date | str | None) -> date | None:
@@ -56,6 +59,9 @@ def load(
     snapshot: int | None = None,
     where: pl.Expr | None = None,
     sort: bool = True,
+    as_of: date | datetime | str | None = None,
+    versions: bool = False,
+    registry: Registry | None = None,
 ) -> pl.DataFrame:
     """The rows of *spec*'s dataset, in its declared order.
 
@@ -66,9 +72,31 @@ def load(
     *columns* picks and orders the columns returned. *snapshot* reads the
     lake as it was at that version; it stays readable until its files are
     cleaned up.
+
+    *as_of* keeps the rows known by then (see :func:`known_by`): a day, or a
+    timestamp with a time zone offset. A dataset that declares its ``fact``
+    returns one row per fact, its latest version, unless *versions* asks
+    for all of them. Both need the market's *registry*: it gives the time zone a day is
+    in and the datasets a :class:`~equitylake_core.spec.Lookup` reads.
     """
+    moment = None if as_of is None else as_of_moment(as_of)
+    if moment is not None and spec.available is None:
+        raise ValueError(
+            f"{spec.name} declares no availability, so it cannot be read as of a moment"
+        )
+    collapse = bool(spec.fact) and not versions
     with pinned_snapshots():
         frame = scan(catalog, spec, start=start, end=end, snapshot=snapshot, where=where)
+        if moment is not None or collapse:
+            if registry is None:
+                raise ValueError(f"{spec.name}: a read as of a moment needs the market's registry")
+            frame, available, kind = _with_available(catalog, registry, spec, frame, snapshot)
+            if moment is not None:
+                frame = frame.filter(known_by(pl.col(available), kind, moment, registry.zone))
+            if collapse:
+                if spec.version:  # equal availability: the greatest version wins
+                    frame = frame.sort(list(spec.version), maintain_order=True)
+                frame = latest(frame, spec, available)
         if sort:
             frame = frame.sort(list(spec.order), maintain_order=True)
         wanted = list(columns) if columns is not None else list(spec.columns)
@@ -76,6 +104,89 @@ def load(
         if unknown:
             raise ValueError(f"{spec.name} has no column(s) {', '.join(unknown)}")
         return frame.select(wanted).collect()
+
+
+def as_of_moment(value: date | datetime | str) -> date | datetime:
+    """*value* as a day or an aware timestamp; a timestamp without an offset is refused."""
+    if isinstance(value, str):
+        try:
+            value = date.fromisoformat(value)
+        except ValueError:
+            value = datetime.fromisoformat(value)
+    if isinstance(value, datetime) and value.utcoffset() is None:
+        raise ValueError("an as-of timestamp needs a time zone offset")
+    return value
+
+
+def known_by(
+    available: pl.Expr,
+    kind: pl.DataType | type[pl.DataType],
+    as_of: date | datetime,
+    zone: tzinfo,
+) -> pl.Expr:
+    """Whether a row whose availability is *available* (of type *kind*) is known by *as_of*.
+
+    A day means the end of that day in the market's *zone*. A row available
+    on a day (a date, not a moment) is known by a timestamp only once that
+    day has ended: when in the day it came out is not stored. A row with no
+    availability is never known. A timestamp column without a zone is UTC.
+    """
+    if not isinstance(as_of, datetime):
+        if kind == pl.Date:
+            return available <= pl.lit(as_of)
+        ends = datetime.combine(as_of + timedelta(days=1), time.min, zone)
+        return available < _instant(ends, kind)
+    if kind == pl.Date:
+        return available < pl.lit(as_of.astimezone(zone).date())
+    return available <= _instant(as_of, kind)
+
+
+def _instant(moment: datetime, kind: pl.DataType | type[pl.DataType]) -> pl.Expr:
+    """*moment* as a literal comparable with a column of type *kind*."""
+    utc = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    unit = getattr(kind, "time_unit", None) or "us"
+    zone = getattr(kind, "time_zone", None)
+    literal = pl.lit(utc, dtype=pl.Datetime(unit))
+    if zone is None:
+        return literal
+    return literal.dt.replace_time_zone("UTC").dt.convert_time_zone(zone)
+
+
+def latest(frame: pl.LazyFrame, spec: DatasetSpec, available: str) -> pl.LazyFrame:
+    """Per ``spec.fact``, the version with the greatest *available* (a missing one is least).
+
+    Versions known at the same moment keep the last of them in *frame*'s
+    order, so a caller that orders its frame first decides a tie.
+    """
+    return frame.sort(available, nulls_last=False, maintain_order=True).unique(
+        subset=list(spec.fact), keep="last", maintain_order=True
+    )
+
+
+def _with_available(
+    catalog: Catalog,
+    registry: Registry,
+    spec: DatasetSpec,
+    frame: pl.LazyFrame,
+    snapshot: int | None,
+) -> tuple[pl.LazyFrame, str, pl.DataType]:
+    """*frame* with a column saying when each row became known, its name and its type."""
+    available = spec.available
+    if isinstance(available, str):
+        return frame, available, frame.collect_schema()[available]
+    assert isinstance(available, Lookup)
+    rows = frame.collect()
+    # Read only the other dataset's rows these can match: a filter on its
+    # leading match column skips most of its files' row groups.
+    first = available.on[0]
+    other = (
+        scan(catalog, registry[available.dataset], snapshot=snapshot)
+        .filter(pl.col(first).is_in(rows.get_column(first).unique().implode()))
+        .select(*available.on, pl.col(available.column).alias(_AVAILABLE))
+    )
+    kind = other.collect_schema()[_AVAILABLE]
+    joined = rows.lazy().join(other, on=list(available.on), how="left", maintain_order="left")
+    return joined, _AVAILABLE, kind
 
 
 def scan(

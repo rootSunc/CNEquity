@@ -185,6 +185,8 @@ class Lake:
         columns: Sequence[str] | None = None,
         snapshot: int | None = None,
         where=None,
+        as_of: date | datetime | str | None = None,
+        versions: bool = False,
     ):
         """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`."""
         with (
@@ -200,6 +202,9 @@ class Lake:
                 columns=columns,
                 snapshot=version,
                 where=where,
+                as_of=as_of,
+                versions=versions,
+                registry=self.registry,
             )
 
     def snapshot(self) -> int:

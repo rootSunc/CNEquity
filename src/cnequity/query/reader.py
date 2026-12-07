@@ -16,6 +16,7 @@ from cnequity.domain.canonical import (
     authoritative_rows_only,
     dedupe_by_primary_key,
 )
+from cnequity.domain.core_registry import core_spec
 from cnequity.domain.datasets import (
     DATASETS,
     DERIVE_COMMAND_DATASETS,
@@ -46,6 +47,7 @@ from cnequity.query.parquet_scan import (
 from cnequity.storage.read_context import ReadContext
 from equitylake_core.catalog import pinned_snapshots
 from equitylake_core.market import AdjustmentUnavailable, Read, Scope
+from equitylake_core.read import latest as core_latest
 
 logger = logging.getLogger(__name__)
 
@@ -692,14 +694,15 @@ def _apply_pit_filters(
     # announce_date is in the PK, so a restated fact keeps both its original and
     # its revised row. Filtering alone would return every vintage announced on or
     # before as_of and silently double-count the fact; collapse to the one that
-    # was current on that date.
-    key = [c for c in PRIMARY_KEYS.get(dataset, []) if c != "announce_date"]
-    if not key or not all(c in df.columns for c in key):
+    # was current on that date. The core keeps the latest announcement; the
+    # observation order set here decides between rows equal in that.
+    spec = core_spec(dataset)
+    if not spec.fact or not all(c in df.columns for c in spec.fact):
         return df
-    order = [column for column in ("announce_date", "observed_at", "fetched_at") if column in df]
+    order = [column for column in ("observed_at", "fetched_at") if column in df]
     if order:
         df = df.sort(order)
-    return df.group_by(key, maintain_order=True).last()
+    return core_latest(df.lazy(), spec, "announce_date").collect()
 
 
 def read_dependencies(
