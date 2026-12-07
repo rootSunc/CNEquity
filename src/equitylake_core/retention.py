@@ -98,6 +98,41 @@ def _table_changes(catalog: Catalog) -> dict[str, list[int]] | None:
     return {name: sorted(snapshots) for name, snapshots in changed.items()}
 
 
+def _bookkeeping(catalog: Catalog) -> set[int]:
+    """Snapshots that changed nothing but :data:`READS_TABLE`: retention's own commits.
+
+    Their tables hold what the snapshot before them held, so they never need
+    to serve a read. Were they chosen to, every run would move the reads onto
+    the commit the last run made, and commit again: one snapshot more and one
+    expired each time, however often it runs.
+    """
+    if catalog.metadata_format() not in KNOWN_METADATA_FORMATS:
+        return set()
+    row = catalog.execute(
+        f"SELECT table_id FROM {METADATA}.ducklake_table WHERE table_name = ?", [READS_TABLE]
+    ).fetchone()
+    own = {f'created_table:"main"."{READS_TABLE}"'}
+    if row is not None:
+        own |= {f"{change}:{int(row[0])}" for change in _ROW_CHANGES}
+    found: set[int] = set()
+    for snapshot, made in catalog.execute(
+        f"SELECT snapshot_id, changes_made FROM {METADATA}.ducklake_snapshot_changes"
+    ).fetchall():
+        parts = {part for part in (made or "").split(",") if part}
+        if parts and parts <= own:
+            found.add(int(snapshot))
+    return found
+
+
+#: Kinds of change a write of rows makes, as the catalog's change log names them.
+_ROW_CHANGES = (
+    "inserted_into_table",
+    "deleted_from_table",
+    "inlined_insert",
+    "inlined_delete",
+)
+
+
 def plan_retention(
     catalog: Catalog,
     *,
@@ -133,6 +168,10 @@ def plan_retention(
     latest = live[-1]
     now = time.time() if now is None else now
     changes = _table_changes(catalog)
+    # The latest snapshot stays whatever it is; only snapshots that changed
+    # some table serve a kept revision's reads.
+    bookkeeping = _bookkeeping(catalog)
+    serving = [snapshot for snapshot in live if snapshot not in bookkeeping] or live
 
     recorded: dict[tuple[str, str], tuple[int, bool]] = {}
     for dataset, revision_id, snapshot, flag in revision_snapshots(catalog):
@@ -172,11 +211,11 @@ def plan_retention(
     for end, start, dataset, revision_id, flag in sorted(wanted):
         # The latest live snapshot in [start, end): the greedy choice for
         # covering intervals with the fewest points, and the newest files.
-        at = bisect_left(live, min(end, latest + 1)) - 1
-        if at < 0 or live[at] < start:
+        at = bisect_left(serving, min(end, latest + 1)) - 1
+        if at < 0 or serving[at] < start:
             continue  # Nothing left to read it from.
-        taken = [s for s in chosen if start <= s < end]
-        snapshot = max(taken) if taken else live[at]
+        taken = [s for s in chosen if start <= s < end and s not in bookkeeping]
+        snapshot = max(taken) if taken else serving[at]
         chosen.add(snapshot)
         if snapshot != start:
             reads[(dataset, revision_id)] = (snapshot, flag)
@@ -227,13 +266,15 @@ def apply_retention(
     keep_days: int = 0,
     apply: bool = False,
     grace_hours: int = FILE_GRACE_HOURS,
+    now: float | None = None,
 ) -> RetentionResult:
     """Expire every snapshot :func:`plan_retention` does not keep, then delete their files.
 
     Before anything expires, each kept revision's reads move to the snapshot
     kept for it, in a commit of their own. Files are deleted only once they
     have waited ``grace_hours`` since the snapshot that last used them
-    expired. Without *apply* nothing changes.
+    expired. Without *apply* nothing changes. *now* (epoch seconds) is when
+    ``keep_days`` counts back from.
 
     The DuckLake maintenance functions apply only as ``CALL``; inside a
     ``SELECT`` they report what they would do and change nothing. Their result
@@ -246,7 +287,7 @@ def apply_retention(
         row = catalog.execute(f"SELECT count(*) FROM ducklake_snapshots('{ALIAS}')").fetchone()
         every = int(row[0]) if row is not None else 0
         return RetentionResult(every, 0, 0, False)
-    plan = plan_retention(catalog, keep=keep, held=held, keep_days=keep_days)
+    plan = plan_retention(catalog, keep=keep, held=held, keep_days=keep_days, now=now)
     every = set(plan.snapshots)
     expire = sorted(every - plan.keep)
     freed = _bytes_freed(catalog, plan.keep)

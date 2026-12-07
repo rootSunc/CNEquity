@@ -77,3 +77,34 @@ def test_counts_must_be_whole_and_not_negative(lake):
                 apply_retention(catalog, keep=bad)
         # Zero turns retention off: nothing is planned away.
         assert apply_retention(catalog, keep=0).snapshots_expired == 0
+
+
+def test_retention_settles_its_own_bookkeeping(tmp_path):
+    # A kept revision read from a later snapshot is recorded in a commit of its
+    # own; that commit must not become where the reads go next time, or every
+    # run would make one snapshot and expire another.
+    codes = DatasetSpec(name="codes", columns={"code": "VARCHAR", "n": "BIGINT"}, key=("code",))
+    try:
+        lake = Lake.init(tmp_path / "lake", Registry([BARS, codes]))
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+    _put(lake, 1.0)
+    for n in (1, 2, 3):
+        with lake.write("run") as write:
+            write.put("codes", pl.DataFrame({"code": ["A"], "n": [n]}))
+            write.commit()
+
+    def run():
+        with Catalog(lake.root) as catalog:
+            return apply_retention(catalog, keep=1, apply=True, grace_hours=0)
+
+    assert run().snapshots_expired > 0
+    run()  # the snapshot that only created the reads table goes
+    settled = _live(lake.root)
+    again = run()
+    assert again.snapshots_expired == 0 and _live(lake.root) == settled
+    assert lake.load("bars")["close"].to_list() == [1.0]
+    with Catalog(lake.root, read_only=True) as catalog:
+        reads = plan_retention(catalog, keep=1).reads
+    assert set(reads) == {("bars", next(iter(reads))[1])}
+    assert all(snapshot in settled for snapshot, _ in reads.values())
