@@ -49,6 +49,12 @@ def _source_family(source: str) -> str:
     return source_family(source)
 
 
+def _run_busy(name: str) -> str | None:
+    from cnequity.orchestrator.run_lock import lock_busy_message
+
+    return lock_busy_message(name)
+
+
 hooks.install(
     redact=_redact,
     holder_activity=_holder_activity,
@@ -57,4 +63,6 @@ hooks.install(
     record_route=_record_route,
     source_family=_source_family,
     upgrade_command=lambda: "`cne upgrade --apply`",
+    run_busy=_run_busy,
+    status_command=lambda: "`cne status`",
 )

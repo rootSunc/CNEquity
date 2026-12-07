@@ -193,7 +193,6 @@ def _published_derive(cfg, dataset: str):
         InputUnavailableError,
         step_outcome,
     )
-    from cnequity.orchestrator.run_lock import run_lock
     from cnequity.query.parquet_scan import has_dataset
     from cnequity.steps.finalize import (
         _record_dataset_result,
@@ -201,6 +200,7 @@ def _published_derive(cfg, dataset: str):
         publish_derived_revision,
     )
     from cnequity.storage.derived_output import DerivedOutput
+    from equitylake_core.runs import run_lock
 
     manifest = Manifest(cfg.manifest_path, config=cfg)
     run_id = manifest.start_run(f"derive:{dataset}", {"dataset": dataset})
@@ -438,7 +438,7 @@ def derive(
         emit_json(summary, indent=2, default=str)
     elif name in RESAMPLED_MINUTE_DATASETS:
         from cnequity.derive.minute_resample import derive_minute_resample, resample_has_gaps
-        from cnequity.orchestrator.run_lock import run_lock
+        from equitylake_core.runs import run_lock
 
         with (
             run_lock(cfg.meta_root, f"derive-{name}", blocking=True),

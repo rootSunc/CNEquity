@@ -18,13 +18,9 @@ import cnequity.steps  # noqa: F401 — registers the steps used below
 from cnequity.config import Config, WaveConfig
 from cnequity.config.loader import ScheduleGroup, validate_config
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.orchestrator.run_lock import (
-    DAILY_INGESTION_LOCK,
-    EVENTS_INGESTION_LOCK,
-    RunLockError,
-    run_lock,
-)
+from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK, EVENTS_INGESTION_LOCK
 from cnequity.storage.layout import init_data_layout
+from equitylake_core.runs import RunLockError, run_lock
 
 SUNDAY = date(2024, 6, 30)
 DISCLOSURES = WaveConfig(

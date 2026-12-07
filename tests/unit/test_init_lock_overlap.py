@@ -22,11 +22,9 @@ from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
     INIT_JOB_LOCK,
-    RunLockError,
     init_job_lock,
-    is_run_locked,
-    run_lock,
 )
+from equitylake_core.runs import RunLockError, is_run_locked, run_lock
 
 
 class _Holder:

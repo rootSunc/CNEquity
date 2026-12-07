@@ -946,7 +946,7 @@ def delisted_catalog_reconciliation_report(config: Config, *, sample: int = 15, 
 def reconcile_delisted_catalog(config: Config, *, sample: int = 15, probe=None) -> dict:
     """Apply only high-confidence terminal corrections with backup and receipt."""
     from cnequity.orchestrator.manifest import Manifest
-    from cnequity.orchestrator.run_lock import run_lock
+    from equitylake_core.runs import run_lock
 
     with run_lock(config.meta_root, "delisted_catalog_reconciliation"):
         running = [

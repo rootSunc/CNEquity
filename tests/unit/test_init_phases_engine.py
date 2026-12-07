@@ -488,7 +488,8 @@ def test_a_live_init_is_still_refused(tmp_path, monkeypatch):
 
     from cnequity.cli import setup_cmds
     from cnequity.cli._root import cli
-    from cnequity.orchestrator.run_lock import INIT_JOB_LOCK, lock_path
+    from cnequity.orchestrator.run_lock import INIT_JOB_LOCK
+    from equitylake_core.runs import lock_path
 
     cfg_path = _write_config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")

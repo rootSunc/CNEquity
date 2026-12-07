@@ -819,7 +819,7 @@ def _parse_run_id(value: object, config) -> str:
     if config is None or not Path(config.manifest_path).exists():
         raise OpsError(_("No run records yet."))
     from cnequity.orchestrator.manifest import Manifest
-    from cnequity.orchestrator.run_lock import is_run_locked
+    from equitylake_core.runs import is_run_locked
 
     record = Manifest(config.manifest_path).get_run(value)
     if record is None:

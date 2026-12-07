@@ -9,10 +9,10 @@ from cnequity.config import Config
 from cnequity.derive.minute_resample import derive_minute_resample, resample_has_gaps
 from cnequity.domain.datasets import RESAMPLED_MINUTE_DATASETS
 from cnequity.orchestrator.registry import register_step
-from cnequity.orchestrator.run_lock import run_lock
 from cnequity.steps.finalize import capture_derive_inputs, publish_derived_revision
 from cnequity.storage.derived_output import DerivedOutput
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.runs import run_lock
 
 MINUTE_RESAMPLE_STEPS = tuple(f"derive_{name}" for name in RESAMPLED_MINUTE_DATASETS)
 

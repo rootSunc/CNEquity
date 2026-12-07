@@ -219,8 +219,8 @@ def test_watermark_date_ignores_sparse_tip(tmp_path):
 
 
 def test_baostock_single_flight_refuses_overlap(tmp_path):
-    from cnequity.orchestrator.run_lock import run_lock
     from cnequity.steps.fundamentals import _backfill_valuation_metrics
+    from equitylake_core.runs import run_lock
 
     cfg = _lake(tmp_path)
     with run_lock(cfg.meta_root, "baostock"):

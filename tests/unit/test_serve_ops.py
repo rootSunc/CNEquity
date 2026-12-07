@@ -171,7 +171,8 @@ def test_stale_drawer_lists_displayed_datasets_and_previews_the_selected_scope(c
     import polars as pl
     from tests.catalog_seed import publish_rows
 
-    from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK, run_lock
+    from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK
+    from equitylake_core.runs import run_lock
 
     config.best_effort_enabled = frozenset({"news_headlines"})
     anchor = date(2026, 11, 6)

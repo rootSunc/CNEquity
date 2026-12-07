@@ -140,11 +140,8 @@ def test_is_locked_treats_open_oserror_as_held(tmp_path, monkeypatch):
 def test_daily_group_collision_explains_the_skip(tmp_path):
     import pytest
 
-    from cnequity.orchestrator.run_lock import (
-        DAILY_INGESTION_LOCK,
-        RunLockError,
-        run_lock,
-    )
+    from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK
+    from equitylake_core.runs import RunLockError, run_lock
 
     with run_lock(tmp_path, DAILY_INGESTION_LOCK):
         with pytest.raises(RunLockError) as exc:
@@ -159,7 +156,7 @@ def test_daily_group_collision_explains_the_skip(tmp_path):
 def test_other_locks_keep_the_generic_message(tmp_path):
     import pytest
 
-    from cnequity.orchestrator.run_lock import RunLockError, run_lock
+    from equitylake_core.runs import RunLockError, run_lock
 
     with run_lock(tmp_path, "some-run-id"):
         with pytest.raises(RunLockError, match="locked by another process"):
@@ -466,8 +463,8 @@ def test_a_note_that_cannot_be_written_does_not_affect_the_lock(tmp_path, monkey
 
 
 def test_a_busy_run_lock_names_its_holder(tmp_path):
-    from cnequity.orchestrator.run_lock import RunLockError, run_lock
     from cnequity.progress import step_scope
+    from equitylake_core.runs import RunLockError, run_lock
 
     holding = threading.Event()
     release = threading.Event()

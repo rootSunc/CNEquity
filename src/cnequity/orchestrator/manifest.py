@@ -22,6 +22,7 @@ from cnequity.orchestrator.outcomes import (
     summarize_coverage,
     summarize_publication,
 )
+from equitylake_core.runs import UNLOCKED_RUN_GRACE_SECONDS
 
 
 def _utcnow() -> str:
@@ -41,13 +42,6 @@ def _encode_run_metadata(metadata: dict[str, Any]) -> str:
         raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
     return json.dumps(metadata, default=encode_date)
-
-
-# How long an unlocked `running` row is given before it is treated as a corpse.
-# It only has to cover the gap between `start_run` and the run taking its lock,
-# which is one SQLite insert — a minute is generous. Liveness itself is the
-# lock, not this number.
-UNLOCKED_RUN_GRACE_SECONDS = 60.0
 
 
 # ``ingestion_batches`` is the retry ledger.  ``dataset_results`` is the
@@ -1032,21 +1026,6 @@ class Manifest:
                 activity = batch_activity
         return activity
 
-    @staticmethod
-    def _orphan_deadlines(
-        stale_after_seconds: float, unlocked_grace_seconds: float
-    ) -> tuple[datetime, datetime]:
-        """(locked-unknown deadline, unlocked deadline) for orphan detection.
-
-        A run with activity newer than its deadline is alive. The unlocked one
-        takes whichever is stricter: a caller that configured a shorter stale
-        window meant it, and the grace period is a ceiling on how long an
-        unlocked corpse may linger, never a reason to wait longer than asked.
-        """
-        now = datetime.now(timezone.utc)
-        cutoff = now - timedelta(seconds=stale_after_seconds)
-        return cutoff, max(cutoff, now - timedelta(seconds=max(0.0, unlocked_grace_seconds)))
-
     @classmethod
     def orphaned_running_runs(
         cls,
@@ -1062,9 +1041,12 @@ class Manifest:
         closes these, `cne status` counts them, and `cne serve` shows them as
         interrupted. Takes a connection so a read-only caller can pass its own.
         """
-        from cnequity.orchestrator.run_lock import is_run_locked
+        from equitylake_core.runs import run_state
 
-        cutoff, unlocked_cutoff = cls._orphan_deadlines(stale_after_seconds, unlocked_grace_seconds)
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_after_seconds)
+        # Unlocked, a run gets the shorter of the two windows: a caller that
+        # configured a shorter stale window meant it.
+        grace = min(stale_after_seconds, max(0.0, unlocked_grace_seconds))
         orphans: list[str] = []
         skipped_locked = 0
         rows = list(
@@ -1072,13 +1054,15 @@ class Manifest:
         )
         for row in rows:
             run_id = row["run_id"]
-            deadline = cutoff
-            if locks_root is not None:
-                if is_run_locked(locks_root, run_id):
-                    skipped_locked += 1
-                    continue
-                deadline = unlocked_cutoff
-            if cls._run_activity_at(conn, run_id, row["started_at"]) <= deadline:
+            activity = cls._run_activity_at(conn, run_id, row["started_at"])
+            if locks_root is None:
+                if activity <= cutoff:
+                    orphans.append(run_id)
+                continue
+            state = run_state(locks_root, run_id, last_activity=activity, grace=grace)
+            if state == "running":
+                skipped_locked += 1
+            elif state == "interrupted":
                 orphans.append(run_id)
         return orphans, skipped_locked
 

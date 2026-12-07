@@ -286,12 +286,12 @@ def _expected_failure(exc: Exception) -> str | None:
     modules pull in the data stack, which `--help` must not pay for.
     """
     from cnequity.orchestrator.outcomes import InputUnavailableError
-    from cnequity.orchestrator.run_lock import RunLockError
     from cnequity.query.reader import ReaderError
     from cnequity.storage.lake_record import LakeMigrationRequired
     from cnequity.storage.lifecycle import LifecycleError
     from cnequity.storage.revisions import DiskSpaceError
     from equitylake_core.extensions import ExtensionUnavailableError
+    from equitylake_core.runs import RunLockError
 
     # Another job holding the lake is the lake's state too: `cne backfill`
     # beside a running init printed the refusal under a traceback. A full disk

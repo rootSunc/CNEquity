@@ -1069,8 +1069,8 @@ def test_a_run_whose_process_is_gone_reads_as_interrupted(config):
     orphaned.
     """
     from cnequity.orchestrator.manifest import Manifest
-    from cnequity.orchestrator.run_lock import run_lock
     from cnequity.serve.lake import LakeView
+    from equitylake_core.runs import run_lock
 
     manifest = Manifest(config.manifest_path)
     dead = manifest.start_run("daily:core")

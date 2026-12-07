@@ -322,10 +322,10 @@ def _record_answers(config: Config, run_id: str, answers: list[dict]) -> list[di
 
 @register_step("compact", group="finalize", parallelizable=False)
 def step_compact(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.orchestrator.run_lock import reentrant_run_lock
     from cnequity.storage.catalog_bridge import lake_root
     from cnequity.storage.lake_write import planned_on
     from equitylake_core.lock import lake_read
+    from equitylake_core.runs import reentrant_run_lock
 
     # The run owns its staging. Another run may prepare its own candidate
     # concurrently; publish rechecks the bases and inputs under the write lock.

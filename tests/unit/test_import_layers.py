@@ -42,15 +42,17 @@ _RANKS: dict[str, int] = {
     # The core's callbacks: progress, redaction, the request meter and source
     # families. Each callback imports its module on first call.
     "cnequity._core_hooks": 10,
+    # Named ingestion jobs and their busy messages (a core hook); the lock
+    # itself is equitylake_core.runs.
+    "cnequity.orchestrator.run_lock": 10,
     "cnequity.config": 20,
     "cnequity.compliance": 20,
     # The last verdict on each paid source's key: a JSON beside the lake's
     # metadata, read by the schedule policy; imports only config.
     "cnequity.storage.key_checks": 25,
     # Outcome vocabulary (error types, reason codes) adapters raise and steps
-    # report; no first-party imports. The run lock wraps the core lock only.
+    # report; no first-party imports.
     "cnequity.orchestrator.outcomes": 25,
-    "cnequity.orchestrator.run_lock": 25,
     # Per-step resource accounting; no first-party imports.
     "cnequity.diagnostics.metrics": 25,
     # Which init phase a step belongs to; imports only outcomes.

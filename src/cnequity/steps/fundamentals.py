@@ -361,7 +361,7 @@ def _backfill_valuation_metrics(config: Config, trade_date: date, run_id: str) -
     free-tier IP blacklist. History ``end`` is capped so this path cannot invent
     a sparse tip past the last complete EastMoney day.
     """
-    from cnequity.orchestrator.run_lock import RunLockError, run_lock
+    from equitylake_core.runs import RunLockError, run_lock
 
     try:
         with run_lock(config.meta_root, "baostock", blocking=False):

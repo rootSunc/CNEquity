@@ -65,13 +65,12 @@ from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
     init_job_lock,
-    reentrant_run_lock,
     refuse_overlap_with_init,
-    run_lock,
 )
 from cnequity.progress import step_scope
 from cnequity.run_scope import backfill_of, set_backfill
 from equitylake_core.market import Calendar
+from equitylake_core.runs import reentrant_run_lock, run_lock
 
 logger = logging.getLogger(__name__)
 

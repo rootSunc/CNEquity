@@ -26,7 +26,7 @@ from cnequity.config import Config
 from cnequity.config.loader import WaveConfig
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.registry import StepEntry
-from cnequity.orchestrator.run_lock import is_run_locked
+from equitylake_core.runs import is_run_locked
 
 DAY = date(2024, 6, 28)  # a Friday session; the seed calendar marks it trading
 ACTIVE = {"running", "queued", "stale"}

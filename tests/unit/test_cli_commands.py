@@ -18,11 +18,11 @@ from cnequity.config.bootstrap import path_for_toml
 from cnequity.derive.adj_factors import AdjFactorsResult
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.manifest import Manifest
-from cnequity.orchestrator.run_lock import RunLockError
 from cnequity.run_scope import backfill_of
 from cnequity.storage import StagingWriter
 from cnequity.storage.source_snapshots import SnapshotCleanupResult
 from cnequity.storage.staging_cleanup import StagingCleanupResult
+from equitylake_core.runs import RunLockError
 
 
 def _write_config(tmp_path, *, extra: str = "") -> str:

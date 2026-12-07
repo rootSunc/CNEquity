@@ -26,7 +26,6 @@ from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
     INIT_JOB_LOCK,
-    is_run_locked,
 )
 from cnequity.orchestrator.run_window import (
     due_session,
@@ -39,6 +38,7 @@ from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock_
 from cnequity.serve.display import en, local
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.key_checks import key_usable, last_check
+from equitylake_core.runs import is_run_locked
 
 logger = logging.getLogger(__name__)
 
