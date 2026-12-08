@@ -13,6 +13,7 @@ security trades under several symbols over time; ``qfq`` then anchors each
 entity, not each symbol, on its last bar. ``share_factor`` is the part of the
 factor that changes the share count (splits); with it the read also gets
 ``adj_volume``.
+Any other column is the market's own, for its ``reinvested``; the read drops it.
 """
 
 from __future__ import annotations
@@ -77,7 +78,6 @@ def apply(
 
     if mode == "qfq":
         factors = _anchored(factors, bars, time, end)
-    owner = [column for column in ("entity",) if column in factors.columns]
     joined = bars.join(
         factors.with_columns(pl.col(time).cast(bars.schema[time])),
         on=["symbol", time],
@@ -98,8 +98,8 @@ def apply(
         adjusted.append(
             (pl.col("volume") / pl.col("share_factor").fill_null(1.0)).alias("adj_volume")
         )
-    helpers = ["factor", *owner, *(["share_factor"] if "share_factor" in joined.columns else [])]
-    return joined.with_columns(adjusted).drop(helpers)
+    working = [c for c in factors.columns if c not in ("symbol", time) and c in joined.columns]
+    return joined.with_columns(adjusted).drop(working)
 
 
 def _anchored(factors: pl.DataFrame, bars: pl.DataFrame, time: str, end: date | None):
