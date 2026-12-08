@@ -45,6 +45,7 @@ from cnequity.query.parquet_scan import (
     scan_published,
 )
 from cnequity.storage.read_context import ReadContext
+from equitylake_core import adjust as core_adjust
 from equitylake_core.catalog import pinned_snapshots
 from equitylake_core.market import AdjustmentUnavailable, Read, Scope
 from equitylake_core.read import latest as core_latest
@@ -533,37 +534,6 @@ def _apply_symbol_filter(df: pl.DataFrame, symbols: list[str] | None) -> pl.Data
     return df.filter(pl.col("symbol").is_in(symbols))
 
 
-def _hfq_anchor_factors(
-    factors: pl.DataFrame,
-    bars: pl.DataFrame,
-    end: date | None,
-) -> pl.DataFrame:
-    """Per-symbol latest factor not later than the qfq anchor bar.
-
-    A factor gap on the last bar must make only that bar inexact. Requiring an
-    exact factor on the latest bar made the anchor null for the whole symbol,
-    which silently returned earlier rows at raw prices too.
-    """
-    if end is not None:
-        anchor_bars = bars.filter(pl.col("trade_date") <= end)
-        anchor_factors = factors.filter(pl.col("trade_date") <= end)
-    else:
-        anchor_bars = bars
-        anchor_factors = factors
-
-    bar_anchors = anchor_bars.group_by("symbol").agg(
-        pl.col("trade_date").max().alias("anchor_date")
-    )
-    return (
-        anchor_factors.join(bar_anchors, on="symbol")
-        .filter(pl.col("trade_date") <= pl.col("anchor_date"))
-        .sort(["symbol", "trade_date"])
-        .group_by("symbol", maintain_order=True)
-        .last()
-        .select(["symbol", pl.col("factor").alias("hfq_anchor")])
-    )
-
-
 def _market_read(
     config: Config, read_context: ReadContext, selection: RevisionSelection | None
 ) -> Read:
@@ -615,55 +585,24 @@ def _apply_adjustment(
     *,
     strict_adj: bool = False,
 ) -> pl.DataFrame:
-    if bars.is_empty():
-        return bars
-    adjustment = market_adjustment()
     # Historical factor diagnostics are advisory and belong to the read
     # receipt (load_with_receipt, MCP, serve), not to every adjusted load.
     try:
-        factors = adjustment.factors(bars, start, end, read)
-    except AdjustmentUnavailable as exc:
-        raise ReaderError(str(exc)) from None
-    if factors.is_empty():
-        out = bars.with_columns(
-            *[pl.col(c).alias(f"adj_{c}") for c in PRICE_COLS if c in bars.columns],
-            pl.lit(False).alias("adj_is_exact"),
+        return core_adjust.apply(
+            bars,
+            market_adjustment(),
+            adjust,
+            prices=PRICE_COLS,
+            time="trade_date",
+            start=start,
+            end=end,
+            read=read,
+            strict=strict_adj,
         )
-        if strict_adj:
-            raise MissingAdjustmentError(
-                "adj_factors dataset is empty; cannot compute exact adjusted prices"
-            )
-        logger.warning("adj_factors missing; adj_is_exact=False for all rows")
-        return out
-
-    if adjust == "qfq":
-        anchors = _hfq_anchor_factors(factors, bars, end)
-        factors = factors.join(anchors, on="symbol", how="left")
-        factors = factors.with_columns(
-            (pl.col("factor") / pl.col("hfq_anchor")).alias("factor")
-        ).drop("hfq_anchor")
-    elif adjust not in ("hfq", "total_return"):
-        raise ReaderError(f"unsupported adjust type {adjust!r}")
-
-    joined = bars.join(
-        factors.with_columns(pl.col("trade_date").cast(bars.schema["trade_date"])),
-        on=["symbol", "trade_date"],
-        how="left",
-    )
-    if adjust == "total_return":
-        joined = adjustment.reinvested(joined, start, end, read)
-    joined = joined.with_columns(pl.col("factor").is_not_null().alias("adj_is_exact"))
-    inexact = joined.filter(~pl.col("adj_is_exact")).height
-    if inexact:
-        msg = f"{inexact} bar row(s) missing adj_factors for adjust={adjust!r}"
-        if strict_adj:
-            raise MissingAdjustmentError(msg)
-        logger.warning("%s; using factor=1.0 with adj_is_exact=False", msg)
-    joined = joined.with_columns(pl.col("factor").fill_null(1.0))
-    adj_exprs = [
-        (pl.col(c) * pl.col("factor")).alias(f"adj_{c}") for c in PRICE_COLS if c in joined.columns
-    ]
-    return joined.with_columns(adj_exprs).drop("factor")
+    except core_adjust.AdjustmentMissing as exc:
+        raise MissingAdjustmentError(str(exc)) from None
+    except (AdjustmentUnavailable, ValueError) as exc:
+        raise ReaderError(str(exc)) from None
 
 
 def _apply_pit_filters(
