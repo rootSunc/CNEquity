@@ -168,6 +168,7 @@ class Write:
     checks: list[tuple[str, Check]] = field(default_factory=list)
     records: list[tuple[str, Record]] = field(default_factory=list)
     frames: list[tuple[str, object]] = field(default_factory=list)
+    drops: list[str] = field(default_factory=list)
     outcome: TransactionOutcome = field(default_factory=TransactionOutcome, init=False)
     placed: list[Path] = field(default_factory=list, init=False)
 
@@ -231,6 +232,10 @@ class Write:
             )
         )
 
+    def drop(self, table: str) -> None:
+        """Remove *table* in this write; earlier snapshots keep its files until they expire."""
+        self.drops.append(table)
+
     def check(self, name: str, check: Check) -> None:
         self.checks.append((name, check))
 
@@ -250,7 +255,7 @@ class Write:
     def commit(self, *, message: str | None = None) -> WriteResult:
         if self.placed and self.outcome.status != "not_committed":
             raise ValueError("open a new write to publish more files")
-        if not (self.replacements or self.swaps or self.records or self.frames):
+        if not (self.replacements or self.swaps or self.records or self.frames or self.drops):
             raise ValueError("nothing to write")
         rows: dict[str, int] = {}
         with ExitStack() as inputs:
@@ -267,6 +272,8 @@ class Write:
                 if not self.catalog.has_table(table):
                     listed = ", ".join(f"{quote_identifier(name)} {kind}" for name, kind in columns)
                     self.catalog.execute(f"CREATE TABLE {quote_identifier(table)} ({listed})")
+            for table in self.drops:
+                self.catalog.execute(f"DROP TABLE IF EXISTS {quote_identifier(table)}")
             for item in self.replacements:
                 rows[item.table] = rows.get(item.table, 0) + _apply(self.catalog, item)
             for swap in self.swaps:

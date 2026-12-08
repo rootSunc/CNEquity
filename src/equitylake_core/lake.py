@@ -16,7 +16,7 @@ What a write refuses, and what it only records:
 
 * A frame with a column the dataset does not declare, or without a key
   column, is a programming error: :class:`ValueError`, nothing staged.
-* A row that breaks a hard rule (a NULL key, a value that is not of the
+* A row that breaks a hard rule (a NULL key column other than an interval's start, a value that is not of the
   column's type, a NaN or infinite number, a declared :class:`Rule`, two
   different rows with one key in the same frame) is left out and counted in
   ``_rejects``; the rest of the frame is stored.
@@ -60,16 +60,17 @@ from equitylake_core.catalog import (
 )
 from equitylake_core.catalog import REVISIONS_TABLE as REVISIONS
 from equitylake_core.coverage import ATTEMPT_COLUMNS, ATTEMPTS, Cell, cell_keys
+from equitylake_core.intervals import Identity
 from equitylake_core.lock import LAKE_LOCK_FILE, lake_operation, lake_read
 from equitylake_core.market import Adjustment
-from equitylake_core.read import _day, empty, load
+from equitylake_core.read import _day, as_of_moment, empty, load
 from equitylake_core.records import (
     HISTORY_TABLE,
     next_revision,
     prepare_record_tables,
     set_current,
 )
-from equitylake_core.spec import DatasetSpec, Registry
+from equitylake_core.spec import _NAME, DatasetSpec, Registry
 from equitylake_core.write import Write, WriteRejected, files_digest
 
 #: Rows a write left out, counted by reason, with a few of them as JSON.
@@ -159,24 +160,38 @@ def _canonical(catalog: Catalog, kind: str) -> str:
 class Lake:
     """The lake at *root*, holding the datasets *registry* declares.
 
-    *adjustment* is the market's, for reads with ``adjust``.
+    *adjustment* is the market's, for reads with ``adjust``; *identity* says
+    which security a symbol meant on a day, for reads by security.
     """
 
-    def __init__(self, root: str | Path, registry: Registry, adjustment: Adjustment | None = None):
+    def __init__(
+        self,
+        root: str | Path,
+        registry: Registry,
+        adjustment: Adjustment | None = None,
+        identity: Identity | None = None,
+    ):
         self.root = Path(root).expanduser().resolve()
         self.registry = registry
         self.adjustment = adjustment
+        self.identity = identity
+        if identity is not None and registry[identity.dataset].interval is None:
+            raise ValueError(f"identity dataset {identity.dataset} declares no interval")
         if not (self.root / CATALOG_FILE).exists():
             raise CatalogError(f"no lake at {self.root}")
 
     @classmethod
     def init(
-        cls, root: str | Path, registry: Registry, adjustment: Adjustment | None = None
+        cls,
+        root: str | Path,
+        registry: Registry,
+        adjustment: Adjustment | None = None,
+        identity: Identity | None = None,
     ) -> Lake:
         """Make an empty lake at *root*; a lake already there is left as it is."""
         with Catalog(root, create=True) as catalog:
             _prepare_records(catalog)
-        return cls(root, registry, adjustment)
+        return cls(root, registry, adjustment, identity)
 
     def catalog(self, *, read_only: bool = True) -> Catalog:
         return Catalog(self.root, read_only=read_only)
@@ -184,6 +199,17 @@ class Lake:
     def write(self, run: str | None = None) -> LakeWrite:
         """A write to this lake; use as a context manager. *run* names it in the records."""
         return LakeWrite(self, run)
+
+    def by_security(self, dataset: str) -> bool:
+        """Whether *dataset* is read by security: the lake has an identity, the dataset a
+        symbol key column and a time column."""
+        spec, identity = self.registry[dataset], self.identity
+        return (
+            identity is not None
+            and dataset != identity.dataset
+            and identity.symbol in spec.key
+            and spec.time is not None
+        )
 
     def load(
         self,
@@ -198,6 +224,8 @@ class Lake:
         versions: bool = False,
         adjust: str | None = None,
         strict_adjust: bool = False,
+        symbols: Sequence[str] | None = None,
+        on: date | str | None = None,
     ):
         """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`.
 
@@ -206,33 +234,53 @@ class Lake:
         lake's market adjustment and the same snapshot; *strict_adjust* raises
         :class:`~equitylake_core.adjust.AdjustmentMissing` for a bar without a
         factor instead of flagging it.
+
+        *on* keeps the rows of an interval dataset that hold on that day.
+
+        A dataset read by security (:meth:`by_security`) gets the identity's
+        security column, empty where no interval covers the row. *symbols*
+        then names securities, not symbols: a security's rows under every
+        symbol it had, none of another security's that used one of them. A
+        symbol names the security that held it on *as_of*'s day, or without
+        it the one that holds it now or held it last. When such a dataset
+        declares no availability, *as_of* only picks the holder.
         """
         spec = self.registry[dataset]
-        market, time = self.adjustment, spec.time
+        market, time, identity = self.adjustment, spec.time, self.identity
         if adjust is not None:
             if not spec.prices or time is None:
                 raise ValueError(f"{dataset} has no adjustable prices")
             if market is None:
                 raise ValueError("this lake has no market adjustment")
+        resolving = identity is not None and time is not None and self.by_security(dataset)
+        if symbols is not None and not resolving:
+            raise ValueError(f"{dataset} is not read by security")
+        if on is not None:
+            if spec.interval is None:
+                raise ValueError(f"{dataset} declares no interval")
+            day = _day(on)
+            assert day is not None
+            held = spec.interval.covers(day)
+            where = held if where is None else held & where
+        holder_day = None
+        if resolving and as_of is not None:
+            moment = as_of_moment(as_of)
+            holder_day = (
+                moment.astimezone(self.registry.zone).date()
+                if isinstance(moment, datetime)
+                else moment
+            )
+            if spec.available is None:
+                as_of = None
+        if columns is not None:
+            unknown = [column for column in columns if column not in spec.columns]
+            if unknown:
+                raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         with (
             lake_operation(self.root),
             self.catalog() as catalog,
             catalog.pin_snapshot(snapshot) as version,
         ):
-            frame = load(
-                catalog,
-                spec,
-                start=start,
-                end=end,
-                columns=None if adjust else columns,
-                snapshot=version,
-                where=where,
-                as_of=as_of,
-                versions=versions,
-                registry=self.registry,
-            )
-            if adjust is None or market is None or time is None:
-                return frame
 
             def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
                 other = self.registry[name]
@@ -255,21 +303,51 @@ class Lake:
                         return empty(catalog, other)
                     raise CatalogError(f"{name} has nothing published") from None
 
-            frame = adjusting.apply(
-                frame,
-                market,
-                adjust,
-                prices=spec.prices,
-                time=time,
-                start=_day(start),
-                end=_day(end),
-                read=read,
-                strict=strict_adjust,
+            spans = intervals = span = None
+            if resolving and identity is not None and time is not None:
+                intervals = read(identity.dataset, missing_ok=True)
+                span = self.registry[identity.dataset].interval
+                assert span is not None
+                if symbols is not None:
+                    spans = identity.named(intervals, span, list(symbols), holder_day)
+                    named = pl.col(identity.symbol).is_in(spans[identity.symbol].unique().to_list())
+                    where = named if where is None else named & where
+            whole = adjust is not None or resolving
+            frame = load(
+                catalog,
+                spec,
+                start=start,
+                end=end,
+                columns=None if whole else columns,
+                snapshot=version,
+                where=where,
+                as_of=as_of,
+                versions=versions,
+                registry=self.registry,
             )
-        if columns is None:
-            return frame
+            if not whole:
+                return frame
+            if intervals is not None and span is not None and identity is not None and time:
+                if spans is not None:
+                    frame = identity.within(frame, spans, span, time)
+                frame = identity.attach(frame, intervals, span, time)
+            if adjust is not None and market is not None and time is not None:
+                frame = adjusting.apply(
+                    frame,
+                    market,
+                    adjust,
+                    prices=spec.prices,
+                    time=time,
+                    start=_day(start),
+                    end=_day(end),
+                    read=read,
+                    strict=strict_adjust,
+                )
+        wanted = list(spec.columns) if columns is None else list(columns)
         added = [column for column in frame.columns if column not in spec.columns]
-        return frame.select(*columns, *added)
+        if columns is None and not resolving:
+            return frame
+        return frame.select(*wanted, *added)
 
     def snapshot(self) -> int:
         """The version of the whole lake: the number of its latest snapshot."""
@@ -366,6 +444,7 @@ class LakeWrite:
             self._resources = resources.pop_all()
         self._pending: dict[str, _Pending] = {}
         self._empty: list[tuple[str, str, str, str]] = []
+        self._retired: list[str] = []
         self._types: dict[str, dict[str, str]] = {}
         self._staging = (
             lake.root / STAGING_DIR / f"{_UNSAFE.sub('_', self.run)}.{uuid.uuid4().hex[:8]}"
@@ -409,6 +488,17 @@ class LakeWrite:
     def complete(self, dataset: str, cells: Iterable[str | tuple[str, str] | Cell]) -> None:
         """Record that *cells* were answered whole, settling an earlier :meth:`partial`."""
         self._answer(dataset, cells, "complete")
+
+    def retire(self, dataset: str) -> None:
+        """Remove *dataset*, which the market no longer declares, from the lake in this commit.
+
+        Earlier snapshots still hold its rows until retention removes them.
+        """
+        if dataset in self.lake.registry:
+            raise ValueError(f"{dataset} is declared: only a dataset the market dropped is retired")
+        if not _NAME.match(dataset):
+            raise ValueError(f"{dataset!r} is not a dataset name")
+        self._retired.append(dataset)
 
     def _answer(self, dataset: str, cells, outcome: str) -> None:
         self.lake.registry[dataset]  # an unknown dataset is a programming error
@@ -495,7 +585,7 @@ class LakeWrite:
                 casts.append(f"CAST(NULL AS {kind}) AS {q(name)}")
         reasons = ["WHEN _bad IS NOT NULL THEN _bad"]
         reasons.append(
-            "WHEN " + " OR ".join(f"{q(column)} IS NULL" for column in spec.key) + " "
+            "WHEN " + " OR ".join(f"{q(column)} IS NULL" for column in spec.required_key) + " "
             "THEN 'missing_key'"
         )
         for name in spec.columns:
@@ -600,7 +690,12 @@ class LakeWrite:
         }
         if pending.replace:
             labels |= set(existing)
-        same_key = " AND ".join(f"s.{q(column)} = i.{q(column)}" for column in spec.key)
+        same_key = " AND ".join(
+            f"s.{q(column)} = i.{q(column)}"
+            if column in spec.required_key
+            else f"s.{q(column)} IS NOT DISTINCT FROM i.{q(column)}"
+            for column in spec.key
+        )
         order = ", ".join(q(column) for column in spec.sort)
         changes = []
         for label in sorted(labels):
@@ -676,6 +771,18 @@ class LakeWrite:
 
         return check
 
+    @staticmethod
+    def _interval_check(spec: DatasetSpec):
+        span = spec.interval
+        assert span is not None
+
+        def check(catalog: Catalog) -> str | None:
+            pairs = span.overlaps(catalog, spec.name)
+            over = ", ".join(span.over)
+            return f"{pairs} pair(s) of rows with one {over} would overlap" if pairs else None
+
+        return check
+
     def commit(self, *, message: str | None = None) -> Commit | None:
         """Publish everything taken so far as one snapshot; ``None`` if it changes nothing."""
         catalog, registry = self.catalog, self.lake.registry
@@ -692,7 +799,8 @@ class LakeWrite:
                 for dataset, pending in self._pending.items()
                 if pending.rejects
             }
-            if not plans and not rejected and not self._empty:
+            retired = [name for name in dict.fromkeys(self._retired) if catalog.has_table(name)]
+            if not plans and not rejected and not self._empty and not retired:
                 return None
             rows: dict[str, int] = {}
             with self.lake.catalog(read_only=False) as catalog, Write(catalog) as write:
@@ -704,6 +812,8 @@ class LakeWrite:
                         )
                 for dataset in plans:
                     self._check_columns(catalog, registry[dataset])
+                for dataset in retired:
+                    write.drop(dataset)
                 for dataset, changes in plans.items():
                     spec = registry[dataset]
                     write.create(dataset, spec.columns)
@@ -720,6 +830,8 @@ class LakeWrite:
                     write.swap(dataset, add=add, remove=remove)
                     if spec.key_spans_partitions:
                         write.check(f"{dataset} key", self._key_check(spec))
+                    if spec.interval is not None and spec.interval.over:
+                        write.check(f"{dataset} intervals", self._interval_check(spec))
                     write.record(
                         REVISIONS,
                         self._revision(dataset, changes, add, rejected.get(dataset, {}), rows),
@@ -756,6 +868,7 @@ class LakeWrite:
                 self.catalog.con.execute(f"DROP TABLE IF EXISTS {pending.table}")
             self._pending.clear()
             self._empty.clear()
+            self._retired.clear()
             shutil.rmtree(self._staging, ignore_errors=True)
         return Commit(
             result.snapshot,

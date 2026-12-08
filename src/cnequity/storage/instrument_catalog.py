@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import cast
 
 import polars as pl
 
@@ -170,13 +171,19 @@ def _with_announced_halts(
             end=end + timedelta(days=LOOKBACK_DAYS),
             symbols=symbols,
         ).collect()
+        if notices.is_empty() or not {"symbol", "announce_date", "title"}.issubset(notices.columns):
+            return status
+        # A span closes at a notice, so no session past the latest one is read.
+        # Asking further ran past the holiday table for any window ending
+        # within LOOKBACK_DAYS of it (#75).
+        last_notice = cast(date, notices["announce_date"].max())
         sessions = list_trading_dates(
-            config, start - timedelta(days=LOOKBACK_DAYS), end + timedelta(days=LOOKBACK_DAYS)
+            config,
+            start - timedelta(days=LOOKBACK_DAYS),
+            min(end + timedelta(days=LOOKBACK_DAYS), last_notice),
         )
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
         logger.warning("announcement_index scan failed; announced halts unavailable: %s", exc)
-        return status
-    if not {"symbol", "announce_date", "title"}.issubset(notices.columns):
         return status
     keys = {(s, d) for s, d in announced_halt_keys(notices, sessions) if start <= d <= end}
     if not keys:

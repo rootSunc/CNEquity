@@ -948,3 +948,65 @@ def test_name_history_dates_a_label_imposed_mid_halt(tmp_path):
     assert {labels[("000001.SZ", date(2024, 6, d))] for d in (25, 26, 27)} == {True}
     # A fund's missing prints are not read as a halt at all.
     assert not any(symbol == "510300.SH" for symbol, _day in labels)
+
+
+def test_a_full_derive_stops_at_the_last_bar_not_the_calendar_horizon(tmp_path, monkeypatch):
+    """The published calendar runs a year ahead; the derive must not plan past the bars (#75)."""
+    from cnequity.quality import planned_coverage
+
+    root = tmp_path / "data"
+    cfg = Config(data_root=root)
+    bar_days = [date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28)]
+    for d in [*bar_days, date(2025, 6, 27)]:
+        _write(
+            root,
+            "trading_calendar",
+            "trade_date",
+            d.isoformat(),
+            pl.DataFrame(
+                {
+                    "trade_date": [d],
+                    "is_trading": [True],
+                    "source": ["seed"],
+                    "data_version": ["v1"],
+                    "fetched_at": ["2024-06-28T00:00:00+00:00"],
+                }
+            ),
+        )
+    for d in bar_days:
+        rows = [
+            {
+                "symbol": sym,
+                "trade_date": d,
+                "open": 1.0,
+                "high": 1.0,
+                "low": 1.0,
+                "close": 1.0,
+                "volume": 1,
+                "amount": 1.0,
+                "source": "tdx_protocol",
+                "data_version": "v1",
+                "fetched_at": "2024-06-28T00:00:00+00:00",
+            }
+            for sym in ("600519.SH", "000001.SZ")
+            if not (sym == "000001.SZ" and d == bar_days[1])
+        ]
+        _write(root, "daily_bars", "trade_date", d.isoformat(), pl.DataFrame(rows))
+    (root / "curated" / "instruments").mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(
+        {
+            "symbol": ["600519.SH", "000001.SZ"],
+            "list_date": [date(2010, 1, 1), date(2010, 1, 1)],
+            "delist_date": [None, None],
+        }
+    ).write_parquet(root / "curated" / "instruments" / "part-merged.parquet")
+
+    asked: list[tuple[date, date]] = []
+
+    def unanswered(config, dataset, start, end):
+        asked.append((start, end))
+        return pl.DataFrame(schema=_KEYS)
+
+    monkeypatch.setattr(planned_coverage, "unanswered_keys", unanswered)
+    assert _derive_and_publish(cfg) == 1
+    assert asked == [(bar_days[0], bar_days[-1])]

@@ -20,6 +20,7 @@ from typing import Literal
 import polars as pl
 
 from equitylake_core.coverage import Coverage
+from equitylake_core.intervals import Interval
 
 Partition = Literal["none", "year", "quarter", "month", "day"]
 
@@ -65,6 +66,9 @@ class Lookup:
             raise SpecError(f"a lookup into {self.dataset} needs columns to match on")
 
 
+#: The rule every interval dataset gets: a row ends on or after the day it starts.
+INTERVAL_ORDER = "interval_ends_after_it_starts"
+
 _MOMENT_TYPES = ("DATE", "TIMESTAMP", "TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE")
 
 
@@ -108,6 +112,12 @@ class DatasetSpec:
         The per-share price columns an adjusted read restates (see
         :mod:`equitylake_core.adjust`); without them the dataset is not
         adjustable.
+    ``interval``
+        For a dataset whose rows hold over a span of days (see
+        :mod:`equitylake_core.intervals`): a row that ends before it starts is
+        refused, and so is a write that makes two rows equal on its ``over``
+        columns overlap. A read can keep the rows that hold on one day. The
+        start may be empty even when it is a key column.
     """
 
     name: str
@@ -123,6 +133,7 @@ class DatasetSpec:
     available: str | Lookup | None = None
     fact: tuple[str, ...] = ()
     prices: tuple[str, ...] = ()
+    interval: Interval | None = None
 
     def __post_init__(self) -> None:
         if not _NAME.match(self.name):
@@ -150,12 +161,24 @@ class DatasetSpec:
         object.__setattr__(self, "order", order)
         object.__setattr__(self, "rules", tuple(self.rules))
         object.__setattr__(self, "prices", tuple(self.prices))
+        span = self.interval
+        if span is not None:
+            for column in (span.start, span.end):
+                kind = columns.get(column)
+                if kind is None:
+                    raise SpecError(f"{self.name}: interval column {column!r} is not a column")
+                if kind.upper() != "DATE":
+                    raise SpecError(f"{self.name}: interval column {column!r} is {kind}, not DATE")
+            if not any(rule.name == INTERVAL_ORDER for rule in self.rules):
+                order_rule = Rule(INTERVAL_ORDER, f'"{span.end}" >= "{span.start}"')
+                object.__setattr__(self, "rules", (*self.rules, order_rule))
         used = {
             "key": key,
             "time": (self.time,) if self.time else (),
             "sort": sort,
             "order": order,
             "price": self.prices,
+            "interval": span.over if span is not None else (),
         }
         for role, names in used.items():
             for column in names:
@@ -197,6 +220,13 @@ class DatasetSpec:
                 raise SpecError(f"{self.name}: fact column {column!r} is not a key column")
         if len(set(fact)) != len(fact):
             raise SpecError(f"{self.name}: a fact column is named twice")
+
+    @property
+    def required_key(self) -> tuple[str, ...]:
+        """The key columns a row must fill: all of them but an interval's start, which may be
+        empty (held since before anything says)."""
+        start = self.interval.start if self.interval is not None else None
+        return tuple(column for column in self.key if column != start)
 
     @property
     def version(self) -> tuple[str, ...]:

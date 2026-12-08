@@ -177,3 +177,47 @@ def test_notices_of_one_day_are_read_in_a_fixed_order_whatever_order_they_arrive
         date(2025, 11, 26),
         date(2025, 11, 28),
     ]
+
+
+def test_a_window_near_the_holiday_table_end_does_not_ask_past_it(tmp_path):
+    """Sessions are read only to the latest notice, not LOOKBACK_DAYS past the window (#75)."""
+    from cnequity.domain.holidays_cn import HOLIDAY_TABLE_END
+
+    cfg = Config(data_root=tmp_path)
+    end = HOLIDAY_TABLE_END.replace(month=12, day=8)
+    opened = HOLIDAY_TABLE_END.replace(month=11, day=29)
+    for day, title in [
+        (opened, "关于筹划重大资产重组的停牌公告"),
+        (end, "关于筹划重大资产重组的停牌进展公告"),
+    ]:
+        _write(
+            cfg,
+            "announcement_index",
+            "announce_date",
+            day,
+            [{"symbol": "601059.SH", "announce_date": day, "title": title}],
+            {"symbol": pl.Utf8, "announce_date": pl.Date, "title": pl.Utf8},
+        )
+    _write(
+        cfg,
+        "trading_status",
+        "trade_date",
+        end,
+        [
+            {
+                "symbol": "600000.SH",
+                "trade_date": end,
+                "is_trading": True,
+                "status": "normal",
+                "source": "baostock",
+                "fetched_at": datetime(2027, 12, 8, tzinfo=timezone.utc),
+            }
+        ],
+        STATUS_SCHEMA,
+    )
+
+    status = load_curated_trading_status(cfg, start=opened, end=end)
+    announced = status.filter(pl.col("source") == "announcement")
+    assert announced["symbol"].unique().to_list() == ["601059.SH"]
+    assert announced["trade_date"].min() > opened
+    assert announced["trade_date"].max() < end

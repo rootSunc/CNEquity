@@ -121,8 +121,13 @@ def _suspended_pairs(
     )
     if start is not None:
         cal_lf = cal_lf.filter(pl.col("trade_date") >= start)
-    if end is not None:
-        cal_lf = cal_lf.filter(pl.col("trade_date") <= end)
+    # No gap can lie past the last bar, and the published calendar runs a year
+    # ahead: without this bound a full derive planned (and looked up announced
+    # halts for) sessions past the holiday table, and failed (#75).
+    last_bar = sym_range["bmax"].max()
+    cal_lf = cal_lf.filter(
+        pl.col("trade_date") <= (last_bar if end is None else min(end, last_bar))
+    )
     cal = cal_lf.collect()
     if cal.is_empty():
         return pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
