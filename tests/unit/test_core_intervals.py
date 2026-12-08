@@ -157,3 +157,22 @@ def test_retire_drops_a_dataset_the_market_no_longer_declares(tmp_path):
     with smaller.write() as write:
         write.retire("bars")
         assert write.commit() is None
+
+
+def test_skipped_intervals_do_not_identify_rows():
+    identity = Identity("held", skip=("line", "aside"))
+    intervals = pl.DataFrame(
+        {
+            "symbol": ["A", "Aw"],
+            "start_date": [None, None],
+            "end_date": [None, None],
+            "security_id": ["S1", "S1"],
+            "line": ["own", "aside"],
+        }
+    )
+    bars = pl.DataFrame({"day": [D1, D1], "symbol": ["A", "Aw"], "close": [1.0, 2.0]})
+    span = HELD.interval
+    assert span is not None
+    out = identity.attach(bars, intervals, span, "day")
+    assert out["security_id"].to_list() == ["S1", None]
+    assert identity.named(intervals, span, ["A"], None)["symbol"].to_list() == ["A"]

@@ -77,6 +77,16 @@ class Identity:
     dataset: str
     symbol: str = "symbol"
     security: str = "security_id"
+    #: (column, value): intervals whose column holds the value belong to their security
+    #: but do not identify rows, e.g. a line that trades beside the security's own.
+    skip: tuple[str, str] | None = None
+
+    def counting(self, intervals: pl.DataFrame) -> pl.DataFrame:
+        """The intervals that identify rows (all but the ``skip`` ones)."""
+        if self.skip is None or self.skip[0] not in intervals.columns:
+            return intervals
+        column, value = self.skip
+        return intervals.filter(pl.col(column).is_null() | (pl.col(column) != value))
 
     def named(
         self, intervals: pl.DataFrame, span: Interval, symbols: Sequence[str], day: date | None
@@ -88,6 +98,7 @@ class Identity:
         names itself, for all time.
         """
         symbol, security = self.symbol, self.security
+        intervals = self.counting(intervals)
         end = pl.col(span.end).fill_null(_NEVER)
         held = intervals.filter(pl.col(symbol).is_in(list(dict.fromkeys(symbols))))
         if day is not None:
@@ -127,6 +138,7 @@ class Identity:
     ) -> pl.DataFrame:
         """*frame* with the ``security`` column: empty where no interval covers the row."""
         symbol, security = self.symbol, self.security
+        intervals = self.counting(intervals)
         indexed = frame.drop(security, strict=False).with_row_index("_el_row")
         matched = (
             indexed.select("_el_row", symbol, time)
