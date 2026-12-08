@@ -1,0 +1,190 @@
+"""Which code is running, and a fixed install of it for scheduled runs.
+
+A run names the code that did it: each package's version and the commit it was
+installed from. A package installed from git names its commit; one running
+from a checkout in editable mode names the checkout's commit, marked
+``+edits`` when the checkout has uncommitted changes (they run too).
+
+A timer that runs an editable checkout runs whatever the checkout holds at that
+minute, half-made edits included. :func:`pin` installs the checkout's current
+commit as a ``uv tool`` instead, with the versions the commit's ``uv.lock``
+pins, and returns that install's command: edits made afterwards, committed or
+not, do not reach scheduled runs until the market pins again.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, distribution
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+
+class InstallError(RuntimeError):
+    """A fixed install cannot be made here."""
+
+
+def _git(folder: Path, *arguments: str) -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(folder), *arguments], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _origin(name: str) -> dict | None:
+    try:
+        source = distribution(name).read_text("direct_url.json")
+    except PackageNotFoundError:
+        return None
+    return json.loads(source) if source else None
+
+
+def editable(name: str) -> Path | None:
+    """The checkout *name* runs from in editable mode, if it does."""
+    origin = _origin(name)
+    if not origin or not (origin.get("dir_info") or {}).get("editable"):
+        return None
+    return Path(unquote(urlparse(origin["url"]).path))
+
+
+def installed(name: str) -> str:
+    """``<version>@<commit>``, or just the version when the source is not known."""
+    try:
+        version = distribution(name).version
+    except PackageNotFoundError:
+        return "not installed"
+    origin = _origin(name) or {}
+    commit = None
+    vcs = origin.get("vcs_info") or {}
+    if vcs.get("commit_id"):
+        commit = str(vcs["commit_id"])[:12]
+    elif (origin.get("dir_info") or {}).get("editable"):
+        folder = Path(unquote(urlparse(origin["url"]).path))
+        head = _git(folder, "rev-parse", "HEAD")
+        if head:
+            edits = _git(folder, "status", "--porcelain", "--untracked-files=no")
+            commit = head.strip()[:12] + ("+edits" if edits else "")
+    return f"{version}@{commit}" if commit else version
+
+
+def script_path(script: str) -> str:
+    """The absolute path of this installation's *script* command."""
+    here = Path(sys.argv[0]).resolve()
+    if here.stem == script and here.is_file():
+        return str(here)
+    found = shutil.which(script)
+    if found is None:
+        raise InstallError(f"cannot find the {script} command to schedule")
+    return str(Path(found).resolve())
+
+
+@dataclass(frozen=True)
+class Pinned:
+    #: The command the timer runs.
+    executable: str
+    #: The commit installed for it; None when this installation is not a checkout.
+    commit: str | None = None
+    #: The checkout had uncommitted changes, which the installed copy leaves out.
+    edits: bool = False
+
+
+def tool_install(
+    uv: str, package: str, checkout: Path, commit: str, constraints: Path
+) -> list[str]:
+    """The ``uv tool install`` of *commit* of *checkout*, held to *constraints*."""
+    return [
+        uv,
+        "tool",
+        "install",
+        "--force",
+        "--python",
+        f"{sys.version_info.major}.{sys.version_info.minor}",
+        "--constraints",
+        str(constraints),
+        f"{package} @ git+{checkout.resolve().as_uri()}@{commit}",
+    ]
+
+
+def tool_script(tools: Path, package: str, script: str) -> Path:
+    """Where ``uv tool install`` puts *package*'s *script*."""
+    if sys.platform == "win32":
+        return tools / package / "Scripts" / f"{script}.exe"
+    return tools / package / "bin" / script
+
+
+def _run(arguments: list[str]) -> str:
+    done = subprocess.run(arguments, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise InstallError(f"{' '.join(arguments)}: {(done.stderr or done.stdout).strip()}")
+    return done.stdout
+
+
+def pin(package: str, script: str, *, unpinned: tuple[str, ...] = ()) -> Pinned:
+    """The command to schedule: this one, or from a checkout a fixed install of its commit.
+
+    *unpinned* names locked packages whose source the commit's own
+    ``pyproject.toml`` gives (a core pinned by git revision), so they are left
+    out of the constraints.
+    """
+    checkout = editable(package)
+    if checkout is None:
+        return Pinned(script_path(script))
+    uv = shutil.which("uv")
+    if uv is None:
+        raise InstallError(f"uv is needed to install a fixed copy of this {package} checkout")
+    head = _git(checkout, "rev-parse", "HEAD")
+    if not head:
+        raise InstallError(f"cannot read the commit of {checkout}")
+    commit = head.strip()
+    edits = bool((_git(checkout, "status", "--porcelain", "--untracked-files=no") or "").strip())
+    with tempfile.TemporaryDirectory() as scratch:
+        tree = Path(scratch) / "tree"
+        archive = Path(scratch) / "tree.tar"
+        _run(["git", "-C", str(checkout), "archive", "--format=tar", "-o", str(archive), commit])
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(tree, filter="data")
+        constraints = Path(scratch) / "constraints.txt"
+        # The commit's lock, not the working tree's.
+        export = [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes"]
+        for name in unpinned:
+            export += ["--no-emit-package", name]
+        _run([*export, "--project", str(tree), "-o", str(constraints)])
+        _run(tool_install(uv, package, checkout, commit, constraints))
+    executable = tool_script(Path(_run([uv, "tool", "dir"]).strip()), package, script)
+    if not executable.is_file():
+        raise InstallError(f"uv installed {package}, but {executable} is not there")
+    return Pinned(str(executable), commit[:12], edits)
+
+
+def installed_from(executable: str, package: str) -> str | None:
+    """The version and commit of *package* that the command *executable* runs."""
+    folder = Path(executable).parent
+    python = folder / ("python.exe" if sys.platform == "win32" else "python")
+    if not python.is_file():
+        return None
+    # Self-contained: the install may predate this module.
+    probe = (
+        "import json, sys; from importlib.metadata import distribution\n"
+        "d = distribution(sys.argv[1]); o = json.loads(d.read_text('direct_url.json') or '{}')\n"
+        "c = (o.get('vcs_info') or {}).get('commit_id')\n"
+        "print(d.version + ('@' + c[:12] if c else ''))"
+    )
+    try:
+        done = subprocess.run(
+            [str(python), "-c", probe, package],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (done.stdout.strip() or None) if done.returncode == 0 else None
