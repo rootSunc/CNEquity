@@ -20,5 +20,5 @@ license = "Apache-2.0"
 dependencies = ["duckdb>=2.0", "polars>=1.32", "pyarrow>=15.0"]
 
 [tool.setuptools]
-packages = ["equitylake_core"]
+packages = ["equitylake_core", "equitylake_core.app"]
 package-dir = { equitylake_core = "." }
