@@ -47,8 +47,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import polars as pl
 
+from equitylake_core import adjust as adjusting
 from equitylake_core.catalog import (
     CATALOG_FILE,
     Catalog,
@@ -59,7 +61,8 @@ from equitylake_core.catalog import (
 from equitylake_core.catalog import REVISIONS_TABLE as REVISIONS
 from equitylake_core.coverage import ATTEMPT_COLUMNS, ATTEMPTS, Cell, cell_keys
 from equitylake_core.lock import LAKE_LOCK_FILE, lake_operation, lake_read
-from equitylake_core.read import load
+from equitylake_core.market import Adjustment
+from equitylake_core.read import _day, empty, load
 from equitylake_core.records import (
     HISTORY_TABLE,
     next_revision,
@@ -154,20 +157,26 @@ def _canonical(catalog: Catalog, kind: str) -> str:
 
 
 class Lake:
-    """The lake at *root*, holding the datasets *registry* declares."""
+    """The lake at *root*, holding the datasets *registry* declares.
 
-    def __init__(self, root: str | Path, registry: Registry):
+    *adjustment* is the market's, for reads with ``adjust``.
+    """
+
+    def __init__(self, root: str | Path, registry: Registry, adjustment: Adjustment | None = None):
         self.root = Path(root).expanduser().resolve()
         self.registry = registry
+        self.adjustment = adjustment
         if not (self.root / CATALOG_FILE).exists():
             raise CatalogError(f"no lake at {self.root}")
 
     @classmethod
-    def init(cls, root: str | Path, registry: Registry) -> Lake:
+    def init(
+        cls, root: str | Path, registry: Registry, adjustment: Adjustment | None = None
+    ) -> Lake:
         """Make an empty lake at *root*; a lake already there is left as it is."""
         with Catalog(root, create=True) as catalog:
             _prepare_records(catalog)
-        return cls(root, registry)
+        return cls(root, registry, adjustment)
 
     def catalog(self, *, read_only: bool = True) -> Catalog:
         return Catalog(self.root, read_only=read_only)
@@ -187,25 +196,80 @@ class Lake:
         where=None,
         as_of: date | datetime | str | None = None,
         versions: bool = False,
+        adjust: str | None = None,
+        strict_adjust: bool = False,
     ):
-        """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`."""
+        """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`.
+
+        *adjust* (one of :data:`equitylake_core.adjust.MODES`) adds ``adj_*``
+        columns for the dataset's ``prices`` and ``adj_is_exact``, from the
+        lake's market adjustment and the same snapshot; *strict_adjust* raises
+        :class:`~equitylake_core.adjust.AdjustmentMissing` for a bar without a
+        factor instead of flagging it.
+        """
+        spec = self.registry[dataset]
+        market, time = self.adjustment, spec.time
+        if adjust is not None:
+            if not spec.prices or time is None:
+                raise ValueError(f"{dataset} has no adjustable prices")
+            if market is None:
+                raise ValueError("this lake has no market adjustment")
         with (
             lake_operation(self.root),
             self.catalog() as catalog,
             catalog.pin_snapshot(snapshot) as version,
         ):
-            return load(
+            frame = load(
                 catalog,
-                self.registry[dataset],
+                spec,
                 start=start,
                 end=end,
-                columns=columns,
+                columns=None if adjust else columns,
                 snapshot=version,
                 where=where,
                 as_of=as_of,
                 versions=versions,
                 registry=self.registry,
             )
+            if adjust is None or market is None or time is None:
+                return frame
+
+            def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
+                other = self.registry[name]
+                chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
+                try:
+                    return load(
+                        catalog,
+                        other,
+                        start=start,
+                        end=end,
+                        snapshot=version,
+                        where=chosen,
+                        registry=self.registry,
+                    )
+                except duckdb.CatalogException as exc:
+                    # Not created yet, or not at the pinned snapshot.
+                    if f"Table with name {name} does not exist" not in str(exc):
+                        raise
+                    if missing_ok:
+                        return empty(catalog, other)
+                    raise CatalogError(f"{name} has nothing published") from None
+
+            frame = adjusting.apply(
+                frame,
+                market,
+                adjust,
+                prices=spec.prices,
+                time=time,
+                start=_day(start),
+                end=_day(end),
+                read=read,
+                strict=strict_adjust,
+            )
+        if columns is None:
+            return frame
+        added = [column for column in frame.columns if column not in spec.columns]
+        return frame.select(*columns, *added)
 
     def snapshot(self) -> int:
         """The version of the whole lake: the number of its latest snapshot."""

@@ -66,10 +66,6 @@ DATE_COLUMNS: dict[str, str] = {
     name: spec.query_date_col for name, spec in DATASETS.items() if spec.query_date_col is not None
 }
 PIT_DATASETS = pit_dataset_names()
-# Columns an adjustment factor multiplies. `price` is here for trade_ticks,
-# which has no OHLC — without it the dataset would be in ADJUSTABLE_DATASETS
-# and `load(adjust="hfq")` would return no adj_ columns at all, silently.
-PRICE_COLS = ("open", "high", "low", "close", "price")
 # Datasets carrying per-share prices that adj_factors can adjust. Intraday
 # datasets come from the registry so a new frequency is adjustable the day it
 # is registered. Index levels are not per-share prices and must never be
@@ -577,6 +573,7 @@ def _market_read(
 
 
 def _apply_adjustment(
+    dataset: str,
     bars: pl.DataFrame,
     adjust: AdjustType,
     start: date | None,
@@ -587,13 +584,14 @@ def _apply_adjustment(
 ) -> pl.DataFrame:
     # Historical factor diagnostics are advisory and belong to the read
     # receipt (load_with_receipt, MCP, serve), not to every adjusted load.
+    spec = core_spec(dataset)
     try:
         return core_adjust.apply(
             bars,
             market_adjustment(),
             adjust,
-            prices=PRICE_COLS,
-            time="trade_date",
+            prices=spec.prices,
+            time=spec.time or "trade_date",
             start=start,
             end=end,
             read=read,
@@ -921,6 +919,7 @@ def load(
         # written adjusted cannot be undone.
         if adjust and dataset in ADJUSTABLE_DATASETS:
             df = _apply_adjustment(
+                dataset,
                 df,
                 adjust,
                 start_d,

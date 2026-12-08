@@ -104,6 +104,10 @@ class DatasetSpec:
         first reported and as restated), the key columns that name the fact
         whatever its version. A read keeps one row per fact: the version
         known latest by its moment. Needs ``available``.
+    ``prices``
+        The per-share price columns an adjusted read restates (see
+        :mod:`equitylake_core.adjust`); without them the dataset is not
+        adjustable.
     """
 
     name: str
@@ -118,6 +122,7 @@ class DatasetSpec:
     coverage: Coverage | None = None
     available: str | Lookup | None = None
     fact: tuple[str, ...] = ()
+    prices: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not _NAME.match(self.name):
@@ -144,11 +149,13 @@ class DatasetSpec:
         object.__setattr__(self, "sort", sort)
         object.__setattr__(self, "order", order)
         object.__setattr__(self, "rules", tuple(self.rules))
+        object.__setattr__(self, "prices", tuple(self.prices))
         used = {
             "key": key,
             "time": (self.time,) if self.time else (),
             "sort": sort,
             "order": order,
+            "price": self.prices,
         }
         for role, names in used.items():
             for column in names:

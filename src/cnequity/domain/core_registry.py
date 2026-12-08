@@ -81,6 +81,12 @@ def _default_core_spec(dataset: str) -> CoreDatasetSpec:
     return _build_core_spec(dataset, columns=None, coverage=None)
 
 
+#: Columns an adjustment factor multiplies. `price` is here for trade_ticks,
+#: which has no OHLC: without it an adjusted read of it would return no adj_
+#: columns at all, silently.
+_PRICES = ("open", "high", "low", "close", "price")
+
+
 def _build_core_spec(
     dataset: str,
     *,
@@ -125,6 +131,7 @@ def _build_core_spec(
         coverage=coverage,
         available=available,
         fact=fact,
+        prices=tuple(c for c in _PRICES if c in sql_columns) if spec.adjustable else (),
     )
 
 

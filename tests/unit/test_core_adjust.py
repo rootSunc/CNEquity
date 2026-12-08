@@ -98,3 +98,74 @@ def test_no_factors_keeps_stored_prices_inexact_and_bad_modes_fail():
         _apply(bars, empty, "hfq", strict=True)
     with pytest.raises(ValueError, match="unsupported adjust type"):
         _apply(bars, empty, "split")
+
+
+class StoredFactors:
+    """An Adjustment that reads its factors from the lake through ``read``."""
+
+    def inputs(self, mode):
+        return ("factors",)
+
+    def factors(self, bars, start, end, read):
+        found = read("factors", symbols=bars["symbol"].unique().to_list(), missing_ok=True)
+        return found.select("symbol", "day", "factor")
+
+    def reinvested(self, joined, start, end, read):
+        return joined
+
+    def views(self, dataset):
+        return ()
+
+
+def _lake(tmp_path, adjustment):
+    from equitylake_core.extensions import ExtensionUnavailableError
+    from equitylake_core.lake import Lake
+    from equitylake_core.spec import DatasetSpec, Registry
+
+    bars = DatasetSpec(
+        name="bars",
+        columns={"symbol": "VARCHAR", "day": "DATE", "close": "DOUBLE", "volume": "BIGINT"},
+        key=("symbol", "day"),
+        time="day",
+        prices=("close",),
+    )
+    factors = DatasetSpec(
+        name="factors",
+        columns={"symbol": "VARCHAR", "day": "DATE", "factor": "DOUBLE"},
+        key=("symbol", "day"),
+        time="day",
+    )
+    try:
+        return Lake.init(tmp_path / "lake", Registry([bars, factors]), adjustment)
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+
+
+def test_lake_load_adjusts_from_the_same_snapshot(tmp_path):
+    lake = _lake(tmp_path, StoredFactors())
+    with lake.write("t") as write:
+        write.put("bars", _bars([("A", D1, 10.0, 100), ("A", D2, 5.0, 200)]))
+        write.commit()
+    first = lake.snapshot()
+    out = lake.load("bars", adjust="qfq", columns=["day", "close"])
+    assert out.columns == ["day", "close", "adj_close", "adj_is_exact"]
+    assert out["adj_is_exact"].to_list() == [False, False]
+    with lake.write("t") as write:
+        write.put(
+            "factors",
+            pl.DataFrame({"symbol": ["A", "A"], "day": [D1, D2], "factor": [1.0, 2.0]}),
+        )
+        write.commit()
+    assert lake.load("bars", adjust="qfq")["adj_close"].to_list() == [5.0, 5.0]
+    assert lake.load("bars", adjust="hfq", snapshot=first)["adj_is_exact"].to_list() == [
+        False,
+        False,
+    ]
+    with pytest.raises(ValueError, match="no adjustable prices"):
+        lake.load("factors", adjust="hfq")
+
+
+def test_lake_without_a_market_adjustment_refuses_adjusted_reads(tmp_path):
+    lake = _lake(tmp_path, None)
+    with pytest.raises(ValueError, match="no market adjustment"):
+        lake.load("bars", adjust="hfq")
