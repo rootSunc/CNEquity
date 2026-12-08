@@ -106,7 +106,8 @@ def test_read_on_a_day_keeps_the_rows_that_hold(lake):
 
 
 def test_reads_by_security_through_every_symbol(lake):
-    frame = lake.load("bars")
+    assert lake.load("bars").columns == ["day", "symbol", "close"]
+    frame = lake.load("bars", identify=True)
     assert frame.columns == ["day", "symbol", "close", "security_id"]
     assert frame["security_id"].to_list() == ["S1", "S1", "S1", "S1", "S2"]
     # NEW names S1: its bars under OLD too, not S2's.
@@ -117,6 +118,8 @@ def test_reads_by_security_through_every_symbol(lake):
     assert lake.load("bars", symbols=["OLD"], columns=["close"]).columns == ["close", "security_id"]
     with pytest.raises(ValueError, match="not read by security"):
         lake.load("held", symbols=["OLD"])
+    with pytest.raises(ValueError, match="not read by security"):
+        lake.load("held", identify=True)
 
 
 def test_a_symbol_without_intervals_names_itself(lake):

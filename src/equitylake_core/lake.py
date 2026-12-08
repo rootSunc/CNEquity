@@ -225,6 +225,7 @@ class Lake:
         adjust: str | None = None,
         strict_adjust: bool = False,
         symbols: Sequence[str] | None = None,
+        identify: bool = False,
         on: date | str | None = None,
     ):
         """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`.
@@ -237,9 +238,10 @@ class Lake:
 
         *on* keeps the rows of an interval dataset that hold on that day.
 
-        A dataset read by security (:meth:`by_security`) gets the identity's
-        security column, empty where no interval covers the row. *symbols*
-        then names securities, not symbols: a security's rows under every
+        For a dataset read by security (:meth:`by_security`), *identify* adds
+        the identity's security column, empty where no interval covers the
+        row, as the last column. *symbols* (which implies *identify*) names
+        securities, not symbols: a security's rows under every
         symbol it had, none of another security's that used one of them. A
         symbol names the security that held it on *as_of*'s day, or without
         it the one that holds it now or held it last. When such a dataset
@@ -252,9 +254,10 @@ class Lake:
                 raise ValueError(f"{dataset} has no adjustable prices")
             if market is None:
                 raise ValueError("this lake has no market adjustment")
-        resolving = identity is not None and time is not None and self.by_security(dataset)
-        if symbols is not None and not resolving:
+        by_security = identity is not None and time is not None and self.by_security(dataset)
+        if (symbols is not None or identify) and not by_security:
             raise ValueError(f"{dataset} is not read by security")
+        resolving = by_security and (identify or symbols is not None)
         if on is not None:
             if spec.interval is None:
                 raise ValueError(f"{dataset} declares no interval")
@@ -313,18 +316,26 @@ class Lake:
                     named = pl.col(identity.symbol).is_in(spans[identity.symbol].unique().to_list())
                     where = named if where is None else named & where
             whole = adjust is not None or resolving
-            frame = load(
-                catalog,
-                spec,
-                start=start,
-                end=end,
-                columns=None if whole else columns,
-                snapshot=version,
-                where=where,
-                as_of=as_of,
-                versions=versions,
-                registry=self.registry,
-            )
+            try:
+                frame = load(
+                    catalog,
+                    spec,
+                    start=start,
+                    end=end,
+                    columns=None if whole else columns,
+                    snapshot=version,
+                    where=where,
+                    as_of=as_of,
+                    versions=versions,
+                    registry=self.registry,
+                )
+            except duckdb.CatalogException as exc:
+                # Created after the pinned snapshot: it had no rows then.
+                if f"Table with name {dataset} does not exist at version" not in str(exc):
+                    raise
+                frame = empty(catalog, spec)
+                if columns is not None and not whole:
+                    frame = frame.select(columns)
             if not whole:
                 return frame
             if intervals is not None and span is not None and identity is not None and time:
@@ -344,10 +355,15 @@ class Lake:
                     strict=strict_adjust,
                 )
         wanted = list(spec.columns) if columns is None else list(columns)
-        added = [column for column in frame.columns if column not in spec.columns]
+        security = [identity.security] if resolving and identity is not None else []
+        added = [
+            column
+            for column in frame.columns
+            if column not in spec.columns and column not in security
+        ]
         if columns is None and not resolving:
             return frame
-        return frame.select(*wanted, *added)
+        return frame.select(*wanted, *added, *security)
 
     def snapshot(self) -> int:
         """The version of the whole lake: the number of its latest snapshot."""
