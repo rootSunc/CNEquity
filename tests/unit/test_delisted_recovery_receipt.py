@@ -225,3 +225,18 @@ def test_zero_volume_prefix_requires_listing_and_every_session(tmp_path, monkeyp
         assert delisted.delisted_recovery_covers(cfg, start, end, [symbol]) is (
             prefix == "complete"
         )
+
+
+def test_delisted_history_starts_do_not_ask_past_today(tmp_path, monkeypatch):
+    """A December window in the holiday table's last year must not look into the next year."""
+    from datetime import timedelta
+
+    from cnequity.domain import market_time
+    from cnequity.domain.holidays_cn import HOLIDAY_TABLE_END
+
+    today = HOLIDAY_TABLE_END.replace(month=12, day=10)
+    monkeypatch.setattr(market_time, "shanghai_today", lambda now=None: today)
+    cfg = Config(data_root=tmp_path)
+    assert delisted._delisted_history_starts(cfg, {"600087.SH"}, today) == {"600087.SH": today}
+    later = today + timedelta(days=1)
+    assert delisted._delisted_history_starts(cfg, {"600087.SH"}, later) == {"600087.SH": later}

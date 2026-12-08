@@ -662,12 +662,19 @@ def _delisted_history_starts(config: Config, symbols: set[str], start: date) -> 
     """A closed-day window or later IPO owes bars from its first session."""
     from datetime import timedelta
 
+    from cnequity.domain.market_time import shanghai_today
     from cnequity.steps.common import list_trading_dates
 
     listings = _known_listing_dates(config)
     starts = {symbol: max(start, listings.get(symbol, start)) for symbol in symbols}
+    today = shanghai_today()
     for floor in set(starts.values()):
-        sessions = list_trading_dates(config, floor, floor + timedelta(days=31))
+        # No bar is owed after today, and asking past it ran off the holiday
+        # table every December of its last year (#75's twin).
+        horizon = min(floor + timedelta(days=31), today)
+        if horizon < floor:
+            continue
+        sessions = list_trading_dates(config, floor, horizon)
         if sessions:
             first = min(sessions)
             starts = {
