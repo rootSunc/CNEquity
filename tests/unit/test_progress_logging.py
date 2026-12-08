@@ -872,7 +872,7 @@ def test_every_command_gets_process_logging(caplog):
 
     # Root-level wiring leaves the pipeline's own INFO records reaching a handler.
     logging.getLogger().handlers.clear()
-    cli.__class__._wire_process_logging(cli, click.Context(cli))
+    cli.wire_logging(click.Context(cli))
     assert logging.getLogger().handlers, "no handler installed for the pipeline's records"
     assert logging.getLogger().level <= logging.INFO
 
