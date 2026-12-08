@@ -1,0 +1,156 @@
+"""The step executor and the run table (`equitylake_core.app.steps`, `.journal`)."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from equitylake_core.app.journal import Journal
+from equitylake_core.app.steps import (
+    Outcome,
+    Status,
+    Step,
+    StepError,
+    execute,
+    exit_code,
+    order,
+    overall,
+)
+
+
+def _step(name, *, after=(), outcome=None, calls=None):
+    def run():
+        if calls is not None:
+            calls.append(name)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    return Step(name, run, tuple(after))
+
+
+def test_order_keeps_the_given_order_where_dependencies_allow():
+    steps = [_step("c", after=["a"]), _step("a"), _step("b"), _step("d", after=["c", "b"])]
+    assert [s.name for s in order(steps)] == ["a", "c", "b", "d"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "message"),
+    [
+        ([_step("a", after=["nope"])], "not a step"),
+        ([_step("a", after=["b"]), _step("b", after=["a"])], "cycle"),
+        ([_step("a"), _step("a")], "two steps"),
+    ],
+)
+def test_steps_that_cannot_be_ordered_are_refused(steps, message):
+    with pytest.raises(StepError, match=message):
+        order(steps)
+
+
+def test_a_failure_stays_in_its_step_and_blocks_only_its_dependents():
+    calls = []
+    outcomes = execute(
+        [
+            _step("bars", outcome=RuntimeError("boom"), calls=calls),
+            _step("factors", after=["bars"], calls=calls),
+            _step("sec", outcome=Outcome.skipped("not_due"), calls=calls),
+            _step("report", after=["sec"], calls=calls),
+        ]
+    )
+    assert calls == ["bars", "sec", "report"]
+    assert outcomes["bars"].status == Status.FAILED
+    assert outcomes["bars"].reason == "execution_error" and "boom" in outcomes["bars"].detail
+    assert outcomes["factors"] == Outcome(Status.BLOCKED, "dependency_failed", "needs bars")
+    assert outcomes["report"].status == Status.SUCCESS
+    assert overall(outcomes.values()) == Status.FAILED
+    assert exit_code(overall(outcomes.values())) == 1
+
+
+def test_an_interrupt_is_not_a_step_failure():
+    with pytest.raises(KeyboardInterrupt):
+        execute([_step("a", outcome=KeyboardInterrupt())])
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        ([Status.SUCCESS, Status.SKIPPED], Status.SUCCESS),
+        ([Status.SUCCESS, Status.DEGRADED], Status.DEGRADED),
+        ([Status.SKIPPED, Status.SKIPPED], Status.SKIPPED),
+        ([Status.DEGRADED, Status.BLOCKED], Status.FAILED),
+        ([], Status.SUCCESS),
+    ],
+)
+def test_the_run_is_its_worst_step(statuses, expected):
+    assert overall(Outcome(status) for status in statuses) == expected
+    assert exit_code(expected) == (1 if expected == Status.FAILED else 0)
+
+
+def test_a_run_is_recorded_before_it_works_and_with_each_step(tmp_path):
+    journal = Journal(tmp_path / "logs" / "runs.sqlite", lock_root=tmp_path)
+    seen = {}
+
+    def peek():
+        seen["during"] = journal.runs()[-1]
+        return Outcome.success(rows=7, snapshots=[41, 42])
+
+    with journal.run("update", code={"market": "1.0@abc"}, metadata={"since": "2026-12-01"}) as run:
+        outcomes = execute(
+            [
+                Step("bars", peek),
+                _step("sec", outcome=RuntimeError("403")),
+                _step("x", after=["sec"]),
+            ],
+            run,
+        )
+        run.finish(overall(outcomes.values()), snapshots=2)
+    assert seen["during"]["status"] == "running" and seen["during"]["code"] == {"market": "1.0@abc"}
+    (done,) = journal.runs()
+    assert done["status"] == "failed" and done["finished_at"]
+    assert done["metadata"] == {"since": "2026-12-01", "snapshots": 2}
+    steps = {row["step"]: row for row in journal.steps(done["run_id"])}
+    assert [row["step"] for row in journal.steps(done["run_id"])] == ["bars", "sec", "x"]
+    assert steps["bars"]["rows"] == 7 and steps["bars"]["snapshots"] == [41, 42]
+    assert steps["bars"]["started_at"] and steps["bars"]["seconds"] is not None
+    assert steps["sec"]["status"] == "failed" and "403" in steps["sec"]["detail"]
+    assert steps["x"]["status"] == "blocked" and steps["x"]["started_at"] is None
+    assert journal.last_success("bars") == steps["bars"]["finished_at"]
+    assert journal.last_success("sec") is None
+    assert not (tmp_path / "locks" / f"{done['run_id']}.lock").exists()
+
+
+def test_an_exception_closes_the_run_as_interrupted(tmp_path):
+    journal = Journal(tmp_path / "runs.sqlite", lock_root=tmp_path)
+    with pytest.raises(KeyboardInterrupt), journal.run("update"):
+        raise KeyboardInterrupt
+    with journal.run("update"):
+        pass  # never finished
+    first, second = journal.runs()
+    assert (first["status"], first["reason"]) == ("interrupted", "interrupted")
+    assert (second["status"], second["reason"]) == ("failed", "not_finished")
+
+
+def test_a_running_row_without_its_lock_reads_interrupted(tmp_path):
+    journal = Journal(tmp_path / "runs.sqlite", lock_root=tmp_path)
+    old = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
+    journal.record("dead01", "update", started_at=old)
+    journal.record("new01", "update", started_at=datetime.now(UTC).isoformat(timespec="seconds"))
+    dead, new = journal.runs()
+    assert (dead["status"], dead["reason"]) == ("interrupted", "no_end_recorded")
+    assert new["status"] == "running"  # just started: within the grace
+    with sqlite3.connect(journal.path) as db:  # the stored row is not rewritten by reading
+        assert (
+            db.execute("SELECT status FROM runs WHERE run_id='dead01'").fetchone()[0] == "running"
+        )
+
+
+def test_runs_filter_by_job_and_an_absent_file_is_empty(tmp_path):
+    journal = Journal(tmp_path / "runs.sqlite", lock_root=tmp_path)
+    assert journal.runs() == [] and journal.steps("x") == [] and journal.last_success("a") is None
+    for job in ("update", "backfill", "update"):
+        with journal.run(job) as run:
+            run.finish(Status.SUCCESS)
+    assert [r["job"] for r in journal.runs(job="update")] == ["update", "update"]
+    assert len(journal.runs(last=2)) == 2
