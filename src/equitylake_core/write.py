@@ -268,12 +268,12 @@ class Write:
                 inputs.callback(self.catalog.con.unregister, name)
                 frame_inputs.append((table, name))
             inputs.enter_context(self.catalog.transaction(message=message, outcome=self.outcome))
+            for table in self.drops:
+                self.catalog.execute(f"DROP TABLE IF EXISTS {quote_identifier(table)}")
             for table, columns in self.creations:
                 if not self.catalog.has_table(table):
                     listed = ", ".join(f"{quote_identifier(name)} {kind}" for name, kind in columns)
                     self.catalog.execute(f"CREATE TABLE {quote_identifier(table)} ({listed})")
-            for table in self.drops:
-                self.catalog.execute(f"DROP TABLE IF EXISTS {quote_identifier(table)}")
             for item in self.replacements:
                 rows[item.table] = rows.get(item.table, 0) + _apply(self.catalog, item)
             for swap in self.swaps:

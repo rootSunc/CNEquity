@@ -461,6 +461,7 @@ class LakeWrite:
         self._pending: dict[str, _Pending] = {}
         self._empty: list[tuple[str, str, str, str]] = []
         self._retired: list[str] = []
+        self._rebuilt: list[str] = []
         self._types: dict[str, dict[str, str]] = {}
         self._staging = (
             lake.root / STAGING_DIR / f"{_UNSAFE.sub('_', self.run)}.{uuid.uuid4().hex[:8]}"
@@ -515,6 +516,16 @@ class LakeWrite:
         if not _NAME.match(dataset):
             raise ValueError(f"{dataset!r} is not a dataset name")
         self._retired.append(dataset)
+
+    def rebuild(self, dataset: str) -> None:
+        """Make *dataset*'s table again from its spec in this commit, from the rows it replaces.
+
+        For a spec that dropped or retyped a column, which a write cannot
+        change in place. The commit must replace the dataset's rows. Earlier
+        snapshots still hold the old table until retention removes it.
+        """
+        self.lake.registry[dataset]  # an unknown dataset is a programming error
+        self._rebuilt.append(dataset)
 
     def _answer(self, dataset: str, cells, outcome: str) -> None:
         self.lake.registry[dataset]  # an unknown dataset is a programming error
@@ -696,7 +707,7 @@ class LakeWrite:
     def _stage(self, spec: DatasetSpec, pending: _Pending) -> list[_Change]:
         """Write the new file of every partition the pending rows change."""
         con, q = self.catalog.con, quote_identifier
-        existing = self._existing(spec)
+        existing = {} if spec.name in self._rebuilt else self._existing(spec)
         columns = ", ".join(q(column) for column in spec.columns)
         labels = {
             row[0]
@@ -816,6 +827,12 @@ class LakeWrite:
                 if pending.rejects
             }
             retired = [name for name in dict.fromkeys(self._retired) if catalog.has_table(name)]
+            for dataset in dict.fromkeys(self._rebuilt):
+                pending = self._pending.get(dataset)
+                if pending is None or not pending.replace:
+                    raise ValueError(f"{dataset}: a rebuild must replace the dataset's rows")
+                if dataset not in plans:
+                    plans[dataset] = []
             if not plans and not rejected and not self._empty and not retired:
                 return None
             rows: dict[str, int] = {}
@@ -827,8 +844,9 @@ class LakeWrite:
                             f"{dataset} was published to by another writer; run this write again"
                         )
                 for dataset in plans:
-                    self._check_columns(catalog, registry[dataset])
-                for dataset in retired:
+                    if dataset not in self._rebuilt:
+                        self._check_columns(catalog, registry[dataset])
+                for dataset in [*retired, *dict.fromkeys(self._rebuilt)]:
                     write.drop(dataset)
                 for dataset, changes in plans.items():
                     spec = registry[dataset]
@@ -885,6 +903,7 @@ class LakeWrite:
             self._pending.clear()
             self._empty.clear()
             self._retired.clear()
+            self._rebuilt.clear()
             shutil.rmtree(self._staging, ignore_errors=True)
         return Commit(
             result.snapshot,

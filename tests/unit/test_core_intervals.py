@@ -176,3 +176,31 @@ def test_skipped_intervals_do_not_identify_rows():
     out = identity.attach(bars, intervals, span, "day")
     assert out["security_id"].to_list() == ["S1", None]
     assert identity.named(intervals, span, ["A"], None)["symbol"].to_list() == ["A"]
+
+
+def test_rebuild_makes_the_table_again_without_a_column_the_spec_dropped(tmp_path):
+    wide = DatasetSpec(
+        name="bars",
+        columns={"day": "DATE", "symbol": "VARCHAR", "close": "DOUBLE", "old": "DOUBLE"},
+        key=("day", "symbol"),
+        time="day",
+        partition="year",
+    )
+    lake = Lake.init(tmp_path / "lake", Registry([HELD, wide]))
+    with lake.write() as write:
+        write.put(
+            "bars", pl.DataFrame({"day": [D1], "symbol": ["A"], "close": [1.0], "old": [2.0]})
+        )
+        write.commit()
+    narrow = Lake(lake.root, REGISTRY)
+    with narrow.write() as write:
+        write.rebuild("bars")
+        with pytest.raises(ValueError, match="must replace"):
+            write.commit()
+    with narrow.write() as write:
+        write.rebuild("bars")
+        write.replace("bars", pl.DataFrame({"day": [D2], "symbol": ["B"], "close": [3.0]}))
+        assert write.commit() is not None
+    with lake.catalog() as catalog:
+        assert set(catalog.column_types("bars")) == {"day", "symbol", "close"}
+    assert narrow.load("bars").rows() == [(D2, "B", 3.0)]
