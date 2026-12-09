@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：快讯（`news_headlines`、`flash_news_wire`）自 11 月 4 日起没有新数据：东方财富快讯接口从 11 月 13 日起每天拒绝本机请求（HTTP 403），之后整天停发。现在日常快讯改从新浪 7×24 获取（每天约 2,000 条，日间约六成带 A 股代码）；`cne backfill news_headlines --start … --end …` 改从同花顺快讯补历史，最多回溯约 25 天。新行的 `news_id` 带来源前缀（如 `sina:5268610`、`ths:5862547`），`source` 列记录来源，`channel` 仍为 `fast_news`；`flash_news_wire` 的 `wire_source` 随之为 `sina` 或 `ths`。11 月 5 日至 9 日的快讯已超出这两个来源能回溯的范围，补不回来。
 - 变更：不分市场的引擎核心改动湖的存储格式时，不再在写入时悄悄完成。湖需要这类迁移时，写入会被拒绝，并提示运行 `cne upgrade --apply`；`cne upgrade` 先备份目录库，再执行迁移，并把结果记入 `meta/lake.json`。数据集或记录表新增的列仍在写入时自动补上。现有的湖目前不欠任何这类迁移。
 - 新增：`cne storage hold` 可以保留整个湖的某个快照（对象写成 `snapshot/<编号>`），保留期内清理不会删掉它读到的文件。`cne upgrade --apply` 在执行迁移前会自动这样保留升级前的快照，需要时仍可按快照读回升级前的湖；不再需要时用 `cne storage release` 解除。
 - 修复：通达信行情主机不再接受原来握手中的第三个登录帧：带上它的会话能连上，但日线、指数 K 线、实时行情和当日逐笔全部返回空，`cne sources probe --only tdx_protocol` 报 `unreachable`（#72）。现在握手只发前两帧，取数恢复正常；以后若再出现主机能连上却不给数据，探测会报 `empty`（会话没有行情权限），不再误报为网络不通。

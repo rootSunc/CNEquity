@@ -1,6 +1,7 @@
 """How ``flash_news_wire`` is read: its own legacy rows plus ``news_headlines``.
 
-Every new EastMoney flash item is stored only in ``news_headlines``; existing
+Every new flash item (EastMoney's until 2026-11, Sina's or 同花顺's since) is
+stored only in ``news_headlines``; existing
 flash revisions remain readable. ``FLASH_FROM_NEWS`` is attached to the
 dataset in ``domain/datasets``.
 """
@@ -38,7 +39,11 @@ def flash_rows_from_news(base: pl.DataFrame, trade_date: date | None = None) -> 
         news_id = str(row.get("news_id") or "").strip()
         if not title or not news_id:
             continue
-        wire_source = "eastmoney"
+        # Rows before 2026-12 are EastMoney's and carry its bare id; later ones
+        # carry their source as the id's prefix (``sina:5268610``).
+        wire_source = str(row.get("source") or "eastmoney")
+        if news_id.startswith(f"{wire_source}:"):
+            news_id = news_id[len(wire_source) + 1 :]
         pub_date = row.get("publish_date") or trade_date
         pub_time = str(row.get("publish_time") or "00:00:00")
         published_at = f"{pub_date}T{pub_time}"
@@ -74,9 +79,12 @@ SELECT * FROM (
            source, data_version, fetched_at
     FROM flash_news_wire_legacy
     UNION ALL
-    SELECT 'eastmoney:' || news_id AS wire_id,
-           'eastmoney' AS wire_source,
-           substr(sha256('eastmoney|' || CAST(publish_date AS VARCHAR)
+    SELECT coalesce(source, 'eastmoney') || ':'
+               || CASE WHEN starts_with(news_id, coalesce(source, 'eastmoney') || ':')
+                       THEN substr(news_id, length(coalesce(source, 'eastmoney')) + 2)
+                       ELSE news_id END AS wire_id,
+           coalesce(source, 'eastmoney') AS wire_source,
+           substr(sha256(coalesce(source, 'eastmoney') || '|' || CAST(publish_date AS VARCHAR)
                || 'T' || coalesce(publish_time, '00:00:00') || '|'
                || trim(title)), 1, 16) AS item_hash,
            publish_date, publish_time, trim(title) AS title, summary,

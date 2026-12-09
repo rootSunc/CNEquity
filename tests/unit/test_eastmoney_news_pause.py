@@ -5,12 +5,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import httpx
-import polars as pl
 import pytest
 
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
-from cnequity.datasets.news_headlines import eastmoney as adapter
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.sources import eastmoney_news_pause as news_pause
 from cnequity.steps import news_feed as step
@@ -127,44 +125,3 @@ def test_config_defaults_and_toml_override(tmp_path):
     )
     cfg = load_config(path)
     assert (cfg.eastmoney_news_breaker, cfg.eastmoney_news_breaker_strikes) == (False, 5)
-
-
-def test_shared_fetch_stops_sending_once_the_lane_is_closed(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path)
-    sent = []
-
-    def refused(since, *, config=None, recorder=None, **_):
-        sent.append(since)
-        raise _COOLING
-
-    monkeypatch.setattr(adapter, "fetch_news_since", refused)
-    for n in range(3):
-        with pytest.raises(SourceCoolingDown):
-            step.shared_fetch(cfg, date(2026, 10, 18), f"run-{n}")
-    assert len(sent) == 3
-
-    for n in range(3, 6):  # the following ticks never reach the network
-        with pytest.raises(news_pause.NewsPausedError):
-            step.shared_fetch(cfg, date(2026, 10, 18), f"run-{n}")
-    assert len(sent) == 3
-
-
-def test_shared_fetch_success_resets_the_count(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path)
-    outcomes = [_COOLING, _COOLING, None, _COOLING, _COOLING]
-
-    def fetch(since, *, config=None, recorder=None, **_):
-        outcome = outcomes.pop(0)
-        if outcome is not None:
-            raise outcome
-        return pl.DataFrame(schema=adapter.NEWS_COLUMNS), True
-
-    monkeypatch.setattr(adapter, "fetch_news_since", fetch)
-    for n in range(5):
-        try:
-            step.shared_fetch(cfg, date(2026, 10, 18), f"run-{n}")
-        except SourceCoolingDown:
-            pass
-    assert not outcomes
-    news_pause.ensure_open(cfg)  # 2 + success + 2 refusals: never 3 in a row
-    assert news_pause.status(cfg)["strikes"] == 2

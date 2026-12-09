@@ -1,6 +1,7 @@
 """One incremental fast-news fact table with a flash-wire compatibility view.
 
-Both datasets are views of the same EastMoney 7×24 list. They used to page it
+Both datasets are views of the same 7×24 list: Sina's since 2026-12 (EastMoney's
+refuses this market's requests), 同花顺's for backfills (it pages back ~25 days). They used to page it
 separately — twice per 15-minute events run, the whole day each time. Now the
 first of the two steps in a run fetches everything published since the older
 of the two datasets' newest items (less a small overlap); the other reuses it.
@@ -60,25 +61,43 @@ def since_for(config: Config, trade_date: date) -> datetime:
     return held - _OVERLAP
 
 
+def news_source(config: Config) -> str:
+    """Where this run's fast news comes from: Sina daily, 同花顺 on a backfill."""
+    from cnequity.run_scope import backfill_of
+
+    return "ths" if backfill_of(config).active else "sina"
+
+
+def _window(config: Config, trade_date: date, source: str) -> tuple[datetime, datetime | None]:
+    from cnequity.run_scope import backfill_of
+
+    if source == "ths":
+        window = backfill_of(config)
+        if window.start is None:
+            raise ValueError("cne backfill news_headlines needs --start")
+        end = window.end or trade_date
+        return (
+            datetime.combine(window.start, time(0, 0), CST),
+            datetime.combine(end + timedelta(days=1), time(0, 0), CST),
+        )
+    return since_for(config, trade_date), None
+
+
 def shared_fetch(
     config: Config, trade_date: date, run_id: str
 ) -> tuple[pl.DataFrame, list[dict], bool]:
     """The run's fetch, made once; (rows, raw pages, reached *since*)."""
-    from cnequity.datasets.news_headlines.eastmoney import fetch_news_since
-    from cnequity.sources import eastmoney_news_pause as news_pause
+    from cnequity.datasets.news_headlines.wire import fetch_news_since
 
     with _LOCK:
         cached = _CACHE.get(run_id)
         if cached is None:
-            news_pause.ensure_open(config)
-            since = since_for(config, trade_date)
+            source = news_source(config)
+            since, until = _window(config, trade_date, source)
             pages: list[dict] = []
-            try:
-                rows, reached = fetch_news_since(since, config=config, recorder=pages)
-            except Exception as exc:
-                news_pause.note_outcome(config, exc)
-                raise
-            news_pause.note_outcome(config, None)
+            rows, reached = fetch_news_since(
+                source, since, until=until, config=config, recorder=pages
+            )
             if not reached:
                 logger.warning(
                     "fast news: the API stopped before %s; anything older was not served",
@@ -134,8 +153,9 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
     from cnequity.steps.http_common import verify_raw_archive, write_fetched
     from cnequity.storage import StagingWriter
 
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError(f"{dataset}: eastmoney source disabled in config")
+    source = news_source(config)
+    if not config.sources.get(source, True):
+        raise SourceUnavailableError(f"{dataset}: {source} source disabled in config")
     if dataset not in {"news_headlines", "flash_news_wire"}:
         raise ValueError(f"unsupported news dataset {dataset!r}")
     canonical = "news_headlines"
@@ -168,12 +188,12 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
             )
         return {"rows_read": 0, "rows_written": 0, "pages": len(pages), "dataset": canonical}
     evidence = (
-        verify_raw_archive(config, canonical, run_id, source="eastmoney", request_scope=scope)
+        verify_raw_archive(config, canonical, run_id, source=source, request_scope=scope)
         if config.should_archive_raw(canonical)
         else None
     )
     result = write_fetched(
-        config, run_id, canonical, frame, source="eastmoney", raw_archive_evidence=evidence
+        config, run_id, canonical, frame, source=source, raw_archive_evidence=evidence
     )
     _STAGED.add(run_id)
     result["dataset"] = canonical

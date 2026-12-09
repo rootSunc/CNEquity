@@ -59,6 +59,40 @@ def _client(pages: list[list[dict]], requests: list[str]):
     return Client
 
 
+def _sina_item(news_id: int, when: str, text: str = "消息", stocks=()) -> dict:
+    import json
+
+    return {
+        "id": news_id,
+        "create_time": when,
+        "rich_text": f"{text}{news_id}",
+        "ext": json.dumps({"stocks": list(stocks)}),
+    }
+
+
+def _wire(monkeypatch, source: str, pages: list[list[dict]], requests: list[str]):
+    """Serve *pages* (newest first) as *source*'s 7x24 list; repeat the last past the end."""
+    import json
+
+    from cnequity.datasets.news_headlines import wire
+
+    real = wire._source
+
+    class Fetch:
+        def fetch(self, request):
+            requests.append(request.url)
+            page = pages[min(len(requests) - 1, len(pages) - 1)]
+            if source == "sina":
+                return json.dumps({"result": {"data": {"feed": {"list": page}}}}).encode()
+            return json.dumps({"code": "200", "data": {"list": page}}).encode()
+
+    def fake(name, config):
+        _f, lane, items_of, row_of, params_of = real(name, config)
+        return Fetch(), lane, items_of, row_of, params_of
+
+    monkeypatch.setattr(wire, "_source", fake)
+
+
 def test_items_across_midnight_keep_their_own_dates(monkeypatch):
     """The old per-day fetch dropped what was published after the day's last run."""
     from cnequity.datasets.news_headlines import eastmoney as adapter
@@ -111,38 +145,34 @@ def test_the_fetch_follows_the_canonical_news_watermark(tmp_path):
 
 
 def test_both_datasets_share_one_fetch_per_run(tmp_path, monkeypatch):
-    from cnequity.datasets.news_headlines import eastmoney as adapter
-    from cnequity.steps import news_headlines as newsboard
-    from cnequity.steps import news_headlines as rotation
+    from cnequity.steps import news_headlines as steps
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
     requests: list[str] = []
-    monkeypatch.setattr(
-        adapter,
-        "EastMoneyClient",
-        _client([[_item("1", "2026-09-27 09:00:00"), _item("0", "2026-09-26 08:00:00")]], requests),
+    _wire(
+        monkeypatch,
+        "sina",
+        [[_sina_item(1, "2026-09-27 09:00:00"), _sina_item(0, "2026-09-26 08:00:00")]],
+        requests,
     )
-    written: list[tuple[str, int]] = []
+    written: list[tuple[str, int, str]] = []
     monkeypatch.setattr(
         "cnequity.steps.http_common.write_fetched",
         lambda config, run_id, dataset, df, **k: (
-            written.append((dataset, df.height)) or {"rows_written": df.height}
+            written.append((dataset, df.height, k["source"])) or {"rows_written": df.height}
         ),
     )
-    news_feed._CACHE.clear()
-    rotation.step_news_headlines(cfg, date(2026, 9, 27), "run-1", {})
-    newsboard.step_flash_news_wire(cfg, date(2026, 9, 27), "run-1", {})
+    steps.step_news_headlines(cfg, date(2026, 9, 27), "run-1", {})
+    steps.step_flash_news_wire(cfg, date(2026, 9, 27), "run-1", {})
     assert len(requests) == 1
-    assert written == [("news_headlines", 1)]
+    assert written == [("news_headlines", 1, "sina")]
 
 
 def test_an_empty_window_is_fine_once_the_lake_holds_news(tmp_path, monkeypatch):
-    from cnequity.datasets.news_headlines import eastmoney as adapter
     from cnequity.steps import news_headlines as newsboard
 
     cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
-    monkeypatch.setattr(adapter, "EastMoneyClient", _client([[]], []))
-    news_feed._CACHE.clear()
+    _wire(monkeypatch, "sina", [[]], [])
     with pytest.raises(RuntimeError, match="lake holds none"):
         newsboard.step_flash_news_wire(cfg, date(2026, 9, 27), "run-a", {})
 
@@ -150,6 +180,87 @@ def test_an_empty_window_is_fine_once_the_lake_holds_news(tmp_path, monkeypatch)
     _seed(cfg, "news_headlines", "2026-09-27T03:00:00")
     news_feed._CACHE.clear()
     assert newsboard.step_flash_news_wire(cfg, date(2026, 9, 27), "run-b", {})["rows_written"] == 0
+
+
+def test_sina_rows_split_the_headline_and_keep_a_share_symbols():
+    from cnequity.datasets.news_headlines.wire import sina_row
+
+    row, _ = sina_row(
+        _sina_item(
+            7,
+            "2026-12-08 09:31:00",
+            "【广东明珠公告】<b>拟回购</b>",
+            stocks=[
+                {"market": "cn", "symbol": "sh600382"},
+                {"market": "us", "symbol": "AAPL"},
+                {"market": "fund", "symbol": "159352"},
+            ],
+        )
+    )
+    assert row["news_id"] == "sina:7"
+    assert row["title"] == "广东明珠公告"
+    assert row["summary"] == "拟回购7"
+    assert row["related_symbols"] == "600382.SH"
+    assert row["channel"] == "fast_news"
+
+
+def test_ths_rows_carry_title_digest_and_stocks():
+    from cnequity.datasets.news_headlines.wire import ths_row
+
+    stamp = int(datetime(2026, 12, 8, 9, 0, tzinfo=CST).timestamp())
+    row, published = ths_row(
+        {
+            "id": "55",
+            "ctime": str(stamp),
+            "title": "标题",
+            "digest": "摘要",
+            "stock": [{"stockCode": "000001", "stockMarket": "33"}, {"stockCode": "fu9999"}],
+        }
+    )
+    assert row["news_id"] == "ths:55"
+    assert (row["publish_date"], row["publish_time"]) == (date(2026, 12, 8), "09:00:00")
+    assert (row["summary"], row["related_symbols"]) == ("摘要", "000001.SZ")
+    assert published.tzinfo is not None
+
+
+def test_a_sina_walk_stops_when_the_feed_repeats_its_last_page(monkeypatch):
+    from cnequity.datasets.news_headlines.wire import fetch_news_since
+
+    requests: list[str] = []
+    _wire(
+        monkeypatch,
+        "sina",
+        [[_sina_item(3, "2026-12-08 10:00:00")], [_sina_item(2, "2026-12-07 10:00:00")]],
+        requests,
+    )
+    rows, reached = fetch_news_since("sina", datetime(2026, 11, 4, tzinfo=CST))
+    assert not reached
+    assert len(requests) == 3  # the third page repeats the second
+    assert rows["news_id"].to_list() == ["sina:3", "sina:2"]
+
+
+def test_a_ths_backfill_keeps_only_its_window(tmp_path, monkeypatch):
+    from cnequity.run_scope import set_backfill
+
+    def ths(news_id, when):
+        stamp = int(datetime.fromisoformat(when).replace(tzinfo=CST).timestamp())
+        return {"id": news_id, "ctime": str(stamp), "title": f"t{news_id}", "stock": []}
+
+    cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
+    set_backfill(cfg, active=True, start=date(2026, 11, 16), end=date(2026, 11, 17))
+    requests: list[str] = []
+    _wire(
+        monkeypatch,
+        "ths",
+        [
+            [ths("4", "2026-11-18T08:00:00"), ths("3", "2026-11-17T23:59:00")],
+            [ths("2", "2026-11-16T00:00:00"), ths("1", "2026-11-15T23:00:00")],
+        ],
+        requests,
+    )
+    rows, pages, reached = news_feed.shared_fetch(cfg, date(2026, 12, 9), "run-ths")
+    assert reached and len(pages) == 2 and "10jqka" in requests[0]
+    assert rows["news_id"].to_list() == ["ths:3", "ths:2"]
 
 
 def test_corrupt_canonical_staging_is_not_treated_as_completed_news(tmp_path, monkeypatch):

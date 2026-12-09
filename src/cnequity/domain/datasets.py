@@ -2301,7 +2301,12 @@ _SPECS = [
     DatasetSpec(
         "news_headlines",
         support="best_effort",
-        primary_source="eastmoney",
+        # EastMoney's list has refused this market since 2026-11 (rows up to
+        # 2026-11-04 keep source=eastmoney); 同花顺 pages back ~25 days.
+        primary_source="sina",
+        backfill_source="ths",
+        # 同花顺 replays only ~25 days: anything older exists only as captured.
+        pit_quality="snapshot_only",
         tier="L7",
         partition_col="publish_date",
         partition_granularity="month",
@@ -2313,7 +2318,7 @@ _SPECS = [
         "flash_news_wire",
         read_also=FLASH_FROM_NEWS,
         support="best_effort",
-        primary_source="eastmoney",
+        primary_source="sina",
         tier="L7",
         partition_col="publish_date",
         partition_granularity="month",

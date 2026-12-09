@@ -136,8 +136,8 @@ cne contract diff old-contract.json dataset-contract.json
 | sector_bars | best_effort | ths | snapshot_with_backfill | ths | — |
 | sector_fund_flow | best_effort | eastmoney | snapshot_only | tushare (API key) | 2023-09-12 |
 | sector_fund_flow_ths | best_effort | ths | snapshot_only | — | — |
-| news_headlines | best_effort | eastmoney | snapshot_only | — | — |
-| flash_news_wire | best_effort | eastmoney | snapshot_only | — | — |
+| news_headlines | best_effort | sina | snapshot_with_backfill | ths | — |
+| flash_news_wire | best_effort | sina | snapshot_only | — | — |
 | economic_calendar | best_effort | jin10 | snapshot_with_backfill | jin10 | — |
 | economic_events | best_effort | jin10 | snapshot_only | — | — |
 | market_holidays | best_effort | jin10 | snapshot_only | — | — |

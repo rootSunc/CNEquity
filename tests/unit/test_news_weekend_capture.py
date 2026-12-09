@@ -2,7 +2,6 @@
 
 from datetime import date
 
-import httpx
 import polars as pl
 import pytest
 from tests.coverage_fakes import covered
@@ -10,6 +9,7 @@ from tests.coverage_fakes import covered
 from cnequity.config import Config
 from cnequity.steps.common import fetch_incremental_daily
 from cnequity.steps.news_headlines import step_news_headlines
+from equitylake_core.source import Policy, Response
 
 
 @pytest.mark.parametrize("dataset", ["news_headlines", "flash_news_wire"])
@@ -36,25 +36,14 @@ def test_weekend_empty_news_has_real_wire_capture(tmp_path, monkeypatch):
     covered(monkeypatch, "news_headlines", date(2024, 6, 28))
     requests = []
 
-    class Client:
-        def __init__(self, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def get(self, url, **kwargs):
+    def policy(config, client=None, **kwargs):
+        def transport(url, headers, timeout):
             requests.append(url)
-            return httpx.Response(
-                200,
-                request=httpx.Request("GET", url),
-                json={"data": {"fastNewsList": [], "sortEnd": ""}},
-            )
+            return Response(200, b'{"result": {"data": {"feed": {"list": []}}}}')
 
-    monkeypatch.setattr("cnequity.datasets.news_headlines.eastmoney.EastMoneyClient", Client)
+        return Policy("sina", attempts=1, transport=transport)
+
+    monkeypatch.setattr("cnequity.sources.sina.policy", policy)
     result = step_news_headlines(config, date(2024, 6, 30), "weekend-empty", {})
     assert len(requests) == 1
     assert result["rows_written"] == 0

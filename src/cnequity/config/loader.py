@@ -645,6 +645,9 @@ class Config:
             # Backfillable, but a day's consensus is only seen live: the
             # rolling capture is the point-in-time record of each forecast.
             "economic_calendar",
+            # Backfillable from 同花顺, but only ~25 days back: the daily capture
+            # is the only record of anything older.
+            "news_headlines",
         } or (
             # A snapshot this config can replay by date (a keyed history source
             # with its credentials) has an honest historical source after all.

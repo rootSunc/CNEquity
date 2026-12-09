@@ -215,7 +215,7 @@ def test_macro_risk_guards_and_writes(cfg, monkeypatch):
 
 
 def test_newsboard_and_commodity(cfg, monkeypatch):
-    cfg.sources["eastmoney"] = False
+    cfg.sources["sina"] = False
     with pytest.raises(RuntimeError, match="disabled"):
         newsboard.step_flash_news_wire(cfg, date(2024, 6, 28), "r", {})
     cfg.sources["jin10"] = False
