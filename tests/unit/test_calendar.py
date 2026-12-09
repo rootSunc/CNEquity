@@ -228,3 +228,22 @@ def test_the_year_after_the_table_is_refused_not_guessed():
         first_unscheduled += timedelta(days=1)
     with pytest.raises(RuntimeError, match="official holiday schedule"):
         build_trading_calendar(first_unscheduled, first_unscheduled)
+
+
+def test_last_listed_sessions_leave_out_removals_the_calendar_cannot_classify(tmp_path, caplog):
+    """A quick lake's calendar starts recently and the holiday table in 2016.
+
+    Before that, only a weekday guess is left, which counts 春节 as sessions, so
+    those removals keep their source date instead of a guessed session.
+    """
+    from cnequity.query.calendar import last_listed_sessions
+
+    config = Config(data_root=tmp_path / "data")
+    removals = {"000003.SZ": date(2002, 6, 14), "600001.SH": date(2024, 2, 19)}
+
+    with caplog.at_level("WARNING"):
+        sessions = last_listed_sessions(config, removals)
+
+    # 2024-02-09..18 is the Spring Festival closure.
+    assert sessions == {"600001.SH": date(2024, 2, 8)}
+    assert "only covers" not in caplog.text
