@@ -570,6 +570,13 @@ def _init_preflight(cfg, *, skip: bool, config_arg: str) -> None:
     if outcome.ok:
         return
     failed = outcome.failed_required[0]
+    if failed.status == ProbeStatus.EMPTY.value:
+        # Reached, so not the network: the hosts gave this session no data (#72, #76).
+        raise click.ClickException(
+            _(
+                "{label} connected but returned no data ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n  This is not a network problem: the hosts accepted the connection but gave the session no market data, which happens when TDX changes its protocol. Upgrade cnequity, or report it at https://github.com/rootSunc/CNEquity/issues.\n  See every data source: cne sources probe{config_arg}"
+            ).format(label=_(failed.label), detail=localize(failed.detail), config_arg=config_arg)
+        )
     raise click.ClickException(
         _(
             "{label} is unreachable ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n  Check the network or proxy first; networks outside mainland China usually cannot reach TDX.\n  See every data source: cne sources probe{config_arg}\n  If the network is fine and only this probe was slow, add --no-preflight to skip the preflight."

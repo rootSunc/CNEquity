@@ -124,6 +124,30 @@ def test_init_stops_in_seconds_when_tdx_is_unreachable(tmp_path, monkeypatch):
 
 
 @pytest.mark.usefixtures("chinese_output")
+def test_init_does_not_send_a_user_to_the_network_when_tdx_answers_empty(tmp_path, monkeypatch):
+    """#76: hosts that connect without data are a protocol problem, not a network one."""
+    monkeypatch.setattr(preflight, "preflight_skip_reason", lambda config, requested_skip: None)
+    monkeypatch.setattr(
+        preflight,
+        "run_init_preflight",
+        lambda config: preflight.PreflightResult(
+            results=[
+                _result(preflight.PROBES_BY_KEY["tdx_protocol"], ProbeStatus.EMPTY, "no bars")
+            ],
+            required=preflight.REQUIRED_PROBES,
+        ),
+    )
+    monkeypatch.setattr(JobEngine, "run_init_phases", lambda self, trade_date=None, **kw: None)
+
+    result = CliRunner().invoke(cli, ["init", "--config", _config(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "不是网络问题" in result.output
+    assert "连不上" not in result.output
+    assert "--no-preflight" not in result.output
+
+
+@pytest.mark.usefixtures("chinese_output")
 def test_init_goes_on_when_only_informational_sources_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, "preflight_skip_reason", lambda config, requested_skip: None)
     statuses = {"exchange_sse": ProbeStatus.BLOCKED}

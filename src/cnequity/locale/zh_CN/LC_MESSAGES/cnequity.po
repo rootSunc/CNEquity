@@ -7496,6 +7496,17 @@ msgstr "{height} 根 1 分钟线，覆盖 {height2} 个 标的×交易日；其�
 msgid "{label} cannot be later than today (Beijing time)."
 msgstr "{label}不能晚于今天（北京时间）。"
 
+#: cnequity/cli/setup_cmds.py
+#, python-brace-format
+msgid ""
+"{label} connected but returned no data ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n"
+"  This is not a network problem: the hosts accepted the connection but gave the session no market data, which happens when TDX changes its protocol. Upgrade cnequity, or report it at https://github.com/rootSunc/CNEquity/issues.\n"
+"  See every data source: cne sources probe{config_arg}"
+msgstr ""
+"{label}连上了但没有返回数据（{detail}）。全市场 init 的证券列表和日线都从它取，现在开跑只会在几分钟后失败。\n"
+"  这不是网络问题：主机接受了连接，但没有给这个会话行情数据，通达信改动协议时会这样。请升级 cnequity，或到 https://github.com/rootSunc/CNEquity/issues 报告。\n"
+"  查看各数据源：cne sources probe{config_arg}"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "{label} has {value} errors"

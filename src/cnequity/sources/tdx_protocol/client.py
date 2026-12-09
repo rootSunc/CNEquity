@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 import time
-from concurrent.futures import as_completed as _as_completed
+from concurrent.futures import FIRST_COMPLETED
+from concurrent.futures import wait as _wait
 from datetime import date, timedelta
 
 import polars as pl
@@ -155,11 +156,17 @@ def _probe(host: str, port: int, timeout: int) -> str:
     return "ok" if _serves_data(host, port, timeout) else "empty"
 
 
-def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> tuple[str, int]:
+def _pick_reachable_server(
+    config: Config | None = None, timeout: int = 10, *, settle_after: float | None = None
+) -> tuple[str, int]:
     """Probe candidates in parallel; return the first that serves real data.
 
     Parallel probing means the first future to resolve true is effectively the
     lowest-latency live server, so selection is both fast and fastest-first.
+
+    With *settle_after*, a scan that has seen hosts connect without data and
+    no host with data by then stops there: a probe on a budget learns "empty"
+    in seconds instead of waiting out every dead host (#76).
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -178,13 +185,21 @@ def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> t
 
     pool = ThreadPoolExecutor(max_workers=min(len(candidates), _TDX_PROBE_CONCURRENCY))
     futures = {pool.submit(_probe_one, h, p): (h, p) for h, p in candidates}
+    deadline = None if settle_after is None else time.monotonic() + settle_after
     empty = 0
+    pending = set(futures)
     try:
-        for fut in _as_completed(futures):
-            outcome = fut.result()
-            if outcome == "ok":
-                return futures[fut]
-            empty += outcome == "empty"
+        while pending:
+            settled = deadline is not None and time.monotonic() >= deadline
+            if settled and empty:
+                break
+            wait_for = None if deadline is None or settled else deadline - time.monotonic()
+            done, pending = _wait(pending, timeout=wait_for, return_when=FIRST_COMPLETED)
+            for fut in done:
+                outcome = fut.result()
+                if outcome == "ok":
+                    return futures[fut]
+                empty += outcome == "empty"
     finally:
         # Not a `with` block: leaving one waits for every probe already
         # running, so the first live host (1.6s) was returned only when the
@@ -199,6 +214,23 @@ def _pick_reachable_server(config: Config | None = None, timeout: int = 10) -> t
         f"no TDX server responded with data (probed {len(candidates)} host(s); "
         "network down or all feeds degraded)"
     )
+
+
+def discover_server(config: Config, *, settle_after: float) -> None:
+    """Find and cache a host that serves bars, as the first fetch would.
+
+    Discovery gives up after *settle_after* seconds once hosts have connected
+    without data, raising :class:`TdxNoDataError`. A configured host is not
+    discovered, so this does nothing for one.
+    """
+    global _TDX_SERVER_CACHE
+    if (config.tdx_servers or "auto").strip().lower() != "auto":
+        return
+    with TDX_DISCOVERY_LOCK:
+        if _TDX_SERVER_CACHE is None:
+            _TDX_SERVER_CACHE = _pick_reachable_server(
+                config, timeout=config.tdx_connect_timeout_sec, settle_after=settle_after
+            )
 
 
 def _quotes_client(config: Config | None = None):

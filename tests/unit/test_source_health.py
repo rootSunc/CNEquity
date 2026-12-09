@@ -502,6 +502,8 @@ def test_tdx_probe_reports_hosts_without_data_as_empty_not_down(config, monkeypa
     """A session the hosts accept but serve nothing is `empty`, not `unreachable` (#72)."""
     from cnequity.sources.tdx_protocol import client as tdx
 
+    monkeypatch.setattr(tdx, "discover_server", lambda config, settle_after: None)
+
     def fetch(*args, **kwargs):
         cause = tdx.TdxNoDataError("11 of 16 TDX host(s) connected but returned no bars")
         raise tdx.TdxSourceError("daily_bars: TDX fetch failed") from cause
@@ -512,8 +514,30 @@ def test_tdx_probe_reports_hosts_without_data_as_empty_not_down(config, monkeypa
     assert sh._classify(raised.value)[0] is sh.ProbeStatus.EMPTY
 
 
+def test_tdx_probe_settles_empty_in_discovery_before_any_fetch(config, monkeypatch):
+    """Discovery names an empty scan inside the init preflight's budget (#76)."""
+    from cnequity.sources.tdx_protocol import client as tdx
+
+    settles: list[float] = []
+
+    def discover(config, settle_after):
+        settles.append(settle_after)
+        raise tdx.TdxNoDataError("3 of 16 TDX host(s) connected but returned no bars")
+
+    def fetch(*args, **kwargs):
+        raise AssertionError("a fetch would retry the empty scan")
+
+    monkeypatch.setattr(tdx, "discover_server", discover)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", fetch)
+    with pytest.raises(sh.ProbeEmpty):
+        sh._probe_tdx(config)
+    assert settles == [sh.TDX_SETTLE_SECONDS]
+
+
 def test_tdx_probe_keeps_a_network_failure_down(config, monkeypatch):
     from cnequity.sources.tdx_protocol import client as tdx
+
+    monkeypatch.setattr(tdx, "discover_server", lambda config, settle_after: None)
 
     def fetch(*args, **kwargs):
         raise tdx.TdxSourceError("daily_bars: TDX fetch failed: no TDX server responded")

@@ -204,12 +204,23 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
 # --- the probes ------------------------------------------------------------
 
 
+#: Seconds TDX discovery waits for a host with bars once hosts have connected
+#: without any. Healthy hosts answer in 1–2s; past this, an empty scan is the
+#: answer, found well inside the init preflight's 8 seconds (#76).
+TDX_SETTLE_SECONDS = 3.0
+
+
 def _probe_tdx(config: Config) -> str:
     from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
-    from cnequity.sources.tdx_protocol.client import TdxNoDataError, TdxSourceError
+    from cnequity.sources.tdx_protocol.client import (
+        TdxNoDataError,
+        TdxSourceError,
+        discover_server,
+    )
 
     end = _recent_weekday()
     try:
+        discover_server(config, settle_after=TDX_SETTLE_SECONDS)
         df = fetch_daily_bars(
             ["600519.SH"],
             end - timedelta(days=10),
@@ -220,7 +231,7 @@ def _probe_tdx(config: Config) -> str:
         )
     except TdxSourceError as exc:
         # Hosts that connect and answer nothing are not a network outage (#72).
-        if isinstance(exc.__cause__, TdxNoDataError):
+        if isinstance(exc, TdxNoDataError) or isinstance(exc.__cause__, TdxNoDataError):
             raise ProbeEmpty(
                 Message(N_("TDX hosts connected but returned no bars (no market-data access)"))
             ) from exc
