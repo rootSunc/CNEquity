@@ -172,3 +172,14 @@ def test_load_finds_the_user_config_and_honours_cne_config(user_home, tmp_path, 
     other = _write(tmp_path / "other.toml", (tmp_path / "env-lake").as_posix())
     monkeypatch.setenv("CNE_CONFIG", str(other))
     assert resolve_config().data_root == tmp_path / "env-lake"
+
+
+def test_load_takes_the_path_of_a_config_like_the_cli(tmp_path):
+    """`config=` names a file the way `--config` does; a loaded Config still works."""
+    path = _write(tmp_path / "lake.toml", (tmp_path / "lake").as_posix())
+    assert resolve_config(config=str(path)).data_root == tmp_path / "lake"
+    assert resolve_config(config=path).data_root == tmp_path / "lake"
+    loaded = resolve_config(config=path)
+    assert resolve_config(config=loaded) is loaded
+    with pytest.raises(ReaderError, match="config not found"):
+        resolve_config(config=tmp_path / "missing.toml")

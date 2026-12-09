@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -162,9 +163,15 @@ def _parse_date(value: str | date | None) -> date | None:
 
 def resolve_config(
     *,
-    config: Config | None = None,
+    config: Config | str | Path | None = None,
     data_root: str | Path | None = None,
 ) -> Config:
+    if isinstance(config, (str, os.PathLike)):
+        # The path `--config` takes, as the configuration guide promises for `config=`.
+        path = Path(config).expanduser()
+        if not path.is_file():
+            raise ReaderError(f"config not found: {path}")
+        return load_config(path)
     if config is not None:
         return config
     if data_root is not None:
@@ -698,7 +705,7 @@ def load(
     strict_universe: bool = False,
     all_vintages: bool = False,
     pit_mode: PitMode | None = None,
-    config: Config | None = None,
+    config: Config | str | Path | None = None,
     data_root: str | Path | None = None,
     revision: RevisionSelection | None = None,
     revision_map: Mapping[str, RevisionRef] | None = None,
@@ -784,7 +791,8 @@ def load(
         for the requested scope. Use it for research reads; the default remains
         permissive for exploratory queries.
     config, data_root:
-        Lake location; when omitted, ``CNE_CONFIG``, then ``configs/cnequity.toml``
+        Lake location: a loaded ``Config`` or the path of a config file for
+        *config*, the lake folder for *data_root*. When omitted, ``CNE_CONFIG``, then ``configs/cnequity.toml``
         under the working directory, then the per-user config.
         Raises ``ReaderError`` if config or dataset parquet files are missing.
     revision:
