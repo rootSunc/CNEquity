@@ -276,3 +276,30 @@ def test_trading_status_moves_from_month_to_year_files(config, monkeypatch):
     )
     # Laid out by year now, so a second run has nothing to do.
     assert migration.run(config, apply=True)["rows_changed"] == 0
+
+
+def test_repartition_of_a_dataset_the_lake_never_wrote_has_nothing_to_do(config):
+    """A demo lake, or one whose init stopped early, has no trading_status table at all."""
+    from datetime import date, datetime, timezone
+
+    import polars as pl
+    from tests.catalog_seed import publish_rows
+
+    init_data_layout(config)
+    publish_rows(
+        config,
+        "trading_calendar",
+        pl.DataFrame(
+            {
+                "exchange": ["SSE"],
+                "trade_date": [date(2026, 12, 9)],
+                "is_trading": [True],
+                "source": ["exchange"],
+                "data_version": ["v1"],
+                "fetched_at": [datetime(2026, 1, 1, tzinfo=timezone.utc)],
+            }
+        ),
+    )
+    migration = next(m for m in MIGRATIONS if m.id == "trading-status-year-partitions")
+    assert migration.run(config, apply=False)["rows_changed"] == 0
+    assert migration.run(config, apply=True)["rows_changed"] == 0

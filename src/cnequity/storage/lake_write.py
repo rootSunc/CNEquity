@@ -255,9 +255,13 @@ class Checkout:
         from equitylake_core.partitions import parse_partition, partition_value
 
         catalog = self._write.catalog
+        folders: dict[str, list[str]] | None = {}
+        if not catalog.has_table(self.dataset):
+            # A dataset the lake never wrote has no files, all of them in place.
+            self._folders = folders
+            return folders
         table = catalog.table_dir(self.dataset)
         granularity = granularity_for_dataset(self.dataset)
-        folders: dict[str, list[str]] | None = {}
         for (path,) in catalog.execute(
             f"SELECT data_file FROM ducklake_list_files('{ALIAS}', ?)", [self.dataset]
         ).fetchall():
