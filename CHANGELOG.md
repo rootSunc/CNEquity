@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：同一天里换了 Python 版本（例如升级时 `uv tool` 或 pip 换到 3.12 以上）后再次运行，上交所、北交所的交易状态看板会因 `immutable raw payload bytes changed` 整块丢弃，当天的 `trading_status` 缺失且补不回来。原因是 Python 3.11 与 3.12+ 对同一内容压缩出的 gzip 字节不同；原始归档现在按解压后的内容核对，内容相同就沿用已存的那份，内容真的变了仍会拒绝。
 - 改进：第一次运行 `cne init`、自动生成配置时，提示改为说明 init 会直接用这份配置开始，想换湖的位置就按 Ctrl-C 停下、改配置后重跑。原先的提示让人以为 init 已经停下、需要再跑一次。
 - 修复：`load(..., config="configs/cnequity.toml")` 这样传配置文件路径时不再报 `AttributeError: 'str' object has no attribute 'data_root'`。`config=` 现在和命令行的 `--config` 一样接受配置文件路径（字符串或 `Path`），也仍可传入已加载的配置对象；路径不存在时会直接说明。
 - 变更：`[sources.eastmoney]` 的 `news_breaker`、`news_breaker_strikes` 已失效：快讯改从新浪获取后，东方财富快讯的熔断随之删除，`cne sources limits` 里也不再显示它。配置里留着这两项不会报错，会被忽略。

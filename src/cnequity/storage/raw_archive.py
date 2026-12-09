@@ -901,6 +901,19 @@ class RawPayloadArchive:
         )
         if _lstat(payload_path) is not None or not is_packed(payload_path):
             _write_bytes_once(payload_path, compressed)
+        if compression == "gzip" and _lstat(payload_path) is not None:
+            # Python 3.11 and 3.12+ gzip the same bytes differently, so a payload
+            # fetched again the same day after an interpreter change compresses
+            # to other bytes. The address is the decoded content: when the
+            # stored copy decodes to it, that copy is the payload's form.
+            try:
+                _verify_stored_payload(
+                    payload_path, digest=digest, compression=compression, payload_bytes=len(raw)
+                )
+            except RawArchiveError:
+                pass  # the check below names what is wrong with it
+            else:
+                compressed = payload_path.read_bytes()
         # Do not trust an existing content-addressed file merely because its
         # path and byte length match.  Re-decode and hash it on every archive
         # hit, including the same-size replacement case.
