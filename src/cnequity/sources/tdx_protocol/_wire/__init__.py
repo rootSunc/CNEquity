@@ -18,10 +18,13 @@ fixed-width `struct.unpack` and do not track a moving upstream.
 
 from __future__ import annotations
 
+import re
+
 from cnequity.sources.tdx_protocol._wire.constants import TDXParams
 from cnequity.sources.tdx_protocol._wire.exceptions import (
     TdxConnectionError,
     TdxFunctionCallError,
+    TdxSessionRefused,
     ValidationException,
 )
 from cnequity.sources.tdx_protocol._wire.parser.setup_commands import (
@@ -74,6 +77,22 @@ MAX_PAGE = 800
 MAX_TICK_PAGE = TDXParams.MAX_TRANSACTION_COUNT
 
 
+#: Words a host uses to turn a session away in a handshake reply. A normal
+#: reply is binary server info whose only text is the host's name and site
+#: (银河证券富丰1, 上海双线主站6, www.tdx.com.cn). The refusal seen on
+#: 2026-12-07 read "客户端与行情主站不匹配,不能使用!".
+_REFUSAL_WORDS = ("不能使用", "不匹配", "拒绝", "禁止", "不允许", "无权", "停止服务", "请升级")
+
+
+def handshake_refusal(reply) -> str | None:
+    """The host's own message when a handshake *reply* refuses the session."""
+    text = bytes(reply or b"").decode("gbk", "ignore")
+    for run in re.split(r"[\x00-\x1f]+", text):
+        if any(word in run for word in _REFUSAL_WORDS):
+            return run.strip()
+    return None
+
+
 class TdxWireClient(BaseSocketClient):
     """The standard-market calls the lake needs, and nothing else."""
 
@@ -81,8 +100,11 @@ class TdxWireClient(BaseSocketClient):
         # Two frames, not upstream's three. Hosts accept a session that also
         # sends upstream's third login frame, then answer its bars, quotes and
         # same-day ticks with zero rows (#72). With no handshake nothing answers.
-        SetupCmd1(self.client).call_api()
-        SetupCmd2(self.client).call_api()
+        for frame in (SetupCmd1, SetupCmd2):
+            refusal = handshake_refusal(frame(self.client).call_api())
+            if refusal:
+                self.disconnect()
+                raise TdxSessionRefused(refusal)
 
     @last_ack_time
     def get_security_bars(self, category: int, market: int, code: str, start: int, count: int):

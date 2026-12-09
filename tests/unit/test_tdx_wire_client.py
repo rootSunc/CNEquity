@@ -145,6 +145,44 @@ def test_setup_sends_two_handshake_frames_and_not_upstreams_third(monkeypatch):
     assert not hasattr(_wire, "SetupCmd3")
 
 
+# Shapes of real replies, 2026-12-09: the refusal a host sent for upstream's
+# third frame, and a normal first-frame reply (binary info, then the host's name).
+_REFUSAL_REPLY = b"\x00\x00\x00" + "客户端与行情主站不匹配,不能使用!".encode("gbk") + bytes(140)
+_NORMAL_REPLY = (
+    bytes.fromhex("00ea070a0c2a01002d3a02b2020c03840384038403840384033a02b2020c0384038403840384")
+    + "银河证券富丰1".encode("gbk")
+    + bytes(8)
+    + b"www.tdx.com.cn"
+    + bytes(23)
+)
+
+
+def test_a_refusal_in_a_handshake_reply_is_read_in_the_hosts_words():
+    assert _wire.handshake_refusal(_REFUSAL_REPLY) == "客户端与行情主站不匹配,不能使用!"
+    assert _wire.handshake_refusal(_NORMAL_REPLY) is None
+    assert _wire.handshake_refusal(None) is None
+
+
+def test_a_refused_handshake_closes_the_session_and_says_why(monkeypatch):
+    """#72 showed only as empty pages: the host's refusal was read and dropped."""
+
+    class _Refused:
+        def __init__(self, client):
+            pass
+
+        def call_api(self):
+            return _REFUSAL_REPLY
+
+    monkeypatch.setattr(_wire, "SetupCmd1", _Refused)
+    client = TdxWireClient()
+    closed: list[bool] = []
+    monkeypatch.setattr(client, "disconnect", lambda: closed.append(True))
+
+    with pytest.raises(_wire.TdxSessionRefused, match="不能使用"):
+        client.setup()
+    assert closed == [True]
+
+
 def test_to_df_refuses_rather_than_quietly_building_a_frame():
     """Upstream returned pandas here. Dropping pandas is why the tree is vendored;
     a silent no-op would let a caller think it had a frame."""

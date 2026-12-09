@@ -162,6 +162,36 @@ def test_a_host_with_data_wins_over_an_empty_one_before_the_scan_settles(monkeyp
     assert tdx._pick_reachable_server(None, settle_after=1.0) == ("8.8.8.8", 7709)
 
 
+def test_a_hosts_refusal_reaches_the_no_data_error(monkeypatch):
+    from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
+
+    _install_fake_quotes(monkeypatch)
+
+    def probe(host, port, timeout):
+        if host == "9.9.9.9":
+            raise TdxSessionRefused("客户端与行情主站不匹配,不能使用!")
+        return "down"
+
+    monkeypatch.setattr(tdx, "_probe", probe)
+    monkeypatch.setattr(
+        tdx, "_candidate_servers", lambda config: [("9.9.9.9", 7709), ("8.8.8.8", 7709)]
+    )
+    with pytest.raises(tdx.TdxNoDataError, match="a host said: 客户端") as raised:
+        tdx._pick_reachable_server(None)
+    assert raised.value.refusal == "客户端与行情主站不匹配,不能使用!"
+
+
+def test_serves_data_lets_a_refusal_through(monkeypatch):
+    from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
+
+    def refuse(**kwargs):
+        raise TdxSessionRefused("不能使用")
+
+    monkeypatch.setattr("cnequity.sources.tdx_protocol.quotes.Quotes.factory", staticmethod(refuse))
+    with pytest.raises(TdxSessionRefused):
+        tdx._serves_data("1.2.3.4", 7709, timeout=5)
+
+
 def test_discover_server_leaves_a_configured_host_alone(monkeypatch, tmp_path):
     def fail(*args, **kwargs):
         raise AssertionError("a configured host is not discovered")

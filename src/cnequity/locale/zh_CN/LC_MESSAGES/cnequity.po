@@ -5537,6 +5537,11 @@ msgid "TDX hosts connected but returned no bars (no market-data access)"
 msgstr "TDX 主机连上了但没有返回 bar（会话没有行情权限）"
 
 #: cnequity/diagnostics/source_health.py
+#, python-format
+msgid "TDX hosts refused the session: %s"
+msgstr "通达信主机拒绝了这个会话：%s"
+
+#: cnequity/diagnostics/source_health.py
 msgid "TDX quote hosts (TCP 7709)"
 msgstr "通达信行情主机（TCP 7709）"
 

@@ -11,6 +11,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.schemas import MOCK_SOURCE
+from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
 from cnequity.sources.tdx_protocol.session import TDX_DISCOVERY_LOCK, close_quotes_client
 from equitylake_core.lock import LockIOError, LockUnavailable
 from equitylake_core.rate_limit import (
@@ -39,8 +40,13 @@ class TdxNoDataError(TdxSourceError):
     """Hosts took the connection but none answered with bars.
 
     Not a network fault: the session has no market-data access, which is how a
-    handshake the servers no longer honour shows (#72).
+    handshake the servers no longer honour shows (#72). ``refusal`` is the
+    host's own words when its handshake reply said why.
     """
+
+    def __init__(self, message: str, refusal: str | None = None):
+        super().__init__(message)
+        self.refusal = refusal
 
 
 # A validated (host, port) reused across fetches in this process. An upstream
@@ -99,6 +105,8 @@ def _serves_data(host: str, port: int, timeout: int) -> bool:
         # the probe and then failed every daily_bars symbol.
         rows = client.bars(_TDX_PROBE_SYMBOL, market=1, start=0, offset=_TDX_PROBE_BARS)
         return len(rows or []) == _TDX_PROBE_BARS
+    except TdxSessionRefused:
+        raise  # the host said why; `_pick_reachable_server` keeps its words
     except Exception:
         return False
     finally:
@@ -187,6 +195,7 @@ def _pick_reachable_server(
     futures = {pool.submit(_probe_one, h, p): (h, p) for h, p in candidates}
     deadline = None if settle_after is None else time.monotonic() + settle_after
     empty = 0
+    refusal: str | None = None
     pending = set(futures)
     try:
         while pending:
@@ -196,7 +205,10 @@ def _pick_reachable_server(
             wait_for = None if deadline is None or settled else deadline - time.monotonic()
             done, pending = _wait(pending, timeout=wait_for, return_when=FIRST_COMPLETED)
             for fut in done:
-                outcome = fut.result()
+                try:
+                    outcome = fut.result()
+                except TdxSessionRefused as exc:
+                    outcome, refusal = "empty", str(exc)
                 if outcome == "ok":
                     return futures[fut]
                 empty += outcome == "empty"
@@ -206,9 +218,11 @@ def _pick_reachable_server(
         # slowest dead one gave up (4s+). The stragglers finish on their own.
         pool.shutdown(wait=False, cancel_futures=True)
     if empty:
+        said = f"; a host said: {refusal}" if refusal else ""
         raise TdxNoDataError(
             f"{empty} of {len(candidates)} TDX host(s) connected but returned no bars "
-            "(the session has no market-data access; the handshake may no longer be honoured)"
+            f"(the session has no market-data access; the handshake may no longer be honoured){said}",
+            refusal=refusal,
         )
     raise TdxSourceError(
         f"no TDX server responded with data (probed {len(candidates)} host(s); "

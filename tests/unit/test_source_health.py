@@ -534,6 +534,28 @@ def test_tdx_probe_settles_empty_in_discovery_before_any_fetch(config, monkeypat
     assert settles == [sh.TDX_SETTLE_SECONDS]
 
 
+@pytest.mark.parametrize("where", ["discovery", "connect"])
+def test_tdx_probe_reports_a_refusal_in_the_hosts_words(config, monkeypatch, where):
+    from cnequity.sources.tdx_protocol import client as tdx
+    from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
+
+    words = "客户端与行情主站不匹配,不能使用!"
+
+    def discover(config, settle_after):
+        if where == "discovery":
+            raise tdx.TdxNoDataError("1 of 16 TDX host(s) ...", refusal=words)
+
+    def fetch(*args, **kwargs):
+        # A cached host refusing on connect, as `fetch_daily_bars` wraps it.
+        raise tdx.TdxSourceError("daily_bars: TDX fetch failed") from TdxSessionRefused(words)
+
+    monkeypatch.setattr(tdx, "discover_server", discover)
+    monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", fetch)
+    with pytest.raises(sh.ProbeEmpty) as raised:
+        sh._probe_tdx(config)
+    assert words in str(raised.value)
+
+
 def test_tdx_probe_keeps_a_network_failure_down(config, monkeypatch):
     from cnequity.sources.tdx_protocol import client as tdx
 

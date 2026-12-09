@@ -212,6 +212,7 @@ TDX_SETTLE_SECONDS = 3.0
 
 def _probe_tdx(config: Config) -> str:
     from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
+    from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
     from cnequity.sources.tdx_protocol.client import (
         TdxNoDataError,
         TdxSourceError,
@@ -231,7 +232,18 @@ def _probe_tdx(config: Config) -> str:
         )
     except TdxSourceError as exc:
         # Hosts that connect and answer nothing are not a network outage (#72).
-        if isinstance(exc, TdxNoDataError) or isinstance(exc.__cause__, TdxNoDataError):
+        cause = exc if isinstance(exc, TdxNoDataError) else exc.__cause__
+        refusal = (
+            str(cause)
+            if isinstance(cause, TdxSessionRefused)
+            else getattr(cause, "refusal", None)
+            if isinstance(cause, TdxNoDataError)
+            else None
+        )
+        if refusal:
+            # Their own words, so the next protocol change explains itself.
+            raise ProbeEmpty(Message(N_("TDX hosts refused the session: %s"), refusal)) from exc
+        if isinstance(cause, TdxNoDataError):
             raise ProbeEmpty(
                 Message(N_("TDX hosts connected but returned no bars (no market-data access)"))
             ) from exc
