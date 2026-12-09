@@ -89,9 +89,17 @@ def _load_trading_calendar_df(
 
 
 def list_trading_dates(
-    config: Config, start: date, end: date, *, include_staging: bool = False
+    config: Config,
+    start: date,
+    end: date,
+    *,
+    include_staging: bool = False,
+    warn_partial: bool = True,
 ) -> list[date]:
     """Trading days in [start, end] from curated data or the bundled calendar.
+
+    *warn_partial* off: a caller that accepts the filled dates says so, and a
+    published calendar shorter than the window is not logged as a warning.
 
     Never fall back to plain weekdays for the CN market: that would classify
     Spring Festival and National Day as sessions when the lake has not yet
@@ -105,7 +113,7 @@ def list_trading_dates(
         expected_days = (end - start).days + 1
         if covered == expected_days:
             return cal.filter(session_expr())["trade_date"].sort().to_list()
-        logger.warning(
+        (logger.warning if warn_partial else logger.debug)(
             "trading_calendar only covers %d/%d calendar day(s) in %s..%s; "
             "filling missing dates from the seed and bar evidence",
             covered,
@@ -177,45 +185,24 @@ def last_trading_day(
 _MAX_LOOKBACK_DAYS = 60
 
 
-def _exact_calendar_start(config) -> date:
-    """The first day the calendar classifies from evidence rather than a weekday guess.
-
-    That is the earliest of the holiday table, the published calendar and a
-    pinned seed. A lake built by a quick init publishes only recent years, so
-    before the holiday table every weekday would pass for a session.
-    """
-    from cnequity.domain.holidays_cn import HOLIDAY_TABLE_START
-
-    earliest = HOLIDAY_TABLE_START
-    published = _load_trading_calendar_df(
-        config, start=None, end=HOLIDAY_TABLE_START, include_staging=True
-    )
-    if published is not None and "trade_date" in published.columns:
-        first = published["trade_date"].min()
-        if isinstance(first, date):
-            earliest = min(earliest, first)
-    seed_path = config.meta_root / "seeds" / "trading_calendar.csv"
-    if seed_path.exists():
-        from cnequity.datasets.trading_calendar.exchange_calendar import load_seed_calendar
-
-        seeded = load_seed_calendar(seed_path)["trade_date"].min()
-        if isinstance(seeded, date):
-            earliest = min(earliest, seeded)
-    return earliest
-
-
 def last_listed_sessions(config, removals: dict[str, date]) -> dict[str, date]:
     """``symbol -> last trading session before its removal date``.
 
-    Symbols whose removal predates what the calendar classifies from evidence
-    (``_exact_calendar_start``) are left out rather than given a weekday guess.
+    Symbols whose removal predates the trading calendar are left out rather
+    than given a calendar-day guess.
+
+    The window reaches back to the oldest removal, often decades before what a
+    quick lake publishes; the dates filled there are accepted, so that is not
+    a warning on every init. Before the holiday table (2016) without bars, a
+    filled date is a weekday rule, wrong only around Chinese holidays, and
+    still closer than the removal date itself.
     """
-    floor = _exact_calendar_start(config)
-    removals = {symbol: removal for symbol, removal in removals.items() if removal > floor}
     if not removals:
         return {}
-    start = max(min(removals.values()) - timedelta(days=_MAX_LOOKBACK_DAYS), floor)
-    sessions = list_trading_dates(config, start, max(removals.values()), include_staging=True)
+    start = min(removals.values()) - timedelta(days=_MAX_LOOKBACK_DAYS)
+    sessions = list_trading_dates(
+        config, start, max(removals.values()), include_staging=True, warn_partial=False
+    )
     out = {}
     for symbol, removal in removals.items():
         index = bisect_left(sessions, removal) - 1

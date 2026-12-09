@@ -230,20 +230,36 @@ def test_the_year_after_the_table_is_refused_not_guessed():
         build_trading_calendar(first_unscheduled, first_unscheduled)
 
 
-def test_last_listed_sessions_leave_out_removals_the_calendar_cannot_classify(tmp_path, caplog):
-    """A quick lake's calendar starts recently and the holiday table in 2016.
+def test_last_listed_sessions_fill_a_short_calendar_without_a_warning(tmp_path, caplog):
+    """A quick lake publishes recent years; old removals still get a session, quietly."""
+    from tests.catalog_seed import publish_rows
 
-    Before that, only a weekday guess is left, which counts 春节 as sessions, so
-    those removals keep their source date instead of a guessed session.
-    """
-    from cnequity.query.calendar import last_listed_sessions
+    from cnequity.query.calendar import last_listed_sessions, list_trading_dates
+    from cnequity.storage.layout import init_data_layout
 
     config = Config(data_root=tmp_path / "data")
-    removals = {"000003.SZ": date(2002, 6, 14), "600001.SH": date(2024, 2, 19)}
+    init_data_layout(config)
+    published = build_trading_calendar(date(2023, 12, 1), date(2024, 3, 31))
+    publish_rows(
+        config,
+        "trading_calendar",
+        published.with_columns(
+            pl.lit("SSE").alias("exchange"),
+            pl.lit("exchange").alias("source"),
+            pl.lit("v1").alias("data_version"),
+            pl.lit(datetime(2026, 1, 1, tzinfo=timezone.utc)).alias("fetched_at"),
+        ),
+    )
+    removals = {"600001.SH": date(2009, 12, 25), "600002.SH": date(2024, 2, 19)}
+    # Other callers still hear about a calendar shorter than their window.
+    with caplog.at_level("WARNING"):
+        list_trading_dates(config, date(2009, 1, 1), date(2024, 2, 19))
+    assert "only covers" in caplog.text
+    caplog.clear()
 
     with caplog.at_level("WARNING"):
         sessions = last_listed_sessions(config, removals)
 
     # 2024-02-09..18 is the Spring Festival closure.
-    assert sessions == {"600001.SH": date(2024, 2, 8)}
+    assert sessions == {"600001.SH": date(2009, 12, 24), "600002.SH": date(2024, 2, 8)}
     assert "only covers" not in caplog.text
