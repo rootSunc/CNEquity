@@ -12,7 +12,7 @@ SESSIONS = [date(2026, 6, 5), date(2026, 6, 8), date(2026, 6, 9), date(2026, 6, 
 def _calendar(monkeypatch):
     monkeypatch.setattr(
         "cnequity.query.calendar.list_trading_dates",
-        lambda config, start, end, include_staging=False: [
+        lambda config, start, end, include_staging=False, warn_partial=True: [
             day for day in SESSIONS if start <= day <= end
         ],
     )
