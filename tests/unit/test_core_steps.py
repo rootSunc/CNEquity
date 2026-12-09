@@ -20,7 +20,7 @@ from equitylake_core.app.steps import (
 )
 
 
-def _step(name, *, after=(), outcome=None, calls=None):
+def _step(name, *, needs=(), after=(), outcome=None, calls=None):
     def run():
         if calls is not None:
             calls.append(name)
@@ -28,19 +28,19 @@ def _step(name, *, after=(), outcome=None, calls=None):
             raise outcome
         return outcome
 
-    return Step(name, run, tuple(after))
+    return Step(name, run, tuple(needs), tuple(after))
 
 
 def test_order_keeps_the_given_order_where_dependencies_allow():
-    steps = [_step("c", after=["a"]), _step("a"), _step("b"), _step("d", after=["c", "b"])]
+    steps = [_step("c", needs=["a"]), _step("a"), _step("b"), _step("d", needs=["c", "b"])]
     assert [s.name for s in order(steps)] == ["a", "c", "b", "d"]
 
 
 @pytest.mark.parametrize(
     ("steps", "message"),
     [
-        ([_step("a", after=["nope"])], "not a step"),
-        ([_step("a", after=["b"]), _step("b", after=["a"])], "cycle"),
+        ([_step("a", needs=["nope"])], "not a step"),
+        ([_step("a", needs=["b"]), _step("b", needs=["a"])], "cycle"),
         ([_step("a"), _step("a")], "two steps"),
     ],
 )
@@ -54,9 +54,9 @@ def test_a_failure_stays_in_its_step_and_blocks_only_its_dependents():
     outcomes = execute(
         [
             _step("bars", outcome=RuntimeError("boom"), calls=calls),
-            _step("factors", after=["bars"], calls=calls),
+            _step("factors", needs=["bars"], calls=calls),
             _step("sec", outcome=Outcome.skipped("not_due"), calls=calls),
-            _step("report", after=["sec"], calls=calls),
+            _step("report", needs=["sec"], calls=calls),
         ]
     )
     assert calls == ["bars", "sec", "report"]
@@ -66,6 +66,34 @@ def test_a_failure_stays_in_its_step_and_blocks_only_its_dependents():
     assert outcomes["report"].status == Status.SUCCESS
     assert overall(outcomes.values()) == Status.FAILED
     assert exit_code(overall(outcomes.values())) == 1
+
+
+def test_an_after_step_orders_but_does_not_block():
+    calls = []
+    outcomes = execute(
+        [
+            _step("regulatory", after=["announcements"], calls=calls),
+            _step("announcements", outcome=RuntimeError("boom"), calls=calls),
+            _step("sentiment", needs=["hot_rank"], after=["announcements"], calls=calls),
+            _step("hot_rank", calls=calls),
+        ]
+    )
+    assert calls == ["announcements", "regulatory", "hot_rank", "sentiment"]
+    assert outcomes["regulatory"].status == Status.SUCCESS
+    assert outcomes["sentiment"].status == Status.SUCCESS
+    assert overall(outcomes.values()) == Status.FAILED
+
+
+@pytest.mark.parametrize(
+    ("steps", "message"),
+    [
+        ([_step("a", after=["nope"])], "not a step"),
+        ([_step("a", after=["b"]), _step("b", needs=["a"])], "cycle"),
+    ],
+)
+def test_after_edges_are_checked_like_dependencies(steps, message):
+    with pytest.raises(StepError, match=message):
+        order(steps)
 
 
 def test_an_interrupt_is_not_a_step_failure():
@@ -101,7 +129,7 @@ def test_a_run_is_recorded_before_it_works_and_with_each_step(tmp_path):
             [
                 Step("bars", peek),
                 _step("sec", outcome=RuntimeError("403")),
-                _step("x", after=["sec"]),
+                _step("x", needs=["sec"]),
             ],
             run,
         )

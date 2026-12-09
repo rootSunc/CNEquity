@@ -1,9 +1,12 @@
 """Running a market's named steps in dependency order, each failure kept to its own step.
 
-A step is a name, a callable and the steps it needs. :func:`execute` runs them
-one at a time in :func:`order`; a step that raises ends ``failed`` with its
-traceback and the run goes on, and a step whose dependency failed is
-``blocked`` without running. Every step ends in one status word and an
+A step is a name, a callable, the steps it needs (``depends_on``) and the
+steps it only runs after (``after``). :func:`execute` runs them one at a time
+in :func:`order`; a step that raises ends ``failed`` with its traceback and the
+run goes on, and a step whose ``depends_on`` failed is ``blocked`` without
+running. An ``after`` step that failed blocks nothing: the dependent runs and
+judges its own input (CNEquity's steps read the committed lake and refuse an
+input that is not there, so a failed upstream costs them nothing). Every step ends in one status word and an
 optional reason code, and so does the run (:func:`overall`).
 
 The words are CNEquity's step vocabulary: ``success``, ``degraded`` (a usable
@@ -64,7 +67,14 @@ class Step:
     name: str
     #: Returns the step's outcome; None means success.
     run: Callable[[], Outcome | None]
+    #: Steps whose failure blocks this one.
     depends_on: tuple[str, ...] = field(default=())
+    #: Steps this one runs after, whatever they end in.
+    after: tuple[str, ...] = field(default=())
+
+    @property
+    def runs_after(self) -> tuple[str, ...]:
+        return self.depends_on + self.after
 
 
 class StepError(ValueError):
@@ -87,14 +97,14 @@ def order(steps: Sequence[Step]) -> list[Step]:
             raise StepError(f"two steps are named {step.name!r}")
         by_name[step.name] = step
     for step in steps:
-        for needed in step.depends_on:
+        for needed in step.runs_after:
             if needed not in by_name:
                 raise StepError(f"{step.name!r} depends on {needed!r}, which is not a step")
     placed: list[Step] = []
     done: set[str] = set()
     waiting = list(steps)
     while waiting:
-        ready = next((s for s in waiting if set(s.depends_on) <= done), None)
+        ready = next((s for s in waiting if set(s.runs_after) <= done), None)
         if ready is None:
             names = ", ".join(s.name for s in waiting)
             raise StepError(f"the dependencies of {names} form a cycle")
