@@ -1139,3 +1139,34 @@ def test_a_click_failure_is_not_printed_twice(tmp_path):
 
     assert proc.returncode != 0
     assert proc.stderr.count("No config found") == 1, proc.stderr
+
+
+def test_a_setting_the_operator_must_change_is_one_line_not_a_traceback(
+    caplog, tmp_path, monkeypatch
+):
+    """The message already says which setting and how; frames bury it."""
+    from cnequity.config import Config
+    from cnequity.orchestrator.engine import JobEngine
+    from cnequity.orchestrator.registry import StepEntry
+    from cnequity.steps.ticks import TradeTicksScopeError
+    from cnequity.storage.layout import init_data_layout
+
+    def step(*args):
+        raise TradeTicksScopeError("set [trade_ticks].scope = 'watchlist'")
+
+    cfg = Config(data_root=tmp_path / "data")
+    init_data_layout(cfg)
+    engine = JobEngine(cfg)
+    run_id = engine.manifest.start_run("daily")
+    monkeypatch.setattr(
+        "cnequity.orchestrator.engine.get_step",
+        lambda name: StepEntry(fn=step, group="test", requires_workers=False),
+    )
+
+    with caplog.at_level(logging.INFO, logger="cnequity.orchestrator.engine"):
+        result = engine._run_step("trade_ticks", date(2026, 7, 31), run_id, {})
+
+    assert result["status"] == "failed"
+    [failure] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert "set [trade_ticks].scope = 'watchlist'" in failure.getMessage()
+    assert failure.exc_info is None

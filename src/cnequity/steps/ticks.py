@@ -22,6 +22,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.config.errors import SettingError
 from cnequity.datasets.trade_ticks.tdx import fetch_trade_ticks_batch
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import normalize_with_source
@@ -71,7 +72,7 @@ def _validate_tick_batch(
     return normalized
 
 
-class TradeTicksScopeError(RuntimeError):
+class TradeTicksScopeError(SettingError):
     """Raised when the configured scope cannot be resolved to symbols."""
 
 

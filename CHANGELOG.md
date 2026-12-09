@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 改进：`[trade_ticks]`、`[minute_bars]` 的范围配置有误（例如 `index:` 需要的指数成分还没有数据，或 `watchlist` 没填股票）时，控制台只打印一行说明哪项设置要改、怎么改，不再附带整段 Python traceback。
 - 改进：`[trade_ticks]` 或 `[minute_bars]` 没有开启时，`cne backfill trade_ticks`、`cne backfill minute_bars` 等不再显示“成功、0 行”却不说原因，而是直接说明采集未开启，并提示在配置里打开，或用 `--symbols` 做一次性抓取。
 - 修复：在 quick 档新建的湖上，`instruments` 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING，也不再按“工作日都开市”猜测 2016 年以前退市股票的最后交易日（那样会把春节、国庆算作交易日）。日历无法按证据判断的早年退市，保留数据源给出的日期。日历从 1990 年起完整的湖结果不变。
 - 修复：刚用默认 `cne init` 建好的湖，`cne check` 不再判定失败。init 只建市场数据包，财报、股本结构、估值、指数成分等由日更的其他组建立；原先审计把它们“没有数据”算作 error，让每个新湖第一次验收都是 ✗。现在这个湖还没有任何一次运行尝试过的数据集，单独列为“尚未建立，不计入判定”；一旦有运行尝试过却仍然没有数据，照旧判为 error。

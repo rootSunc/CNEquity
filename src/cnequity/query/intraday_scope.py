@@ -5,11 +5,12 @@ from __future__ import annotations
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.config.errors import SettingError
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.instrument_catalog import load_curated_instruments
 
 
-class MinuteBarsScopeError(RuntimeError):
+class MinuteBarsScopeError(SettingError):
     """Raised when the configured scope cannot be resolved to symbols."""
 
 
