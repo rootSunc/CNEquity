@@ -124,10 +124,12 @@ class _Replayed:
         self.headers = {"content-type": page.get("content_type") or "application/json"}
 
 
-def _archive(config: Config, dataset: str, run_id: str, scope: str, pages: list[dict]) -> None:
+def _archive(
+    config: Config, dataset: str, run_id: str, scope: str, pages: list[dict], source: str
+) -> None:
     from cnequity.sources.raw_capture import archive_response, configured_archive
 
-    archive = configured_archive(config, dataset, run_id=run_id, request_scope=scope)
+    archive = configured_archive(config, dataset, run_id=run_id, request_scope=scope, source=source)
     for page in pages:
         archive_response(
             archive,
@@ -139,6 +141,7 @@ def _archive(config: Config, dataset: str, run_id: str, scope: str, pages: list[
             observation_id=f"{run_id or 'anonymous'}:{dataset}:{page['page']}",
             pagination={"page": page["page"], "sort_end": page["sort_end"]},
             captured_at=datetime.fromisoformat(page["captured_at"]),
+            source=source,
         )
 
 
@@ -176,7 +179,7 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
     scope = f"snapshot:{trade_date.isoformat()}"
     frame = rows
     # Archived even when empty: a quiet window is still an observed response.
-    _archive(config, canonical, run_id, scope, pages)
+    _archive(config, canonical, run_id, scope, pages, source)
     if frame.is_empty():
         from cnequity.quality.verify import covered_through
 

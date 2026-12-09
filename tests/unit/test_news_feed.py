@@ -312,3 +312,13 @@ def test_flash_wire_reads_canonical_news_and_legacy_rows(tmp_path):
     with duckdb.connect(str(path), read_only=True) as conn:
         rows = conn.execute("SELECT wire_id FROM flash_news_wire ORDER BY wire_id").fetchall()
     assert rows == [("eastmoney:new",), ("eastmoney:old",)]
+
+
+def test_sina_pages_are_archived_under_their_own_source(tmp_path, monkeypatch):
+    from cnequity.steps import news_headlines as steps
+
+    cfg = Config(data_root=tmp_path / "data")
+    assert cfg.should_archive_raw("news_headlines")
+    _wire(monkeypatch, "sina", [[_sina_item(1, "2026-09-27 09:00:00")]], [])
+    result = steps.step_news_headlines(cfg, date(2026, 9, 27), "run-arch", {})
+    assert result["rows_written"] == 1
