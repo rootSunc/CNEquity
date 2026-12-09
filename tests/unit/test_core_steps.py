@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,6 +16,7 @@ from equitylake_core.app.steps import (
     StepError,
     execute,
     exit_code,
+    levels,
     order,
     overall,
 )
@@ -94,6 +96,82 @@ def test_an_after_step_orders_but_does_not_block():
 def test_after_edges_are_checked_like_dependencies(steps, message):
     with pytest.raises(StepError, match=message):
         order(steps)
+
+
+def test_levels_group_steps_whose_inputs_are_done_in_the_given_order():
+    steps = [_step("c", needs=["a"]), _step("a"), _step("b"), _step("d", after=["c", "b"])]
+    assert [[s.name for s in level] for level in levels(steps)] == [["a", "b"], ["c"], ["d"]]
+
+
+def test_workers_run_a_round_at_the_same_time():
+    both = threading.Barrier(2, timeout=5)
+
+    def meet():
+        both.wait()  # breaks (BrokenBarrierError) unless the other step runs alongside
+
+    calls = []
+    outcomes = execute(
+        [Step("x", meet), Step("y", meet), _step("z", needs=["x", "y"], calls=calls)],
+        workers=4,
+    )
+    assert [o.status for o in outcomes.values()] == [Status.SUCCESS] * 3
+    assert list(outcomes) == ["x", "y", "z"] and calls == ["z"]
+
+
+def test_a_parallel_failure_still_blocks_its_dependents():
+    outcomes = execute(
+        [
+            _step("bars", outcome=RuntimeError("boom")),
+            _step("sec"),
+            _step("factors", needs=["bars"]),
+            _step("report", after=["bars"], needs=["sec"]),
+        ],
+        workers=2,
+    )
+    assert outcomes["factors"].reason == "dependency_failed"
+    assert outcomes["report"].status == Status.SUCCESS
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_stop_when_ends_the_run_after_the_step_that_asks(workers):
+    calls = []
+    outcomes = execute(
+        [
+            _step("bars", outcome=Outcome.failed("storage_failure"), calls=calls),
+            _step("sec", calls=calls),
+            _step("compact", after=["bars", "sec"], calls=calls),
+        ],
+        workers=workers,
+        stop_when=lambda name, outcome: outcome.reason == "storage_failure",
+    )
+    assert "compact" not in calls
+    assert outcomes["compact"] == Outcome(Status.BLOCKED, "run_stopped")
+    if workers == 1:
+        assert outcomes["sec"] == Outcome(Status.BLOCKED, "run_stopped")
+
+
+def test_the_recorder_hears_every_step_from_a_pool():
+    heard = []
+
+    class Recorder:
+        def step_started(self, step):
+            heard.append(("start", step))
+
+        def step_finished(self, step, outcome, seconds):
+            heard.append((outcome.status.value, step))
+
+    execute([_step(n) for n in "abcd"], Recorder(), workers=4)
+    assert sorted(heard) == sorted(
+        [("start", n) for n in "abcd"] + [("success", n) for n in "abcd"]
+    )
+
+
+def test_quiet_skips_decide_which_skips_exit_zero():
+    quiet = {"non_trading_day", "not_scheduled"}
+    assert exit_code(Status.SKIPPED, "non_trading_day", quiet_skips=quiet) == 0
+    assert exit_code(Status.SKIPPED, "input_unavailable", quiet_skips=quiet) == 1
+    assert exit_code(Status.SKIPPED, "input_unavailable") == 0
+    assert exit_code(Status.DEGRADED, quiet_skips=quiet) == 0
 
 
 def test_an_interrupt_is_not_a_step_failure():

@@ -16,9 +16,11 @@ the reason says why) and ``blocked``.
 
 from __future__ import annotations
 
+import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -114,29 +116,96 @@ def order(steps: Sequence[Step]) -> list[Step]:
     return placed
 
 
-def execute(steps: Sequence[Step], recorder: Recorder | None = None) -> dict[str, Outcome]:
-    """Run every step once, in :func:`order`; the outcome of each, by name.
+def levels(steps: Sequence[Step]) -> list[list[Step]]:
+    """*steps* in rounds: each round needs only earlier rounds, in the given order.
+
+    The steps of one round may run at the same time (:func:`execute` with
+    ``workers`` above 1).
+    """
+    placed = order(steps)  # checks names and cycles
+    rounds: list[list[Step]] = []
+    round_of: dict[str, int] = {}
+    for step in placed:
+        level = 1 + max((round_of[name] for name in step.runs_after), default=-1)
+        round_of[step.name] = level
+        if level == len(rounds):
+            rounds.append([])
+        rounds[level].append(step)
+    given = {step.name: i for i, step in enumerate(steps)}
+    return [sorted(level, key=lambda s: given[s.name]) for level in rounds]
+
+
+def execute(
+    steps: Sequence[Step],
+    recorder: Recorder | None = None,
+    *,
+    workers: int = 1,
+    stop_when: Callable[[str, Outcome], bool] | None = None,
+) -> dict[str, Outcome]:
+    """Run every step once; the outcome of each, by name.
+
+    With ``workers=1`` the steps run one at a time in :func:`order`. With more,
+    each round of :func:`levels` runs in a pool of up to *workers* threads and
+    the next round starts when it is done.
+
+    *stop_when(name, outcome)* returning true ends the run early: steps not yet
+    started end ``blocked`` / ``run_stopped`` without running (in a round
+    already running, the others finish first).
 
     ``KeyboardInterrupt`` and ``SystemExit`` are not a step's failure: they
     stop the run and propagate (the journal records it as interrupted).
     """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     outcomes: dict[str, Outcome] = {}
-    for step in order(steps):
-        unmet = [name for name in step.depends_on if outcomes[name].status not in USABLE]
+    lock = threading.Lock()
+    stopped = False
+
+    def report(method: str, *args: object) -> None:
+        if recorder is not None:
+            with lock:
+                getattr(recorder, method)(*args)
+
+    def run_one(step: Step) -> Outcome:
         began = time.monotonic()
-        if unmet:
+        with lock:
+            unmet = [name for name in step.depends_on if outcomes[name].status not in USABLE]
+            halted = stopped
+        if halted:
+            outcome = Outcome(Status.BLOCKED, "run_stopped")
+        elif unmet:
             outcome = Outcome(Status.BLOCKED, "dependency_failed", f"needs {', '.join(unmet)}")
         else:
-            if recorder is not None:
-                recorder.step_started(step.name)
+            report("step_started", step.name)
             try:
                 outcome = step.run() or Outcome.success()
             except Exception:  # noqa: BLE001 - the step's failure, kept with its traceback
                 outcome = Outcome.failed("execution_error", traceback.format_exc())
-        outcomes[step.name] = outcome
-        if recorder is not None:
-            recorder.step_finished(step.name, outcome, time.monotonic() - began)
-    return outcomes
+        settle(step.name, outcome, halted)
+        report("step_finished", step.name, outcome, time.monotonic() - began)
+        return outcome
+
+    def settle(name: str, outcome: Outcome, halted: bool) -> None:
+        nonlocal stopped
+        with lock:
+            outcomes[name] = outcome
+            if not halted and stop_when is not None and stop_when(name, outcome):
+                stopped = True
+
+    if workers == 1:
+        for step in order(steps):
+            run_one(step)
+        return outcomes
+    for level in levels(steps):
+        if len(level) == 1 or stopped:
+            for step in level:
+                run_one(step)
+            continue
+        with ThreadPoolExecutor(max_workers=min(workers, len(level))) as pool:
+            for future in [pool.submit(run_one, step) for step in level]:
+                future.result()
+    order_index = {step.name: i for i, step in enumerate(order(steps))}
+    return dict(sorted(outcomes.items(), key=lambda item: order_index[item[0]]))
 
 
 def overall(outcomes: Iterable[Outcome]) -> Status:
@@ -151,6 +220,19 @@ def overall(outcomes: Iterable[Outcome]) -> Status:
     return Status.SUCCESS
 
 
-def exit_code(status: Status | str) -> int:
-    """0 when the run's result is usable (success, degraded, skipped), else 1."""
-    return 0 if Status(status) in USABLE else 1
+def exit_code(
+    status: Status | str,
+    reason: str | None = None,
+    *,
+    quiet_skips: Collection[str] | None = None,
+) -> int:
+    """0 when the run's result is usable (success, degraded, skipped), else 1.
+
+    With *quiet_skips*, a skip exits 0 only when its *reason* is one of them
+    (CNEquity: a run skipped because the day does not trade did its job; one
+    skipped for want of input did not).
+    """
+    word = Status(status)
+    if word == Status.SKIPPED and quiet_skips is not None:
+        return 0 if reason in quiet_skips else 1
+    return 0 if word in USABLE else 1
