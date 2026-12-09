@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
+from cnequity.domain.schemas import with_provenance
 from cnequity.run_scope import set_backfill
 from cnequity.steps.ticks import (
     DATASET,
@@ -47,6 +48,32 @@ def test_an_empty_watchlist_is_an_error(tmp_path):
 def test_an_unknown_scope_is_an_error(tmp_path):
     with pytest.raises(TradeTicksScopeError, match="unknown"):
         resolve_scope(_config(tmp_path, trade_ticks_scope="all"))
+
+
+def test_an_index_scope_resolves_to_its_latest_constituents(tmp_path):
+    # #77: the helper had moved, so every index scope died on an ImportError.
+    config = _config(tmp_path, trade_ticks_scope="index:000300.SH")
+    root = config.curated_root / "index_constituents" / "as_of_date=2026-07"
+    root.mkdir(parents=True)
+    with_provenance(
+        pl.DataFrame(
+            {
+                "index_symbol": ["000300.SH"] * 2,
+                "symbol": ["600519.SH", "000001.SZ"],
+                "as_of_date": [date(2026, 7, 31)] * 2,
+                "weight": [1.0, 1.0],
+            }
+        ),
+        source="test",
+        data_version="v1",
+    ).write_parquet(root / "part-0.parquet")
+    assert resolve_scope(config) == ["000001.SZ", "600519.SH"]
+
+
+def test_an_index_scope_without_constituents_names_the_ticks_fix(tmp_path):
+    config = _config(tmp_path, trade_ticks_scope="index:000300.SH")
+    with pytest.raises(TradeTicksScopeError, match=r"\[trade_ticks\]\.scope = 'watchlist'"):
+        resolve_scope(config)
 
 
 def test_beijing_symbols_are_dropped_rather_than_failing_every_session(tmp_path):

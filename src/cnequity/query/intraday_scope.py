@@ -13,14 +13,23 @@ class MinuteBarsScopeError(RuntimeError):
     """Raised when the configured scope cannot be resolved to symbols."""
 
 
-def _index_members(config: Config, index_symbol: str) -> list[str]:
-    """Latest known constituents of *index_symbol* from ``index_constituents``."""
+def _index_members(
+    config: Config,
+    index_symbol: str,
+    *,
+    section: str = "minute_bars",
+    error: type[RuntimeError] = MinuteBarsScopeError,
+) -> list[str]:
+    """Latest known constituents of *index_symbol* from ``index_constituents``.
+
+    *section* names the config table whose scope asked, and *error* is raised.
+    """
 
     if not has_dataset(config, "index_constituents"):
-        raise MinuteBarsScopeError(
-            f"minute_bars scope 'index:{index_symbol}' needs the index_constituents "
+        raise error(
+            f"{section} scope 'index:{index_symbol}' needs the index_constituents "
             "dataset, which is empty — run `cne run daily` (or `cne backfill "
-            "index_constituents`) first, or set [minute_bars].scope = 'watchlist'"
+            f"index_constituents`) first, or set [{section}].scope = 'watchlist'"
         )
     df = (
         scan_dataset(config, "index_constituents", partition_col="as_of_date", hive=False)
@@ -29,7 +38,7 @@ def _index_members(config: Config, index_symbol: str) -> list[str]:
         .collect()
     )
     if df.is_empty():
-        raise MinuteBarsScopeError(
+        raise error(
             f"index_constituents holds no rows for {index_symbol!r}; "
             "check the index symbol or pick another scope"
         )

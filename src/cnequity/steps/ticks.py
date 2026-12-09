@@ -93,9 +93,14 @@ def resolve_scope(config: Config) -> list[str]:
                 "[trade_ticks].scope = 'watchlist' but [trade_ticks].symbols is empty"
             )
     elif scope.startswith("index:"):
-        from cnequity.steps.intraday import _index_members
+        from cnequity.query.intraday_scope import _index_members
 
-        symbols = _index_members(config, scope.split(":", 1)[1].strip())
+        symbols = _index_members(
+            config,
+            scope.split(":", 1)[1].strip(),
+            section="trade_ticks",
+            error=TradeTicksScopeError,
+        )
     else:
         raise TradeTicksScopeError(
             f"unknown [trade_ticks].scope {scope!r} (expected 'watchlist' or 'index:<symbol>')"
