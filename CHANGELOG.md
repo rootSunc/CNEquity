@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-10 · 快讯换源、通达信恢复、升级与新湖验收修复
+
 - 改进：在 quick 档新建的湖上，init 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING。它来自 `instruments` 推算早年退市股票的最后交易日，湖里只发布了近几年的日历，其余日期由内置日历补齐，这是预期行为；结果不变。
 - 改进：`[trade_ticks]`、`[minute_bars]` 的范围配置有误（例如 `index:` 需要的指数成分还没有数据，或 `watchlist` 没填股票）时，控制台只打印一行说明哪项设置要改、怎么改，不再附带整段 Python traceback。
 - 改进：`[trade_ticks]` 或 `[minute_bars]` 没有开启时，`cne backfill trade_ticks`、`cne backfill minute_bars` 等不再显示“成功、0 行”却不说原因，而是直接说明采集未开启，并提示在配置里打开，或用 `--symbols` 做一次性抓取。

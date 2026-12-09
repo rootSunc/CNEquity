@@ -2,4 +2,4 @@
 
 from cnequity import _core_hooks  # noqa: F401 - installs the core's callbacks
 
-__version__ = "0.27.0"
+__version__ = "0.28.0"

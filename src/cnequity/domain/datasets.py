@@ -1332,6 +1332,7 @@ _SPECS = [
         # order (symbol first), so one symbol's history is one short range per
         # year: 45 → 31 ms to read it through the catalog (2026-12-08).
         partition_granularity="year",
+        schema_version=2,
         # EastMoney's daily ST board is a live current-state snapshot; the
         # dedicated backfill path uses baostock history.  Marking the daily
         # contract as by_date would replay today's labels into missed past
@@ -2304,6 +2305,7 @@ _SPECS = [
         # EastMoney's list has refused this market since 2026-11 (rows up to
         # 2026-11-04 keep source=eastmoney); 同花顺 pages back ~25 days.
         primary_source="sina",
+        schema_version=2,
         backfill_source="ths",
         # 同花顺 replays only ~25 days: anything older exists only as captured.
         pit_quality="snapshot_only",
