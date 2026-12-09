@@ -13,7 +13,6 @@ from cnequity.domain.datasets import DATASETS
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY, DEFAULT_SOURCE_INTERVALS
 from cnequity.domain.source_routes import source_family, source_route_enabled
 from cnequity.sources import eastmoney_host_guard as host_guard
-from cnequity.sources import eastmoney_news_pause as news_pause
 from cnequity.sqlite_readonly import connect_readonly
 from equitylake_core.http_policy import cooldown_status
 from equitylake_core.rate_limit import (
@@ -237,10 +236,7 @@ def build_source_limits(config) -> dict:
     return {
         "rate_limit_root": str(config.rate_limit_root),
         "sources": sources,
-        "eastmoney": {
-            **{name: guard[name] for name in ("vendor", "datacenter")},
-            "news": news_pause.status(config),
-        },
+        "eastmoney": {name: guard[name] for name in ("vendor", "datacenter")},
         "baostock": baostock_status(config),
         "latest_run_metrics": _latest_run_metrics(config),
         "outstanding": outstanding,

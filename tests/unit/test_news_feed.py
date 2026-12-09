@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-import httpx
 import polars as pl
 import pytest
 
@@ -22,41 +21,6 @@ def _fresh_fetch_cache():
     yield
     news_feed._CACHE.clear()
     news_feed._STAGED.clear()
-
-
-def _item(code: str, when: str, title: str = "消息") -> dict:
-    return {
-        "code": code,
-        "showTime": when,
-        "title": f"{title}{code}",
-        "summary": "",
-        "stockList": [],
-    }
-
-
-def _client(pages: list[list[dict]], requests: list[str]):
-    class Client:
-        def __init__(self, **kwargs):
-            self.page = 0
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def get(self, url, **kwargs):
-            requests.append(url)
-            items = pages[min(self.page, len(pages) - 1)]
-            self.page += 1
-            cursor = f"c{self.page}" if self.page < len(pages) else ""
-            return httpx.Response(
-                200,
-                request=httpx.Request("GET", url),
-                json={"data": {"fastNewsList": items, "sortEnd": cursor}},
-            )
-
-    return Client
 
 
 def _sina_item(news_id: int, when: str, text: str = "消息", stocks=()) -> dict:
@@ -91,37 +55,6 @@ def _wire(monkeypatch, source: str, pages: list[list[dict]], requests: list[str]
         return Fetch(), lane, items_of, row_of, params_of
 
     monkeypatch.setattr(wire, "_source", fake)
-
-
-def test_items_across_midnight_keep_their_own_dates(monkeypatch):
-    """The old per-day fetch dropped what was published after the day's last run."""
-    from cnequity.datasets.news_headlines import eastmoney as adapter
-
-    requests: list[str] = []
-    pages = [
-        [_item("3", "2026-09-27 00:05:00"), _item("2", "2026-09-26 23:58:00")],
-        [_item("1", "2026-09-26 23:40:00")],
-        [_item("0", "2026-09-26 20:00:00")],
-    ]
-    monkeypatch.setattr(adapter, "EastMoneyClient", _client(pages, requests))
-    rows, reached = adapter.fetch_news_since(datetime(2026, 9, 26, 23, 45, tzinfo=CST))
-    assert reached
-    assert len(requests) == 2  # stops on the page that passed `since`
-    assert rows.select("news_id", "publish_date").rows() == [
-        ("3", date(2026, 9, 27)),
-        ("2", date(2026, 9, 26)),
-    ]
-
-
-def test_a_walk_that_never_reaches_since_says_so(monkeypatch):
-    from cnequity.datasets.news_headlines import eastmoney as adapter
-
-    requests: list[str] = []
-    monkeypatch.setattr(
-        adapter, "EastMoneyClient", _client([[_item("9", "2026-09-27 10:00:00")]], requests)
-    )
-    _rows, reached = adapter.fetch_news_since(datetime(2026, 9, 20, tzinfo=CST))
-    assert not reached
 
 
 def _seed(cfg: Config, dataset: str, when: str) -> None:

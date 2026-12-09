@@ -1,13 +1,12 @@
 """EastMoney's app and news hosts on the core protocol: the transport.
 
-``emappdata`` (the popularity ranking, a JSON POST), ``np-listapi`` (the 7×24
-fast-news list) and ``np-anotice-stock`` (one stock's news) answer through
+``emappdata`` (the popularity ranking, a JSON POST) and ``np-anotice-stock``
+(one stock's news) answer through
 :class:`~cnequity.sources.eastmoney_client.EastMoneyClient`, which keeps the
 proxy route, the shared pacing and cooldown and the host guard. A request is
 sent once, as before: a refusal comes back as a ``FetchError`` carrying its
 status, and a dropped connection raises the client's own ``httpx`` error
-unchanged, so the caller's breaker (``sources.eastmoney_news_pause`` for the
-news lane) judges both as it always has.
+unchanged.
 """
 
 from __future__ import annotations

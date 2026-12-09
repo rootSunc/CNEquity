@@ -1,7 +1,7 @@
 """Fast-news (7×24) lists from Sina and 同花顺, walked newest-first since a moment.
 
-EastMoney's list (``eastmoney.py``) has refused this market's requests since
-2026-11; Sina's 7×24 feed is the daily source now and 同花顺's is the backfill
+EastMoney's list refused this market's requests from 2026-11 (its rows, up to
+2026-11-04, keep bare ids); Sina's 7×24 feed is the daily source now and 同花顺's is the backfill
 one (it pages back about 25 days, Sina about six). Both are shaped into
 ``news_headlines`` rows: ``news_id`` carries the source as a prefix
 (``sina:5268610``) so ids from different feeds never collide, and
@@ -25,11 +25,21 @@ from urllib.parse import urlencode
 
 import polars as pl
 
-from cnequity.datasets.news_headlines.eastmoney import CST, NEWS_COLUMNS
+from cnequity.domain.market_time import SHANGHAI_TZ as CST
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from equitylake_core.source import Fetcher, Request
 
 logger = logging.getLogger(__name__)
+
+NEWS_COLUMNS = {
+    "news_id": pl.Utf8,
+    "publish_date": pl.Date,
+    "publish_time": pl.Utf8,
+    "title": pl.Utf8,
+    "summary": pl.Utf8,
+    "related_symbols": pl.Utf8,
+    "channel": pl.Utf8,
+}
 
 SINA_URL = "https://zhibo.sina.com.cn/api/zhibo/feed"
 THS_URL = "https://news.10jqka.com.cn/tapp/news/push/stock/"

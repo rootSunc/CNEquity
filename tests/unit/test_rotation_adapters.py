@@ -1,4 +1,4 @@
-"""Unit tests for the EastMoney hot rank reader (and the news symbol helper)."""
+"""Unit tests for the EastMoney hot rank reader."""
 
 import json
 from datetime import date
@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from cnequity.datasets.hot_rank.eastmoney import _hot_symbol, fetch_hot_rank
-from cnequity.datasets.news_headlines.eastmoney import _news_symbols
 from cnequity.orchestrator.outcomes import SourcePayloadError, error_kind
 
 
@@ -38,14 +37,6 @@ def test_hot_symbol_recognizes_beijing_with_shenzhen_feed_prefix(code):
 def test_hot_symbol_rejects_malformed_or_non_a_codes():
     assert _hot_symbol("SZ00abc1") is None
     assert _hot_symbol("SZ810001") is None
-
-
-def test_news_symbols_routes_beijing_codes():
-    assert _news_symbols(["2.920001", "2.830001"]) == "830001.BJ,920001.BJ"
-
-
-def test_news_symbols_skips_malformed_codes():
-    assert _news_symbols(["2.abc", "2.920001"]) == "920001.BJ"
 
 
 def test_fetch_hot_rank_normalizes(monkeypatch):
