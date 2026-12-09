@@ -402,7 +402,7 @@ def init(
     if created:
         click.echo(
             _(
-                "No config found; wrote {config_path} with defaults (data.root = {data_root}). Edit it if needed, then re-run `cne init`."
+                "No config found; wrote {config_path} with defaults (data.root = {data_root}) and initializing with it now. To put the lake elsewhere, stop with Ctrl-C, edit that file and re-run `cne init`."
             ).format(config_path=config_path, data_root=cfg.data_root)
         )
     init_data_layout(cfg)

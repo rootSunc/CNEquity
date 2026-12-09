@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 改进：第一次运行 `cne init`、自动生成配置时，提示改为说明 init 会直接用这份配置开始，想换湖的位置就按 Ctrl-C 停下、改配置后重跑。原先的提示让人以为 init 已经停下、需要再跑一次。
 - 修复：`load(..., config="configs/cnequity.toml")` 这样传配置文件路径时不再报 `AttributeError: 'str' object has no attribute 'data_root'`。`config=` 现在和命令行的 `--config` 一样接受配置文件路径（字符串或 `Path`），也仍可传入已加载的配置对象；路径不存在时会直接说明。
 - 变更：`[sources.eastmoney]` 的 `news_breaker`、`news_breaker_strikes` 已失效：快讯改从新浪获取后，东方财富快讯的熔断随之删除，`cne sources limits` 里也不再显示它。配置里留着这两项不会报错，会被忽略。
 - 修复：快讯（`news_headlines`、`flash_news_wire`）自 11 月 4 日起没有新数据：东方财富快讯接口从 11 月 13 日起每天拒绝本机请求（HTTP 403），之后整天停发。现在日常快讯改从新浪 7×24 获取（每天约 2,000 条，日间约六成带 A 股代码）；`cne backfill news_headlines --start … --end …` 改从同花顺快讯补历史，最多回溯约 25 天。新行的 `news_id` 带来源前缀（如 `sina:5268610`、`ths:5862547`），`source` 列记录来源，`channel` 仍为 `fast_news`；`flash_news_wire` 的 `wire_source` 随之为 `sina` 或 `ths`。11 月 5 日至 9 日的快讯已超出这两个来源能回溯的范围，补不回来。

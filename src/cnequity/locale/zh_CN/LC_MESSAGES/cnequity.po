@@ -3620,8 +3620,8 @@ msgstr "找不到配置：已查找当前目录的 {project} 和 {user}。首次
 
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
-msgid "No config found; wrote {config_path} with defaults (data.root = {data_root}). Edit it if needed, then re-run `cne init`."
-msgstr "未找到配置，已按默认值生成 {config_path}（data.root = {data_root}）；需要调整时修改它，再重跑 `cne init`。"
+msgid "No config found; wrote {config_path} with defaults (data.root = {data_root}) and initializing with it now. To put the lake elsewhere, stop with Ctrl-C, edit that file and re-run `cne init`."
+msgstr "未找到配置，已按默认值生成 {config_path}（data.root = {data_root}），现在用它开始初始化。想把湖放到别处：按 Ctrl-C 停下，修改该文件后重跑 `cne init`。"
 
 #: cnequity/diagnostics/report.py
 msgid "No config loaded — only the environment was checked"
