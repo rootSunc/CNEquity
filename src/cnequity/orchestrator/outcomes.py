@@ -377,10 +377,11 @@ def execution_exit_code(status: str, reason: str | None = None) -> int:
 
     Coverage is reported separately from execution, so ``degraded`` exits 0.
     """
+    from equitylake_core.app.steps import Status, exit_code
+
     try:
         word, reason = run_status(status, reason)
+        core_word = Status(word.value)  # queued, stale, superseded: not an end of a run
     except ValueError:
         return 1
-    if word in {RunStatus.SUCCESS, RunStatus.DEGRADED}:
-        return 0
-    return 0 if word == RunStatus.SKIPPED and reason in QUIET_SKIP_REASONS else 1
+    return exit_code(core_word, reason, quiet_skips=QUIET_SKIP_REASONS)
