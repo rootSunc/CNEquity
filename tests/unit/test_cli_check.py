@@ -79,6 +79,42 @@ def test_audit_errors_fail_the_check(lake, monkeypatch):
     assert "最近一次审计有 1 条 error" in result.output
 
 
+_NO_DATA = {
+    "severity": "error",
+    "dataset": "financial_statement_items",
+    "check": "exists",
+    "message": "No published data for financial_statement_items",
+}
+
+
+@pytest.mark.usefixtures("chinese_output")
+def test_a_dataset_no_run_has_built_yet_does_not_fail_a_new_lake(lake, monkeypatch):
+    """Right after `cne init` the fundamentals group has not run; that is not an error."""
+    _status_exits(monkeypatch, 0)
+    _findings(lake, [_NO_DATA])
+
+    result = CliRunner().invoke(cli, ["check", "--config", lake])
+
+    assert "尚未建立，不计入判定：financial_statement_items" in result.output
+    assert "[error] financial_statement_items" not in result.output
+    assert "0 error" in result.output
+
+
+@pytest.mark.usefixtures("chinese_output")
+def test_a_dataset_a_run_tried_and_left_empty_fails_the_check(lake, monkeypatch):
+    _status_exits(monkeypatch, 0)
+    _findings(lake, [_NO_DATA])
+    monkeypatch.setattr(
+        "cnequity.query.state.attempted_datasets",
+        lambda cfg: frozenset({"financial_statement_items"}),
+    )
+
+    result = CliRunner().invoke(cli, ["check", "--config", lake])
+
+    assert result.exit_code == 1
+    assert "[error] financial_statement_items" in result.output
+
+
 def _health(lake: str, payload: dict):
     root = load_config(lake).meta_root / "quality"
     root.mkdir(parents=True, exist_ok=True)
@@ -320,3 +356,19 @@ def test_config_subcommands_take_only_their_own_options():
     ):
         page = CliRunner().invoke(cli, ["config", name, "--help"]).output
         assert own in page and foreign not in page, name
+
+
+def test_attempted_datasets_count_every_run_but_a_skip(tmp_path):
+    from cnequity.config import Config
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.query.state import attempted_datasets
+
+    cfg = Config(data_root=tmp_path / "data")
+    assert attempted_datasets(cfg) == frozenset()
+    manifest = Manifest(cfg.manifest_path)
+    run_id = manifest.start_run("daily")
+    manifest.record_dataset_result(run_id, "daily_bars", "fetch", "success")
+    manifest.record_dataset_result(run_id, "share_structure", "fetch", "failed")
+    manifest.record_dataset_result(run_id, "industry_index", "derive", "skipped")
+
+    assert attempted_datasets(cfg) == frozenset({"daily_bars", "share_structure"})

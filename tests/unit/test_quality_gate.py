@@ -32,3 +32,23 @@ def test_core_only_keeps_what_it_leaves_out():
     assert verdict.outside_scope == [NON_CORE]
     assert audit_verdict([NON_CORE], core_only=True).passed
     assert not audit_verdict([NON_CORE]).passed
+
+
+EMPTY = {"severity": "error", "dataset": "financial_statement_items", "check": "exists"}
+
+
+def test_a_dataset_no_run_has_tried_is_not_built_rather_than_failed():
+    verdict = audit_verdict([EMPTY, GAP], core_only=True, attempted=frozenset({"daily_bars"}))
+
+    assert verdict.errors == [GAP]
+    assert verdict.not_built == [EMPTY]
+
+
+def test_an_empty_dataset_a_run_has_tried_still_fails():
+    tried = frozenset({"financial_statement_items"})
+    verdict = audit_verdict([EMPTY], core_only=True, attempted=tried)
+
+    assert verdict.errors == [EMPTY]
+    assert not verdict.not_built
+    # Without the lake's attempts, nothing is set apart.
+    assert audit_verdict([EMPTY], core_only=True).errors == [EMPTY]

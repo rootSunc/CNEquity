@@ -400,6 +400,11 @@ msgid "    Failed: {name}: {exc}"
 msgstr "    失败：{name}: {exc}"
 
 #: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "    Not built yet, so not judged: {names}. No run of this lake has fetched them; `cne run daily` builds the groups this lake schedules, and `cne init --help` lists the research packs."
+msgstr "    尚未建立，不计入判定：{names}。这个湖还没有任何一次运行抓取过它们；`cne run daily` 会建立本湖调度的各组数据，研究数据包见 `cne init --help`。"
+
+#: cnequity/cli/quality_cmds.py
 msgid "    The source has no data in this range; the gap is unchanged (re-running will not change it)"
 msgstr "    源在该区间没有数据，缺口未变（重跑也不会变）"
 

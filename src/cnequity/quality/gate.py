@@ -79,17 +79,44 @@ class AuditVerdict:
 
     errors: list[dict] = field(default_factory=list)
     outside_scope: list[dict] = field(default_factory=list)
+    #: "No data" errors on datasets no run of this lake has tried to build yet.
+    not_built: list[dict] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
         return not self.errors
 
 
-def audit_verdict(findings: Iterable[dict], *, core_only: bool = False) -> AuditVerdict:
-    """Judge audit findings as a lake gate; *core_only* is ``cne check``'s scope."""
+#: Findings that say a dataset has no published data at all.
+_NO_DATA_CHECKS = frozenset({"exists", "non_empty"})
+
+
+def audit_verdict(
+    findings: Iterable[dict],
+    *,
+    core_only: bool = False,
+    attempted: frozenset[str] | None = None,
+) -> AuditVerdict:
+    """Judge audit findings as a lake gate; *core_only* is ``cne check``'s scope.
+
+    With *attempted* (``query.state.attempted_datasets``), a dataset that has no
+    data because no run has tried to build it yet is set apart in ``not_built``:
+    its schedule group has not run, which is not a failure. Once a run has
+    tried, its empty dataset fails the gate as before.
+    """
     errors = _gating_errors(findings)
+    not_built: list[dict] = []
+    if attempted is not None:
+        not_built = [
+            item
+            for item in errors
+            if item.get("check") in _NO_DATA_CHECKS
+            and str(item.get("dataset") or "") in DATASETS
+            and item.get("dataset") not in attempted
+        ]
+        errors = [item for item in errors if not any(item is built for built in not_built)]
     if not core_only:
-        return AuditVerdict(errors=errors)
+        return AuditVerdict(errors=errors, not_built=not_built)
     inside = [item for item in errors if is_core(str(item.get("dataset") or ""))]
     outside = [item for item in errors if not is_core(str(item.get("dataset") or ""))]
-    return AuditVerdict(errors=inside, outside_scope=outside)
+    return AuditVerdict(errors=inside, outside_scope=outside, not_built=not_built)

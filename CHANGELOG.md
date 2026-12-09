@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：刚用默认 `cne init` 建好的湖，`cne check` 不再判定失败。init 只建市场数据包，财报、股本结构、估值、指数成分等由日更的其他组建立；原先审计把它们“没有数据”算作 error，让每个新湖第一次验收都是 ✗。现在这个湖还没有任何一次运行尝试过的数据集，单独列为“尚未建立，不计入判定”；一旦有运行尝试过却仍然没有数据，照旧判为 error。
 - 修复：同一天里换了 Python 版本（例如升级时 `uv tool` 或 pip 换到 3.12 以上）后再次运行，上交所、北交所的交易状态看板会因 `immutable raw payload bytes changed` 整块丢弃，当天的 `trading_status` 缺失且补不回来。原因是 Python 3.11 与 3.12+ 对同一内容压缩出的 gzip 字节不同；原始归档现在按解压后的内容核对，内容相同就沿用已存的那份，内容真的变了仍会拒绝。
 - 改进：第一次运行 `cne init`、自动生成配置时，提示改为说明 init 会直接用这份配置开始，想换湖的位置就按 Ctrl-C 停下、改配置后重跑。原先的提示让人以为 init 已经停下、需要再跑一次。
 - 修复：`load(..., config="configs/cnequity.toml")` 这样传配置文件路径时不再报 `AttributeError: 'str' object has no attribute 'data_root'`。`config=` 现在和命令行的 `--config` 一样接受配置文件路径（字符串或 `Path`），也仍可传入已加载的配置对象；路径不存在时会直接说明。

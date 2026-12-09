@@ -1944,9 +1944,12 @@ def _check_quality(cfg, *, full: bool) -> tuple[int, str | None]:
     from datetime import datetime
 
     from cnequity.quality.factor_policy import advisory_factor_findings
+    from cnequity.query.state import attempted_datasets
 
     quality_root = cfg.meta_root / "quality"
     code, note = 0, None
+    # A dataset no run has tried yet is missing because its group has not run.
+    attempted = attempted_datasets(cfg)
 
     runs = sorted(
         (quality_root / "findings").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
@@ -1954,7 +1957,7 @@ def _check_quality(cfg, *, full: bool) -> tuple[int, str | None]:
     if runs:
         payload = json.loads(runs[0].read_text(encoding="utf-8"))
         findings = advisory_factor_findings(payload.get("findings", []))
-        verdict = audit_verdict(findings, core_only=True)
+        verdict = audit_verdict(findings, core_only=True, attempted=attempted)
         warnings = sum(f.get("severity") == "warning" for f in findings)
         click.echo(
             _("  Latest run audit ({value}, {value2}): {value3} error, {warnings} warning").format(
@@ -1978,7 +1981,7 @@ def _check_quality(cfg, *, full: bool) -> tuple[int, str | None]:
 
         click.echo(_("  Re-running the whole-lake audit (reads every historical partition)…"))
         health = lake_health(cfg, shanghai_today())
-        verdict = audit_verdict(_health_errors(health), core_only=True)
+        verdict = audit_verdict(_health_errors(health), core_only=True, attempted=attempted)
         click.echo(
             _("  Whole-lake audit (just now): {value} error").format(value=len(verdict.errors))
         )
@@ -1989,7 +1992,7 @@ def _check_quality(cfg, *, full: bool) -> tuple[int, str | None]:
         if snapshot.exists():
             health = json.loads(snapshot.read_text(encoding="utf-8"))
             age = (datetime.now() - datetime.fromtimestamp(snapshot.stat().st_mtime)).days
-            verdict = audit_verdict(_health_errors(health), core_only=True)
+            verdict = audit_verdict(_health_errors(health), core_only=True, attempted=attempted)
             click.echo(
                 _(
                     "  Whole-lake audit snapshot ({value}, {age} days ago): {value2} error; add --full to re-run now"
@@ -2022,6 +2025,13 @@ def _echo_verdict(verdict) -> None:
             _(
                 "    {count} more errors are on datasets outside the core and do not fail the check; `cne audit` lists them"
             ).format(count=len(verdict.outside_scope))
+        )
+    if verdict.not_built:
+        names = sorted({str(f.get("dataset")) for f in verdict.not_built})
+        click.echo(
+            _(
+                "    Not built yet, so not judged: {names}. No run of this lake has fetched them; `cne run daily` builds the groups this lake schedules, and `cne init --help` lists the research packs."
+            ).format(names=_(", ").join(names))
         )
 
 
