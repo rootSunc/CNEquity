@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import struct
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -215,19 +214,23 @@ def test_the_shared_inflight_cap_bounds_concurrent_pages(server, tmp_path, monke
     from equitylake_core.rate_limit import RateLimitSpec
 
     active = peak = 0
-    lock = threading.Lock()
+    changed = threading.Condition()
     send = server.send
 
     def counted(quotes, packet):
         nonlocal active, peak
-        with lock:
+        with changed:
             active += 1
             peak = max(peak, active)
+            changed.notify_all()
+            # Hold the page until a second one is in flight (or give up after a
+            # while): a fixed sleep let slow CI runners connect one at a time,
+            # so the pages never overlapped and the cap went untested.
+            changed.wait_for(lambda: active >= 2, timeout=2.0)
         try:
-            time.sleep(0.3)
             return send(quotes, packet)
         finally:
-            with lock:
+            with changed:
                 active -= 1
 
     monkeypatch.setattr(tdx, "send", counted)
