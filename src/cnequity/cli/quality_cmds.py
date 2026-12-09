@@ -1948,8 +1948,11 @@ def _check_quality(cfg, *, full: bool) -> tuple[int, str | None]:
 
     quality_root = cfg.meta_root / "quality"
     code, note = 0, None
-    # A dataset no run has tried yet is missing because its group has not run.
-    attempted = attempted_datasets(cfg)
+    # A dataset no run has tried yet is missing because its group has not run,
+    # except the market pack: init always builds it, so its absence is a failure.
+    from cnequity.research.packs import PACKS
+
+    attempted = attempted_datasets(cfg) | frozenset(PACKS["market"].datasets)
 
     runs = sorted(
         (quality_root / "findings").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True

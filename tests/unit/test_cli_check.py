@@ -358,6 +358,18 @@ def test_config_subcommands_take_only_their_own_options():
         assert own in page and foreign not in page, name
 
 
+@pytest.mark.usefixtures("chinese_output")
+def test_an_empty_market_pack_dataset_fails_even_before_any_run(lake, monkeypatch):
+    """Init always builds the market pack; a lake without daily bars is not usable."""
+    _status_exits(monkeypatch, 0)
+    _findings(lake, [{**_NO_DATA, "dataset": "daily_bars"}])
+
+    result = CliRunner().invoke(cli, ["check", "--config", lake])
+
+    assert result.exit_code == 1
+    assert "[error] daily_bars" in result.output
+
+
 def test_attempted_datasets_count_every_run_but_a_skip(tmp_path):
     from cnequity.config import Config
     from cnequity.orchestrator.manifest import Manifest
