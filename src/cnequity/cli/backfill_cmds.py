@@ -256,6 +256,8 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
                 ),
                 err=True,
             )
+    elif not plan:
+        _require_capture_enabled(cfg, dataset)
     set_backfill(cfg, **scope)
     start_d, end_d = request.start, request.end
     if plan:
@@ -1114,6 +1116,22 @@ SCOPED_DATASETS: dict[str, str] = {
     "minute_bars_5m": "minute_bars",
     "trade_ticks": "trade_ticks",
 }
+
+
+def _require_capture_enabled(cfg, dataset: str) -> None:
+    """Refuse a backfill of an opt-in capture that is off.
+
+    Its step returns early when the config leaves it off, so the run used to
+    report success with 0 rows and no reason.
+    """
+    block = SCOPED_DATASETS.get(dataset)
+    if block is None or getattr(cfg, f"{block}_enabled", True):
+        return
+    raise click.ClickException(
+        _(
+            "{dataset} capture is off ([{block}].enabled = false), so this backfill would fetch nothing. Set [{block}].enabled = true in the config, or name the symbols for a one-off pull with --symbols."
+        ).format(dataset=dataset, block=block)
+    )
 
 
 def _override_scope(cfg, dataset: str, symbols: list[str]) -> None:

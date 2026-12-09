@@ -400,6 +400,30 @@ def test_symbols_flag_overrides_scope_for_intraday(tmp_path, monkeypatch):
     assert "5m" in cfg.minute_bars_frequencies
 
 
+@pytest.mark.parametrize(
+    ("dataset", "block"), [("trade_ticks", "trade_ticks"), ("minute_bars", "minute_bars")]
+)
+def test_a_capture_that_is_off_is_refused_rather_than_run_empty(monkeypatch, dataset, block):
+    """Its step returns early, so the run used to say success with 0 rows."""
+    from types import SimpleNamespace
+
+    from click.testing import CliRunner
+
+    cfg = SimpleNamespace(**{f"{block}_enabled": False})
+    ran: list[str] = []
+    monkeypatch.setattr(backfill_cmds, "_cfg", lambda _p: cfg)
+    monkeypatch.setattr(
+        backfill_cmds, "_backfill_once", lambda config, d: ran.append(d) or {"status": "success"}
+    )
+
+    result = CliRunner().invoke(cli, _backfill_argv(dataset))
+
+    assert result.exit_code != 0
+    assert f"[{block}].enabled = true" in result.output
+    assert "--symbols" in result.output
+    assert not ran
+
+
 def test_symbols_flag_scopes_daily_bar_repairs(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

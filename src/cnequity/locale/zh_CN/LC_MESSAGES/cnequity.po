@@ -7436,6 +7436,11 @@ msgstr "其余 {count} 个较小部分"
 msgid "{data_root} holds the synthetic sample lake (source=mock). Real data is not written over it: pass another --data-root, or delete that directory first."
 msgstr "{data_root} 里是合成的 sample 湖（source=mock），不会把真实数据写进去：请换一个 --data-root，或先删除该目录。"
 
+#: cnequity/cli/backfill_cmds.py
+#, python-brace-format
+msgid "{dataset} capture is off ([{block}].enabled = false), so this backfill would fetch nothing. Set [{block}].enabled = true in the config, or name the symbols for a one-off pull with --symbols."
+msgstr "{dataset} 采集未开启（[{block}].enabled = false），这次回补什么也抓不到。在配置里设置 [{block}].enabled = true，或用 --symbols 指定股票做一次性抓取。"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "{dataset} is missing whole exchanges: {value}"
