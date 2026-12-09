@@ -7,7 +7,6 @@ import threading
 import time
 import uuid
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from datetime import date
 from typing import Any
@@ -69,6 +68,10 @@ from cnequity.orchestrator.run_lock import (
 )
 from cnequity.progress import step_scope
 from cnequity.run_scope import backfill_of, set_backfill
+from equitylake_core.app.steps import Outcome as CoreOutcome
+from equitylake_core.app.steps import Status as CoreStatus
+from equitylake_core.app.steps import Step as CoreStep
+from equitylake_core.app.steps import execute as execute_steps
 from equitylake_core.market import Calendar
 from equitylake_core.runs import reentrant_run_lock, run_lock
 
@@ -699,27 +702,51 @@ class JobEngine:
                         context.setdefault("audit_findings", []).extend(findings)
                     context.update(updates)
 
-        if wave.parallel:
-            for level in levels:
-                if any(row.get("reason_code") == "storage_failure" for row in results):
-                    break
-                if len(level) == 1:
-                    merge_result(self._run_step(level[0], trade_date, run_id, context))
-                    continue
+        # The core executor runs the rounds; CN's rounds come from
+        # ``step_execution_levels`` (finalize steps last and serial), passed as
+        # order-only edges on the previous round so a failed step blocks
+        # nothing here: each step judges its own committed input.
+        raised: list[BaseException] = []
+        merge_lock = threading.Lock()
+        # A step that shares its round with others gets a copy of the context
+        # as it was when the round began (taken when its first step starts,
+        # before any step of the round can merge into it).
+        round_context: dict[int, dict[str, Any]] = {}
 
-                with ThreadPoolExecutor(max_workers=len(level)) as pool:
-                    futures = {
-                        pool.submit(self._run_step, name, trade_date, run_id, dict(context)): name
-                        for name in level
-                    }
-                    for fut in as_completed(futures):
-                        merge_result(fut.result())
-        else:
-            for level in levels:
-                for name in level:
-                    if any(row.get("reason_code") == "storage_failure" for row in results):
-                        break
-                    merge_result(self._run_step(name, trade_date, run_id, context))
+        def core_step(name: str, after: tuple[str, ...], round_no: int | None) -> CoreStep:
+            def run() -> CoreOutcome:
+                if round_no is None:
+                    step_context = context
+                else:
+                    with merge_lock:
+                        snapshot = round_context.setdefault(round_no, dict(context))
+                    step_context = dict(snapshot)
+                try:
+                    result = self._run_step(name, trade_date, run_id, step_context)
+                except Exception as exc:  # noqa: BLE001 - re-raised after the round
+                    raised.append(exc)
+                    return CoreOutcome(CoreStatus.FAILED, "engine_error")
+                with merge_lock:
+                    merge_result(result)
+                return CoreOutcome(
+                    CoreStatus(result.get("status", "success")), result.get("reason_code")
+                )
+
+            return CoreStep(name, run, after=after)
+
+        steps: list[CoreStep] = []
+        previous: tuple[str, ...] = ()
+        for round_no, level in enumerate(levels):
+            copied = round_no if wave.parallel and len(level) > 1 else None
+            steps.extend(core_step(name, previous, copied) for name in level)
+            previous = tuple(level)
+        execute_steps(
+            steps,
+            workers=max((len(level) for level in levels), default=1) if wave.parallel else 1,
+            stop_when=lambda _name, outcome: bool(raised) or outcome.reason == "storage_failure",
+        )
+        if raised:
+            raise raised[0]
 
         return results, total_read, total_written, had_error, had_warning
 

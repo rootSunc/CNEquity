@@ -166,11 +166,10 @@ def execute(
             with lock:
                 getattr(recorder, method)(*args)
 
-    def run_one(step: Step) -> Outcome:
+    def run_one(step: Step, halted: bool) -> Outcome:
         began = time.monotonic()
         with lock:
             unmet = [name for name in step.depends_on if outcomes[name].status not in USABLE]
-            halted = stopped
         if halted:
             outcome = Outcome(Status.BLOCKED, "run_stopped")
         elif unmet:
@@ -194,15 +193,16 @@ def execute(
 
     if workers == 1:
         for step in order(steps):
-            run_one(step)
+            run_one(step, stopped)
         return outcomes
     for level in levels(steps):
-        if len(level) == 1 or stopped:
+        halted = stopped  # decided once per round: a running round finishes
+        if len(level) == 1 or halted:
             for step in level:
-                run_one(step)
+                run_one(step, halted)
             continue
         with ThreadPoolExecutor(max_workers=min(workers, len(level))) as pool:
-            for future in [pool.submit(run_one, step) for step in level]:
+            for future in [pool.submit(run_one, step, halted) for step in level]:
                 future.result()
     order_index = {step.name: i for i, step in enumerate(order(steps))}
     return dict(sorted(outcomes.items(), key=lambda item: order_index[item[0]]))
