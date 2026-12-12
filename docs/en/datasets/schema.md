@@ -3,7 +3,7 @@
 Look up column names, types, units, and data semantics. Use `cne contract show <dataset>` for keys, versions, partition fields, and history capabilities. See [data and coverage](catalog.md) and [query and research](query-guide.md).
 
 - A-share stock daily volume is in shares. Consult the [relevant release notes](https://github.com/rootSunc/CNEquity/releases) for old data.
-- `fetched_at` is the UTC fetch time. See [point-in-time financial statements](query-guide.md#pit) for optional time fields and visibility rules.
+- `fetched_at` is the UTC time of the fetch that last wrote the row. A fetch that finds the values unchanged does not rewrite the partition, so the row keeps its time; when the partition is rewritten because other rows changed, the rows fetched again carry the new time. See [point-in-time financial statements](query-guide.md#pit) for optional time fields and visibility rules.
 
 ## Quick jump by tier {#tier-index}
 
