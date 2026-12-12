@@ -707,15 +707,6 @@ def instrument_metadata(config: Config) -> pl.DataFrame:
     return out
 
 
-def negative_evidence_ttl_days(config: Config, dataset: str) -> int:
-    """Resolve deployment TTL, falling back to the dataset contract."""
-    configured = getattr(config, "negative_evidence_ttl_days", None)
-    if configured is not None:
-        return max(int(configured), 0)
-    spec = DATASETS.get(dataset)
-    return max(int(getattr(spec, "negative_evidence_ttl_days", 0) or 0), 0)
-
-
 def load_negative_evidence(
     config: Config,
     dataset: str,

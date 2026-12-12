@@ -381,12 +381,6 @@ class Config:
     # `cne run maintain` packs archive days at least this old into two Parquet
     # files each (storage/raw_pack.py); 0 leaves every day as loose files.
     raw_archive_pack_after_days: int = 7
-    # How long a source-empty observation may suppress another expensive
-    # per-symbol retry.  The evidence is still invalidated by instrument /
-    # status identity changes; this TTL is only a bound on a quiet source.
-    # Keep the option at the end so historical positional Config(...) callers
-    # retain their argument order.
-    negative_evidence_ttl_days: int = 7
     # ISO weekday (1=Mon..7=Sun) on which datasets that declare a shallow
     # reconciliation window walk their full one instead. 0 disables tiering.
     deep_reconciliation_dow: int = 6
@@ -1507,7 +1501,6 @@ def load_config(path: str | Path) -> Config:
         exchange_audit_turnover_max_fraction=float(
             exchange_audit_raw.get("turnover_max_fraction", 0.15)
         ),
-        negative_evidence_ttl_days=int(incremental_raw.get("negative_evidence_ttl_days", 7)),
         deep_reconciliation_dow=int(incremental_raw.get("deep_reconciliation_dow", 6)),
         slo_unreachable_sources=tuple(
             str(value).strip()
@@ -1670,8 +1663,6 @@ def validate_config(cfg: Config) -> list[str]:
         errors.append("orchestrator.batch_stall_seconds must be >= 0")
     if not 0 <= cfg.deep_reconciliation_dow <= 7:
         errors.append("[incremental].deep_reconciliation_dow must be 0-7 (0 disables tiering)")
-    if cfg.negative_evidence_ttl_days < 0:
-        errors.append("[incremental].negative_evidence_ttl_days must be >= 0")
     if cfg.bj_history_lookback_days < 1:
         errors.append("[sources.sina_bars].reconciliation_lookback_days must be >= 1")
     if cfg.ingest_universe not in INGEST_UNIVERSES:

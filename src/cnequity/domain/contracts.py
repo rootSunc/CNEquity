@@ -156,13 +156,10 @@ def _metadata(spec: DatasetSpec) -> dict[str, Any]:
         "row_grain": spec.row_grain,
         "coverage_mode": spec.coverage_mode,
         "schema_version": spec.schema_version,
-        "contract_level": spec.contract_level,
-        "compatibility": spec.compatibility,
         "unit_contract": spec.unit_contract,
         "reconciliation_lookback_days": spec.reconcile.reconciliation_lookback_days,
         "reconciliation_lookback_mode": spec.reconcile.reconciliation_lookback_mode,
         "append_only": spec.append_only,
-        "negative_evidence_ttl_days": spec.negative_evidence_ttl_days,
     }
 
 
@@ -196,7 +193,6 @@ def _record(
     record = {
         "name": name,
         "schema_version": spec.schema_version,
-        "contract_level": spec.contract_level,
         "pit_grade": spec.pit_grade,
         "pit_quality": spec.pit_quality,
         "pit_modes": sorted(_PIT_MODES),
@@ -207,7 +203,6 @@ def _record(
             else {}
         ),
         "availability_col": spec.availability_col,
-        "compatibility": _json_value(spec.compatibility),
         "unit_contract": _json_value(spec.unit_contract),
         "schema": columns,
         # ``columns`` is a friendly alias retained in the public JSON.  Keep a
@@ -482,9 +477,9 @@ def _column_is_nullable(record: Mapping[str, Any], column: str) -> bool:
 def _compatible_column_addition(new: Mapping[str, Any], column: str) -> bool:
     """Whether a newly introduced column is backward-compatible."""
 
-    # Missing compatibility metadata is how pre-contract documents represent
-    # the long-standing additive default.  An explicitly different policy is
-    # not allowed to waive a schema-version bump.
+    # Contracts after 0.28.0 carry no compatibility policy; documents up to
+    # it all said ``additive``.  An explicitly different policy in an old
+    # document is not allowed to waive a schema-version bump.
     policy = _field(new, "compatibility")
     return policy in (None, "additive") and _column_is_nullable(new, column)
 
@@ -542,6 +537,8 @@ def _validate_record(name: str, record: Any) -> list[str]:
     ):
         errors.append(f"datasets.{name}.schema_version: must be a positive integer")
 
+    # ``contract_level``, ``compatibility`` and ``negative_evidence_ttl_days``
+    # appear only in documents up to 0.28.0; they are still checked when present.
     contract_level = _field(record, "contract_level")
     if contract_level is not None and (not isinstance(contract_level, str) or not contract_level):
         errors.append(f"datasets.{name}.contract_level: must be a non-empty string")
@@ -737,19 +734,16 @@ def validate_contract(
                 errors.append(f"datasets.{name}.primary_key: does not match PRIMARY_KEYS")
             for field in (
                 "schema_version",
-                "contract_level",
                 "pit_grade",
                 "pit_quality",
                 "pit_modes",
                 "pit_storage_columns",
                 "pit_storage_dtypes",
                 "availability_col",
-                "compatibility",
                 "unit_contract",
                 "reconciliation_lookback_days",
                 "reconciliation_lookback_mode",
                 "append_only",
-                "negative_evidence_ttl_days",
             ):
                 actual_value = _field(actual, field)
                 if actual_value is not None and actual_value != expected[field]:

@@ -171,7 +171,7 @@ def test_disabling_tiering_restores_the_daily_five_session_window(tmp_path, monk
     assert incremental_trade_dates(cfg, "daily_bars", date(2024, 6, 28))[0] == date(2024, 6, 19)
 
 
-def test_incremental_negative_evidence_ttl_is_configurable(tmp_path):
+def test_a_config_that_still_sets_the_retired_negative_evidence_ttl_loads(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text(
         f'[data]\nroot = "{path_for_toml(tmp_path / "data")}"\n'
@@ -182,7 +182,7 @@ def test_incremental_negative_evidence_ttl_is_configurable(tmp_path):
     )
     cfg = load_config(path)
 
-    assert cfg.negative_evidence_ttl_days == 11
+    assert not hasattr(cfg, "negative_evidence_ttl_days")
     assert validate_config(cfg) == []
 
 

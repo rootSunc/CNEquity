@@ -29,9 +29,6 @@ batch_stale_seconds = 3600  # running batches without heartbeat for this long â†
 batch_stall_seconds = 600   # Linux process pool: no batch done and no heartbeat this long â†’ kill workers, retry in-process (0 = off)
 
 [incremental]
-# TTL for symbol/window-level source-empty evidence.  Set to 0 to retry every
-# missing key; instrument catalog revisions still invalidate live evidence.
-negative_evidence_ttl_days = 7
 # ISO weekday (1=Mon .. 7=Sun) on which datasets that declare a *shallow*
 # reconciliation window walk their full one instead; 0 disables tiering and
 # pays the full window on every run.

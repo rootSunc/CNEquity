@@ -60,7 +60,7 @@ A full config without `extends` still works, with missing keys falling back to b
 | `[datasets]` | `best_effort`: best-effort datasets are not scheduled unless listed here (`["all"]` enables all of them). Datasets not enabled show freshness `removed` rather than stale |
 | `[datasets.history_from]` | Where this lake's history of a dataset begins, such as `fund_flow = 2023-09-11`; the planner stops counting earlier days as gaps. Move the date earlier to backfill further back |
 | `[datasets.history_until]` | For a dataset whose only source has stopped, where its history ends; later days are no longer owed. Remove the line once a new source is set up |
-| `[incremental]` | `negative_evidence_ttl_days` (default 7): how long "the source has nothing here" stays valid; `deep_reconciliation_dow` (default 6): the weekday of the weekly deep reconciliation, 0 for every run |
+| `[incremental]` | `deep_reconciliation_dow` (default 6): the weekday of the weekly deep reconciliation, 0 for every run |
 | `[minute_bars]`, `[trade_ticks]`, `[futures]` | Minute bars, ticks, and futures and options, off by default. Request volume and disk use grow with scope; check usage on a small scope first |
 | `[orchestrator]` | Concurrency and retries: `workers`, `tdx_daily_workers`, `source_concurrency` (in-flight requests per source), `batch_size`, `max_retries`, `batch_stale_seconds`, `batch_stall_seconds` |
 | `[on_demand]` | Datasets fetched on demand (default `stock_news`, `research_reports`), triggered by `cne query --dataset X --symbol Y` |

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 变更：`cne contract show` 导出的契约文档不再包含 `contract_level`、`compatibility` 和 `negative_evidence_ttl_days`，`cne sources resilience` 的依赖报告也不再有 `contract_level`。它们对所有数据集都是同一个固定值，不表达任何信息。比较或校验 0.28.0 及更早的契约文档时，这几个键照常识别。配置里的 `[incremental].negative_evidence_ttl_days` 也已失效：“来源此处为空”现在逐格记在覆盖账本上，不再有这项有效期；配置里留着不会报错，会被忽略。
+
 - 变更：新写入的修订和新建的快照记录的 `contract_fingerprint` 只反映数据本身的形状：列与类型、主键、schema 版本、分区、单位和按时点语义。换来源、调整过期容忍或回补参数不再改变它，所以下游按 `dataset_state()` 的 `revision_id` 加 `contract_fingerprint` 做缓存时，不会因为这类改动失效。已有修订记下的值保持不变；`cne contract show` 导出的契约文档内容和它的 `fingerprint` 也不变。
 
 - 修复：升级 cnequity 后，之前用 `cne snapshot create` 做的快照不再一律校验失败（`mismatched=('contract_fingerprint',)`），也能照常导出归档和恢复。原先校验拿快照记下的数据集契约和当前版本的注册表比，任何版本改动（哪怕只是换了某个数据集的来源）都会让所有旧快照失效。现在校验只看快照自身是否完整一致；恢复时，只有快照来自更新的 cnequity（数据集的 schema 版本比当前版本高，或当前版本没有这个数据集）才会拒绝，并提示先升级 cnequity。

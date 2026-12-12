@@ -30,10 +30,8 @@ def test_every_registered_dataset_has_machine_readable_contract_fields():
     assert validate_contract() == []
     for name, record in contract["datasets"].items():
         assert record["schema_version"] >= 1
-        assert record["contract_level"]
         assert record["pit_grade"] in {"none", "strict", "partial"}
         assert "availability_col" in record
-        assert "compatibility" in record
         assert "unit_contract" in record
         assert record["schema"] == record["columns"]
         assert record["primary_key"] == record["primary_keys"]

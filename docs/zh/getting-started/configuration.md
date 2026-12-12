@@ -60,7 +60,7 @@ enabled = false
 | `[datasets]` | `best_effort`：尽力而为档的数据集默认不调度，列在这里才启用（`["all"]` 全部启用）。未启用的数据集新鲜度显示为 `removed` 而不是落后 |
 | `[datasets.history_from]` | 按数据集写这个湖的历史从哪天开始，如 `fund_flow = 2023-09-11`；规划器不再把更早的日子算作缺口，改早即可往前补 |
 | `[datasets.history_until]` | 唯一来源已经停止的数据集，写历史到哪天为止；之后的日子不再算欠着，接上新来源后删掉这一行 |
-| `[incremental]` | `negative_evidence_ttl_days`（默认 7）：「来源此处为空」的有效期；`deep_reconciliation_dow`（默认 6）：每周做一次深度对账的星期，0 每次都做 |
+| `[incremental]` | `deep_reconciliation_dow`（默认 6）：每周做一次深度对账的星期，0 每次都做 |
 | `[minute_bars]`、`[trade_ticks]`、`[futures]` | 分钟线、分笔、期货与期权，默认关闭。请求量和磁盘量随范围增长，先在小范围核对用量 |
 | `[orchestrator]` | 并发与重试：`workers`、`tdx_daily_workers`、`source_concurrency`（每个来源的在途请求上限）、`batch_size`、`max_retries`、`batch_stale_seconds`、`batch_stall_seconds` |
 | `[on_demand]` | 按需抓取的数据集（默认 `stock_news`、`research_reports`），由 `cne query --dataset X --symbol Y` 触发 |

@@ -50,19 +50,15 @@ Layer = Literal["curated", "derived"]
 # ``DatasetSpec`` (rather than in a second registry) so a caller that already
 # imports the public registry can discover the complete data contract without
 # learning about another configuration file.  The aliases are intentionally
-# open-ended at runtime: downstream applications may carry a newer contract
-# level while still reading an older cnequity release.  ``domain.contracts``
+# open-ended at runtime: downstream applications may carry newer values while
+# still reading an older cnequity release.  ``domain.contracts``
 # performs the strict validation for the values understood by this release.
-ContractLevel = str
 # ``PitMode`` controls a query; ``PitQuality`` describes the evidence carried
 # by a row/dataset.  ``PitGrade`` is retained as a 0.x contract alias below.
 PitGrade = str
-CompatibilityContract = str | Mapping[str, str]
 UnitContract = str | Mapping[str, str]
 
 DEFAULT_SCHEMA_VERSION = 1
-DEFAULT_CONTRACT_LEVEL = "stable"
-DEFAULT_COMPATIBILITY = "additive"
 
 
 # Research-use classification, orthogonal to ``Layer`` (which is a storage
@@ -481,14 +477,9 @@ class DatasetSpec:
     # are fetched or written.
     # ------------------------------------------------------------------
     schema_version: int = DEFAULT_SCHEMA_VERSION
-    contract_level: ContractLevel = DEFAULT_CONTRACT_LEVEL
     # ``None`` means infer from the query/date axis (or ``list_date`` for the
     # merge-style instruments table and ``announce_date`` for PIT tables).
     availability_col: str | None = None
-    # ``additive`` is the compatibility policy used by the existing curated
-    # schemas: adding a nullable column is safe; removing/changing a column,
-    # primary key, unit, PIT, or history meaning is not.
-    compatibility: CompatibilityContract = DEFAULT_COMPATIBILITY
     # A scalar is useful for identity/event datasets, while mappings name the
     # units of individual measures (prices, shares, amounts, ratios, ...).
     unit_contract: UnitContract | None = None
@@ -502,15 +493,10 @@ class DatasetSpec:
     pit_quality: PitQuality | None = None
     # How much settled history each incremental run re-reads (see ``Reconcile``).
     reconcile: Reconcile = Reconcile()
-    # Whether a source promises immutable rows once observed.  This is kept
-    # separate from the schema ``compatibility`` policy: a schema can be
-    # additive while the upstream still revises a settled business key.  A
-    # true value permits append-oriented consumers to skip a reconciliation
+    # Whether a source promises immutable rows once observed, even where the
+    # upstream could revise a settled business key.  A true value permits append-oriented consumers to skip a reconciliation
     # sweep; all datasets whose source can correct/restate rows leave it false.
     append_only: bool = False
-    # Default TTL for source-empty evidence when a caller has no more specific
-    # deployment setting. Config.negative_evidence_ttl_days overrides it.
-    negative_evidence_ttl_days: int = 7
     # Whether one row's date axis is an exchange session or a natural calendar
     # day. Disclosure and news feeds publish on weekends and holidays, so their
     # incremental walk steps day by day and a session-free day that returns
@@ -609,8 +595,6 @@ class DatasetSpec:
             raise ValueError("append_only must be a bool")
         if self.append_only and self.reconcile.reconciliation_lookback_days:
             raise ValueError("append_only datasets cannot have a reconciliation lookback")
-        if self.negative_evidence_ttl_days < 0:
-            raise ValueError("negative_evidence_ttl_days must be >= 0")
         if self.session_scope not in {"session", "calendar"}:
             raise ValueError("session_scope must be 'session' or 'calendar'")
 
@@ -652,9 +636,6 @@ class DatasetSpec:
             object.__setattr__(self, "unit_contract", "canonical")
         elif isinstance(self.unit_contract, Mapping):
             object.__setattr__(self, "unit_contract", dict(self.unit_contract))
-
-        if isinstance(self.compatibility, Mapping):
-            object.__setattr__(self, "compatibility", dict(self.compatibility))
 
     @property
     def query_date_col(self) -> str | None:

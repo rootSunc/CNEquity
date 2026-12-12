@@ -148,10 +148,6 @@ def _level_for_dataset(
         # A future DatasetSpec may carry this field without this release having
         # to change its constructor.  Current releases derive it from tier.
         explicit = getattr(spec, "resilience_level", None)
-    if explicit is None:
-        contract_level = str(getattr(spec, "contract_level", ""))
-        if contract_level in OPERATIONAL_LEVELS:
-            explicit = contract_level
     if explicit in OPERATIONAL_LEVELS:
         return str(explicit)
     tier = str(getattr(spec, "tier", "L8"))
@@ -485,7 +481,6 @@ def build_dependency_report(
             "dataset": name,
             "backup_gaps": list(gaps),
             "tier": getattr(spec, "tier", None),
-            "contract_level": getattr(spec, "contract_level", None),
             "level": level,
             "required": bool(getattr(spec, "required", True)),
             "critical": critical,
