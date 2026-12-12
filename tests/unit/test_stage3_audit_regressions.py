@@ -277,10 +277,11 @@ def test_core_fixes_copy_catalog_plan_all_attempted_source_raw(tmp_path):
     fetcher.fetch(Request("s", "k", "https://example.test/api?foo=1", {"bar": "2"}))
     assert seen_urls == ["https://example.test/api?foo=1&bar=2"]
 
-    # 4. RawArchive writes atomically and appends index under lock
-    archive = RawArchive(tmp_path / "raw")
+    # 4. RawArchive keeps the body and a sidecar for the answer
+    archive = RawArchive(tmp_path)
     stored = archive.put("s", "k1", "https://example.test/a", {}, 200, b"hello")
-    assert stored.is_file()
+    assert (tmp_path / stored.payload_path).is_file()
+    assert (tmp_path / stored.metadata_path).is_file()
     entries = list(archive.entries("s"))
     assert len(entries) == 1 and entries[0]["key"] == "k1"
 

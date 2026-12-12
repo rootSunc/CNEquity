@@ -174,7 +174,7 @@ def test_a_column_stored_narrower_than_declared_is_widened(tmp_path):
         write.commit()
     close_shared()
 
-    (_, widen) = format_migrations(lake.root, Registry([wide]))
+    *_, widen = format_migrations(lake.root, Registry([wide]))
     assert widen.id == "core.declared-types" and widen.needed()
     assert widen.run(apply=False)["columns"] == [
         "bars.n: UINTEGER -> BIGINT",
@@ -186,7 +186,7 @@ def test_a_column_stored_narrower_than_declared_is_widened(tmp_path):
         assert catalog.column_types("bars")["n"] == "BIGINT"
         assert catalog.execute("SELECT n, w FROM bars").fetchall() == [(3, 0.5)]
     # A declared type the stored one does not widen into is left alone.
-    (_, other) = format_migrations(
+    *_, other = format_migrations(
         lake.root,
         Registry([replace(BARS, columns={**BARS.columns, "n": "INTEGER", "w": "DOUBLE"})]),
     )

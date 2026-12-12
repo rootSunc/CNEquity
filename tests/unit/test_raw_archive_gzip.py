@@ -7,8 +7,8 @@ import zlib
 
 import pytest
 
-from cnequity.storage import raw_archive
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
+from equitylake_core import raw_store
 
 PAYLOAD = b'{"list": [["600000", "PUDONG BANK", 10.1]]}' * 50
 
@@ -40,7 +40,7 @@ def test_the_same_payload_from_another_gzip_reuses_the_stored_copy(tmp_path, mon
     assert gzip.decompress(_other_gzip(PAYLOAD)) == PAYLOAD
     assert _other_gzip(PAYLOAD) != gzip.compress(PAYLOAD, mtime=0)
 
-    monkeypatch.setattr(raw_archive.gzip, "compress", _other_gzip)
+    monkeypatch.setattr(raw_store.gzip, "compress", _other_gzip)
     again = _archive(tmp_path)
 
     assert again.payload_path == first.payload_path

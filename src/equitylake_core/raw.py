@@ -1,113 +1,60 @@
-"""The raw archive: every response a source returned, kept as it arrived.
+"""A fetcher's raw archive: every response a source returned, kept as it arrived.
 
-A parser is a pure function of a response body, so keeping the bodies makes
-every parse repeatable: a parser fix is replayed over what was fetched,
-offline, instead of asking the source again (which may no longer say the same).
+The answers go into a :class:`~equitylake_core.raw_store.RawStore` under
+``<home>/raw/<kind>/source=<source>/captured_date=<day>/``, one sidecar per
+answer. The first folder is the kind of request (:func:`request_kind`): one
+answer may serve several datasets, so the fetcher files it by what was asked.
+A market that knows the dataset an answer is for uses the store directly.
 
-Layout: ``raw/<source>/<UTC day fetched>/<sha256>.gz`` holds one body, and
-``index.jsonl`` beside it one line per response: what was asked (the request's
-key, its URL and parameters, never its headers, which carry credentials), the
-status, the size and the digest that names the body file. A parameter or URL
-query value whose name says it is a credential (``apiKey``, ``access_token``,
-``client_secret``) is kept as ``<redacted>``, and a URL's user and password are
-dropped; a cursor such as ``page_token`` is kept, since a replay needs it.
+:func:`migrate_layout` moves an archive of the earlier layout
+(``raw/<source>/<day>/<sha256>.gz`` with one ``index.jsonl`` a day) into this one.
 """
 
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
-import os
 import re
-import uuid
+import shutil
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from typing import Any
 
-from equitylake_core.lock import file_lock
+from equitylake_core.raw_store import (
+    REDACTED,
+    RawRecord,
+    RawStore,
+    is_credential_name,
+    redact_url,
+)
 
 __all__ = [
     "is_credential_name",
+    "migrate_layout",
+    "old_layout_days",
     "RawArchive",
     "redact_url",
     "REDACTED",
+    "request_kind",
 ]
 
+#: The earlier layout's index of one source's day.
 INDEX = "index.jsonl"
-REDACTED = "<redacted>"
-
-# Matched against a name with case and separators removed: the whole name, or
-# its ending. Any name ending in ``token`` is a credential except a pagination
-# cursor (``page_token``, ``NextToken``), which a replay needs to repeat the request.
-_CREDENTIAL_NAMES = frozenset({"key", "sig", "auth"})
-_CREDENTIAL_ENDINGS = (
-    "token",
-    "apikey",
-    "apikeyid",
-    "accesskey",
-    "secretkey",
-    "privatekey",
-    "secret",
-    "password",
-    "passwd",
-    "signature",
-    "credential",
-    "credentials",
-    "authorization",
-    "cookie",
-    "proxy",
-)
-_CURSOR_ENDINGS = ("pagetoken", "nexttoken", "continuationtoken")
-_SEPARATORS = re.compile(r"[^a-z0-9]")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+_SINCE_EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
-def is_credential_name(name: str) -> bool:
-    """Whether a parameter called *name* carries a credential (or a proxy, which may embed one)."""
-    flat = _SEPARATORS.sub("", str(name).lower())
-    if flat.endswith(_CURSOR_ENDINGS):
-        return False
-    return flat in _CREDENTIAL_NAMES or flat.endswith(_CREDENTIAL_ENDINGS)
-
-
-def redact(value: object, *, name: str | None = None) -> object:
-    """*value* with every value under a credential name replaced by ``<redacted>``.
-
-    Mappings and lists are walked; anything else is returned as it is.
-    """
-    if name is not None and is_credential_name(name):
-        return REDACTED
-    if isinstance(value, Mapping):
-        return {key: redact(item, name=str(key)) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [redact(item) for item in value]
-    return value
-
-
-def redact_url(url: str) -> str:
-    """*url* without user and password, and with credential query values masked.
-
-    A URL with neither is kept exactly as given, encoding included; one that
-    cannot be parsed is ``<redacted>`` as a whole.
-    """
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-        if parts.port is not None:
-            host = f"{host}:{parts.port}"
-    except ValueError:
-        return REDACTED
-    pairs = parse_qsl(parts.query, keep_blank_values=True)
-    if "@" not in parts.netloc and not any(is_credential_name(key) for key, _ in pairs):
-        return url
-    query = [(key, REDACTED if is_credential_name(key) else value) for key, value in pairs]
-    return urlunsplit((parts.scheme, host, parts.path, urlencode(query), parts.fragment))
+def request_kind(key: str) -> str:
+    """What a request asks for: its key up to the first ``/`` or ``#`` (``bars/2024-01-02`` is ``bars``)."""
+    return re.split(r"[/#]", key, maxsplit=1)[0] or "request"
 
 
 class RawArchive:
-    def __init__(self, root: str | Path):
-        self.root = Path(root)
+    """Where a :class:`~equitylake_core.source.Fetcher` keeps every answer, in a store at *home*."""
+
+    def __init__(self, home: str | Path):
+        self.store = RawStore(home)
 
     def put(
         self,
@@ -119,54 +66,55 @@ class RawArchive:
         body: bytes,
         *,
         fetched_at: datetime | None = None,
-    ) -> Path:
-        """Keep *body*; returns the file that holds it."""
-        at = fetched_at or datetime.now(timezone.utc)
-        directory = self.root / source / f"{at:%Y-%m-%d}"
-        directory.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.sha256(body).hexdigest()
-        target = directory / f"{digest}.gz"
-        if not target.exists():
-            partial = directory / f".{digest}.{os.getpid()}.{uuid.uuid4().hex[:8]}.part"
-            try:
-                with gzip.open(partial, "wb", compresslevel=6) as handle:
-                    handle.write(body)
-                partial.replace(target)
-            except BaseException:
-                partial.unlink(missing_ok=True)
-                raise
-        entry = {
-            "key": key,
-            "url": redact_url(url),
-            "params": redact(dict(params)),
-            "status": status,
-            "bytes": len(body),
-            "sha256": digest,
-            "fetched_at": at.isoformat(timespec="seconds"),
-        }
-        with file_lock(directory / f"{INDEX}.lock"):
-            with open(directory / INDEX, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(entry, sort_keys=True) + "\n")
-        return target
+    ) -> RawRecord:
+        """Keep *body*, the answer to request *key*; returns its record."""
+        return self.store.archive(
+            request_kind(key),
+            body,
+            source=source,
+            request_params=dict(params),
+            captured_at=fetched_at,
+            url=url,
+            response_status=status,
+            payload_format="bytes",
+            http_metadata={"wire_exact": True},
+            # One sidecar per answer to each request: two requests may get the same bytes.
+            observation_id=f"{key}|{status}",
+            request_key=key,
+        )
 
     def entries(self, source: str) -> Iterator[dict]:
-        """Every response kept for *source*, oldest day first, in the order fetched."""
-        home = self.root / source
-        if not home.is_dir():
+        """Every response kept for *source*, in the order fetched."""
+        root = self.store.root
+        if not root.is_dir():
             return
-        for directory in sorted(path for path in home.iterdir() if path.is_dir()):
-            index = directory / INDEX
-            if not index.is_file():
-                continue
-            for line in index.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    yield {**json.loads(line), "day": directory.name}
+        found: list[RawRecord] = []
+        for kind in sorted(path.name for path in root.iterdir() if path.is_dir()):
+            for _path, sidecar in self.store.sidecars(kind, source):
+                sidecar.pop("schema_version", None)
+                found.append(self.store.record_type(**sidecar))
+        found.sort(key=lambda record: record.captured_at)
+        for record in found:
+            yield {
+                "key": record.key,
+                "url": record.url,
+                "params": record.request_params,
+                "status": record.response_status,
+                "bytes": record.payload_bytes,
+                "sha256": record.payload_sha256,
+                "fetched_at": record.captured_at,
+                "day": record.captured_at[:10],
+                "metadata_path": record.metadata_path,
+                "payload_path": record.payload_path,
+                "payload_sha256": record.payload_sha256,
+                "payload_bytes": record.payload_bytes,
+                "compressed_bytes": record.compressed_bytes,
+                "compression": record.compression,
+            }
 
     def body(self, source: str, entry: Mapping[str, object]) -> bytes:
-        """The body an index *entry* refers to."""
-        path = self.root / source / str(entry["day"]) / f"{entry['sha256']}.gz"
-        with gzip.open(path, "rb") as handle:
-            return handle.read()
+        """The body an :meth:`entries` *entry* refers to."""
+        return self.store.read(entry)
 
     def fresh(
         self, source: str, key: str, max_age: float, *, now: datetime | None = None
@@ -176,33 +124,72 @@ class RawArchive:
         Only the days that window reaches are read.
         """
         at = now or datetime.now(timezone.utc)
-        since = at - timedelta(seconds=max_age)
-        home = self.root / source
-        if not home.is_dir():
-            return None
-        found = None
-        for directory in sorted(path for path in home.iterdir() if path.is_dir()):
-            if directory.name < f"{since:%Y-%m-%d}":
-                continue
-            index = directory / INDEX
-            if not index.is_file():
-                continue
-            for line in index.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                entry = {**json.loads(line), "day": directory.name}
-                if (
-                    entry["key"] == key
-                    and entry["status"] == 200
-                    and since <= datetime.fromisoformat(entry["fetched_at"]) <= at
-                ):
-                    found = entry
-        return None if found is None else self.body(source, found)
+        return self.store.latest_answer(
+            request_kind(key), source, key, since=at - timedelta(seconds=max_age), until=at
+        )
 
     def latest(self, source: str, key: str) -> bytes | None:
         """The body of the most recent successful response for request *key*, if kept."""
-        found = None
-        for entry in self.entries(source):
-            if entry["key"] == key and entry["status"] == 200:
-                found = entry
-        return None if found is None else self.body(source, found)
+        return self.store.latest_answer(request_kind(key), source, key, since=_SINCE_EVER)
+
+
+# --- the earlier layout ------------------------------------------------------------
+
+
+def old_layout_days(home: str | Path) -> list[Path]:
+    """Day folders of the earlier layout under *home*'s archive: ``raw/<source>/<day>/index.jsonl``."""
+    root = Path(home) / "raw"
+    if not root.is_dir():
+        return []
+    return [
+        day
+        for source in sorted(path for path in root.iterdir() if path.is_dir())
+        for day in sorted(path for path in source.iterdir() if path.is_dir())
+        if _DAY.match(day.name) and (day / INDEX).is_file()
+    ]
+
+
+def migrate_layout(home: str | Path, *, apply: bool) -> dict[str, Any]:
+    """Move every answer of the earlier layout into sidecars, a day at a time.
+
+    Each answer is kept again through :class:`RawArchive` (its time, request
+    and status as recorded; the store checks each payload as it keeps it), and
+    only then is the old day folder removed. Running again resumes with the
+    days not moved yet.
+    """
+    days = old_layout_days(home)
+    report: dict[str, Any] = {"days": len(days), "affected": 0, "bytes": 0}
+    for day in days:
+        lines = [
+            json.loads(line)
+            for line in (day / INDEX).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        report["affected"] += len(lines)
+        report["bytes"] += sum(int(entry["bytes"]) for entry in lines)
+        if not apply:
+            continue
+        archive = RawArchive(home)
+        source = day.parent.name
+        for entry in lines:
+            with gzip.open(day / f"{entry['sha256']}.gz", "rb") as handle:
+                body = handle.read()
+            if len(body) != int(entry["bytes"]):
+                raise ValueError(
+                    f"{day}: {entry['sha256']} holds {len(body)} bytes, not {entry['bytes']}"
+                )
+            kept = archive.put(
+                source,
+                entry["key"],
+                entry["url"],
+                entry["params"],
+                int(entry["status"]),
+                body,
+                fetched_at=datetime.fromisoformat(entry["fetched_at"]),
+            )
+            if kept.payload_sha256 != entry["sha256"]:
+                raise ValueError(f"{day}: {entry['sha256']} decodes to another digest")
+        shutil.rmtree(day)
+        if not any(day.parent.iterdir()):
+            day.parent.rmdir()
+    return report

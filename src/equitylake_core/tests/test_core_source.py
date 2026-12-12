@@ -119,7 +119,7 @@ def test_pages_follow_what_each_body_says_comes_next():
 
 
 def test_every_answer_is_archived_without_its_credentials(tmp_path):
-    archive = RawArchive(tmp_path / "raw")
+    archive = RawArchive(tmp_path)
     wire = Wire(Response(500, b"oops"), Response(200, b'{"rows": 1}'))
     fetcher = wire.fetcher(Policy("vendor", headers={"Authorization": "Bearer secret"}), archive)
     fetcher.fetch(REQUEST)
@@ -138,7 +138,7 @@ def test_every_answer_is_archived_without_its_credentials(tmp_path):
 
 
 def test_a_request_can_keep_its_answer_out_of_the_archive(tmp_path):
-    archive = RawArchive(tmp_path / "raw")
+    archive = RawArchive(tmp_path)
     wire = Wire(Response(200, b"large"), Response(200, b"small"))
     fetcher = wire.fetcher(Policy("vendor"), archive)
     assert (
@@ -369,7 +369,7 @@ def test_a_fresh_archived_answer_is_used_instead_of_asking_again(tmp_path):
     from dataclasses import replace
     from datetime import datetime, timedelta, timezone
 
-    archive = RawArchive(tmp_path / "raw")
+    archive = RawArchive(tmp_path)
     request = replace(REQUEST, reuse_within=3600.0)
     wire = Wire(Response(200, b"first"))
     fetcher = wire.fetcher(Policy("vendor"), archive=archive)
@@ -505,7 +505,7 @@ def test_a_replay_answers_each_key_in_capture_order_and_repeats_the_last():
 
 
 def test_raw_archive_masks_credentials_but_keeps_cursors(tmp_path):
-    archive = RawArchive(tmp_path / "raw")
+    archive = RawArchive(tmp_path)
     archive.put(
         "vendor",
         "k",
@@ -541,3 +541,47 @@ def test_raw_archive_masks_credentials_but_keeps_cursors(tmp_path):
     assert "page_token=abc" in first["url"]
     assert second["url"] == "https://example.test/v1?symbols=A,B"
     assert archive.latest("vendor", "k") == b"{}"
+
+
+def test_an_archive_of_the_earlier_layout_moves_into_sidecars(tmp_path):
+    import gzip
+    import hashlib
+    import json
+
+    from equitylake_core.raw import migrate_layout, old_layout_days
+    from equitylake_core.upgrade import format_migrations, owed
+
+    day = tmp_path / "raw" / "vendor" / "2024-01-02"
+    day.mkdir(parents=True)
+    lines = []
+    for key, status, body in [("bars/2024-01-02", 500, b"oops"), ("bars/2024-01-02", 200, b"ok")]:
+        digest = hashlib.sha256(body).hexdigest()
+        (day / f"{digest}.gz").write_bytes(gzip.compress(body))
+        lines.append(
+            {
+                "key": key,
+                "url": "https://example.test/bars",
+                "params": {"apiKey": "<redacted>", "day": "2024-01-02"},
+                "status": status,
+                "bytes": len(body),
+                "sha256": digest,
+                "fetched_at": f"2024-01-02T10:00:0{len(lines)}+00:00",
+            }
+        )
+    (day / "index.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+    assert [m.id for m in owed({}, format_migrations(tmp_path))] == ["core.raw-sidecars"]
+    assert migrate_layout(tmp_path, apply=False) == {"days": 1, "affected": 2, "bytes": 6}
+    assert day.is_dir()
+
+    migrate_layout(tmp_path, apply=True)
+    assert old_layout_days(tmp_path) == [] and not (tmp_path / "raw" / "vendor").exists()
+    archive = RawArchive(tmp_path)
+    entries = list(archive.entries("vendor"))
+    assert [(e["key"], e["status"], e["fetched_at"]) for e in entries] == [
+        ("bars/2024-01-02", 500, "2024-01-02T10:00:00+00:00"),
+        ("bars/2024-01-02", 200, "2024-01-02T10:00:01+00:00"),
+    ]
+    assert archive.latest("vendor", "bars/2024-01-02") == b"ok"
+    assert entries[1]["params"]["apiKey"] == "<redacted>"
+    assert (tmp_path / "raw/bars/source=vendor/captured_date=2024-01-02").is_dir()
+    assert owed({}, format_migrations(tmp_path)) == []

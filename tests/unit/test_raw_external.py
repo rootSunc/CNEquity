@@ -101,7 +101,7 @@ def test_corruption_does_not_fall_back_to_another_copy(tmp_path):
 
 
 def test_read_retries_a_verified_location_change_during_open(tmp_path, monkeypatch):
-    from cnequity.storage import raw_archive
+    from equitylake_core import raw_store
 
     archive = RawPayloadArchive(tmp_path / "lake/meta")
     record = capture(archive)
@@ -111,14 +111,14 @@ def test_read_retries_a_verified_location_change_during_open(tmp_path, monkeypat
     local = archive.meta_root / record.payload_path
     target = root / record.payload_path
     target.parent.mkdir(parents=True)
-    verify = raw_archive._verify_stored_payload
+    verify = raw_store._verify_stored_payload
 
     def moved_while_opening(path, *args, **kwargs):
         if path == local:
             local.rename(target)
         return verify(path, *args, **kwargs)
 
-    monkeypatch.setattr(raw_archive, "_verify_stored_payload", moved_while_opening)
+    monkeypatch.setattr(raw_store, "_verify_stored_payload", moved_while_opening)
     assert archive.read(record) == PDF
 
 

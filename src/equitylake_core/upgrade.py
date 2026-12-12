@@ -40,6 +40,7 @@ from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, backup_sqlite,
 from equitylake_core.files import write_json_atomic
 from equitylake_core.holds import HoldStore, snapshot_object
 from equitylake_core.lock import lake_maintenance
+from equitylake_core.raw import migrate_layout, old_layout_days
 from equitylake_core.records import LakeMigrationRequired
 
 __all__ = [
@@ -242,6 +243,14 @@ def format_migrations(root: str | Path, registry=None) -> tuple[Migration, ...]:
             needed=partial(_lean_records, root),
         ),
     ]
+    found.append(
+        Migration(
+            id="core.raw-sidecars",
+            title="Keep the raw archive's answers as one sidecar each, filed by request kind",
+            run=partial(migrate_layout, root),
+            needed=lambda: bool(old_layout_days(root)),
+        )
+    )
     if registry is not None:
         found.append(
             Migration(
