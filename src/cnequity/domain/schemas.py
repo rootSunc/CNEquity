@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 import polars as pl
@@ -9,6 +10,8 @@ from cnequity.domain.pit import (
     PIT_STORAGE_COLUMNS,
     PIT_STORAGE_DTYPES,
 )
+
+logger = logging.getLogger(__name__)
 
 PROVENANCE = ["source", "data_version", "fetched_at"]
 
@@ -1812,6 +1815,45 @@ def _validate_finite_values(df: pl.DataFrame, dataset: str) -> None:
         )
 
 
+#: Within this of a whole number a float is noise from arithmetic (lots x 100).
+_NOISE = 1e-6
+
+
+def _note_integer_cast_loss(df: pl.DataFrame, dataset: str, schema: dict[str, pl.DataType]) -> None:
+    """Log a float column whose cast to its integer type changes values.
+
+    A measurement: the cast below truncates (1.5 -> 1, 12344.999999999998 ->
+    12344). Values are not changed here.
+    """
+    for col, dtype in schema.items():
+        if not dtype.is_integer() or col not in df.columns or not df.schema[col].is_float():
+            continue
+        value = pl.col(col)
+        off = (value - value.round(0)).abs()
+        found = df.select(
+            fractional=(off > _NOISE).sum(),
+            noise=((off > 0) & (off <= _NOISE)).sum(),
+            truncated=(
+                value.is_finite() & (value.cast(pl.Int64, strict=False) != value.round(0))
+            ).sum(),
+            rows=value.is_not_null().sum(),
+        ).row(0, named=True)
+        if not found["fractional"] and not found["noise"]:
+            continue
+        samples = df.filter(off > 0).get_column(col).head(3).to_list()
+        logger.info(
+            "integer-cast-loss dataset=%s column=%s rows=%d fractional=%d noise=%d "
+            "truncated=%d samples=%s",
+            dataset,
+            col,
+            found["rows"],
+            found["fractional"],
+            found["noise"],
+            found["truncated"],
+            samples,
+        )
+
+
 def validate_dataframe(
     df: pl.DataFrame,
     dataset: str,
@@ -1964,6 +2006,7 @@ def validate_dataframe(
     if missing and not allow_missing_optional:
         raise SchemaValidationError(f"dataset '{dataset}': missing columns {missing}")
 
+    _note_integer_cast_loss(df, dataset, {col: schema[col] for col in columns})
     casts = []
     for col in columns:
         dtype = schema[col]
