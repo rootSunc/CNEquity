@@ -61,3 +61,27 @@ class PayloadArchive:
     def fresh(self, source, key, max_age, *, now: datetime | None = None):
         since = (now or datetime.now(timezone.utc)) - timedelta(seconds=max_age)
         return self.archive.latest_answer(self.dataset, self.source, key, since=since)
+
+
+def kept_archive(config, dataset: str, *, source: str) -> PayloadArchive | None:
+    """Keep *dataset*'s answers when ``[raw_archive]`` is on; ``None`` without a lake.
+
+    For a source that serves only its current state (a weight book, a forward
+    schedule): the kept answers are the only record of what it said before.
+    They sit beside the publish, not as its sealed evidence, so the dataset
+    needs no place in ``should_archive_raw``.
+    """
+    if config is None or not hasattr(config, "meta_root"):
+        return None
+    if not getattr(config, "raw_archive_enabled", True):
+        return None
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    raw = RawPayloadArchive(
+        config.meta_root,
+        enabled=True,
+        datasets=[dataset],
+        compression=getattr(config, "raw_archive_compression", "gzip"),
+        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
+    )
+    return PayloadArchive(raw, dataset, source=source)

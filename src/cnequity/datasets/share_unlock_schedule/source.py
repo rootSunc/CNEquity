@@ -21,6 +21,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.sources import eastmoney_dc
+from cnequity.sources.archive import kept_archive
 from cnequity.sources.eastmoney_common import _to_float, exchange_from_datacenter, symbol_from_em
 from equitylake_core.source import Fetcher, FetchError, Request
 
@@ -154,7 +155,12 @@ def fetch_share_unlock_schedule(
         client = EastMoneyClient(config=config)
     try:
         rate_limit_if_unconfigured(client, config)
-        fetcher = Fetcher({eastmoney_dc.SOURCE: eastmoney_dc.policy(client, attempts=attempts)})
+        # The forward schedule as it stood today; the lake keeps only the
+        # newest word on each unlock, so a postponed one leaves no trace there.
+        fetcher = Fetcher(
+            {eastmoney_dc.SOURCE: eastmoney_dc.policy(client, attempts=attempts)},
+            archive=kept_archive(config, DATASET, source="eastmoney"),
+        )
         try:
             try:
                 raw = _read(fetcher, window_request(start, end))

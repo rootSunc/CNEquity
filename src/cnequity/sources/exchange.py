@@ -66,8 +66,13 @@ def get(
     client: httpx.Client | None = None,
     source: str = SOURCE,
     headers: Mapping[str, str] | None = None,
+    archive=None,
+    key: str | None = None,
 ) -> bytes:
-    """The body of one exchange GET on the core protocol; ``FetchError`` on a refusal."""
+    """The body of one exchange GET on the core protocol; ``FetchError`` on a refusal.
+
+    *archive* keeps the answer (a ``PayloadArchive``) under *key*, the URL by default.
+    """
     from equitylake_core.source import Fetcher, Request
 
     own = client is None
@@ -75,9 +80,10 @@ def get(
     try:
         target = full_url(url, params)
         fetcher = Fetcher(
-            {source: policy(config, http, referer=referer, source=source, headers=headers)}
+            {source: policy(config, http, referer=referer, source=source, headers=headers)},
+            archive=archive,
         )
-        return fetcher.fetch(Request(source, target, target))
+        return fetcher.fetch(Request(source, key or target, target))
     finally:
         if own:
             http.close()

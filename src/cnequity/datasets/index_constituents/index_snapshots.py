@@ -25,6 +25,9 @@ CNI_WEIGHT_URL = "https://www.cnindex.com.cn/sample-detail/download-history"
 CSI_ROOT = "https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile"
 
 
+DATASET = "index_constituents"
+
+
 def snapshot_requests(index_symbol: str):
     if index_symbol not in INDEX_COUNTS:
         raise ValueError(f"unsupported official index snapshot: {index_symbol}")
@@ -122,9 +125,20 @@ def fetch_official_books(
     ``exchange`` for CSI files, ``cni`` / ``cni_weights`` for CNI.
     """
     from cnequity.sources import exchange
+    from cnequity.sources.archive import kept_archive
 
     def get(url, params, lane):
-        return exchange.get(config, url, params=params, client=client, source=lane)
+        name = url.rsplit("/", 1)[-1] if lane == "exchange" else "weights"
+        return exchange.get(
+            config,
+            url,
+            params=params,
+            client=client,
+            source=lane,
+            # CSI and CNI serve only the current books: keep what they said.
+            archive=kept_archive(config, DATASET, source=lane),
+            key=f"{DATASET}:{trade_date.isoformat()}:{index_symbol}:{name}",
+        )
 
     weights: list[pl.DataFrame] = []
     if index_symbol.endswith(".SZ"):
