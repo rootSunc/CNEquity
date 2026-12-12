@@ -132,6 +132,33 @@ def _sort_for_canonical(frame, dataset: str):
     return frame.sort(sort_cols, descending=descending, nulls_last=False, maintain_order=True)
 
 
+def pit_canonical_rows(frame: pl.DataFrame, dataset: str, *, history: bool) -> pl.DataFrame:
+    """One row per primary key of a PIT dataset, chosen as the storage merge chooses.
+
+    A PIT dataset stores every observation it was given, so one announced
+    version (its primary key) can hold several sources' copies of it. The
+    copies are not vintages: the declared evidence class wins first, then the
+    later observation, then source priority, as in the merge and the views.
+    With *history*, every row of the winning source and evidence class stays,
+    so a same-day correction from that source is still part of the history.
+    """
+    keys = PRIMARY_KEYS.get(dataset, [])
+    if frame.is_empty() or not keys or not set(keys) <= set(frame.columns):
+        return frame
+    ordered = _sort_for_canonical(frame, dataset)
+    if not history:
+        out = ordered.unique(subset=keys, keep="last", maintain_order=True)
+        return out.drop(*_HELPER_COLUMNS, strict=False)
+    winner = []
+    if "source" in ordered.columns:
+        winner.append(pl.col("source").eq_missing(pl.col("source").last().over(keys)))
+    if _EVIDENCE_RANK in ordered.columns:
+        winner.append(pl.col(_EVIDENCE_RANK).eq_missing(pl.col(_EVIDENCE_RANK).last().over(keys)))
+    if winner:
+        ordered = ordered.filter(pl.all_horizontal(winner))
+    return ordered.drop(*_HELPER_COLUMNS, strict=False)
+
+
 def _retain_carried_evidence(frame, dataset):
     """A later observation of the same terms cannot erase evidence an earlier one had.
 

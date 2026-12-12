@@ -16,6 +16,7 @@ from cnequity.config import Config, load_config
 from cnequity.domain.canonical import (
     authoritative_rows_only,
     dedupe_by_primary_key,
+    pit_canonical_rows,
 )
 from cnequity.domain.core_registry import core_spec
 from cnequity.domain.datasets import (
@@ -632,20 +633,20 @@ def _apply_pit_filters(
         df = df.filter(pl.col("item_code").is_in(items))
     if df.is_empty():
         return df
+    # Several sources' copies of one announced version are not vintages: keep
+    # the one the dataset's canonical rule picks among the rows visible on
+    # as_of (evidence class, then the later observation, then source priority).
+    df = pit_canonical_rows(df, dataset, history=all_vintages)
     if all_vintages or df.is_empty():
         return df
 
     # announce_date is in the PK, so a restated fact keeps both its original and
     # its revised row. Filtering alone would return every vintage announced on or
     # before as_of and silently double-count the fact; collapse to the one that
-    # was current on that date. The core keeps the latest announcement; the
-    # observation order set here decides between rows equal in that.
+    # was current on that date: the latest announcement.
     spec = core_spec(dataset)
     if not spec.fact or not all(c in df.columns for c in spec.fact):
         return df
-    order = [column for column in ("observed_at", "fetched_at") if column in df]
-    if order:
-        df = df.sort(order)
     return core_latest(df.lazy(), spec, "announce_date").collect()
 
 

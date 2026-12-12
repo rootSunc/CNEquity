@@ -427,3 +427,55 @@ def test_source_times_are_dated_in_shanghai_not_utc():
             frame, "announcement_index", as_of=day + timedelta(days=1), pit_mode=mode
         )
         assert sorted(after["announcement_id"]) == ["a", "b"]
+
+
+def _sourced(source: str, value: float, fetched: str) -> dict:
+    return {**_row(_ORIGINAL, value, fetched), "source": source}
+
+
+def _publish(cfg: Config, rows: list[dict]) -> None:
+    StagingWriter(cfg.staging_root).write_batch(_DATASET, "run-sources", "batch", _frame(rows))
+    compact_into_lake(cfg, _DATASET, "run-sources", partition_col="report_period")
+
+
+def test_a_later_backfill_copy_does_not_displace_a_daily_observation(tmp_path):
+    """Two sources' copies of one announced version: the evidence class decides, not fetch order."""
+    cfg = Config(data_root=tmp_path)
+    _publish(
+        cfg,
+        [
+            _sourced("ths_official", 100.0, "2024-04-21T09:00:00Z"),
+            _sourced("eastmoney_backfill", 100.4, "2026-08-22T09:00:00Z"),
+        ],
+    )
+    current = load(_DATASET, config=cfg, as_of="2026-12-01", items=["revenue"])
+    assert current["item_value"].to_list() == [100.0]
+    assert current["source"].to_list() == ["ths_official"]
+    history = load(_DATASET, config=cfg, as_of="2026-12-01", items=["revenue"], all_vintages=True)
+    assert history["source"].to_list() == ["ths_official"]
+
+
+def test_the_original_filing_outranks_every_vendor_copy(tmp_path):
+    cfg = Config(data_root=tmp_path)
+    _publish(
+        cfg,
+        [
+            _sourced("cninfo_original", 99.0, "2024-05-01T09:00:00Z"),
+            _sourced("eastmoney", 100.0, "2024-06-01T09:00:00Z"),
+        ],
+    )
+    current = load(_DATASET, config=cfg, as_of="2024-07-01", items=["revenue"])
+    assert current["source"].to_list() == ["cninfo_original"]
+
+
+def test_copies_in_one_evidence_class_keep_the_later_observation(tmp_path):
+    cfg = Config(data_root=tmp_path)
+    _publish(
+        cfg,
+        [
+            _sourced("eastmoney_backfill", 100.0, "2026-08-01T09:00:00Z"),
+            _sourced("tdx_fin_backfill", 100.0000001, "2026-08-02T09:00:00Z"),
+        ],
+    )
+    current = load(_DATASET, config=cfg, as_of="2026-12-01", items=["revenue"])
+    assert current["source"].to_list() == ["tdx_fin_backfill"]
