@@ -57,7 +57,7 @@ def lake_version(config) -> tuple:
     main = _identity(catalog)
     # None while the lake has no catalog yet, which callers rely on.
     snapshot = None if main is None else (main, _identity(Path(f"{catalog}-wal")))
-    finished = _scalar(Path(config.manifest_path), "SELECT max(finished_at) FROM ingestion_runs")
+    finished = _scalar(Path(config.manifest_path), "SELECT max(finished_at) FROM runs")
     now = datetime.now(timezone.utc)
     return (
         snapshot,

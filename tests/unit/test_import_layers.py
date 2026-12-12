@@ -45,6 +45,8 @@ _RANKS: dict[str, int] = {
     # Named ingestion jobs and their busy messages (a core hook); the lock
     # itself is equitylake_core.runs.
     "cnequity.orchestrator.run_lock": 10,
+    # The run table's SQL: no first-party imports, read by every layer.
+    "cnequity.orchestrator.run_table": 10,
     "cnequity.config": 20,
     "cnequity.compliance": 20,
     # The last verdict on each paid source's key: a JSON beside the lake's

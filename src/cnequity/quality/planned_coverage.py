@@ -34,6 +34,7 @@ from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.symbols import filter_ingest_universe, is_subscription_placeholder
 from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.meta_layout import LAKE_DIR, lake_dir
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.query.calendar import list_trading_dates
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.catalog_bridge import lake_root
@@ -281,7 +282,7 @@ def refreshes(manifest_path, *, run_id: str | None = None) -> dict[str, datetime
     try:
         rows = connection.execute(
             "SELECT d.dataset, max(COALESCE(r.finished_at, r.started_at)) "
-            "FROM dataset_results d JOIN ingestion_runs r USING (run_id) "
+            f"FROM dataset_results d JOIN {RUNS} r USING (run_id) "
             "WHERE d.stage = 'fetch' AND d.status IN ('success', 'degraded') "
             + ("AND d.run_id = ? " if run_id else "")
             + "GROUP BY d.dataset",

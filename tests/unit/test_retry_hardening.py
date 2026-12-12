@@ -645,7 +645,7 @@ def test_reconcile_keeps_a_run_with_fresh_batch_heartbeat(tmp_path):
     old = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat()
     with manifest._connect() as conn:
         conn.execute(
-            "UPDATE ingestion_runs SET started_at = ? WHERE run_id = ?",
+            "UPDATE runs SET started_at = ? WHERE run_id = ?",
             (old, run_id),
         )
     manifest.start_batch(run_id, "batch-0", "valuation_metrics", "valuation_metrics")
@@ -742,7 +742,7 @@ def _backdate(cfg, run_id: str, when: str = "2020-01-01T00:00:00+00:00") -> None
     import sqlite3
 
     with sqlite3.connect(cfg.manifest_path) as conn:
-        conn.execute("UPDATE ingestion_runs SET started_at=? WHERE run_id=?", (when, run_id))
+        conn.execute("UPDATE runs SET started_at=? WHERE run_id=?", (when, run_id))
         conn.execute(
             "UPDATE ingestion_batches SET started_at=?, heartbeat_at=? WHERE run_id=?",
             (when, when, run_id),
@@ -1056,9 +1056,7 @@ def test_a_finished_batch_proves_the_owner_was_alive(tmp_path):
 
     long_ago = (datetime.now(timezone.utc) - timedelta(seconds=201)).isoformat()
     with sqlite3.connect(cfg.manifest_path) as conn:
-        conn.execute(
-            "UPDATE ingestion_runs SET started_at = ? WHERE run_id = ?", (long_ago, run_id)
-        )
+        conn.execute("UPDATE runs SET started_at = ? WHERE run_id = ?", (long_ago, run_id))
 
     # Phase one: started long ago, finished just now, nothing left running.
     manifest.start_batch(run_id, "batch-0", "instruments", "instruments")

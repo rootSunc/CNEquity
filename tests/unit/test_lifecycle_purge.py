@@ -125,8 +125,8 @@ def test_running_ingestion_and_invalid_manifest_block_purge(lake):
     plan = matured(store)
     manifest = cfg.meta_root / "manifest.db"
     with sqlite3.connect(manifest) as connection:
-        connection.execute("CREATE TABLE ingestion_runs (run_id TEXT, status TEXT)")
-        connection.execute("INSERT INTO ingestion_runs VALUES ('busy', 'running')")
+        connection.execute("CREATE TABLE runs (run_id TEXT, status TEXT)")
+        connection.execute("INSERT INTO runs VALUES ('busy', 'running')")
     with pytest.raises(LifecycleError, match="running"):
         store.purge(plan["plan_id"], maintenance=True)
     manifest.write_bytes(b"broken sqlite")

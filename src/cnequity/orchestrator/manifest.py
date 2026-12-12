@@ -22,7 +22,55 @@ from cnequity.orchestrator.outcomes import (
     summarize_coverage,
     summarize_publication,
 )
+from cnequity.orchestrator.run_table import RUN_RESULTS, RUN_ROW
+from equitylake_core.app import journal
 from equitylake_core.runs import UNLOCKED_RUN_GRACE_SECONDS
+
+
+def code_versions() -> dict[str, str]:
+    """The code a run is done by: each package's version and commit."""
+    from equitylake_core.app.install import installed
+
+    return {name: installed(name) for name in ("cnequity", "equitylake-core")}
+
+
+def _move_ingestion_runs(conn: sqlite3.Connection) -> None:
+    """Move rows of the pre-0.29 ``ingestion_runs`` table into ``runs`` + ``run_results``.
+
+    Runs a newer release already recorded keep their row. The old table goes
+    in the same transaction, so a reader sees either it or the moved rows; a
+    second process opening the manifest meanwhile waits, then finds nothing to move.
+    """
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ingestion_runs'"
+    ).fetchone():
+        conn.commit()
+        return
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(ingestion_runs)")}
+
+    def column(name: str, default: str) -> str:
+        return name if name in columns else default
+
+    conn.execute(
+        "INSERT OR IGNORE INTO runs (run_id, job, status, reason, started_at, finished_at,"
+        " code_json, metadata_json, error) SELECT run_id, job_name, status, "
+        f"{column('reason_code', 'NULL')}, started_at, finished_at, '{{}}', "
+        "COALESCE(metadata_json, '{}'), error_message FROM ingestion_runs"
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO run_results (run_id, rows_read, rows_written, execution_status,"
+        " coverage_status, publication_status, result_schema_version) SELECT run_id,"
+        " COALESCE(rows_read, 0), COALESCE(rows_written, 0), "
+        f"{column('execution_status', 'NULL')}, "
+        f"COALESCE({column('coverage_status', 'NULL')}, 'unknown'), "
+        f"COALESCE({column('publication_status', 'NULL')}, 'none'), "
+        f"COALESCE({column('result_schema_version', 'NULL')}, 1) FROM ingestion_runs"
+    )
+    conn.execute("DROP TABLE ingestion_runs")
+    conn.commit()
 
 
 def _utcnow() -> str:
@@ -79,8 +127,9 @@ RETRYABLE_BATCH_STATUSES = ("failed", "degraded", QUEUED_BATCH_STATUS)
 
 
 #: Bump whenever ``Manifest._ensure_schema`` changes, so existing databases
-#: run it once more; a current database skips it on open.
-SCHEMA_VERSION = 1
+#: run it once more; a current database skips it on open. 2: runs moved to the
+#: core journal's ``runs`` plus ``run_results``.
+SCHEMA_VERSION = 2
 
 
 def _rewrite_legacy_statuses(conn: sqlite3.Connection) -> None:
@@ -92,8 +141,7 @@ def _rewrite_legacy_statuses(conn: sqlite3.Connection) -> None:
     """
     for word, (status, reason) in LEGACY_STATUSES.items():
         conn.execute(
-            "UPDATE ingestion_runs SET status = ?, reason_code = COALESCE(reason_code, ?) "
-            "WHERE status = ?",
+            "UPDATE runs SET status = ?, reason = COALESCE(reason, ?) WHERE status = ?",
             (status.value, reason, word),
         )
         conn.execute(
@@ -222,17 +270,6 @@ class Manifest:
                 return
             conn.executescript(
                 """
-                CREATE TABLE IF NOT EXISTS ingestion_runs (
-                    run_id TEXT PRIMARY KEY,
-                    job_name TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    started_at TEXT NOT NULL,
-                    finished_at TEXT,
-                    rows_read INTEGER DEFAULT 0,
-                    rows_written INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    metadata_json TEXT DEFAULT '{}'
-                );
                 CREATE TABLE IF NOT EXISTS ingestion_batches (
                     run_id TEXT NOT NULL,
                     batch_id TEXT NOT NULL,
@@ -293,16 +330,8 @@ class Manifest:
                 conn.execute("ALTER TABLE ingestion_batches ADD COLUMN reason_code TEXT")
             if "source_routes_json" not in cols:
                 conn.execute("ALTER TABLE ingestion_batches ADD COLUMN source_routes_json TEXT")
-            run_cols = {row[1] for row in conn.execute("PRAGMA table_info(ingestion_runs)")}
-            for name, definition in (
-                ("execution_status", "TEXT"),
-                ("coverage_status", "TEXT NOT NULL DEFAULT 'unknown'"),
-                ("publication_status", "TEXT NOT NULL DEFAULT 'none'"),
-                ("result_schema_version", "INTEGER NOT NULL DEFAULT 1"),
-                ("reason_code", "TEXT"),
-            ):
-                if name not in run_cols:
-                    conn.execute(f"ALTER TABLE ingestion_runs ADD COLUMN {name} {definition}")
+            journal.ensure(conn)
+            conn.execute(RUN_RESULTS)
 
             # ``dataset_results`` was added after the original two-table
             # manifest.  Keep the migration deliberately additive: operators
@@ -354,6 +383,7 @@ class Manifest:
                 "CREATE INDEX IF NOT EXISTS idx_dataset_results_dataset "
                 "ON dataset_results(dataset, stage, status)"
             )
+            _move_ingestion_runs(conn)
             _rewrite_legacy_statuses(conn)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -395,29 +425,29 @@ class Manifest:
         launch_id = os.environ.get("CNE_LAUNCH_ID")
         if launch_id and "launch" not in metadata:
             metadata["launch"] = {"id": launch_id, "source": "serve"}
+        code = code_versions()
         with self._connect() as conn:
+            journal.insert_run(
+                conn,
+                run_id,
+                job_name,
+                started_at=_utcnow(),
+                code=code,
+                metadata=_encode_run_metadata(metadata),
+            )
             conn.execute(
-                """
-                INSERT INTO ingestion_runs (
-                    run_id, job_name, status, started_at, metadata_json,
-                    execution_status, result_schema_version
-                ) VALUES (?, ?, 'running', ?, ?, 'running', 2)
-                """,
-                (run_id, job_name, _utcnow(), _encode_run_metadata(metadata)),
+                "INSERT INTO run_results (run_id, execution_status, result_schema_version)"
+                " VALUES (?, 'running', 2)",
+                (run_id,),
             )
         return run_id
 
     def resume_run(self, run_id: str) -> None:
         """Reopen a locked run while keeping its identity and published totals."""
         with self._connect() as conn:
+            journal.reopen_run(conn, run_id)
             conn.execute(
-                """
-                UPDATE ingestion_runs
-                SET status = 'running', execution_status = 'running',
-                    finished_at = NULL, error_message = NULL
-                WHERE run_id = ?
-                """,
-                (run_id,),
+                "UPDATE run_results SET execution_status = 'running' WHERE run_id = ?", (run_id,)
             )
 
     def finish_run(
@@ -446,24 +476,27 @@ class Manifest:
                 else:
                     status = "success"
         with self._connect() as conn:
+            journal.close_run(
+                conn,
+                run_id,
+                status,
+                reason=reason_code,
+                error=error_message,
+                finished_at=_utcnow(),
+            )
             conn.execute(
                 """
-                UPDATE ingestion_runs
-                SET status = ?, finished_at = ?, rows_read = ?, rows_written = ?, error_message = ?,
-                    execution_status = ?, coverage_status = ?, publication_status = ?,
-                    reason_code = ?
+                UPDATE run_results
+                SET rows_read = ?, rows_written = ?, execution_status = ?,
+                    coverage_status = ?, publication_status = ?
                 WHERE run_id = ?
                 """,
                 (
-                    status,
-                    _utcnow(),
                     rows_read,
                     rows_written,
-                    error_message,
                     "failed" if status == "failed" else aggregate["execution_status"],
                     aggregate["coverage_status"],
                     aggregate["publication_status"],
-                    reason_code,
                     run_id,
                 ),
             )
@@ -688,14 +721,13 @@ class Manifest:
                 """,
                 (now, error_message, run_id),
             )
-            conn.execute(
-                """
-                UPDATE ingestion_runs
-                SET status = 'failed', execution_status = 'interrupted', finished_at = ?, error_message = ?
-                WHERE run_id = ? AND status = 'running'
-                """,
-                (now, error_message, run_id),
-            )
+            if journal.close_run(
+                conn, run_id, "failed", error=error_message, only_running=True, finished_at=now
+            ):
+                conn.execute(
+                    "UPDATE run_results SET execution_status = 'interrupted' WHERE run_id = ?",
+                    (run_id,),
+                )
             return int(batches.rowcount)
 
     def record_batch_telemetry(
@@ -1049,9 +1081,7 @@ class Manifest:
         grace = min(stale_after_seconds, max(0.0, unlocked_grace_seconds))
         orphans: list[str] = []
         skipped_locked = 0
-        rows = list(
-            conn.execute("SELECT run_id, started_at FROM ingestion_runs WHERE status = 'running'")
-        )
+        rows = list(conn.execute("SELECT run_id, started_at FROM runs WHERE status = 'running'"))
         for row in rows:
             run_id = row["run_id"]
             activity = cls._run_activity_at(conn, run_id, row["started_at"])
@@ -1100,16 +1130,14 @@ class Manifest:
             )
             now = _utcnow()
             for run_id in orphan_run_ids:
-                run_cur = conn.execute(
-                    """
-                    UPDATE ingestion_runs
-                    SET status = 'failed', finished_at = ?, error_message = ?
-                    WHERE run_id = ? AND status = 'running'
-                    """,
-                    (now, error_message, run_id),
-                )
-                if run_cur.rowcount == 0:
+                if not journal.close_run(
+                    conn, run_id, "failed", error=error_message, only_running=True, finished_at=now
+                ):
                     continue
+                conn.execute(
+                    "UPDATE run_results SET execution_status = 'interrupted' WHERE run_id = ?",
+                    (run_id,),
+                )
                 runs_closed += 1
                 batch_cur = conn.execute(
                     f"""
@@ -1412,22 +1440,16 @@ class Manifest:
 
     def get_run(self, run_id: str) -> sqlite3.Row | None:
         with self._connect() as conn:
-            return conn.execute(
-                "SELECT * FROM ingestion_runs WHERE run_id = ?", (run_id,)
-            ).fetchone()
+            return conn.execute(f"{RUN_ROW} WHERE r.run_id = ?", (run_id,)).fetchone()
 
     def list_runs(self, job_name: str | None = None) -> list[sqlite3.Row]:
         with self._connect() as conn:
             if job_name:
                 cur = conn.execute(
-                    """
-                    SELECT * FROM ingestion_runs WHERE job_name = ?
-                    ORDER BY started_at DESC
-                    """,
-                    (job_name,),
+                    f"{RUN_ROW} WHERE r.job = ? ORDER BY r.started_at DESC", (job_name,)
                 )
             else:
-                cur = conn.execute("SELECT * FROM ingestion_runs ORDER BY started_at DESC")
+                cur = conn.execute(f"{RUN_ROW} ORDER BY r.started_at DESC")
             return cur.fetchall()
 
     def latest_incomplete_init_run(
@@ -1474,7 +1496,7 @@ class Manifest:
             row = conn.execute(
                 """
                 SELECT 1 FROM ingestion_batches b
-                JOIN ingestion_runs r ON r.run_id = b.run_id
+                JOIN runs r ON r.run_id = b.run_id
                 WHERE b.dataset = ? AND b.status = 'success' AND r.started_at > ?
                 LIMIT 1
                 """,
@@ -1486,21 +1508,15 @@ class Manifest:
         with self._connect() as conn:
             if job_name:
                 cur = conn.execute(
-                    """
-                    SELECT * FROM ingestion_runs WHERE job_name = ?
-                    ORDER BY started_at DESC LIMIT 1
-                    """,
-                    (job_name,),
+                    f"{RUN_ROW} WHERE r.job = ? ORDER BY r.started_at DESC LIMIT 1", (job_name,)
                 )
             else:
-                cur = conn.execute("SELECT * FROM ingestion_runs ORDER BY started_at DESC LIMIT 1")
+                cur = conn.execute(f"{RUN_ROW} ORDER BY r.started_at DESC LIMIT 1")
             return cur.fetchone()
 
     def run_summary(self, run_id: str) -> dict[str, Any]:
         with self._connect() as conn:
-            run = conn.execute(
-                "SELECT * FROM ingestion_runs WHERE run_id = ?", (run_id,)
-            ).fetchone()
+            run = conn.execute(f"{RUN_ROW} WHERE r.run_id = ?", (run_id,)).fetchone()
             batches = conn.execute(
                 "SELECT status, COUNT(*) as cnt FROM ingestion_batches WHERE run_id = ? GROUP BY status",
                 (run_id,),
@@ -1561,21 +1577,16 @@ class Manifest:
         """
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                "SELECT metadata_json FROM ingestion_runs WHERE run_id = ?", (run_id,)
-            ).fetchone()
-            raw = json.loads(row["metadata_json"] or "{}") if row else {}
-            metadata = raw if isinstance(raw, dict) else {}
+            found = journal.read_metadata(conn, run_id)
+            metadata = found if found is not None else {}
             mutated = mutation(conn, metadata)
             if mutated is not None:
                 if not isinstance(mutated, dict):
                     raise TypeError("run metadata mutation must return a dict or None")
                 metadata = mutated
-            if row:
-                conn.execute(
-                    "UPDATE ingestion_runs SET metadata_json = ? WHERE run_id = ?",
-                    (_encode_run_metadata(metadata), run_id),
-                )
+            if found is not None:
+                # Encoded here: dates become ISO text the way every run's metadata is stored.
+                journal.write_metadata(conn, run_id, json.loads(_encode_run_metadata(metadata)))
             return metadata
 
     def mutate_run_metadata(
@@ -1625,12 +1636,7 @@ class Manifest:
     def get_run_metadata(self, run_id: str) -> dict[str, Any]:
         """Read JSON metadata; persisted dates remain ISO strings."""
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT metadata_json FROM ingestion_runs WHERE run_id = ?", (run_id,)
-            ).fetchone()
-        if not row:
-            return {}
-        return json.loads(row["metadata_json"] or "{}")
+            return journal.read_metadata(conn, run_id) or {}
 
     def record_run_progress(self, run_id: str, rows_read: int, rows_written: int) -> None:
         """Publish a running run's row counts so far.
@@ -1647,9 +1653,10 @@ class Manifest:
         with self._connect() as conn:
             conn.execute(
                 """
-                UPDATE ingestion_runs
+                UPDATE run_results
                 SET rows_read = ?, rows_written = ?
-                WHERE run_id = ? AND status = 'running'
+                WHERE run_id = ?
+                  AND run_id IN (SELECT run_id FROM runs WHERE status = 'running')
                 """,
                 (int(rows_read), int(rows_written), run_id),
             )

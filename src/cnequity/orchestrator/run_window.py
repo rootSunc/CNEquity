@@ -23,6 +23,7 @@ from pathlib import Path
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import A_SHARE_OPEN_AUCTION_AT, SHANGHAI_TZ, shanghai_now
 from cnequity.meta_layout import MANIFEST_FILE
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.sqlite_readonly import connect_readonly
 
 CST = SHANGHAI_TZ
@@ -77,7 +78,7 @@ def _ran_in_manifest(config, job: str, session: date) -> bool:
 
     pattern = "daily:stale" if job == "stale" else "daily:%"
     query = (
-        "SELECT 1 FROM ingestion_runs WHERE job_name LIKE ? "
+        f"SELECT 1 FROM {RUNS} WHERE job_name LIKE ? "
         "AND json_extract(metadata_json, '$.trade_date') = ? "
         + ("" if job == "stale" else "AND job_name != 'daily:stale' ")
         + "AND json_extract(metadata_json, '$.launch.id') IS NULL "

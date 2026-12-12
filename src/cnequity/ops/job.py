@@ -22,6 +22,7 @@ from typing import Any
 from cnequity.i18n import _
 from cnequity.ops.preflight import engine_blockers, mark_due_daily_session, scheduler_names
 from cnequity.ops.records import update_record
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.orchestrator.scheduler_lock import SchedulerLockError, lock_directory, scheduler_lock
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.terminal_log import configured_log_secrets, redact_log_text
@@ -173,7 +174,7 @@ def launch_runs(config, launch_id: str, target_run_id: str | None) -> list[dict]
 
     query = (
         "SELECT run_id, job_name, status, started_at, finished_at, rows_written, error_message "
-        "FROM ingestion_runs WHERE json_extract(metadata_json, '$.launch.id') = ?"
+        f"FROM {RUNS} WHERE json_extract(metadata_json, '$.launch.id') = ?"
     )
     try:
         with closing(connect_readonly(config.manifest_path)) as conn:
@@ -182,7 +183,7 @@ def launch_runs(config, launch_id: str, target_run_id: str | None) -> list[dict]
             if target_run_id and all(row["run_id"] != target_run_id for row in rows):
                 target = conn.execute(
                     "SELECT run_id, job_name, status, started_at, finished_at, "
-                    "rows_written, error_message FROM ingestion_runs WHERE run_id = ?",
+                    f"rows_written, error_message FROM {RUNS} WHERE run_id = ?",
                     (target_run_id,),
                 ).fetchone()
                 if target is not None:
@@ -211,7 +212,7 @@ def launch_stats(config, run_ids: list[str]) -> dict[str, dict]:
                 chunk = unique[start : start + 500]
                 marks = ",".join("?" * len(chunk))
                 for run_id, rows in conn.execute(
-                    f"SELECT run_id, rows_written FROM ingestion_runs WHERE run_id IN ({marks})",
+                    f"SELECT run_id, rows_written FROM run_results WHERE run_id IN ({marks})",
                     chunk,
                 ):
                     stats.setdefault(run_id, {"rows_written": 0, "failed": []})

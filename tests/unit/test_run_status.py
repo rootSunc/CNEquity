@@ -43,9 +43,9 @@ def test_the_manifest_rewrites_old_words_and_keeps_the_reason(tmp_path):
     manifest.start_batch(old, "b0", task_id="t", dataset="daily_bars")
     with sqlite3.connect(tmp_path / "manifest.db") as conn:
         # As an older release left them.
-        conn.execute("UPDATE ingestion_runs SET status = 'warning' WHERE run_id = ?", (old,))
+        conn.execute("UPDATE runs SET status = 'warning' WHERE run_id = ?", (old,))
         conn.execute(
-            "UPDATE ingestion_runs SET status = 'skipped_non_trading_day' WHERE run_id = ?",
+            "UPDATE runs SET status = 'skipped_non_trading_day' WHERE run_id = ?",
             (weekend,),
         )
         conn.execute("UPDATE ingestion_batches SET status = 'warning' WHERE run_id = ?", (old,))

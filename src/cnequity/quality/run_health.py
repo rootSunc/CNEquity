@@ -28,6 +28,7 @@ from cnequity.config.failure_policy import (
 from cnequity.config.failure_policy import (
     recent_run_streak,
 )
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.sqlite_readonly import connect_readonly
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ def _recent_runs(
     try:
         rows = con.execute(
             "select job_name, status, started_at, coalesce(error_message, '') "
-            "from ingestion_runs where started_at >= ? and started_at <= ? "
+            f"from {RUNS} where started_at >= ? and started_at <= ? "
             "order by started_at",
             (
                 since.strftime("%Y-%m-%dT%H:%M:%S"),

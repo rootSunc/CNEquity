@@ -26,6 +26,8 @@
 
 - 修复：从源码工作树（`uv sync` 的可编辑安装）启用定时任务时，定时任务改为运行当前提交的一份固定安装，不再直接运行工作树本身。原先工作树里改到一半的代码会被每分钟一次的检查读到，导致导入失败。之后的提交要在网页或 `cne schedule install` 里重新启用一次才会进入定时任务；`cne schedule status` 显示定时任务运行的版本和提交。用 `pip install cnequity` 安装的用法不变。
 
+- 变更：运行记录改存在湖引擎的运行表里：`meta/manifest.db` 的 `ingestion_runs` 拆成 `runs`（引擎的运行行，新增 `code_json`，记下这次运行的 cnequity 和 equitylake-core 版本与提交）和 `run_results`（行数和三个状态轴）。升级后第一次打开时自动搬移，已有记录全部保留；`cne status`、网页和 JSON 输出的字段名不变。直接查询 `ingestion_runs` 的脚本要改查这两张表。另外，被回收的孤儿运行现在 `execution_status` 记为 `interrupted`，原先停留在 `running`。
+
 ## [0.28.0] — 2026-12-10 · 快讯换源、通达信恢复、升级与新湖验收修复
 
 - 改进：在 quick 档新建的湖上，init 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING。它来自 `instruments` 推算早年退市股票的最后交易日，湖里只发布了近几年的日历，其余日期由内置日历补齐，这是预期行为；结果不变。

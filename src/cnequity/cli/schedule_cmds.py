@@ -23,6 +23,7 @@ from cnequity.cli._root import cli, run
 from cnequity.cli._shared import _cfg, attach_log_file, config_option, resolve_config_path
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, Message, _
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.progress import step_scope
 from cnequity.sqlite_readonly import connect_readonly
 
@@ -97,11 +98,8 @@ def _group_failures(cfg, session) -> tuple[dict[str, str], set[str]]:
         return {}, set()
     latest: dict[str, tuple[str, str | None]] = {}
     with closing(connect_readonly(path)) as conn:
-        # A manifest the current release has not opened yet has no reason column.
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(ingestion_runs)")}
-        reason = "reason_code" if "reason_code" in columns else "NULL"
         query = (
-            f"SELECT job_name, status, {reason} FROM ingestion_runs "
+            f"SELECT job_name, status, reason_code FROM {RUNS} "
             "WHERE job_name LIKE 'daily:%' AND json_extract(metadata_json, '$.trade_date') = ? "
             "ORDER BY started_at"
         )

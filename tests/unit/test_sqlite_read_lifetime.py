@@ -32,7 +32,8 @@ def test_manifest_reader_closes_connection(tmp_path, monkeypatch, read, missing_
     )
     if missing_table:
         with closing(sqlite3.connect(cfg.manifest_path)) as conn:
-            conn.execute("DROP TABLE ingestion_runs")
+            conn.execute("DROP TABLE run_results")
+            conn.execute("DROP TABLE runs")
             conn.commit()
 
     connections = []

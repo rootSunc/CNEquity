@@ -1104,7 +1104,7 @@ def _stamp_run(path, run_id: str, started: str) -> None:
 
     with sqlite3.connect(path) as conn:
         conn.execute(
-            "UPDATE ingestion_runs SET started_at = ? WHERE run_id = ?",
+            "UPDATE runs SET started_at = ? WHERE run_id = ?",
             (started, run_id),
         )
 

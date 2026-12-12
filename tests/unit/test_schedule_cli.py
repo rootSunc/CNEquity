@@ -354,20 +354,23 @@ def test_an_invalid_vantage_fails_validation(config):
 
 
 def _runs(config, session, statuses):
-    import json
     import sqlite3
+    import uuid
     from contextlib import closing
 
-    config.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    from cnequity.orchestrator.manifest import Manifest
+    from equitylake_core.app import journal
+
+    Manifest(config.manifest_path)
     with closing(sqlite3.connect(config.manifest_path)) as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS ingestion_runs "
-            "(job_name TEXT, status TEXT, metadata_json TEXT, started_at TEXT)"
-        )
         for group, status in statuses.items():
-            conn.execute(
-                "INSERT INTO ingestion_runs VALUES (?, ?, ?, ?)",
-                (f"daily:{group}", status, json.dumps({"trade_date": str(session)}), str(session)),
+            journal.insert_run(
+                conn,
+                uuid.uuid4().hex,
+                f"daily:{group}",
+                started_at=str(session),
+                status=status,
+                metadata={"trade_date": str(session)},
             )
         conn.commit()
 

@@ -59,6 +59,7 @@ import pyarrow.parquet as pq
 from cnequity.config import Config
 from cnequity.config.resources import resources_for
 from cnequity.domain.datasets import DATASETS, DatasetSpec
+from cnequity.orchestrator.run_table import RUNS
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.sqlite_readonly import connect_readonly
 from equitylake_core.files import write_json_atomic, write_parquet_atomic
@@ -526,7 +527,7 @@ def _changes_since(config: Config, since: datetime) -> tuple[set[str] | None, st
         return None, None
     try:
         runs = conn.execute(
-            "SELECT run_id, finished_at, rows_written FROM ingestion_runs "
+            f"SELECT run_id, finished_at, rows_written FROM {RUNS} "
             "WHERE finished_at IS NOT NULL ORDER BY finished_at"
         ).fetchall()
         changed: set[str] | None = set()

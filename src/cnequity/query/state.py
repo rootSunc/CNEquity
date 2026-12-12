@@ -194,7 +194,7 @@ def dataset_attempt(
                 SELECT r.run_id, r.started_at, r.finished_at, r.status AS run_status,
                        d.stage, d.status, d.error_code, d.error_message
                 FROM dataset_results d
-                JOIN ingestion_runs r ON r.run_id = d.run_id
+                JOIN runs r ON r.run_id = d.run_id
                 WHERE d.dataset = ?
                 ORDER BY r.started_at DESC, r.run_id DESC,
                     CASE d.status

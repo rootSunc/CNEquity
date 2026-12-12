@@ -141,7 +141,7 @@ def _latest_run_metrics(config) -> dict | None:
     try:
         with closing(connect_readonly(path)) as conn:
             row = conn.execute(
-                "SELECT run_id, metadata_json FROM ingestion_runs ORDER BY started_at DESC LIMIT 1"
+                "SELECT run_id, metadata_json FROM runs ORDER BY started_at DESC LIMIT 1"
             ).fetchone()
         if row is None:
             return None

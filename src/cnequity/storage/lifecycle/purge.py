@@ -28,7 +28,7 @@ def check_idle(manifest: Path) -> None:
     try:
         with closing(connect_readonly(manifest)) as connection:
             active = connection.execute(
-                "SELECT run_id FROM ingestion_runs WHERE status = 'running' LIMIT 1"
+                "SELECT run_id FROM runs WHERE status = 'running' LIMIT 1"
             ).fetchone()
     except sqlite3.Error as exc:
         raise LifecycleError("Cannot verify that ingestion is idle") from exc

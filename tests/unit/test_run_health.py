@@ -25,8 +25,7 @@ def _lake(tmp_path, runs: list[tuple[str, str, int]]) -> Config:
     for index, (job, status, ago) in enumerate(runs):
         started = (NOW - timedelta(minutes=ago)).strftime("%Y-%m-%dT%H:%M:%S")
         con.execute(
-            "insert into ingestion_runs (run_id, job_name, status, started_at, error_message)"
-            " values (?, ?, ?, ?, ?)",
+            "insert into runs (run_id, job, status, started_at, error) values (?, ?, ?, ?, ?)",
             (f"run-{index}", job, status, started, "[Errno 61] Connection refused"),
         )
     con.commit()

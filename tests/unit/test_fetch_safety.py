@@ -404,7 +404,7 @@ def test_source_limits_tolerates_legacy_non_object_metrics(tmp_path, monkeypatch
     run_id = Manifest(cfg.manifest_path).start_run("fixture")
     with sqlite3.connect(cfg.manifest_path) as conn:
         conn.execute(
-            "UPDATE ingestion_runs SET metadata_json = ? WHERE run_id = ?",
+            "UPDATE runs SET metadata_json = ? WHERE run_id = ?",
             (metadata_json, run_id),
         )
     monkeypatch.setattr("cnequity.cli.quality_cmds._cfg", lambda _: cfg)
