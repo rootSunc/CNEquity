@@ -7,6 +7,7 @@ import pytest
 from tests.catalog_seed import commit_tree
 
 from cnequity.config import Config
+from cnequity.domain.canonical import canonical_policy
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.query import dataset_attempt, dataset_state, load_with_receipt
 from cnequity.query.receipt import ReadReceiptError
@@ -122,6 +123,10 @@ def test_receipt_pins_and_replays_old_generation_after_repair(tmp_path):
     original = load_with_receipt("daily_bars", config=cfg, require_replayable=True)
     assert original.receipt["dependencies"]["daily_bars"]["revision_id"] == first.revision_id
     assert original.receipt["replayable"] is True
+    # The rows depend on the rule that chose them as well as on the revisions.
+    policies = original.receipt["canonical_policies"]
+    assert policies.keys() == original.receipt["dependencies"].keys()
+    assert policies["daily_bars"] == canonical_policy("daily_bars")
 
     _bars(path, 11.0)
     second = commit_tree(

@@ -18,6 +18,7 @@ from typing import Any
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.canonical import canonical_policy
 from cnequity.query.market import market_read_scope
 from cnequity.query.reader import (
     ADJUSTABLE_DATASETS,
@@ -217,6 +218,10 @@ def load_with_receipt(
         "dataset": dataset,
         "request": request,
         "dependencies": identities,
+        # The rule that chose each canonical row at read time. PIT datasets
+        # choose when read, not when written, so the revision alone does not
+        # fix the rows: the same revisions under the same policies do.
+        "canonical_policies": {name: canonical_policy(name) for name in sorted(dependencies)},
         "replayable": not unpinned,
         "unpinned_datasets": unpinned,
         "coverage": {

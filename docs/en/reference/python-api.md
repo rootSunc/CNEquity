@@ -54,7 +54,7 @@ result = load_with_receipt(
 bars, receipt = result.frame, result.receipt
 ```
 
-It takes the same parameters as `load()`. It first captures the committed revision of every dependency, then reads with that set; the receipt records the selected revisions and contract fingerprints, the sources and fetch times of the returned rows, the PIT mode, the requested window, and the actual date bounds. `receipt_id` is a stable digest of these. `coverage.completeness` is `not_assessed`: the date bounds do not prove that every day is complete. With `require_replayable=True`, a dependency that cannot be pinned is refused before reading. The receipt pins data only; it does not freeze quality reports, configuration, or software versions.
+It takes the same parameters as `load()`. It first captures the committed revision of every dependency, then reads with that set; the receipt records the selected revisions and contract fingerprints, the canonical rule version each dependency was read under (`canonical_policies`; the same revisions under the same rule versions return the same rows), the sources and fetch times of the returned rows, the PIT mode, the requested window, and the actual date bounds. `receipt_id` is a stable digest of these. `coverage.completeness` is `not_assessed`: the date bounds do not prove that every day is complete. With `require_replayable=True`, a dependency that cannot be pinned is refused before reading. The receipt pins data only; it does not freeze quality reports, configuration, or software versions.
 
 A local `cne serve` also offers `GET /api/read/{dataset}`, returning rows with the receipt of the same read. The window is at most 366 days and more than 1000 rows are refused; use Python for bulk research.
 

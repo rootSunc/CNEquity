@@ -54,7 +54,7 @@ result = load_with_receipt(
 bars, receipt = result.frame, result.receipt
 ```
 
-参数与 `load()` 相同。它先取得各依赖的已提交修订，再按这组修订读取，凭证记录选中的修订与契约指纹、返回行的来源和采集时间、PIT 模式、请求窗口与实际日期边界。`receipt_id` 是这些内容的稳定摘要。`coverage.completeness` 为 `not_assessed`，表示起止日期不能证明逐日完整。`require_replayable=True` 时，有依赖无法固定修订就在读取前拒绝。凭证只固定数据，不冻结质量报告、配置或软件版本。
+参数与 `load()` 相同。它先取得各依赖的已提交修订，再按这组修订读取，凭证记录选中的修订与契约指纹、各依赖读取时用的规范规则版本（`canonical_policies`；同一组修订、同一组规则版本读出的行相同）、返回行的来源和采集时间、PIT 模式、请求窗口与实际日期边界。`receipt_id` 是这些内容的稳定摘要。`coverage.completeness` 为 `not_assessed`，表示起止日期不能证明逐日完整。`require_replayable=True` 时，有依赖无法固定修订就在读取前拒绝。凭证只固定数据，不冻结质量报告、配置或软件版本。
 
 本地 `cne serve` 也提供 `GET /api/read/{dataset}`，返回行和同一次读取的凭证；窗口最长 366 天、超过 1000 行拒绝，批量研究用 Python。
 
