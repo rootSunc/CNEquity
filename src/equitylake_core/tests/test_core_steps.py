@@ -273,3 +273,29 @@ def test_the_journal_shares_a_market_database_and_leaves_its_user_version(tmp_pa
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 7
         assert db.execute("SELECT count(*) FROM batches").fetchone()[0] == 0
+
+
+def test_journal_statements_run_in_the_callers_transaction(tmp_path):
+    from equitylake_core.app import journal as statements
+
+    db = sqlite3.connect(tmp_path / "market.db")
+    statements.ensure(db)
+    statements.ensure(db)  # a second call changes nothing
+    assert statements.insert_run(db, "r1", "daily", started_at="2026-12-11T00:00:00+00:00")
+    assert not statements.insert_run(
+        db, "r1", "daily", started_at="2026-12-11T00:00:00+00:00", ignore_existing=True
+    )
+    assert statements.close_run(db, "r1", Status.FAILED, error="boom", metadata={"a": 1})
+    # An orphan sweep leaves a run that already ended alone.
+    assert not statements.close_run(db, "r1", Status.SUCCESS, only_running=True)
+    statements.write_metadata(db, "r1", {**statements.read_metadata(db, "r1"), "b": 2})
+    statements.reopen_run(db, "r1")
+    db.rollback()  # nothing was committed: all of it was the caller's transaction
+    assert statements.read_metadata(db, "r1") is None
+    statements.insert_run(db, "r2", "daily", started_at="2026-12-11T00:00:00+00:00")
+    statements.close_run(db, "r2", Status.FAILED, error="boom", metadata={"a": 1})
+    statements.write_metadata(db, "r2", {**statements.read_metadata(db, "r2"), "b": 2})
+    statements.reopen_run(db, "r2")
+    db.commit()
+    row = db.execute("SELECT status, error, finished_at, metadata_json FROM runs").fetchone()
+    assert row == ("running", None, None, '{"a": 1, "b": 2}')

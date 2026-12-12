@@ -18,6 +18,12 @@ equitylake_core.app.install.installed_from
 equitylake_core.app.install.pin
 equitylake_core.app.journal.Journal
 equitylake_core.app.journal.Run
+equitylake_core.app.journal.close_run
+equitylake_core.app.journal.ensure
+equitylake_core.app.journal.insert_run
+equitylake_core.app.journal.read_metadata
+equitylake_core.app.journal.reopen_run
+equitylake_core.app.journal.write_metadata
 equitylake_core.app.schedule.NS
 equitylake_core.app.schedule.ScheduleError
 equitylake_core.app.schedule.Timer

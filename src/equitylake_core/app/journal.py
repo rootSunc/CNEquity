@@ -29,8 +29,14 @@ from equitylake_core.app.steps import Outcome, Status
 from equitylake_core.runs import lock_path, run_lock, run_state
 
 __all__ = [
+    "close_run",
+    "ensure",
+    "insert_run",
     "Journal",
+    "read_metadata",
+    "reopen_run",
     "Run",
+    "write_metadata",
 ]
 
 SCHEMA = """
@@ -67,6 +73,119 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+# -- the statements, on a connection the caller holds ------------------------------
+# A market that keeps its own tables in the same file (step results, batches)
+# changes a run row in the same transaction as its own rows through these.
+
+
+def ensure(db: sqlite3.Connection) -> None:
+    """Create the journal's tables in *db* if they are not there."""
+    # By its tables, not PRAGMA user_version: the file may be a market's own
+    # database, whose user_version is the market's.
+    found = db.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('runs', 'run_steps')"
+    ).fetchone()[0]
+    if found < 2:
+        db.executescript(SCHEMA)
+
+
+def insert_run(
+    db: sqlite3.Connection,
+    run_id: str,
+    job: str,
+    *,
+    started_at: str,
+    status: Status | str = Status.RUNNING,
+    reason: str | None = None,
+    finished_at: str | None = None,
+    code: Mapping[str, str] | None = None,
+    metadata: Mapping[str, Any] | str | None = None,
+    error: str | None = None,
+    ignore_existing: bool = False,
+) -> bool:
+    """Insert one run row as given; False when *ignore_existing* and the id is taken.
+
+    *metadata* may be the JSON text already (a row imported from an older log).
+    """
+    if not isinstance(metadata, str):
+        metadata = json.dumps(dict(metadata or {}), default=str)
+    verb = "INSERT OR IGNORE" if ignore_existing else "INSERT"
+    cursor = db.execute(
+        f"{verb} INTO runs (run_id, job, status, reason, started_at, finished_at,"
+        " code_json, metadata_json, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            job,
+            str(Status(status)),
+            reason,
+            started_at,
+            finished_at,
+            json.dumps(dict(code or {})),
+            metadata,
+            error,
+        ),
+    )
+    return cursor.rowcount == 1
+
+
+def close_run(
+    db: sqlite3.Connection,
+    run_id: str,
+    status: Status | str,
+    *,
+    reason: str | None = None,
+    error: str | None = None,
+    metadata: Mapping[str, Any] | None = None,
+    only_running: bool = False,
+    finished_at: str | None = None,
+) -> bool:
+    """End a run; *metadata* is merged into what it holds. False when nothing changed.
+
+    *only_running* leaves a run that already ended alone (closing an orphan
+    twice, or one its owner closed meanwhile).
+    """
+    where = " AND status = 'running'" if only_running else ""
+    if metadata:
+        found = read_metadata(db, run_id)
+        merged = json.dumps({**(found or {}), **metadata}, default=str)
+        cursor = db.execute(
+            "UPDATE runs SET status = ?, reason = ?, finished_at = ?, error = ?,"
+            f" metadata_json = ? WHERE run_id = ?{where}",
+            (str(Status(status)), reason, finished_at or _now(), error, merged, run_id),
+        )
+    else:
+        cursor = db.execute(
+            f"UPDATE runs SET status = ?, reason = ?, finished_at = ?, error = ? WHERE run_id = ?{where}",
+            (str(Status(status)), reason, finished_at or _now(), error, run_id),
+        )
+    return cursor.rowcount == 1
+
+
+def reopen_run(db: sqlite3.Connection, run_id: str) -> None:
+    """Make an ended run ``running`` again under the same id (a resumed run)."""
+    db.execute(
+        "UPDATE runs SET status = ?, reason = NULL, finished_at = NULL, error = NULL"
+        " WHERE run_id = ?",
+        (str(Status.RUNNING), run_id),
+    )
+
+
+def read_metadata(db: sqlite3.Connection, run_id: str) -> dict[str, Any] | None:
+    """The run's metadata document; None when there is no such run."""
+    row = db.execute("SELECT metadata_json FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    found = json.loads(row[0] or "{}")
+    return found if isinstance(found, dict) else {}
+
+
+def write_metadata(db: sqlite3.Connection, run_id: str, metadata: Mapping[str, Any]) -> None:
+    db.execute(
+        "UPDATE runs SET metadata_json = ? WHERE run_id = ?",
+        (json.dumps(dict(metadata), default=str), run_id),
+    )
+
+
 class Journal:
     def __init__(self, path: Path, *, lock_root: Path):
         self.path = Path(path)
@@ -79,14 +198,7 @@ class Journal:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         try:
-            # By its tables, not PRAGMA user_version: the file may be a market's
-            # own database, whose user_version is the market's.
-            found = connection.execute(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
-                " AND name IN ('runs', 'run_steps')"
-            ).fetchone()[0]
-            if found < 2:
-                connection.executescript(SCHEMA)
+            ensure(connection)
             with connection:
                 yield connection
         finally:
@@ -142,20 +254,17 @@ class Journal:
     ) -> None:
         """Insert one run row as given (a run start, or one imported from an older log)."""
         with self._connect() as db:
-            db.execute(
-                "INSERT INTO runs (run_id, job, status, reason, started_at, finished_at,"
-                " code_json, metadata_json, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    run_id,
-                    job,
-                    str(Status(status)),
-                    reason,
-                    started_at,
-                    finished_at,
-                    json.dumps(dict(code or {})),
-                    json.dumps(dict(metadata or {}), default=str),
-                    error,
-                ),
+            insert_run(
+                db,
+                run_id,
+                job,
+                started_at=started_at,
+                status=status,
+                reason=reason,
+                finished_at=finished_at,
+                code=code,
+                metadata=metadata,
+                error=error,
             )
 
     def record_step(
@@ -194,15 +303,7 @@ class Journal:
         self, run_id: str, status: Status, reason: str | None, error: str | None, extra: dict
     ) -> None:
         with self._connect() as db:
-            row = db.execute(
-                "SELECT metadata_json FROM runs WHERE run_id = ?", (run_id,)
-            ).fetchone()
-            metadata = {**json.loads(row["metadata_json"] if row else "{}"), **extra}
-            db.execute(
-                "UPDATE runs SET status = ?, reason = ?, finished_at = ?, error = ?,"
-                " metadata_json = ? WHERE run_id = ?",
-                (str(status), reason, _now(), error, json.dumps(metadata, default=str), run_id),
-            )
+            close_run(db, run_id, status, reason=reason, error=error, metadata=extra)
 
     # -- reading --------------------------------------------------------------------
 
