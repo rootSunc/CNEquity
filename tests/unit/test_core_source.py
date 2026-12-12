@@ -515,7 +515,22 @@ def test_raw_archive_masks_credentials_but_keeps_cursors(tmp_path):
         b"{}",
     )
     archive.put("vendor", "k2", "https://example.test/v1?symbols=A,B", {"limit": "5"}, 200, b"{}")
-    first, second = archive.entries("vendor")
+    archive.put(
+        "vendor",
+        "k3",
+        "https://example.test/v1",
+        {"key": "s", "auth": "a", "proxy": "p", "csrf_token": "c", "NextToken": "n"},
+        200,
+        b"{}",
+    )
+    first, second, third = archive.entries("vendor")
+    assert third["params"] == {
+        "key": "<redacted>",
+        "auth": "<redacted>",
+        "proxy": "<redacted>",
+        "csrf_token": "<redacted>",
+        "NextToken": "n",
+    }
     assert first["params"] == {
         "apiKey": "<redacted>",
         "access_token": "<redacted>",

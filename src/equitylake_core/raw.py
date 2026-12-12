@@ -32,18 +32,16 @@ INDEX = "index.jsonl"
 REDACTED = "<redacted>"
 
 # Matched against a name with case and separators removed: the whole name, or
-# its ending, so ``page_token`` (a cursor) is not caught by ``token``.
-_CREDENTIAL_NAMES = frozenset({"key", "token", "sig", "auth"})
+# its ending. Any name ending in ``token`` is a credential except a pagination
+# cursor (``page_token``, ``NextToken``), which a replay needs to repeat the request.
+_CREDENTIAL_NAMES = frozenset({"key", "sig", "auth"})
 _CREDENTIAL_ENDINGS = (
+    "token",
     "apikey",
+    "apikeyid",
     "accesskey",
     "secretkey",
     "privatekey",
-    "accesstoken",
-    "authtoken",
-    "refreshtoken",
-    "idtoken",
-    "sessiontoken",
     "secret",
     "password",
     "passwd",
@@ -52,24 +50,39 @@ _CREDENTIAL_ENDINGS = (
     "credentials",
     "authorization",
     "cookie",
+    "proxy",
 )
+_CURSOR_ENDINGS = ("pagetoken", "nexttoken", "continuationtoken")
 _SEPARATORS = re.compile(r"[^a-z0-9]")
 
 
 def is_credential_name(name: str) -> bool:
-    """Whether a parameter called *name* carries a credential."""
+    """Whether a parameter called *name* carries a credential (or a proxy, which may embed one)."""
     flat = _SEPARATORS.sub("", str(name).lower())
+    if flat.endswith(_CURSOR_ENDINGS):
+        return False
     return flat in _CREDENTIAL_NAMES or flat.endswith(_CREDENTIAL_ENDINGS)
 
 
-def _safe_params(params: Mapping[str, str]) -> dict[str, str]:
-    return {key: REDACTED if is_credential_name(key) else value for key, value in params.items()}
+def redact(value: object, *, name: str | None = None) -> object:
+    """*value* with every value under a credential name replaced by ``<redacted>``.
+
+    Mappings and lists are walked; anything else is returned as it is.
+    """
+    if name is not None and is_credential_name(name):
+        return REDACTED
+    if isinstance(value, Mapping):
+        return {key: redact(item, name=str(key)) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(item) for item in value]
+    return value
 
 
-def _safe_url(url: str) -> str:
+def redact_url(url: str) -> str:
     """*url* without user and password, and with credential query values masked.
 
-    A URL with neither is kept exactly as given, encoding included.
+    A URL with neither is kept exactly as given, encoding included; one that
+    cannot be parsed is ``<redacted>`` as a whole.
     """
     try:
         parts = urlsplit(url)
@@ -117,8 +130,8 @@ class RawArchive:
                 raise
         entry = {
             "key": key,
-            "url": _safe_url(url),
-            "params": _safe_params(params),
+            "url": redact_url(url),
+            "params": redact(dict(params)),
             "status": status,
             "bytes": len(body),
             "sha256": digest,

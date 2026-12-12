@@ -246,9 +246,9 @@ def test_every_answer_is_archived_as_its_frame_and_replays(tmp_path, monkeypatch
     )
     assert frame.height == 1
     kept = RawPayloadArchive(config.meta_root).records("corporate_actions")
-    assert sorted(r.request_params["key"] for r in kept) == ["xdxr:000001.SZ", "xdxr:600519.SH"]
+    assert sorted(r.key for r in kept) == ["xdxr:000001.SZ", "xdxr:600519.SH"]
     assert {r.source for r in kept} == {"tdx_protocol"} and {r.run_id for r in kept} == {"run-wire"}
-    answers = {r.request_params["key"]: [RawPayloadArchive(config.meta_root).read(r)] for r in kept}
+    answers = {r.key: [RawPayloadArchive(config.meta_root).read(r)] for r in kept}
     assert ca.replay(answers).equals(frame.select(ca.replay(answers).columns))
 
 

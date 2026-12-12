@@ -24,17 +24,13 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from cnequity.meta_layout import lake_dir
 from cnequity.storage.raw_pack import PACK_FILES, SIDECARS, is_packed, packed, packed_entries
 from cnequity.storage.raw_pack import stored_stat as _stored_stat
 from equitylake_core.files import publish_once, write_json_atomic
+from equitylake_core.raw import REDACTED, is_credential_name, redact_url
 
-_SENSITIVE_KEY = re.compile(
-    r"(?:token|secret|password|passwd|authorization|cookie|proxy|api[_-]?key|access[_-]?key|signature|credential)",
-    re.IGNORECASE,
-)
 _SAFE_SOURCE = re.compile(r"[^A-Za-z0-9._-]+")
 _ARCHIVE_SCHEMA_VERSION = 1
 #: Payload formats that are already compressed internally.
@@ -257,10 +253,21 @@ class RawPayloadRecord:
     # requests for the same dataset (for example, one TDX chunk per worker or
     # one CNINFO date slice), so run_id alone is not an evidence identity.
     request_scope: str | None = None
+    # The fetcher's name for the request (``Request.key``), which a reuse looks
+    # answers up by. It is not sent to the source, so it is not a request param.
+    request_key: str | None = None
     # Ephemeral in-process binding.  It is intentionally not persisted in the
     # sidecar: immutable payload observations may be reused by a later fetch,
     # but only the current capture bucket may turn them into publish evidence.
     capture_nonce: str | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def key(self) -> str | None:
+        """The fetcher's request key; sidecars before ``request_key`` kept it in the params."""
+        if self.request_key is not None:
+            return self.request_key
+        legacy = self.request_params.get("key")
+        return legacy if isinstance(legacy, str) else None
 
     def to_dict(self) -> dict[str, Any]:
         payload = dict(self.__dict__)
@@ -424,9 +431,9 @@ def _files_no_follow(root: Path) -> list[Path]:
 
 
 def _redact(value: Any, *, key: str | None = None) -> Any:
-    """Return JSON-compatible request metadata without secret material."""
-    if key is not None and _SENSITIVE_KEY.search(key):
-        return "<redacted>"
+    """Return JSON-compatible request metadata without secret material (the core's rule)."""
+    if key is not None and is_credential_name(key):
+        return REDACTED
     if isinstance(value, Mapping):
         return {str(k): _redact(v, key=str(k)) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
@@ -446,28 +453,10 @@ def sanitize_request_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def sanitize_url(url: str | None) -> str | None:
-    """Keep a URL useful for replay while dropping sensitive query values."""
+    """*url* without its user and password and with credential query values masked."""
     if not url:
         return None
-    try:
-        parsed = urlsplit(str(url))
-        # Never retain URL userinfo.  HTTP clients frequently encode proxy or
-        # basic-auth credentials there, and those credentials are not needed
-        # to identify the source endpoint during an offline replay.
-        hostname = parsed.hostname or ""
-        port = ""
-        try:
-            if parsed.port is not None:
-                port = f":{parsed.port}"
-        except ValueError:
-            port = ""
-        netloc = f"{hostname}{port}" if hostname else ""
-        query = []
-        for key, value in parse_qsl(parsed.query, keep_blank_values=True):
-            query.append((key, "<redacted>" if _SENSITIVE_KEY.search(key) else value))
-        return urlunsplit((parsed.scheme, netloc, parsed.path, urlencode(query), ""))
-    except ValueError:
-        return "<redacted-url>"
+    return redact_url(str(url))
 
 
 def _payload_bytes(payload: Any, payload_format: str | None) -> tuple[bytes, str]:
@@ -852,6 +841,7 @@ class RawPayloadArchive:
         pagination: Mapping[str, Any] | None = None,
         observation_id: str | None = None,
         request_scope: str | None = None,
+        request_key: str | None = None,
     ) -> RawPayloadRecord | None:
         """Persist one payload and a redacted sidecar; repeated hashes are no-op."""
         if not self.should_archive(dataset):
@@ -948,6 +938,7 @@ class RawPayloadArchive:
             request_scope=(
                 str(request_scope) if request_scope is not None else self._capture_scope
             ),
+            request_key=str(request_key) if request_key is not None else None,
             capture_nonce=self._capture_nonce,
         )
         if _lstat(metadata_path) is not None or is_packed(metadata_path):
@@ -1031,7 +1022,7 @@ class RawPayloadArchive:
         *,
         since: datetime,
     ) -> bytes | None:
-        """The newest 200 answer whose ``request_params["key"]`` is *key*, captured at or after *since*.
+        """The newest 200 answer to request *key* (:attr:`RawPayloadRecord.key`), captured at or after *since*.
 
         Reads only the capture days from *since* on, so a lookup stays cheap
         however long the archive grows.
@@ -1058,15 +1049,15 @@ class RawPayloadArchive:
                     payload = _load_sidecar(path)
                 except (OSError, ValueError, RawArchiveError):
                     continue
-                params = payload.get("request_params") or {}
                 if (
                     payload.get("schema_version") != _ARCHIVE_SCHEMA_VERSION
-                    or params.get("key") != key
                     or payload.get("response_status") != 200
                 ):
                     continue
                 payload.pop("schema_version", None)
                 record = RawPayloadRecord(**payload)
+                if record.key != key:
+                    continue
                 if datetime.fromisoformat(record.captured_at) < cutoff:
                     continue
                 if best is None or record.captured_at > best.captured_at:

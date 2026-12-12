@@ -189,7 +189,7 @@ def test_archived_pages_replay_to_the_same_rows(tmp_path):
     pages = sorted(
         (
             (
-                Request(eastmoney_dc.SOURCE, r.request_params["key"], r.url, cells=cells),
+                Request(eastmoney_dc.SOURCE, r.key, r.url, cells=cells),
                 archive.archive.read(r),
             )
             for r in kept
@@ -226,7 +226,7 @@ def test_the_daily_step_archives_every_page_and_publishes_under_its_capture(tmp_
     assert result["rows_written"] == 600
     assert len(list(cfg.staging_root.glob("margin_trading/**/*.parquet"))) == 1
     kept = RawPayloadArchive(cfg.meta_root, enabled=True).records("margin_trading")
-    assert sorted(r.request_params["key"] for r in kept) == [
+    assert sorted(r.key for r in kept) == [
         "margin_trading:2024-06-28:p1",
         "margin_trading:2024-06-28:p2",
     ]

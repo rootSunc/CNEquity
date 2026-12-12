@@ -287,7 +287,7 @@ def test_the_daily_step_archives_every_page_and_publishes_under_its_capture(
     assert result["rows_written"] == 45
     assert result["metrics"]["requests"] >= 2
     kept = RawPayloadArchive(cfg.meta_root, enabled=True).records("announcement_index")
-    keys = {r.request_params["key"] for r in kept}
+    keys = {r.key for r in kept}
     assert {"announcement_index:2024-04-29:p1", "announcement_index:2024-04-29:p2"} <= keys
     assert {r.request_scope for r in kept} == {"daily:2024-04-29"}
 

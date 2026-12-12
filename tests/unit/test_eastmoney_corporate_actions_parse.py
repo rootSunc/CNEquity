@@ -428,7 +428,7 @@ def test_every_page_is_archived_under_the_run(tmp_path):
         date(2024, 6, 28), client=client, config=cfg, run_id="run-em", request_scope="daily:x"
     )
     kept = RawPayloadArchive(cfg.meta_root, enabled=True).records("corporate_actions")
-    assert [r.request_params["key"] for r in kept] == ["corporate_actions:2024-06-28:p1"]
+    assert [r.key for r in kept] == ["corporate_actions:2024-06-28:p1"]
     assert {r.source for r in kept} == {"eastmoney"} and {r.request_scope for r in kept} == {
         "daily:x"
     }

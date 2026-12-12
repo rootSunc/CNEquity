@@ -43,7 +43,7 @@ class PayloadArchive:
             self.dataset,
             body,
             source=self.source,
-            request_params={"key": key, **dict(params)},
+            request_params=dict(params),
             run_id=self.run_id,
             url=url,
             response_status=status,
@@ -55,6 +55,7 @@ class PayloadArchive:
                 f"scope={self.request_scope or 'reuse'}"
             ),
             request_scope=self.request_scope,
+            request_key=key,
         )
 
     def fresh(self, source, key, max_age, *, now: datetime | None = None):
