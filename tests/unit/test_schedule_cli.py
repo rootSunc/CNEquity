@@ -19,7 +19,7 @@ from cnequity.config import load_config
 from cnequity.orchestrator.run_window import mark_done, pending_session
 from cnequity.serve.ops.records import atomic_write
 from cnequity.serve.ops.scheduler import settings, state_dir
-from cnequity.storage.meta_backup import backup_meta, rotate
+from cnequity.storage.meta_backup import backup_meta, backup_raw, rotate
 
 
 def _meta(tmp_path):
@@ -104,6 +104,72 @@ def test_backup_includes_migrated_records_without_scheduler_runtime_files(tmp_pa
         names = set(tar.getnames())
     assert records <= names
     assert runtime.isdisjoint(names)
+
+
+def _raw_day(meta, dataset, day, *files):
+    folder = meta / "raw" / dataset / "source=s" / f"captured_date={day}"
+    folder.mkdir(parents=True)
+    for name in files:
+        (folder / name).write_bytes(name.encode())
+    return folder
+
+
+def test_raw_backup_copies_each_finished_capture_day_once(tmp_path):
+    meta = tmp_path / "meta"
+    _raw_day(meta, "news", "2026-12-01", "a.json", "a.gz")
+    _raw_day(meta, "news", "2026-12-10", "b.json", "b.gz")
+    _raw_day(meta, "news", "2026-12-11", "c.json")  # may still be written at midnight
+    backups = tmp_path / "backups"
+
+    first = backup_raw(meta, backups, today=date(2026, 12, 12))
+    archive = backups / "raw" / "news" / "source=s" / "captured_date=2026-12-01.tar"
+    assert [p.name for p in first.written] == [
+        "captured_date=2026-12-01.tar",
+        "captured_date=2026-12-10.tar",
+    ]
+    assert first.kept == 2
+    with tarfile.open(archive) as tar:
+        assert sorted(tar.getnames()) == [
+            "raw/news/source=s/captured_date=2026-12-01",
+            "raw/news/source=s/captured_date=2026-12-01/a.gz",
+            "raw/news/source=s/captured_date=2026-12-01/a.json",
+        ]
+
+    # Packing rewrites a day's loose files; the copy already taken stays as it was.
+    for loose in (meta / "raw" / "news" / "source=s" / "captured_date=2026-12-01").iterdir():
+        loose.unlink()
+    (meta / "raw" / "news" / "source=s" / "captured_date=2026-12-01" / "pack.parquet").write_bytes(
+        b"p"
+    )
+    mtime = archive.stat().st_mtime_ns
+    second = backup_raw(meta, backups, today=date(2026, 12, 13))
+    assert [p.name for p in second.written] == ["captured_date=2026-12-11.tar"]
+    assert second.kept == 3
+    assert archive.stat().st_mtime_ns == mtime
+
+    # A day lost from the lake is still in the backup, and restores in place.
+    import shutil
+
+    shutil.rmtree(meta / "raw" / "news" / "source=s" / "captured_date=2026-12-10")
+    assert backup_raw(meta, backups, today=date(2026, 12, 14)).kept == 3
+    with tarfile.open(
+        backups / "raw" / "news" / "source=s" / "captured_date=2026-12-10.tar"
+    ) as tar:
+        tar.extractall(meta, filter="data")
+    assert (
+        meta / "raw" / "news" / "source=s" / "captured_date=2026-12-10" / "b.gz"
+    ).read_bytes() == b"b.gz"
+
+
+def test_raw_backup_waits_while_packing_holds_the_lock(tmp_path):
+    from equitylake_core.lock import exclusive_lock
+
+    meta = tmp_path / "meta"
+    _raw_day(meta, "news", "2026-12-01", "a.json")
+    with exclusive_lock(meta / "locks" / "raw-pack.lock"):
+        result = backup_raw(meta, tmp_path / "backups", today=date(2026, 12, 12))
+    assert result.busy and not result.written
+    assert backup_raw(meta, tmp_path / "backups", today=date(2026, 12, 12)).kept == 1
 
 
 def test_backup_refuses_a_missing_or_empty_meta(tmp_path):

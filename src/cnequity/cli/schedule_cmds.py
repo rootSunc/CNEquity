@@ -245,7 +245,8 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     gate, probes sources, and checks run evidence. If a catalog exists, maintenance
     merges small files of settled partitions, then applies retention and can delete
     expired snapshots and files. It also writes
-    and rotates metadata backups, packs raw-archive days older than
+    and rotates metadata backups, backs up each finished raw capture day once,
+    packs raw-archive days older than
     [raw_archive].pack_after_days, previews routine cleanup, and fails when free
     disk space is below [storage.free_space].warn_gb.
     The timer schedules the weekly whole-lake audit separately. Use --full-audit-only
@@ -253,7 +254,7 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
 
     """
     from cnequity.diagnostics.source_health import effective_vantage
-    from cnequity.storage.meta_backup import backup_meta
+    from cnequity.storage.meta_backup import backup_meta, backup_raw
 
     cfg = _cfg(config_path)
     attach_log_file(cfg, "run-maintain")
@@ -331,6 +332,22 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     except (OSError, ValueError) as exc:
         click.echo(_("Metadata backup failed: {exc}").format(exc=exc), err=True)
         problems.append(_("Metadata backup"))
+    # Before packing: a day is copied in whatever form it has, once.
+    try:
+        with step_scope(Message(N_("Raw archive backup"))):
+            raw = backup_raw(cfg.meta_root, cfg.backup_root)
+        if raw.busy:
+            click.echo(_("Raw archive backup skipped: packing is running."), err=True)
+        else:
+            click.echo(
+                _("Backed up {days} raw capture day(s) ({size:,} bytes); {kept} kept.").format(
+                    days=len(raw.written), size=raw.size_bytes, kept=raw.kept
+                ),
+                err=True,
+            )
+    except OSError as exc:
+        click.echo(_("Raw archive backup failed: {exc}").format(exc=exc), err=True)
+        problems.append(_("Raw archive backup"))
 
     if cfg.raw_archive_pack_after_days and _maintenance_check(
         N_("Raw archive packing"), _cne("storage", "raw-pack", "--apply", "--config", path)
