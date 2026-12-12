@@ -16,6 +16,8 @@
 
 - 变更：湖引擎 `equitylake_core` 改为单独发行的包 `equitylake-core`，`cnequity` 按确切版本依赖它，`pip install -U cnequity` 会一并装上，用法不变。原先它放在 `cnequity` 的安装包里，与另一个使用同一引擎的市场包同时安装时会互相覆盖文件。从源码安装改为 `uv sync`，或 `pip install -e ./src/equitylake_core -e .`。
 
+- 修复：读取一个已被保留策略回收的修订时，不再抛出 DuckDB 的 “No snapshot found at version …” 错误，而是和不存在的修订一样按“找不到”处理；`cne storage hold revision/<数据集>/<修订号>` 也不再接受这类修订。原先“仍保留的修订”把所有记录过的修订都算进去，真实湖上 883 个里只有 206 个还能读。
+
 ## [0.28.0] — 2026-12-10 · 快讯换源、通达信恢复、升级与新湖验收修复
 
 - 改进：在 quick 档新建的湖上，init 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING。它来自 `instruments` 推算早年退市股票的最后交易日，湖里只发布了近几年的日历，其余日期由内置日历补齐，这是预期行为；结果不变。

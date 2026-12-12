@@ -258,13 +258,7 @@ def test_catalog_retention_ignores_a_note_citing_a_revision_and_keeps_a_hold(tmp
     )
     catalog_retention(config, apply=True)
     with Catalog(lake_root(config), read_only=True) as catalog:
-        live = {
-            int(row[0])
-            for row in catalog.execute(
-                "SELECT snapshot_id FROM ducklake_snapshots('lake')"
-            ).fetchall()
-        }
-        assert revision_snapshot(catalog, "daily_bars", cited.revision_id)[0] not in live
+        assert revision_snapshot(catalog, "daily_bars", cited.revision_id) is None
         version, _ = revision_snapshot(catalog, "daily_bars", held.revision_id)
         assert catalog.execute(
             f"SELECT close FROM daily_bars AT (VERSION => {version})"
@@ -448,8 +442,7 @@ def test_retention_moves_a_kept_revision_to_a_later_snapshot_with_the_same_rows(
         from equitylake_core.records import revision_snapshot
 
         # Out of the newest two: no longer readable, and no longer pointed at.
-        version, _ = revision_snapshot(catalog, "adj_factors", first.revision_id)
-    assert version not in _live(root)
+        assert revision_snapshot(catalog, "adj_factors", first.revision_id) is None
 
 
 def test_retention_keeps_a_replaced_revision_only_within_the_days_unless_held(tmp_path):

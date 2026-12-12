@@ -190,6 +190,7 @@ equitylake_core.records.Revision
 equitylake_core.records.current_revision_id
 equitylake_core.records.current_revision_ids
 equitylake_core.records.keys_unique
+equitylake_core.records.live_snapshots
 equitylake_core.records.prepare_record_tables
 equitylake_core.records.receipt_columns
 equitylake_core.records.records

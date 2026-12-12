@@ -305,15 +305,15 @@ class LifecycleStore:
     def _catalog_snapshots(self) -> set[str]:
         """``snapshot/<n>`` of every snapshot the lake catalog still has."""
         from cnequity.storage.revision_records import records_for
-        from equitylake_core.catalog import ALIAS, Catalog
+        from equitylake_core.catalog import Catalog
         from equitylake_core.holds import snapshot_object
+        from equitylake_core.records import live_snapshots
 
         records = records_for(self.meta)
         if records is None:
             return set()
         with Catalog(records.root, read_only=True) as catalog:
-            rows = catalog.execute(f"SELECT snapshot_id FROM ducklake_snapshots('{ALIAS}')")
-            return {snapshot_object(row[0]) for row in rows.fetchall()}
+            return {snapshot_object(snapshot) for snapshot in live_snapshots(catalog)}
 
     def hold(self, object_id: str, reason: str, *, until: date | None = None) -> None:
         """Keep *object_id* from retention, until the end of *until* if given.

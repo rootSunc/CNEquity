@@ -11,7 +11,9 @@ catalog database:
   holds its rows; that row's own ``snapshot_id`` is the revision's snapshot.
 * ``_revision_history``: the same columns and an explicit ``snapshot``, for
   revisions recorded before the lake kept ``_revisions`` in this shape; the
-  snapshot is empty once the catalog no longer holds the revision.
+  snapshot is empty if the catalog no longer held it when the row was moved.
+  Either table's snapshot is where the revision was committed, which retention
+  may expire later; :func:`revision_snapshot` answers only for one still held.
 * ``_sync_state``: each dataset's current revision, and whether its table has
   one row per key.
 * ``_revision_reads``: where retention moved a kept revision's reads, a later
@@ -42,6 +44,7 @@ __all__ = [
     "current_revision_ids",
     "keys_unique",
     "LakeMigrationRequired",
+    "live_snapshots",
     "prepare_record_tables",
     "READS_TABLE",
     "receipt_columns",
@@ -387,12 +390,30 @@ def revision_read_snapshots(catalog: Catalog) -> list[tuple[str, str, int, bool]
     return [(d, r, s, u) for (d, r), (s, u) in found.items()]
 
 
+def live_snapshots(catalog: Catalog) -> set[int]:
+    """Every snapshot the catalog still has; retention expires the others."""
+    rows = catalog.execute(f"SELECT snapshot_id FROM ducklake_snapshots({quote_literal(ALIAS)})")
+    return {int(snapshot) for (snapshot,) in rows.fetchall()}
+
+
 def revision_snapshot(catalog: Catalog, dataset: str, revision_id: str) -> tuple[int, bool] | None:
-    """The snapshot *dataset* is read from at *revision_id*, with its unique-keys flag."""
+    """The snapshot *dataset* is read from at *revision_id*, with its unique-keys flag.
+
+    ``None`` when no revision has that id, or when retention let its rows go:
+    the snapshot it was read from is no longer in the catalog.
+    """
     lookup = _lookup(catalog)
     if lookup is not None:
-        return lookup.snapshots.get((dataset, revision_id))
-    return _snapshot_map(catalog, set(catalog.tables())).get((dataset, revision_id))
+        found = lookup.snapshots.get((dataset, revision_id))
+    else:
+        found = _snapshot_map(catalog, set(catalog.tables())).get((dataset, revision_id))
+    if found is None:
+        return None
+    held = catalog.execute(
+        f"SELECT 1 FROM ducklake_snapshots({quote_literal(ALIAS)}) WHERE snapshot_id = ?",
+        [int(found[0])],
+    ).fetchone()
+    return found if held is not None else None
 
 
 # --- the records of a lake, as a model ------------------------------------------------------
@@ -412,7 +433,10 @@ class Revision:
     content_digest: str | None
     changed_partitions: tuple[str, ...]
     metadata: dict[str, Any]
-    #: The catalog snapshot that holds it; ``None`` once the catalog let it go.
+    #: The catalog snapshot it was committed in, which retention may since have
+    #: expired (:meth:`Records.revision_ids` says which revisions are still held);
+    #: ``None`` for a revision recorded before the lake kept ``_revisions`` whose
+    #: snapshot was already gone when the upgrade moved it.
     snapshot: int | None
 
 
@@ -493,14 +517,20 @@ class Records:
         return self._history.get(dataset, [])
 
     def revision_ids(self) -> set[tuple[str, str]]:
-        """``(dataset, revision id)`` of every revision the catalog still holds rows for."""
+        """``(dataset, revision id)`` of every revision the catalog still holds rows for.
+
+        A revision is held while the snapshot it is read from (its own, or the
+        later one retention moved its reads to) is still in the catalog.
+        """
 
         def read(catalog: Catalog) -> set[tuple[str, str]]:
             if not _has_model(catalog):
                 return set()
-            sql = f"SELECT dataset, revision_id FROM ({_all_records_sql()}) WHERE snapshot IS NOT NULL"
+            live = live_snapshots(catalog)
             return {
-                (dataset, revision_id) for dataset, revision_id in catalog.execute(sql).fetchall()
+                (dataset, revision_id)
+                for dataset, revision_id, snapshot, _ in revision_read_snapshots(catalog)
+                if snapshot in live
             }
 
         return read_with(self.root, read)

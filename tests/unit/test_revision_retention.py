@@ -53,14 +53,9 @@ def _retained(cfg: Config, revisions: list) -> list[bool]:
     """Whether each revision's catalog snapshot is still live."""
     catalog_read.close_all()
     with Catalog(lake_root(cfg), read_only=True) as catalog:
-        live = {
-            int(row[0])
-            for row in catalog.execute(
-                "SELECT snapshot_id FROM ducklake_snapshots('lake')"
-            ).fetchall()
-        }
+        # None once retention let the revision's rows go.
         return [
-            revision_snapshot(catalog, "daily_bars", r.revision_id)[0] in live for r in revisions
+            revision_snapshot(catalog, "daily_bars", r.revision_id) is not None for r in revisions
         ]
 
 

@@ -110,3 +110,21 @@ def test_retention_settles_its_own_bookkeeping(tmp_path):
         reads = plan_retention(catalog, keep=1).reads
     assert set(reads) == {("bars", next(iter(reads))[1])}
     assert all(snapshot in settled for snapshot, _ in reads.values())
+
+
+def test_a_revision_retention_let_go_is_no_longer_held(lake):
+    from equitylake_core.records import records, revision_snapshot
+
+    _put(lake, 1.0)
+    _put(lake, 2.0)
+    _put(lake, 3.0)
+    ids = [row["revision_id"] for row in lake.revisions("bars")]
+    with Catalog(lake.root) as catalog:
+        assert apply_retention(catalog, keep=1, apply=True).applied
+    close_shared()
+    # Only the newest revision's rows are left; the records still list all three.
+    assert [row["revision_id"] for row in lake.revisions("bars")] == ids
+    assert records(lake.root).revision_ids() == {("bars", ids[-1])}
+    with Catalog(lake.root, read_only=True) as catalog:
+        assert revision_snapshot(catalog, "bars", ids[0]) is None
+        assert revision_snapshot(catalog, "bars", ids[-1]) is not None
