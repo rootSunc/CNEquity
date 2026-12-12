@@ -7,6 +7,7 @@ equitylake_core.app.cli.MarketCommand
 equitylake_core.app.cli.MarketGroup
 equitylake_core.app.cli.TranslatedHelp
 equitylake_core.app.cli.moved_hints
+equitylake_core.app.cli.public_surface
 equitylake_core.app.cli.run
 equitylake_core.app.cli.use_translation
 equitylake_core.app.install.InstallError

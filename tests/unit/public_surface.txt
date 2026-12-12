@@ -1,0 +1,527 @@
+cne
+cne --version
+cne audit
+cne audit --config
+cne audit --full
+cne audit --quality-only
+cne audit --research-end
+cne audit --research-start
+cne audit --run-id
+cne audit --universe-profile
+cne backfill
+cne backfill --config
+cne backfill --end
+cne backfill --exchange
+cne backfill --outstanding
+cne backfill --plan
+cne backfill --profile
+cne backfill --redo
+cne backfill --refetch
+cne backfill --source
+cne backfill --start
+cne backfill --symbols
+cne backfill --workers
+cne backfill <dataset>
+cne check
+cne check --config
+cne check --full
+cne check --pack
+cne config
+cne config create
+cne config create --config
+cne config create --data-root
+cne config create --force
+cne config diff
+cne config diff --config
+cne config path
+cne config path --config
+cne config show
+cne config show --config
+cne config show --defaults
+cne config upgrade
+cne config upgrade --config
+cne config upgrade --dry-run
+cne config upgrade --minimize
+cne config validate
+cne config validate --config
+cne contract
+cne contract diff
+cne contract diff --allow-breaking
+cne contract diff --from
+cne contract diff --json
+cne contract diff --new
+cne contract diff --old
+cne contract diff --to
+cne contract diff <new_contract>
+cne contract diff <old_contract>
+cne contract show
+cne contract show --dataset
+cne contract show --json
+cne contract show --out / --output / --path
+cne contract show <dataset>
+cne contract validate
+cne contract validate --against-registry
+cne contract validate --json
+cne contract validate --path
+cne contract validate <contract_path>
+cne decision-data
+cne decision-data cash-rights
+cne decision-data cash-rights --config
+cne decision-data cash-rights --end
+cne decision-data cash-rights --output-dir
+cne decision-data cash-rights --start
+cne decision-data payment-gaps
+cne decision-data payment-gaps --config
+cne decision-data payment-gaps --end
+cne decision-data payment-gaps --output-dir
+cne decision-data payment-gaps --start
+cne decision-data stock-terms
+cne decision-data stock-terms --config
+cne decision-data stock-terms --end
+cne decision-data stock-terms --output-dir
+cne decision-data stock-terms --start
+cne delisted
+cne delisted status
+cne delisted status --config
+cne delisted status --sample
+cne delisted status --since
+cne derive
+cne derive --apply
+cne derive --config
+cne derive --end
+cne derive --full
+cne derive --start
+cne derive <name>
+cne doctor
+cne doctor --config
+cne doctor --json
+cne import
+cne import shfe-archive
+cne import shfe-archive --accept-partial-fields
+cne import shfe-archive --apply
+cne import shfe-archive --config
+cne import shfe-archive --dataset
+cne import shfe-archive --downloaded-at
+cne import shfe-archive --end
+cne import shfe-archive --start
+cne import shfe-archive --url
+cne import shfe-archive --year
+cne import shfe-archive <archive>
+cne init
+cne init --config
+cne init --config-out
+cne init --data-root
+cne init --days
+cne init --force
+cne init --intraday
+cne init --json
+cne init --keep-going
+cne init --layout-only
+cne init --no-preflight
+cne init --pack
+cne init --profile
+cne init --quiet
+cne init --research
+cne init --resume
+cne init --run-id
+cne init --schedule
+cne init --since
+cne init --symbols
+cne init --trade-date
+cne mcp
+cne mcp --config
+cne mcp --host
+cne mcp --http
+cne mcp --live
+cne mcp --port
+cne mcp --token
+cne migrate
+cne migrate --apply
+cne migrate --config
+cne migrate --json
+cne migrate --only
+cne profile
+cne profile list
+cne profile list --include-compatibility / --official-only
+cne profile show
+cne profile show --symbol
+cne profile show <name>
+cne query
+cne query --config
+cne query --dataset
+cne query --refresh
+cne query --sql
+cne query --symbol
+cne repair
+cne repair adj-factors
+cne repair adj-factors --apply
+cne repair adj-factors --config
+cne repair adj-factors --end
+cne repair adj-factors --max-symbols
+cne repair adj-factors --plan
+cne repair adj-factors --refresh-sources
+cne repair adj-factors --start
+cne repair adj-factors --symbols
+cne repair bar-amounts
+cne repair bar-amounts --apply
+cne repair bar-amounts --config
+cne repair bar-amounts --end
+cne repair bar-amounts --start
+cne repair bar-amounts --symbols
+cne repair bar-turnover
+cne repair bar-turnover --apply
+cne repair bar-turnover --config
+cne repair bar-turnover --end
+cne repair bar-turnover --peer-review
+cne repair bar-turnover --start
+cne repair bar-turnover --symbols
+cne repair bse-tip-turnover
+cne repair bse-tip-turnover --apply
+cne repair bse-tip-turnover --config
+cne repair bse-tip-turnover --date
+cne repair bse-tip-turnover --symbols
+cne repair corporate-action-gaps
+cne repair corporate-action-gaps --apply
+cne repair corporate-action-gaps --config
+cne repair delisted-actions
+cne repair delisted-actions --apply
+cne repair delisted-actions --config
+cne repair delisted-actions --end
+cne repair delisted-actions --source
+cne repair delisted-actions --start
+cne repair delisted-actions --symbols
+cne repair ex-dates
+cne repair ex-dates --apply
+cne repair ex-dates --config
+cne repair ex-dates --ex-dates
+cne repair ex-dates --symbols
+cne repair financial-originals
+cne repair financial-originals --after
+cne repair financial-originals --all-stocks
+cne repair financial-originals --apply
+cne repair financial-originals --config
+cne repair financial-originals --end-year
+cne repair financial-originals --max-reports
+cne repair financial-originals --quarter
+cne repair financial-originals --refresh-sources
+cne repair financial-originals --reparse
+cne repair financial-originals --start-year
+cne repair financial-originals --symbols
+cne repair fund-no-print
+cne repair fund-no-print --apply
+cne repair fund-no-print --config
+cne repair fund-no-print --max-sessions
+cne repair fund-no-print --refresh-sources
+cne repair fund-volume
+cne repair fund-volume --apply
+cne repair fund-volume --config
+cne repair fund-volume --max-symbols
+cne repair fund-volume --refresh-sources
+cne repair index-history
+cne repair index-history --apply
+cne repair index-history --config
+cne repair index-history --index-symbol
+cne repair index-history --refresh-sources
+cne repair index-snapshots
+cne repair index-snapshots --apply
+cne repair index-snapshots --config
+cne repair index-snapshots --indices
+cne repair index-snapshots --refresh-sources
+cne repair payment-dates
+cne repair payment-dates --apply
+cne repair payment-dates --config
+cne repair payment-dates --end
+cne repair payment-dates --issuer-notices-only
+cne repair payment-dates --start
+cne repair payment-dates --symbols
+cne repair status-traded
+cne repair status-traded --apply
+cne repair status-traded --config
+cne repair status-traded --end
+cne repair status-traded --start
+cne repair stock-listing-dates
+cne repair stock-listing-dates --apply
+cne repair stock-listing-dates --config
+cne repair stock-listing-dates --event-date
+cne repair stock-listing-dates --max-sessions
+cne repair stock-listing-dates --refresh-sources
+cne repair ths-bars
+cne repair ths-bars --apply
+cne repair ths-bars --config
+cne repair ths-bars --end
+cne repair ths-bars --start
+cne repair ths-bars --symbols
+cne repair valuation-outage
+cne repair valuation-outage --apply
+cne repair valuation-outage --config
+cne repair valuation-outage --end
+cne repair valuation-outage --start
+cne run
+cne run clean
+cne run clean --config
+cne run clean --dry-run
+cne run clean --force
+cne run clean --keep-revision-generations
+cne run clean --log-retention-days
+cne run clean --orphan-retention-days
+cne run clean --reconcile-after-seconds
+cne run clean --reconcile-runs
+cne run clean --snapshot-retention-days
+cne run compact
+cne run compact --config
+cne run compact --run-id
+cne run daily
+cne run daily --all-groups
+cne run daily --backfill
+cne run daily --config
+cne run daily --core-only
+cne run daily --datasets
+cne run daily --group
+cne run daily --groups
+cne run daily --no-events
+cne run daily --pack
+cne run daily --quiet
+cne run daily --repair-gaps
+cne run daily --snapshots-only
+cne run daily --stale-only
+cne run daily --trade-date
+cne run events
+cne run events --config
+cne run events --group
+cne run events --quiet
+cne run events --trade-date
+cne run maintain
+cne run maintain --config
+cne run maintain --full-audit-only
+cne run maintain --groups
+cne run maintain --notify
+cne run retry
+cne run retry --config
+cne run retry --failed-groups
+cne run retry --run-id
+cne schedule
+cne schedule install
+cne schedule install --config
+cne schedule install --events / --no-events
+cne schedule install --events-every
+cne schedule install --events-group
+cne schedule install --no-stale
+cne schedule install --pack
+cne schedule install --yes / -y
+cne schedule remove
+cne schedule remove --config
+cne schedule remove --yes / -y
+cne schedule status
+cne schedule status --config
+cne schedule status --json
+cne serve
+cne serve --allow-remote-ops
+cne serve --config
+cne serve --host
+cne serve --port
+cne serve --read-only
+cne serve --token
+cne snapshot
+cne snapshot create
+cne snapshot create --config
+cne snapshot create --dataset
+cne snapshot create --research
+cne snapshot create --snapshot-root
+cne snapshot create <name>
+cne snapshot delete
+cne snapshot delete --config
+cne snapshot delete --snapshot-root
+cne snapshot delete --yes
+cne snapshot delete <name>
+cne snapshot export
+cne snapshot export --compression
+cne snapshot export --config
+cne snapshot export --snapshot-root
+cne snapshot export <destination>
+cne snapshot export <name>
+cne snapshot import
+cne snapshot import --config
+cne snapshot import --name
+cne snapshot import --overwrite
+cne snapshot import --snapshot-root
+cne snapshot import <archive>
+cne snapshot restore
+cne snapshot restore --config
+cne snapshot restore --snapshot-root
+cne snapshot restore <name>
+cne snapshot restore <target>
+cne snapshot verify
+cne snapshot verify --config
+cne snapshot verify --snapshot-root
+cne snapshot verify <name>
+cne sources
+cne sources limits
+cne sources limits --config
+cne sources policy
+cne sources policy --profile
+cne sources policy --redistribution
+cne sources policy <source>
+cne sources probe
+cne sources probe --config
+cne sources probe --list
+cne sources probe --only
+cne sources probe --out
+cne sources probe --stale-only
+cne sources probe --vantage
+cne sources resilience
+cne sources resilience --config
+cne sources resilience --enforce
+cne sources resilience --out
+cne sources resilience --window-days
+cne sources resilience --with-availability
+cne sources slo
+cne sources slo --config
+cne sources slo --enforce
+cne sources slo --minimum-observations
+cne sources slo --window-days
+cne sources substitutes
+cne sources substitutes --config
+cne sources substitutes --json
+cne sources substitutes --no-probe / --probe
+cne sources substitutes --vantage
+cne stats
+cne stats rebuild
+cne stats rebuild --config
+cne stats rebuild --dataset
+cne stats rebuild --if-stale
+cne stats rebuild --json
+cne stats show
+cne stats show --by-source
+cne stats show --config
+cne stats show --dataset
+cne stats show --json
+cne status
+cne status --all-columns
+cne status --config
+cne status --core-only
+cne status --datasets
+cne status --gate
+cne status --groups
+cne status --hide-empty
+cne status --json
+cne status --no-scope / --scope
+cne status --run
+cne storage
+cne storage catalog-retention
+cne storage catalog-retention --apply
+cne storage catalog-retention --config
+cne storage explain
+cne storage explain --config
+cne storage explain <object_id>
+cne storage export
+cne storage export --config
+cne storage export --end
+cne storage export --out
+cne storage export --start
+cne storage export <datasets>
+cne storage hold
+cne storage hold --config
+cne storage hold --reason
+cne storage hold --until
+cne storage hold <object_id>
+cne storage import
+cne storage import --config
+cne storage import --manifest
+cne storage inspect
+cne storage inspect --config
+cne storage inspect --keep
+cne storage plan
+cne storage plan --config
+cne storage plan --keep
+cne storage raw-external
+cne storage raw-external --config
+cne storage raw-external --dataset
+cne storage raw-external --format
+cne storage raw-external --root
+cne storage raw-external --source
+cne storage raw-pack
+cne storage raw-pack --apply
+cne storage raw-pack --config
+cne storage release
+cne storage release --config
+cne storage release --note
+cne storage release <object_ids>
+cne storage usage
+cne storage usage --config
+cne storage usage --json
+cne storage verify-catalog
+cne storage verify-catalog --config
+cne storage verify-catalog --dataset
+cne ths-official
+cne ths-official backfill
+cne ths-official backfill --chunk-size
+cne ths-official backfill --config
+cne ths-official backfill --end
+cne ths-official backfill --start
+cne ths-official backfill --symbols
+cne ths-official backfill --workers
+cne ths-official capture
+cne ths-official capture --config
+cne ths-official capture --days
+cne ths-official capture --sample
+cne ths-official capture --what
+cne ths-official repair-bars
+cne ths-official repair-bars --adjudicator
+cne ths-official repair-bars --apply
+cne ths-official repair-bars --config
+cne ths-official repair-bars --diff-out
+cne ths-official repair-bars --end
+cne ths-official repair-bars --start
+cne ths-official repair-bars --workers
+cne ths-official resource-sectors
+cne ths-official resource-sectors --apply
+cne ths-official resource-sectors --config
+cne ths-official resource-sectors --end
+cne ths-official resource-sectors --start
+cne ths-official resource-sectors --workers
+cne upgrade
+cne upgrade --apply
+cne upgrade --config
+cne upgrade --json
+cne upgrade --no-backup
+cne verify
+cne verify --as-of
+cne verify --bars
+cne verify --config
+cne verify --dataset
+cne verify --days
+cne verify --derivatives
+cne verify --end
+cne verify --enforce
+cne verify --industry
+cne verify --kind
+cne verify --repair
+cne verify --runs
+cne verify --start
+cnequity.query.DatasetState
+cnequity.query.PitMode
+cnequity.query.PitQuality
+cnequity.query.ProfileError
+cnequity.query.ReadReceiptError
+cnequity.query.ReadResult
+cnequity.query.RevisionChange
+cnequity.query.UniverseProfile
+cnequity.query.UniverseProfileError
+cnequity.query.dataset_attempt
+cnequity.query.dataset_revisions
+cnequity.query.dataset_schema
+cnequity.query.dataset_state
+cnequity.query.list_datasets
+cnequity.query.list_universe_profiles
+cnequity.query.load
+cnequity.query.load_profile
+cnequity.query.load_with_receipt
+cnequity.query.profile_scope_hash
+cnequity.query.read_scope
+cnequity.query.resample_minute_history
+cnequity.query.resample_trade_bars
+cnequity.query.resolve_config
+cnequity.query.resolve_universe_profile
+cnequity.query.scan
+cnequity.query.scope_hash
+cnequity.query.show_universe_profile

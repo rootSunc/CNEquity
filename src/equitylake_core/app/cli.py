@@ -42,6 +42,7 @@ __all__ = [
     "MarketCommand",
     "MarketGroup",
     "moved_hints",
+    "public_surface",
     "run",
     "TranslatedHelp",
     "use_translation",
@@ -439,3 +440,47 @@ def run(group: click.Command, argv: Sequence[str] | None = None, **extra: Any) -
         click.echo("Aborted!", err=True)
         return 1
     return result if isinstance(result, int) else 0
+
+
+# --- the public surface a market pins ------------------------------------------
+
+
+def _params(path: str, command: click.Command) -> list[str]:
+    lines = []
+    for param in command.params:
+        if getattr(param, "hidden", False):
+            continue
+        if isinstance(param, click.Option):
+            lines.append(f"{path} {' / '.join(sorted(param.opts + param.secondary_opts))}")
+        else:
+            lines.append(f"{path} <{param.name}>")
+    return lines
+
+
+def public_surface(cli: click.Command, prog: str, modules: Sequence[str] = ()) -> list[str]:
+    """What a market promises not to change without notice, one line per item, sorted.
+
+    Every command a user can type (hidden ones left out) with each of its
+    options and arguments, and each name the *modules* list in ``__all__``. A
+    market keeps the list in a file and a test compares it, so adding or
+    removing any of it is a deliberate change with a changelog entry.
+    """
+    import importlib
+
+    lines: list[str] = []
+
+    def walk(path: str, command: click.Command, ctx: click.Context) -> None:
+        lines.append(path)
+        lines.extend(_params(path, command))
+        if isinstance(command, click.Group):
+            for name in command.list_commands(ctx):
+                child = command.get_command(ctx, name)
+                if child is None or child.hidden:
+                    continue
+                walk(f"{path} {name}", child, click.Context(child, parent=ctx, info_name=name))
+
+    walk(prog, cli, click.Context(cli, info_name=prog))
+    for module_name in modules:
+        module = importlib.import_module(module_name)
+        lines.extend(f"{module_name}.{name}" for name in getattr(module, "__all__", ()))
+    return sorted(lines)

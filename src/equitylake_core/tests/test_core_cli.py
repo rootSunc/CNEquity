@@ -132,3 +132,10 @@ def test_a_command_starts_with_the_open_file_limit_raised():
         assert resource.getrlimit(resource.RLIMIT_NOFILE)[0] > 256
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_the_public_surface_lists_commands_options_and_names():
+    found = core.public_surface(toy, "toy", ["equitylake_core.app.cli"])
+    assert "toy update" in found and "toy status --fail" in found
+    assert "equitylake_core.app.cli.public_surface" in found
+    assert found == sorted(found)
