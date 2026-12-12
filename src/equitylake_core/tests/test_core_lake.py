@@ -273,6 +273,23 @@ def test_a_row_that_breaks_a_hard_rule_is_left_out_and_counted(lake):
     assert '"code":"B"' in rejects[3][2].replace(" ", "")
 
 
+def test_a_fractional_value_for_an_integer_column_is_refused_not_rounded(tmp_path):
+    spec = DatasetSpec(
+        name="volumes", columns={"code": "VARCHAR", "shares": "BIGINT"}, key=("code",)
+    )
+    lake = Lake.init(tmp_path / "lake", Registry([spec]))
+    frame = pl.DataFrame({"code": ["A", "B", "C", "D"], "shares": [1.5, 2.0, None, 3e30]})
+    with lake.write() as write:
+        write.put("volumes", frame)
+        commit = write.commit()
+    assert commit.rejected == {"volumes": {"bad_type:shares": 2}}
+    assert lake.load("volumes").sort("code").rows() == [("B", 2), ("C", None)]
+    with lake.write() as write:
+        write.put("volumes", pl.DataFrame({"code": ["E", "F"], "shares": ["7", "7.5"]}))
+        commit = write.commit()
+    assert commit.rejected == {"volumes": {"bad_type:shares": 1}}
+
+
 def test_a_value_of_the_wrong_type_is_a_rejected_row_and_a_missing_one_is_not(lake):
     frame = pl.DataFrame(
         {

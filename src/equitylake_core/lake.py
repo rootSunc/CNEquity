@@ -91,6 +91,10 @@ _RECORD_TABLES = {
     ATTEMPTS: ATTEMPT_COLUMNS,
 }
 _FLOATS = frozenset({"DOUBLE", "FLOAT"})
+_INTEGERS = frozenset(
+    {"TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT"}
+    | {"UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT"}
+)
 _SAMPLE_ROWS = 3
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -605,9 +609,14 @@ class LakeWrite:
         casts, bad = [], []
         for name, kind in spec.columns.items():
             if name in present:
-                casts.append(f"TRY_CAST({q(name)} AS {kind}) AS {q(name)}")
+                cast = f"TRY_CAST({q(name)} AS {kind})"
+                casts.append(f"{cast} AS {q(name)}")
+                refused = f"{cast} IS NULL"
+                if types[name] in _INTEGERS:
+                    # A cast to an integer rounds: 1.5 would be stored as 2.
+                    refused += f" OR {cast}::DOUBLE <> TRY_CAST({q(name)} AS DOUBLE)"
                 bad.append(
-                    f"WHEN {q(name)} IS NOT NULL AND TRY_CAST({q(name)} AS {kind}) IS NULL "
+                    f"WHEN {q(name)} IS NOT NULL AND ({refused}) "
                     f"THEN {quote_literal('bad_type:' + name)}"
                 )
             else:
