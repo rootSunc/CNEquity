@@ -56,6 +56,10 @@ equitylake_core.catalog_cache.close_shared
 equitylake_core.catalog_cache.per_snapshot
 equitylake_core.catalog_cache.read_with
 equitylake_core.catalog_cache.reading
+equitylake_core.concepts.CONCEPTS
+equitylake_core.concepts.Concept
+equitylake_core.concepts.SYNONYMS
+equitylake_core.concepts.check
 equitylake_core.coverage.ATTEMPTS
 equitylake_core.coverage.By
 equitylake_core.coverage.Cell

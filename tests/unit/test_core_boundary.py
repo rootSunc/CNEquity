@@ -306,3 +306,15 @@ def test_the_market_uses_only_the_core_public_api():
 
 if __name__ == "__main__":
     sys.stdout.write("\n".join(sorted(boundary_violations())) + "\n")
+
+
+def test_the_registry_uses_the_shared_column_names():
+    from cnequity.domain.core_registry import core_registry
+    from equitylake_core.concepts import check
+
+    allowed = {
+        # A public field in 万股 (10,000 shares) with decimals: 77,089 of 178,203
+        # rows on 2026-12-11 are fractional, and volume * price = amount in 万元.
+        "block_trades.volume": "public field in 10,000-share units",
+    }
+    assert check(core_registry(), allowed) == []
