@@ -130,27 +130,57 @@ def test_validation_accepts_a_full_v2_row():
 
 
 def _evidence_frame() -> pl.DataFrame:
+    announced = date(2024, 4, 20)
+    at_the_time = datetime(2024, 4, 21, 1, tzinfo=timezone.utc)
+    years_later = datetime(2026, 9, 12, 1, tzinfo=timezone.utc)
     return pl.DataFrame(
         {
-            "source": ["cninfo_original", "eastmoney", "eastmoney_backfill", "eastmoney", None],
-            "evidence": pl.Series([None, None, None, 1, 3], dtype=pl.Int8),
+            "source": [
+                "cninfo_original",
+                "eastmoney",
+                "ths_official",
+                "eastmoney_backfill",
+                "eastmoney",
+                None,
+                "eastmoney",
+            ],
+            "announce_date": [announced] * 7,
+            "fetched_at": [years_later, at_the_time, years_later, at_the_time] + [at_the_time] * 3,
+            "data_version": ["v1"] * 6 + ["v2"],
+            "evidence": pl.Series([None, None, None, None, 1, 3, None], dtype=pl.Int8),
         }
-    )
+    ).with_columns(pl.col("fetched_at").dt.cast_time_unit("us"))
 
 
-def test_evidence_falls_back_to_the_source_and_both_forms_agree():
+def test_evidence_follows_observation_time_and_both_forms_agree():
+    """The original filing, then a copy seen at the time, then a later capture, whatever its name."""
     import duckdb
 
     rule = evidence_rule(DATASET)
     frame = _evidence_frame()
     polars_values = frame.select(rule.polars(frame.schema).alias("e"))["e"].to_list()
-    assert polars_values == [3, 2, 1, 1, 3]
+    # A copy in the current data shape outranks every older-shape copy.
+    assert polars_values == [13, 12, 11, 12, 11, 13, 22]
     sql = evidence_rank_sql(DATASET, frame.columns)
     sql_values = [r[0] for r in duckdb.sql(f"SELECT {sql} FROM frame").fetchall()]
     assert sql_values == polars_values
-    # Without the column (files written before v2) only the source decides.
+    # Without the column (files written before v2) stated evidence plays no part.
     old = frame.drop("evidence")
-    assert old.select(rule.polars(old.schema).alias("e"))["e"].to_list() == [3, 2, 1, 2, 2]
+    assert old.select(rule.polars(old.schema).alias("e"))["e"].to_list() == [
+        13,
+        12,
+        11,
+        12,
+        12,
+        12,
+        22,
+    ]
+
+
+def test_a_copy_without_timing_counts_as_a_later_capture():
+    rule = evidence_rule(DATASET)
+    frame = pl.DataFrame({"source": ["cninfo_original", "eastmoney"]})
+    assert frame.select(rule.polars(frame.schema).alias("e"))["e"].to_list() == [3, 1]
 
 
 def test_strict_pit_follows_stated_evidence():

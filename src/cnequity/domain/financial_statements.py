@@ -9,10 +9,11 @@ Schema v2 adds three nullable columns to ``financial_statement_items``:
   (:data:`EVIDENCE_LEVELS`), so choosing a row and strict PIT no longer have
   to read it off the ``source`` name.
 
-A row written before v2 has all three null. Its evidence still follows from
-its source exactly as it always did (``domain/evidence_rules._fsi_polars``:
-``cninfo_original`` 3, a backfill/reconstruct/snapshot source 1, else 2), so
-the lake reads the same before and after the change.
+A row written before v2 has all three null. For strict PIT its evidence
+still follows from its source (``cninfo_original`` 3, a
+backfill/reconstruct/snapshot source 1, else 2); choosing among one version's
+copies goes by when each was observed
+(``domain/evidence_rules.contemporaneous_evidence``).
 """
 
 import polars as pl

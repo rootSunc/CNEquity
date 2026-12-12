@@ -1805,6 +1805,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "announcement_index",
+        canonical=Canonical(
+            "observation_time_evidence_v1", evidence_rule=evidence_rules.OBSERVATION_TIME_EVIDENCE
+        ),
         support="extended",
         # CNINFO files notices all day: today's rows are only part of today.
         coverage=Coverage("day", column="announce_date", open_day=True),
@@ -1845,7 +1848,7 @@ _SPECS = [
         "financial_statement_items",
         read=ReadRules(quarter_label_dates=True),
         canonical=Canonical(
-            "issuer_original_evidence_v1", evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE
+            "issuer_original_evidence_v2", evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE
         ),
         support="core",
         unit_contract={"item_value": "source_native"},
@@ -1903,6 +1906,9 @@ _SPECS = [
     # would let a July backtest read August's filing.
     DatasetSpec(
         "share_structure",
+        canonical=Canonical(
+            "observation_time_evidence_v1", evidence_rule=evidence_rules.OBSERVATION_TIME_EVIDENCE
+        ),
         # data_version v2: `float_a_shares` is filled.
         data_version="v2",
         support="core",
@@ -1940,6 +1946,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "shareholder_counts",
+        canonical=Canonical(
+            "observation_time_evidence_v1", evidence_rule=evidence_rules.OBSERVATION_TIME_EVIDENCE
+        ),
         support="extended",
         unit_contract={
             "holder_count": "holder",
@@ -1961,6 +1970,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "top_holders",
+        canonical=Canonical(
+            "observation_time_evidence_v1", evidence_rule=evidence_rules.OBSERVATION_TIME_EVIDENCE
+        ),
         support="extended",
         unit_contract={"holding_shares": "share", "holding_pct": "fraction"},
         backfill=Backfill(backfill_refetch="scope"),

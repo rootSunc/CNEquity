@@ -30,8 +30,8 @@ load(
 | `profile` | 版本化股票池，如 `cn_a_sh_sz_research_v1`。用 `cne profile list` 或 `list_universe_profiles()` 查看；研究画像自动启用严格证据校验 |
 | `universe` | 旧参数，只接受 `all_a_sh_sz`（沪深子集）。`universe="all_a"` 已在 0.25.0 移除，传入会报错；改用 `profile="legacy_all_a"`，返回同样的行 |
 | `strict_universe` | 股票池缺少证券主数据、逐日交易状态或历史 ST 证据时报错 |
-| `as_of`、`pit_mode` | PIT 截止日。`best_effort`（默认）保留事后回填但在截止日前已披露的值，标 `pit_is_exact=False`；`strict` 只返回湖在截止日已观察到的版本 |
-| `all_vintages` | 返回截止日前的全部版本，用于研究财报修订；截面选股不要开，会重复计同一事实 |
+| `as_of`、`pit_mode` | PIT 截止日。`best_effort`（默认）保留事后回填但在截止日前已披露的值，标 `pit_is_exact=False`；`strict` 只返回湖在截止日已观察到的版本。同一次公告有几个来源的副本时取一条：先取当前数据版本的副本，再依次是原始公告、公告后 30 天内观测到的副本、事后抓取的副本，同等级取后观测到的 |
+| `all_vintages` | 返回截止日前的全部版本（每个版本只保留胜出来源的行），用于研究财报修订；截面选股不要开，会重复计同一事实 |
 | `items` | 财报科目代码 |
 | `include_otc` | 默认排除北交所证券进入交易所市场之前的场外报价 |
 | `revision`、`revision_map` | 固定修订，见下文 |

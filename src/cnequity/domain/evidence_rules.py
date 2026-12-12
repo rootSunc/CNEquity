@@ -11,46 +11,101 @@ import polars as pl
 from cnequity.domain.action_evidence import evidence_level_expr as _action_evidence_level
 from cnequity.domain.action_evidence import evidence_level_sql as _action_evidence_level_sql
 from cnequity.domain.action_evidence import valid_payment_expr
+from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.trading_status import evidence_rank_expr as _trading_status_evidence_rank
 from cnequity.domain.trading_status import evidence_rank_sql as _trading_status_evidence_sql
 from equitylake_core.spec import CarriedEvidence, EvidenceRule
 
-
-def _fsi_polars(schema: pl.Schema) -> pl.Expr | None:
-    # The original filing (3) beats a daily observation (2), which beats a
-    # vendor backfill (1): a row's stated `evidence`, or for a row written
-    # before schema v2 the level its source implies, as it always did. The
-    # levels are domain/financial_statements.EVIDENCE_*.
-    names = set(schema.names())
-    from_source = None
-    if "source" in names:
-        source = pl.col("source").fill_null("")
-        from_source = (
-            pl.when(source == "cninfo_original")
-            .then(pl.lit(3, dtype=pl.Int8))
-            .when(source.str.contains("backfill|reconstruct|snapshot"))
-            .then(pl.lit(1, dtype=pl.Int8))
-            .otherwise(pl.lit(2, dtype=pl.Int8))
-        )
-    if "evidence" not in names:
-        return from_source
-    stated = pl.col("evidence").cast(pl.Int8, strict=False)
-    return stated if from_source is None else pl.coalesce(stated, from_source)
+#: A copy observed this many days after its announcement still counts as seen
+#: at the time: the daily lanes of the PIT datasets re-read a 30-day window, so
+#: a correction read inside it replaces the first read. Measured 2026-12-12: a
+#: 7-day window instead let a first read outrank 4,565 corrections the
+#: reconciliation re-read, in financial statements alone.
+CONTEMPORANEOUS_DAYS = 30
 
 
-def _fsi_sql(columns) -> str | None:
-    names = set(columns)
-    from_source = None
-    if "source" in names:
-        from_source = (
-            "CASE WHEN source = 'cninfo_original' THEN 3 "
-            "WHEN regexp_matches(coalesce(source, ''), 'backfill|reconstruct|snapshot') "
-            "THEN 1 ELSE 2 END"
-        )
-    if "evidence" not in names:
-        return from_source
-    stated = "CAST(evidence AS TINYINT)"
-    return stated if from_source is None else f"coalesce({stated}, {from_source})"
+def _shanghai_date(schema: pl.Schema, column: str) -> pl.Expr:
+    expr = pl.col(column)
+    dtype = schema[column]
+    if isinstance(dtype, pl.Datetime):
+        if dtype.time_zone is None:
+            expr = expr.dt.replace_time_zone("UTC")
+        return expr.dt.convert_time_zone(SHANGHAI_ZONE).dt.date()
+    if dtype == pl.String:
+        # An in-memory frame not yet validated; a day of slack is immaterial
+        # against a 30-day window.
+        return expr.str.slice(0, 10).str.to_date(strict=False)
+    return expr.cast(pl.Date, strict=False)
+
+
+def _contemporaneous_polars(original_sources: tuple[str, ...]):
+    def rule(schema: pl.Schema) -> pl.Expr | None:
+        names = set(schema.names())
+        seen = [c for c in ("observed_at", "fetched_at") if c in names]
+        level = pl.lit(1)
+        if "announce_date" in names and seen:
+            observed = pl.coalesce([_shanghai_date(schema, c) for c in seen])
+            timely = observed <= pl.col("announce_date").cast(pl.Date) + pl.duration(
+                days=CONTEMPORANEOUS_DAYS
+            )
+            level = pl.when(timely.fill_null(False)).then(pl.lit(2)).otherwise(pl.lit(1))
+        if original_sources and "source" in names:
+            original = pl.col("source").is_in(original_sources).fill_null(False)
+            level = pl.when(original).then(pl.lit(3)).otherwise(level)
+        if "evidence" in names:
+            level = pl.coalesce(pl.col("evidence").cast(pl.Int32, strict=False), level)
+        shape = pl.lit(0)
+        if "data_version" in names:
+            shape = (
+                pl.col("data_version").str.extract(r"^v(\d+)$", 1).cast(pl.Int32, strict=False)
+            ).fill_null(0)
+        return (shape * 10 + level).cast(pl.Int32)
+
+    return rule
+
+
+def _contemporaneous_sql(original_sources: tuple[str, ...]):
+    def rule(columns) -> str | None:
+        names = set(columns)
+        seen = [c for c in ("observed_at", "fetched_at") if c in names]
+        level = "1"
+        if "announce_date" in names and seen:
+            dates = ", ".join(f"({c} AT TIME ZONE '{SHANGHAI_ZONE}')::DATE" for c in seen)
+            timely = f"coalesce({dates}) <= CAST(announce_date AS DATE) + {CONTEMPORANEOUS_DAYS}"
+            level = f"CASE WHEN coalesce({timely}, FALSE) THEN 2 ELSE 1 END"
+        if original_sources and "source" in names:
+            listed = ", ".join(f"'{s}'" for s in original_sources)
+            level = f"CASE WHEN source IN ({listed}) THEN 3 ELSE {level} END"
+        if "evidence" in names:
+            level = f"coalesce(TRY_CAST(evidence AS INTEGER), {level})"
+        shape = "0"
+        if "data_version" in names:
+            shape = "coalesce(TRY_CAST(regexp_extract(data_version, '^v(\\d+)$', 1) AS INTEGER), 0)"
+        return f"({shape} * 10 + {level})"
+
+    return rule
+
+
+def contemporaneous_evidence(*original_sources: str) -> EvidenceRule:
+    """Which copy of one announced PIT version a read keeps.
+
+    A PIT dataset stores every source's copy of a version, and most copies
+    are not observations of the announcement: a vendor backfill or a keyed
+    API swept years later serves the figure as it stands today under the
+    original date. Measured 2026-12-12 on financial statements: where CNINFO's
+    original filing exists, a ranking by source name (backfill last) matched
+    it 22.9% of the time; ranking by when a copy was observed, 60.5%.
+
+    Highest first: a copy in the dataset's current data shape (a row written
+    before ``data_version`` changed lacks what changed, such as
+    ``share_structure``'s ``float_a_shares`` before v2); then a row's stated
+    ``evidence``, else the issuer's original filing (3), else a copy observed
+    within :data:`CONTEMPORANEOUS_DAYS` of its ``announce_date`` (2), else a
+    later capture (1). Recency and source priority then decide.
+    """
+    return EvidenceRule(
+        _contemporaneous_polars(original_sources), _contemporaneous_sql(original_sources)
+    )
 
 
 def _index_weight_polars(schema: pl.Schema) -> pl.Expr | None:
@@ -88,7 +143,8 @@ CORPORATE_ACTION_EVIDENCE = EvidenceRule(
     lambda schema: _action_evidence_level(set(schema.names())),
     lambda columns: _action_evidence_level_sql(set(columns)),
 )
-ISSUER_ORIGINAL_EVIDENCE = EvidenceRule(_fsi_polars, _fsi_sql)
+ISSUER_ORIGINAL_EVIDENCE = contemporaneous_evidence("cninfo_original")
+OBSERVATION_TIME_EVIDENCE = contemporaneous_evidence()
 INDEX_WEIGHT_EVIDENCE = EvidenceRule(_index_weight_polars, _index_weight_sql)
 BAR_QUANTITY_EVIDENCE = EvidenceRule(_bar_quantity_polars, _bar_quantity_sql)
 

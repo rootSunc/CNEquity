@@ -30,8 +30,8 @@ load(
 | `profile` | A versioned universe such as `cn_a_sh_sz_research_v1`. List them with `cne profile list` or `list_universe_profiles()`; research profiles turn on strict evidence checks |
 | `universe` | Legacy parameter that only accepts `all_a_sh_sz` (the Shanghai/Shenzhen subset). `universe="all_a"` was removed in 0.25.0 and now raises an error; pass `profile="legacy_all_a"` for the same rows |
 | `strict_universe` | Raise when the universe lacks security master data, daily trading status, or historical ST evidence |
-| `as_of`, `pit_mode` | PIT cutoff. `best_effort` (default) keeps values backfilled later but disclosed before the cutoff and marks them `pit_is_exact=False`; `strict` returns only versions the lake had observed by the cutoff |
-| `all_vintages` | Return every version before the cutoff, for studying restatements; leave it off for cross-sectional screens, where it counts one fact several times |
+| `as_of`, `pit_mode` | PIT cutoff. `best_effort` (default) keeps values backfilled later but disclosed before the cutoff and marks them `pit_is_exact=False`; `strict` returns only versions the lake had observed by the cutoff. When one announcement has copies from several sources, one is kept: a copy in the current data version first, then the original filing, then a copy observed within 30 days of the announcement, then a later capture; within a class the later observation wins |
+| `all_vintages` | Return every version before the cutoff (only the winning source's rows of each), for studying restatements; leave it off for cross-sectional screens, where it counts one fact several times |
 | `items` | Financial statement item codes |
 | `include_otc` | By default, OTC quotes from before a Beijing exchange security entered the exchange market are excluded |
 | `revision`, `revision_map` | Pin revisions; see below |
