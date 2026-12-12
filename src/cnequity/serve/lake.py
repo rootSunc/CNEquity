@@ -47,6 +47,7 @@ from cnequity.i18n import _, current_language
 from cnequity.orchestrator.run_table import RUNS
 from cnequity.orchestrator.run_window import current_anchor
 from cnequity.quality.freshness import dataset_freshness
+from cnequity.services.readiness import latest as latest_readiness
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.lake_version import lake_version
 from cnequity.storage.stats import (
@@ -676,6 +677,9 @@ class LakeView:
             "rows": sum(r["row_count"] or 0 for r in rows),
             "bytes": sum(r["bytes"] or 0 for r in rows),
             "findings_by_severity": findings.get("findings_by_severity", {}),
+            # The freshness and coverage gate `cne status --gate` and
+            # `cne check` last judged, with `judged_at`; None before the first.
+            "readiness": latest_readiness(self.config),
             "audit_trade_date": findings.get("trade_date"),
             # Operational health and research readiness are separate contracts:
             # a fresh lake can still be unsafe for a long all-A backtest. Keep

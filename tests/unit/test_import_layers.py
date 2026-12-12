@@ -99,6 +99,8 @@ _RANKS: dict[str, int] = {
     "cnequity.research": 90,
     "cnequity.diagnostics": 90,
     # Entry points.
+    # One verdict per question, rendered by the CLI, console and MCP.
+    "cnequity.services": 95,
     "cnequity.cli": 100,
     # The job runner, operations catalog and scheduler. They run CLI commands in
     # process, so they sit beside the CLI; the dashboard (serve) calls them.

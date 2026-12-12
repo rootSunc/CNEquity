@@ -64,6 +64,7 @@ def lake_version(config) -> tuple:
         finished,
         _mtime(summary_path(config)),
         _mtime(Path(config.meta_root) / "quality" / "health-latest.json"),
+        _mtime(Path(config.meta_root) / "quality" / "readiness-latest.json"),
         shanghai_today().isoformat(),
         now.hour,
     )

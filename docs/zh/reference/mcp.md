@@ -55,7 +55,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 
 | 工具 | 用途 |
 |---|---|
-| `describe_lake` | 湖里有哪些数据集、各自的覆盖范围、历史模式和新鲜度，以及让答案正确的口径说明。每个会话先调它；`include_empty` 列出已登记但还没数据的数据集 |
+| `describe_lake` | 湖里有哪些数据集、各自的覆盖范围、历史模式和新鲜度，以及让答案正确的口径说明。`readiness` 是 `cne status --gate` 或 `cne check` 最近一次的判定（usable / failing / unproven）和判定时间，没跑过时为空。每个会话先调它；`include_empty` 列出已登记但还没数据的数据集 |
 | `resolve_symbol` | 公司名或部分代码换成标准代码，如「茅台」→ `600519.SH`；含退市股 |
 | `query_bars` | 日线、指数、分钟线，支持 `adjust` 和 `universe` |
 | `query_fundamentals` | 财报科目，必须给 `as_of`；`pit_mode` 默认 `best_effort` |

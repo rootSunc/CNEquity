@@ -55,7 +55,7 @@ In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no s
 
 | Tool | Purpose |
 |---|---|
-| `describe_lake` | The datasets in the lake with their coverage, history mode, and freshness, plus the semantics that make an answer correct. Call it first in every session; `include_empty` lists registered datasets that have no data yet |
+| `describe_lake` | The datasets in the lake with their coverage, history mode, and freshness, plus the semantics that make an answer correct. `readiness` is the verdict `cne status --gate` or `cne check` last reached (usable / failing / unproven) and when, or null before the first. Call it first in every session; `include_empty` lists registered datasets that have no data yet |
 | `resolve_symbol` | Maps a company name or partial code to a standard code, such as 茅台 → `600519.SH`; includes delisted stocks |
 | `query_bars` | Daily, index, and minute bars, with `adjust` and `universe` |
 | `query_fundamentals` | Financial statement items; `as_of` is required and `pit_mode` defaults to `best_effort` |

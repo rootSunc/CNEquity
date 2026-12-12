@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 变更：「湖能不能用」的判定（新鲜度、收盘横截面、衍生品场次、期权 Greeks、init 是否完成）抽成一个服务，`cne status --gate` 和 `cne check` 都调它；`check` 不再靠截获 `status` 的退出码。真实湖上 `status --gate` 输出与改前逐字相同。
+- 新增：每次判定结果保存在 `meta/quality/readiness-latest.json`；`cne status --datasets --json` 多一个 `gate` 字段，MCP `describe_lake` 多一个 `readiness` 字段；控制台概览在上次判定未通过或无法证明时显示提示，未通过时整体状态为异常。之前控制台看不到横截面缺口，可能显示正常而 `cne check` 返回 1。
 - 新增：SQL 表宏 `index_constituents_as_of(日期, index_symbols := [...])`，取每个指数在该日及之前最新一期的完整成分，与 `load(..., as_of=)` 一致；真实湖 5 个日期逐行一致。
 - 新增：分钟线（1、5、15、30、60 分钟）和逐笔成交有了 SQL 复权宏 `<数据集>_hfq`、`<数据集>_qfq`，写法与日线宏相同（含 `symbols :=`），结果与 `load()` 一致；真实湖上 6 个数据集各抽 8 只、两周逐行比对一致。
 - 性能：复权宏的 `symbols` 过滤改为半连接，可下推到扫描，8 只股票两周逐笔快约一倍。

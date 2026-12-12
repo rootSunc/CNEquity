@@ -624,7 +624,7 @@ def test_status_datasets_rejects_a_fresh_but_narrow_daily_bar_tip(cfg_path, monk
 def test_a_code_the_probe_found_unlisted_is_not_owed_a_bar(tmp_path):
     """001246.SZ / 301660.SZ / 301716.SZ held codes on 2026-09-24 without a
     listing; the daily_bars probe proved it, and the proof has to agree."""
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
     from cnequity.steps.common import record_negative_evidence
 
     cfg = Config(data_root=tmp_path / "data")
@@ -679,7 +679,7 @@ def test_a_code_the_probe_found_unlisted_is_not_owed_a_bar(tmp_path):
 def test_daily_bar_tip_requires_every_symbol_or_explicit_suspension(
     tmp_path, suspended_evidence, expected_state
 ):
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg = Config(data_root=tmp_path / "data")
     tip = date(2024, 6, 28)
@@ -736,7 +736,7 @@ def test_daily_bar_tip_requires_every_symbol_or_explicit_suspension(
 
 @pytest.mark.usefixtures("chinese_output")
 def test_daily_bar_tip_cannot_prove_all_a_from_an_instrument_list_without_bj(tmp_path):
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg = Config(data_root=tmp_path / "data")
     tip = date(2024, 6, 28)
@@ -777,7 +777,7 @@ def test_daily_bar_tip_cannot_prove_all_a_from_an_instrument_list_without_bj(tmp
 
 @pytest.mark.usefixtures("chinese_output")
 def test_daily_bar_tip_rejects_an_instrument_table_smaller_than_its_success_receipt(tmp_path):
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg = Config(data_root=tmp_path / "data")
     tip = date(2024, 6, 28)
@@ -2085,8 +2085,8 @@ def test_quality_only_cannot_silently_change_a_per_run_audit(cfg_path):
 
 
 def test_group_ownership_includes_derived_outputs(tmp_path):
-    from cnequity.cli.quality_cmds import stale_datasets_by_group
     from cnequity.config import Config, ScheduleGroup
+    from cnequity.services.readiness import stale_datasets_by_group
 
     cfg = Config(
         data_root=tmp_path,
@@ -2526,7 +2526,7 @@ def test_a_key_the_ingest_side_already_tolerated_is_not_a_second_failure(tmp_pat
     separately. Failing the status gate for those same keys would be the two
     halves of one system contradicting each other, with the operator between.
     """
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg, tip, symbols, catalog = _tip_scope_lake(tmp_path)
     cfg.meta_root.mkdir(parents=True, exist_ok=True)
@@ -2548,7 +2548,7 @@ def test_a_key_the_ingest_side_already_tolerated_is_not_a_second_failure(tmp_pat
 
 
 def test_an_owed_key_for_a_different_day_does_not_excuse_this_one(tmp_path, monkeypatch):
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg, tip, symbols, catalog = _tip_scope_lake(tmp_path)
     cfg.meta_root.mkdir(parents=True, exist_ok=True)
@@ -2564,7 +2564,7 @@ def test_scope_gate_respects_the_groups_flag_that_owns_daily_bars(cfg_path, monk
     """`--groups` promises to gate only on what this host is scheduled to
     fetch. A cross-section hole in daily_bars is a claim about whoever owns
     daily_bars, so it answers to the same promise."""
-    from cnequity.cli import quality_cmds as qc
+    from cnequity.services import readiness as qc
 
     monkeypatch.setattr(
         qc,
@@ -2620,7 +2620,7 @@ def test_unprovable_coverage_exits_two_not_one(cfg_path, monkeypatch):
     """ "5,207 securities have no bar" is a repair; "instruments is missing, so
     I cannot check" is a setup problem. A caller that reads both as the same
     red light learns to ignore both."""
-    from cnequity.cli import quality_cmds as qc
+    from cnequity.services import readiness as qc
 
     monkeypatch.setattr(
         qc,
@@ -2659,11 +2659,26 @@ def test_unprovable_coverage_exits_two_not_one(cfg_path, monkeypatch):
     assert "UNVERIFIED" in result.output
     assert "证明不了" in result.output
 
+    # The verdict is kept for the console and MCP, which cannot judge in half a minute.
+    from cnequity.config import load_config
+
+    kept = qc.latest(load_config(cfg_path))
+    assert kept["code"] == 2 and kept["verdict"] == "unproven"
+    assert kept["cross_sections"][0] | {"gates": True} == kept["cross_sections"][0]
+    assert kept["judged_at"]
+
+    as_json = CliRunner().invoke(
+        cli, ["status", "--datasets", "--json", "--config", cfg_path], catch_exceptions=False
+    )
+    gate = json.loads(as_json.stdout)["gate"]
+    assert gate["verdict"] == "unproven"
+    assert gate["cross_sections"][0]["state"] == "unverified"
+
 
 def test_no_scope_skips_the_cross_section_read_entirely(cfg_path, monkeypatch):
     """The check reads the tip partition, instruments and trading_status. That
     is not free, and `cne status` used to be a metadata-only command."""
-    from cnequity.cli import quality_cmds as qc
+    from cnequity.services import readiness as qc
 
     calls: list[int] = []
 
@@ -2712,7 +2727,7 @@ def test_trading_status_is_proved_against_the_same_instrument_list(tmp_path):
     whose expected tip keys are "every instrument active that session" answers
     the same question, and freshness is equally one-dimensional for all of
     them."""
-    from cnequity.cli.quality_cmds import INSTRUMENT_SCOPED_DATASETS, _tip_scope
+    from cnequity.services.readiness import INSTRUMENT_SCOPED_DATASETS, _tip_scope
 
     assert "trading_status" in INSTRUMENT_SCOPED_DATASETS
     # index_bars is keyed by an index universe, not by instruments; holding it
@@ -2764,7 +2779,7 @@ def test_every_scope_report_names_its_dataset(tmp_path):
     """The caller prints and gates per dataset, so a report that cannot say
     which dataset it describes is unusable — and the early `unverified` exits
     are exactly the ones that used to omit it."""
-    from cnequity.cli.quality_cmds import _tip_scope
+    from cnequity.services.readiness import _tip_scope
 
     cfg = Config(data_root=tmp_path / "data")
     bars_root = cfg.curated_root / "daily_bars" / "trade_date=2024-06-28"
@@ -2934,3 +2949,16 @@ def test_backfill_does_not_replay_a_run_compacted_with_warnings(tmp_path):
             raise AssertionError("a compacted run must not be compacted again")
 
     assert _recover_compactable_backfill_staging(FakeEngine(), "trading_status") == []
+
+
+def test_mcp_describe_lake_carries_the_kept_gate_verdict(cfg_path):
+    from cnequity.config import load_config
+    from cnequity.mcp_server.tools import describe_lake
+    from cnequity.services.readiness import RECORD
+
+    cfg = load_config(cfg_path)
+    assert describe_lake(cfg)["readiness"] is None
+    path = cfg.meta_root / RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"code": 1, "verdict": "failing"}), encoding="utf-8")
+    assert describe_lake(cfg)["readiness"] == {"code": 1, "verdict": "failing"}

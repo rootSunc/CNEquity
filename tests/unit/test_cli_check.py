@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -33,14 +34,13 @@ def lake(tmp_path, monkeypatch):
 
 
 def _status_exits(monkeypatch, code: int):
-    @click.command()
-    @click.pass_context
-    def fake_status(ctx, **kwargs):
-        click.echo("dataset table")
-        if code:
-            raise SystemExit(code)
-
-    monkeypatch.setattr(quality_cmds, "status", fake_status)
+    """The freshness gate answers *code*; its rendering is one line."""
+    verdict = SimpleNamespace(code=code)
+    monkeypatch.setattr("cnequity.services.readiness.readiness", lambda cfg, **kw: verdict)
+    monkeypatch.setattr(
+        quality_cmds, "_render_readiness", lambda *a, **kw: click.echo("dataset table")
+    )
+    monkeypatch.setattr("cnequity.services.readiness.record", lambda *a, **kw: None)
 
 
 def _findings(lake: str, findings: list[dict]):

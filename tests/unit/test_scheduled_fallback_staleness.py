@@ -36,7 +36,7 @@ def test_a_weekend_is_not_a_missed_session(config):
 def test_the_gate_skips_a_dataset_the_config_removed_on_purpose(config):
     from dataclasses import replace
 
-    from cnequity.cli.quality_cmds import _gates_on_dataset
+    from cnequity.services.readiness import _gates_on_dataset
 
     _with_groups(config, ["fund_flow_ths", "compact"])
     assert _gates_on_dataset(config, "fund_flow", {"capital"})  # unknown owner still gates

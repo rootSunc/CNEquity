@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from cnequity.cli.quality_cmds import _gates_on_dataset
 from cnequity.quality.gate import is_core
+from cnequity.services.readiness import _gates_on_dataset
 
 
 def test_only_core_datasets_gate_when_core_only():
@@ -29,7 +29,7 @@ def test_trading_status_scope_excuses_a_never_traded_undated_code(monkeypatch):
 
     import cnequity.quality.planned_coverage as planned_coverage
     import cnequity.steps.common as common
-    from cnequity.cli.quality_cmds import _proven_absent_on
+    from cnequity.services.readiness import _proven_absent_on
 
     day = date(2026, 10, 26)
     # The bar probe answered "no rows" for each of these on the day.

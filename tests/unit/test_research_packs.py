@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from datetime import date
+from types import SimpleNamespace
 
 import click
 import polars as pl
@@ -296,12 +297,13 @@ def test_run_daily_pack_runs_those_groups_without_events(tmp_path, monkeypatch):
 
 @pytest.mark.usefixtures("chinese_output")
 def test_check_pack_fails_an_empty_lake(config, monkeypatch):
-    @click.command()
-    @click.pass_context
-    def fake_status(ctx, **kwargs):
-        click.echo("dataset table")
-
-    monkeypatch.setattr(quality_cmds, "status", fake_status)
+    monkeypatch.setattr(
+        "cnequity.services.readiness.readiness", lambda cfg, **kw: SimpleNamespace(code=0)
+    )
+    monkeypatch.setattr(
+        quality_cmds, "_render_readiness", lambda *a, **kw: click.echo("dataset table")
+    )
+    monkeypatch.setattr("cnequity.services.readiness.record", lambda *a, **kw: None)
     result = CliRunner().invoke(
         cli, ["check", "--config", str(config.config_path), "--pack", "fundamentals"]
     )

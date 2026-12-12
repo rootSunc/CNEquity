@@ -277,9 +277,14 @@ def describe_lake(config: Config, *, include_empty: bool = False) -> dict:
             "honour adjustment, universe or point-in-time. A lake is what makes "
             "the rest of this contract true.",
         )
+    from cnequity.services.readiness import latest
+
     return {
         "data_root": str(config.data_root),
         "live_mode": live.enabled(config),
+        # The last `cne status --gate` / `cne check` verdict and when it was
+        # judged: usable, failing (a repair) or unproven (a setup problem).
+        "readiness": latest(config),
         "contract": contract,
         "datasets": rows,
         "summary": {

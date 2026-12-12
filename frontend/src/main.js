@@ -366,6 +366,26 @@ function overviewSummary(h, ops) {
     primaryHref = opsHref("daily.stale", { datasets: h.stale_datasets });
     primaryLabel = tr("补抓落后数据集", "Catch up stale datasets");
   }
+  // The verdict `cne status --gate` / `cne check` last reached. It also
+  // covers what this page cannot see cheaply: the cross-section at the tip
+  // (every listed security has a row, a suspension or an owed key).
+  const gate = h.readiness;
+  if (gate && gate.code) {
+    const short = (gate.cross_sections || [])
+      .filter((s) => s.gates && s.state !== "complete")
+      .map((s) => dsLink(s.dataset));
+    const when = esc(String(gate.judged_at || "").replace("T", " ").slice(0, 16));
+    notes.push({
+      tone: gate.code === 1 ? "error" : "stale",
+      title: gate.code === 1
+        ? tr("上次验收未通过", "The last acceptance check failed")
+        : tr("上次验收无法证明", "The last acceptance check could not prove the lake"),
+      detail: gate.code === 1
+        ? tr(`${when} 判定；运行 cne check 查看原因。`, `Judged ${when}; run cne check for the reasons.`)
+        : tr(`${when} 判定：缺少证明所需的证据（如证券主表），不是已证实的缺口。`, `Judged ${when}: evidence needed for the proof is missing (such as instruments), not a proven gap.`),
+      chips: short.join(""),
+    });
+  }
   if (h.empty_required.length) {
     notes.push({
       tone: "error",
@@ -374,7 +394,7 @@ function overviewSummary(h, ops) {
     });
   }
 
-  const state = sev.error ? "error" : notes.length ? "attention" : "healthy";
+  const state = sev.error || gate?.code === 1 ? "error" : notes.length ? "attention" : "healthy";
   const stateLabel = {
     healthy: tr("正常", "Healthy"),
     attention: tr("待核查", "Needs review"),
