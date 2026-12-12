@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 修复：派生复权因子时，仲裁改用 Baostock 的证券名单只从 `adj_factors` 的修订记录读取，不再依赖 `meta/decisions/adj_factors.json` 是否存在；该文件缺失时原先会忽略全部仲裁结果，改回新浪因子。真实湖上仍是同样的 15 只。
+
 - 变更：`industry_taxonomy`（行业身份）和 `industry_crosswalk`（申万↔东财重叠证据）改成 SQL 视图，读取时由 `industry_members` 算出，不再是手动运行 `cne derive` 写进 `meta/` 的文件；结果与原来的计算逐列一致，跟随固定的快照，也不会过期（真实湖上原文件停在 10-23，缺 156 个行业）。`crosswalk` 现在覆盖所有两边都有完整快照的日子。删除无人读取的遗留派生 `cne derive sector_routing`、`cne derive sector_code_map`。
 
 - 新增：SQL 表宏 `daily_bars_hfq(start_date, end_date)`，结果与 `load(adjust="hfq")` 一致，只读窗口内的K线和因子；`daily_bars_total_return` 同样只读窗口内的因子。真实湖上一只股票一年 123 ms、50 只一年 166 ms，原来只能用全湖视图 `daily_bars_adj` 过滤（520–1,020 ms）。

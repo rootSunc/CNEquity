@@ -372,27 +372,32 @@ def _cache_path(config: Config, symbol: str, adjust_type: str) -> Path:
     return cache_dir / f"{safe}_{adjust_type}.parquet"
 
 
-_OVERRIDE_MEMO: dict[Path, tuple[float, frozenset[str]]] = {}
+_OVERRIDE_MEMO: dict[Path, tuple[tuple[int, ...], frozenset[str]]] = {}
 
 
 def _overridden_symbols(config: Config) -> frozenset[str]:
     """Securities whose factor series arbitration moved to baostock.
 
-    Read once per state change rather than once per symbol of a derive.
+    The decision is the ``adj_factors`` revision record's, so every publish
+    (which writes the catalog) refreshes it; the legacy decisions file is read
+    only for a record that predates it. Read once per change rather than once
+    per symbol of a derive.
     """
     from cnequity.derive.factor_arbitration import source_overrides
     from cnequity.meta_layout import DECISIONS
+    from equitylake_core.catalog import CATALOG_FILE
 
-    path = config.meta_root / DECISIONS / "adj_factors.json"
-    pointer = config.meta_root / "revisions" / "adj_factors" / "current.json"
-    try:
-        stamp = max(p.stat().st_mtime for p in (path, pointer) if p.exists())
-    except ValueError:
-        return frozenset()
-    memo = _OVERRIDE_MEMO.get(path)
-    if memo is None or memo[0] != stamp:
-        memo = (stamp, frozenset(source_overrides(config)))
-        _OVERRIDE_MEMO[path] = memo
+    root = config.meta_root
+    files = (
+        root / CATALOG_FILE,
+        root / f"{CATALOG_FILE}-wal",
+        root / DECISIONS / "adj_factors.json",
+    )
+    stamps = tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in files)
+    memo = _OVERRIDE_MEMO.get(root)
+    if memo is None or memo[0] != stamps:
+        memo = (stamps, frozenset(source_overrides(config)))
+        _OVERRIDE_MEMO[root] = memo
     return memo[1]
 
 
