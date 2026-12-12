@@ -24,7 +24,10 @@ shared with other processes) brings its own transport in its :class:`Policy`.
 A source that allows it is asked several requests at a time
 (:meth:`Fetcher.fetch_all`, ``Policy.concurrency``). Pacing then counts the
 moments requests start, whichever thread sends them, so a source never sees
-more than one start per ``min_interval``.
+more than one start per ``min_interval``. A fetcher given a ``pacing``
+directory counts them across processes too: every fetcher pointed at the same
+directory shares one lane per source, and a refusal for asking too often (429)
+holds that lane back for all of them.
 """
 
 from __future__ import annotations
@@ -38,9 +41,12 @@ import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Protocol
 
 import polars as pl
+
+from equitylake_core.rate_limit import RateLimiter
 
 #: Statuses worth asking again for: throttling and the server's own failures.
 RETRYABLE = frozenset({408, 425, 429, 500, 502, 503, 504})
@@ -180,9 +186,12 @@ class Fetcher:
         transport: Transport = http_transport,
         sleep: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        pacing: str | Path | None = None,
     ):
         self.policies = dict(policies)
         self.archive = archive
+        #: Where processes asking the same sources share their pacing; ``None``: this fetcher only.
+        self.pacing = None if pacing is None else Path(pacing)
         self._transport, self._clock = transport, clock
         self._sleep = sleep or time.sleep
         #: When the last request to each source started, or is booked to start.
@@ -195,21 +204,29 @@ class Fetcher:
         self.reused: dict[str, int] = {}
 
     def _start(self, request: Request, policy: Policy) -> None:
-        """Book this request's start ``min_interval`` after the last one's, then wait for it.
+        """Wait until this request may start: ``min_interval`` after the source's last start.
 
         The budget is checked and the request counted in the same step, so
-        threads sharing the fetcher never overspend it.
+        threads sharing the fetcher never overspend it. With a ``pacing``
+        directory the last start is the last one of any process using it.
         """
         with self._lock:
             if policy.budget is not None and self.requests.get(policy.name, 0) >= policy.budget:
                 raise BudgetExhausted(request, f"the budget of {policy.budget} requests is spent")
-            now = self._clock()
-            last = self._last.get(policy.name)
-            at = now if last is None else max(now, last + policy.min_interval)
-            self._last[policy.name] = at
             self.requests[policy.name] = self.requests.get(policy.name, 0) + 1
-        if at > now:
-            self._sleep(at - now)
+            lane, delay = None, 0.0
+            if self.pacing is not None:
+                lane = RateLimiter(policy.name, policy.min_interval, self.pacing)
+            else:
+                now = self._clock()
+                last = self._last.get(policy.name)
+                at = now if last is None else max(now, last + policy.min_interval)
+                self._last[policy.name] = at
+                delay = at - now
+        if lane is not None:
+            lane.wait()
+        elif delay > 0:
+            self._sleep(delay)
 
     def fetch(self, request: Request, check: Callable[[bytes], None] | None = None) -> bytes:
         """The body of a successful answer to *request*; raises :class:`FetchError` otherwise.
@@ -263,6 +280,9 @@ class Fetcher:
             reason, status = f"HTTP {response.status}", response.status
             if response.status not in RETRYABLE:
                 break
+            if response.status == 429 and self.pacing is not None:
+                lane = RateLimiter(policy.name, policy.min_interval, self.pacing)
+                lane.defer(min(60.0, 2.0 ** (attempt + 1)))
         raise FetchError(request, reason, status)
 
     def _reuse(self, request: Request, check: Callable[[bytes], None] | None) -> bytes | None:
