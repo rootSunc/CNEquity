@@ -21,7 +21,7 @@ from datetime import date
 
 from cnequity.sources import eastmoney_dc
 from equitylake_core.http_policy import SourceCoolingDown
-from equitylake_core.source import Fetcher, FetchError
+from equitylake_core.source import Fetcher, FetchError, ReplayFetcher
 
 logger = logging.getLogger(__name__)
 
@@ -249,4 +249,34 @@ def read_window(
         pages,
         failure,
     )
+    return raw
+
+
+def replay_window(
+    answers,
+    report: str,
+    columns: str,
+    filter_expr: str,
+    *,
+    key: str,
+    tiebreak: str | None = None,
+    page_size: int | None = None,
+) -> list[dict]:
+    """:func:`read_window` over saved answers (request key → bodies), offline.
+
+    The same anchored walk, so a replay pages and re-anchors exactly as the
+    live read did; a page it cannot answer raises.
+    """
+    raw, _, failure = eastmoney_dc.walk_anchored(
+        ReplayFetcher(answers),
+        report,
+        columns,
+        key=key,
+        base_filter=filter_expr,
+        keyset_column=KEYSET_COLUMN,
+        tiebreak=tiebreak,
+        page_size=page_size,
+    )
+    if failure is not None:
+        raise failure
     return raw

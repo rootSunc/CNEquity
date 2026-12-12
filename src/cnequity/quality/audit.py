@@ -631,7 +631,7 @@ def _lake_findings(
         findings.extend(daily_bars_arbitration_findings(config))
     findings.extend(financial_statement_peer_findings(config))
     findings.extend(index_constituents_peer_findings(config))
-    if feeds("announcement_index", "margin_trading"):
+    if feeds("announcement_index", "margin_trading", "sector_members", "industry_members"):
         # Re-parses the archived answers of recent days; reads no network.
         findings.extend(raw_replay_findings(config, trade_date))
     findings.extend(

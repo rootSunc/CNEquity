@@ -638,6 +638,9 @@ class Config:
             # Backfillable from 同花顺, but only ~25 days back: the daily capture
             # is the only record of anything older.
             "news_headlines",
+            # EastMoney shows only today's membership; the Shenwan backfill is
+            # another classification. About 4 pages (~1 MB) a day.
+            "industry_members",
         } or (
             # A snapshot this config can replay by date (a keyed history source
             # with its credentials) has an honest historical source after all.

@@ -44,25 +44,32 @@ class Replayable:
 
 def _replayable() -> dict[str, Replayable]:
     from cnequity.datasets.announcement_index import source as announcement_index
+    from cnequity.datasets.industry_members import eastmoney as industry_members
     from cnequity.datasets.margin_trading import source as margin_trading
+    from cnequity.datasets.sector_members import source as sector_members
     from cnequity.sources import cninfo
 
     return {
         "announcement_index": Replayable(cninfo.SOURCE, announcement_index.replay),
         # Archived and published as "eastmoney", whatever the transport is called.
         "margin_trading": Replayable("eastmoney", margin_trading.replay),
+        "sector_members": Replayable(sector_members.SOURCE, sector_members.replay),
+        "industry_members": Replayable(industry_members.SOURCE, industry_members.replay),
     }
 
 
 def _period(key: str) -> date | None:
-    """The day a request key asks about: ``<dataset>:<YYYY-MM-DD>[|filters]:pN``."""
-    parts = key.split(":")
-    if len(parts) < 2:
-        return None
-    try:
-        return date.fromisoformat(parts[1].split("|", 1)[0])
-    except ValueError:
-        return None
+    """The day a request key asks about: its first ISO-date part.
+
+    ``margin_trading:2026-12-10:p1``, ``announcement_index:2026-12-12|plate=sz:p3``,
+    ``sector_members:snapshot:2026-12-11:p4``.
+    """
+    for part in key.split(":")[1:]:
+        try:
+            return date.fromisoformat(part.split("|", 1)[0])
+        except ValueError:
+            continue
+    return None
 
 
 def _published(config: Config, dataset: str, source: str, day: date) -> pl.DataFrame:

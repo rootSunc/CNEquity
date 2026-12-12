@@ -473,7 +473,14 @@ def step_industry_members(config: Config, trade_date: date, run_id: str, context
 
     def _fetch(d: date) -> pl.DataFrame:
         return _validate_daily_membership_snapshot(
-            fetch_industry_members(d, config=config),
+            call_with_run_id(
+                fetch_industry_members,
+                d,
+                pipeline_config=config,
+                dataset="industry_members",
+                run_id=run_id,
+                config=config,
+            ),
             "industry_members",
             min_count=_MIN_DAILY_INDUSTRY_MEMBER_SYMBOLS,
             count_columns=["symbol", "classification_system", "as_of_date"],
@@ -488,6 +495,13 @@ def step_industry_members(config: Config, trade_date: date, run_id: str, context
         _fetch,
         source="eastmoney",
         date_col="as_of_date",
+        raw_archive_evidence_factory=lambda: verify_raw_archive(
+            config,
+            "industry_members",
+            run_id,
+            source="eastmoney",
+            request_scope=f"snapshot:{trade_date.isoformat()}",
+        ),
     )
 
 

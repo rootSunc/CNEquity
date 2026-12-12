@@ -95,3 +95,43 @@ def test_captures_read_only_recent_days_of_one_source(cfg):
     assert record.key == f"margin_trading:{DAY}:p1"
     assert archive.captures("margin_trading", "eastmoney", since=today + timedelta(days=1)) == []
     assert archive.captures("margin_trading", "other", since=today) == []
+
+
+@pytest.mark.parametrize(
+    ("module", "dataset"),
+    [
+        ("cnequity.datasets.sector_members.source", "sector_members"),
+        ("cnequity.datasets.industry_members.eastmoney", "industry_members"),
+    ],
+)
+def test_board_snapshots_replay_from_their_archived_pages(tmp_path, module, dataset):
+    """Witness snapshots: EastMoney shows only today, so the pages are the record."""
+    import importlib
+
+    from tests.unit.test_datacenter_page_size import FakeDatacenter
+
+    source = importlib.import_module(module)
+    cfg = Config(data_root=tmp_path / "data")
+    assert cfg.should_archive_raw(dataset)
+    # Nested boards, as EastMoney's are: one level-1 board over two level-2
+    # boards over six level-3 boards. Board size is what tells the levels apart.
+    boards = {1: lambda n: 0, 2: lambda n: n // 15, 3: lambda n: n // 5}
+    rows = [
+        {
+            "SECUCODE": f"{600000 + n:06d}.SH",
+            "SECURITY_CODE": f"{600000 + n:06d}",
+            "BOARD_CODE": f"BK{level}{pick(n):03d}",
+            "BOARD_NAME": f"行业{level}-{pick(n)}",
+            "BOARD_TYPE_NEW": "2",
+        }
+        for n in range(30)
+        for level, pick in boards.items()
+    ]
+    fetch = getattr(source, f"fetch_{dataset}")
+    fetched = fetch(DAY, client=FakeDatacenter(rows), config=cfg, run_id="run-1")
+    archive = RawPayloadArchive(cfg.meta_root, enabled=True, datasets=[dataset])
+    answers: dict[str, list[bytes]] = {}
+    for record in archive.captures(dataset, "eastmoney", since=datetime.now(timezone.utc).date()):
+        answers.setdefault(str(record.key), []).append(archive.read(record))
+    assert answers
+    assert source.replay(DAY, answers).equals(fetched)

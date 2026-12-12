@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 - 新增：审计把最近 7 天公告索引（`announcement_index`）和两融（`margin_trading`）存档的原始响应离线重新解析，与已发布的行比对：每条已发布的行都要有存档响应支持，最新一次响应里的行都要已发布，对不上就报 `raw_replay_mismatch` 警告。真实湖上 8/8、5/5 天一致，约 9 秒，不发网络请求。
+- 新增：`industry_members`（东财行业成分）每天的原始分页也存进 `meta/raw`（东财只给当天成分，约 1 MB/天）；审计的原文重放比对扩到概念板块（`sector_members`）和行业成分。`sector_members` 的行顺序改为按响应顺序，重放结果逐行一致。
 
 - 新增：读取凭证（`load_with_receipt`、`cne serve` 的 `/api/read`、MCP）记录各依赖读取时用的规范规则版本 `canonical_policies`。财报、十大股东等 PIT 表在读取时才选规范行，只看修订号不能确定读出的行；同一组修订、同一组规则版本读出的行相同。规则改了行为而名字没升版本时，测试会失败。
 

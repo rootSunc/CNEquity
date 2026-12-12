@@ -16,7 +16,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.datasets.eastmoney_windows import read_window
+from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window, replay_window
 from cnequity.datasets.sector_members.source import PAGE_SIZE, TIEBREAK
 from cnequity.domain.industry_levels import em_member_levels
 from cnequity.sources.eastmoney_client import EastMoneyClient
@@ -27,44 +27,90 @@ _BOARD_COLUMNS = "SECUCODE,SECURITY_CODE,BOARD_CODE,BOARD_NAME,BOARD_TYPE_NEW"
 _INDUSTRY_BOARD_TYPE = "2"
 
 
+DATASET = "industry_members"
+SOURCE = "eastmoney"
+_FILTER = f'(BOARD_TYPE_NEW="{_INDUSTRY_BOARD_TYPE}")'
+
+
+def _key(as_of_date: date) -> str:
+    return f"{DATASET}:snapshot:{as_of_date.isoformat()}"
+
+
 def fetch_industry_members(
     as_of_date: date,
     *,
     client: EastMoneyClient | None = None,
     config=None,
+    run_id: str | None = None,
 ) -> pl.DataFrame:
+    """The day's snapshot; its pages are archived when the config keeps this dataset's raw.
+
+    EastMoney shows only today's membership, so the archived pages are the
+    only record of what it said on a past day.
+    """
     owns = client is None
     if client is None:
         client = EastMoneyClient(config=config)
+    scope = f"snapshot:{as_of_date.isoformat()}"
+    capture = None
+    if config is not None and run_id is not None and config.should_archive_raw(DATASET):
+        from cnequity.storage.raw_archive import begin_capture
 
+        capture = ShareholderCapture(
+            dataset=DATASET,
+            run_id=run_id,
+            source=SOURCE,
+            request_scope=scope,
+            nonce=begin_capture(config, DATASET, run_id, source=SOURCE, request_scope=scope),
+        )
     try:
         raw = read_window(
             _BOARD_REPORT,
             _BOARD_COLUMNS,
-            f'(BOARD_TYPE_NEW="{_INDUSTRY_BOARD_TYPE}")',
-            key=f"industry_members:snapshot:{as_of_date.isoformat()}",
+            _FILTER,
+            key=_key(as_of_date),
             client=client,
             config=config,
+            archive_context=capture,
             tiebreak=TIEBREAK,
             # Same report as sector_members, same measured 5000-row page: the
             # industry slice is ~17k rows, four pages instead of 34.
             page_size=PAGE_SIZE,
         )
-        rows: list[dict] = []
-        for item in raw:
-            code = str(item.get("SECURITY_CODE", "")).zfill(6)
-            exch = exchange_from_datacenter(item)
-            sym = symbol_from_em(code, 1 if exch == "SH" else (2 if exch == "BJ" else 0))
-            if not sym:
-                continue
-            industry_code = str(item.get("BOARD_CODE") or "").strip()
-            industry_name = str(item.get("BOARD_NAME") or "").strip()
-            if not industry_code or not industry_name:
-                continue
-            rows.append({"symbol": sym, "board_code": industry_code, "board_name": industry_name})
     finally:
         if owns:
             client.close()
+    return parse(raw, as_of_date)
+
+
+def replay(as_of_date: date, answers) -> pl.DataFrame:
+    """*as_of_date*'s snapshot from saved answers (request key → bodies), offline."""
+    raw = replay_window(
+        answers,
+        _BOARD_REPORT,
+        _BOARD_COLUMNS,
+        _FILTER,
+        key=_key(as_of_date),
+        tiebreak=TIEBREAK,
+        page_size=PAGE_SIZE,
+    )
+    return parse(raw, as_of_date)
+
+
+def parse(raw: list[dict], as_of_date: date) -> pl.DataFrame:
+    """One row per stock from the report's raw rows: the leaf industry and its chain."""
+    rows: list[dict] = []
+    for item in raw:
+        code = str(item.get("SECURITY_CODE", "")).zfill(6)
+        exch = exchange_from_datacenter(item)
+        sym = symbol_from_em(code, 1 if exch == "SH" else (2 if exch == "BJ" else 0))
+        if not sym:
+            continue
+        industry_code = str(item.get("BOARD_CODE") or "").strip()
+        industry_name = str(item.get("BOARD_NAME") or "").strip()
+        if not industry_code or not industry_name:
+            continue
+        rows.append({"symbol": sym, "board_code": industry_code, "board_name": industry_name})
     if not rows:
         return pl.DataFrame()
     # Keeping one board per stock used to keep whichever level the page order

@@ -15,7 +15,7 @@ from datetime import date
 
 import polars as pl
 
-from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window
+from cnequity.datasets.eastmoney_windows import ShareholderCapture, read_window, replay_window
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.sources.eastmoney_common import exchange_from_datacenter, symbol_from_em
 
@@ -59,7 +59,9 @@ def parse(raw: list[dict], as_of_date: date) -> pl.DataFrame:
         )
     if not rows:
         return pl.DataFrame()
-    return pl.DataFrame(rows).unique(subset=["symbol", "sector_code", "as_of_date"], keep="last")
+    return pl.DataFrame(rows).unique(
+        subset=["symbol", "sector_code", "as_of_date"], keep="last", maintain_order=True
+    )
 
 
 def fetch_sector_members(
@@ -99,4 +101,13 @@ def fetch_sector_members(
     finally:
         if owns:
             client.close()
+    return parse(raw, as_of_date)
+
+
+def replay(as_of_date: date, answers) -> pl.DataFrame:
+    """*as_of_date*'s snapshot from saved answers (request key → bodies), offline."""
+    key = f"{DATASET}:snapshot:{as_of_date.isoformat()}"
+    raw = replay_window(
+        answers, _BOARD_REPORT, _BOARD_COLUMNS, "", key=key, tiebreak=TIEBREAK, page_size=PAGE_SIZE
+    )
     return parse(raw, as_of_date)
