@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 修复：`cne run clean` 清理来源快照（`meta/source_snapshots`）时，只删除读数全部被更新运行重复过的旧运行。原先超过 14 天就删，会丢掉再也取不回的读数，例如同花顺的每日估值和交易所当日的 ST 名单；真实湖上原规则一次确认会删 191 个运行，其中估值 39 天、交易所名单 48 天，新规则只删 30 个重复运行（8.4 MB）。
+
 - 修复：派生复权因子时，仲裁改用 Baostock 的证券名单只从 `adj_factors` 的修订记录读取，不再依赖 `meta/decisions/adj_factors.json` 是否存在；该文件缺失时原先会忽略全部仲裁结果，改回新浪因子。真实湖上仍是同样的 15 只。
 
 - 变更：`industry_taxonomy`（行业身份）和 `industry_crosswalk`（申万↔东财重叠证据）改成 SQL 视图，读取时由 `industry_members` 算出，不再是手动运行 `cne derive` 写进 `meta/` 的文件；结果与原来的计算逐列一致，跟随固定的快照，也不会过期（真实湖上原文件停在 10-23，缺 156 个行业）。`crosswalk` 现在覆盖所有两边都有完整快照的日子。删除无人读取的遗留派生 `cne derive sector_routing`、`cne derive sector_code_map`。

@@ -282,7 +282,10 @@ def _expired_logs_snapshots_and_locks(cfg: Config):
     expired, newest = snapshots / "run_id=old", snapshots / "run_id=new"
     for directory in (expired, newest):
         directory.mkdir(parents=True)
-        (directory / "input.parquet").write_bytes(b"x")
+        # The same reading twice: the old run is a repeat the cleaner may take.
+        pl.DataFrame({"symbol": ["600000.SH"], "close": [1.0]}).write_parquet(
+            directory / "input.parquet"
+        )
     lock = cfg.meta_root / "locks" / "old-run.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.write_bytes(b"")

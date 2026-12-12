@@ -2316,8 +2316,8 @@ msgstr "删除 {count} 个超过 {days} 天的运行日志？被保留的日志�
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format
-msgid "Delete {count} source snapshot runs older than {days} days? The newest run per dataset and source, and held runs, stay."
-msgstr "删除 {count} 个超过 {days} 天的来源快照运行？每个数据集和来源最新的一份，以及被保留的，不删。"
+msgid "Delete {count} source snapshot runs older than {days} days that newer runs repeat? The newest run per dataset and source, held runs, and runs with a reading no newer run repeats stay."
+msgstr "删除 {count} 个超过 {days} 天、读数都被更新的运行重复过的来源快照运行？每个数据集和来源最新的一份、被保留的、以及有更新运行没有重复过的读数的，不删。"
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format
@@ -3844,8 +3844,8 @@ msgid "Offer `logs/cne-*.log` older than this many days. Defaults to [logging].r
 msgstr "预览超过指定天数的 `logs/cne-*.log`。默认取 [logging].retention_days。0 跳过。"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "Offer meta/source_snapshots run_id directories older than this many days (the latest one per dataset / source is always kept)."
-msgstr "列出超过这个天数的 meta/source_snapshots run_id 目录供确认删除（每个数据集 / 来源最新的一份始终保留）。"
+msgid "Offer meta/source_snapshots run_id directories older than this many days whose every reading a newer run repeats (the latest one per dataset / source is always kept)."
+msgstr "列出超过这个天数、且每条读数都被更新的运行重复过的 meta/source_snapshots run_id 目录供确认删除（每个数据集 / 来源最新的一份始终保留）。"
 
 #: cnequity/ops/catalog.py
 msgid "Offline check of config, dependencies and silent failure points. No network access."

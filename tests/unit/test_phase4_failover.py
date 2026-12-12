@@ -196,46 +196,71 @@ def test_read_latest_uses_logical_time_after_directory_restore(tmp_path):
     assert out["close"][0] == 1900.0
 
 
-def test_clean_source_snapshots_keeps_newest_and_recent(tmp_path):
-    meta = tmp_path / "meta"
-    store = SnapshotStore(meta)
-    store.write(
-        "daily_bars",
-        _bars_df("600519.SH", 1800.0),
-        source="eastmoney",
-        data_version="v1",
-        run_id="run-stale",
-        trade_date=date(2024, 6, 1),
-    )
-    store.write(
-        "daily_bars",
-        _bars_df("600519.SH", 1900.0),
-        source="eastmoney",
-        data_version="v1",
-        run_id="run-fresh",
-        trade_date=date(2024, 6, 28),
-    )
-    stale = (
+def _age_snapshot_run(meta, run_id: str, days: int = 30) -> Path:
+    run = (
         meta
         / "source_snapshots"
         / "daily_bars"
         / "source=eastmoney"
         / "data_version=v1"
-        / "run_id=run-stale"
+        / f"run_id={run_id}"
     )
-    old_ts = (datetime.now(timezone.utc) - timedelta(days=30)).timestamp()
-    metadata = stale / "_snapshot.json"
+    old_ts = (datetime.now(timezone.utc) - timedelta(days=days)).timestamp()
+    metadata = run / "_snapshot.json"
     payload = json.loads(metadata.read_text(encoding="utf-8"))
     payload["updated_at"] = datetime.fromtimestamp(old_ts, timezone.utc).isoformat()
     metadata.write_text(json.dumps(payload), encoding="utf-8")
-    for path in [stale, *stale.rglob("*")]:
+    for path in [run, *run.rglob("*")]:
         os.utime(path, (old_ts, old_ts))
+    return run
+
+
+def test_clean_source_snapshots_removes_only_runs_a_newer_run_repeats(tmp_path):
+    meta = tmp_path / "meta"
+    store = SnapshotStore(meta)
+    session = date(2024, 6, 28)
+    for run_id, fetched in (("run-repeated", "06-28"), ("run-fresh", "06-29")):
+        store.write(
+            "daily_bars",
+            _bars_df("600519.SH", 1900.0).with_columns(
+                fetched_at=pl.lit(f"2024-{fetched}T00:00:00+00:00")
+            ),
+            source="eastmoney",
+            data_version="v1",
+            run_id=run_id,
+            trade_date=session,
+        )
+    # A later fetch time alone does not make a reading new.
+    repeated = _age_snapshot_run(meta, "run-repeated")
 
     result = clean_source_snapshots(meta, retention_days=14, dry_run=False)
-    assert any("run-stale" in p for p in result.removed_run_dirs)
+    assert any("run-repeated" in p for p in result.removed_run_dirs)
     assert any("run-fresh" in p for p in result.kept_run_dirs)
-    assert not stale.exists()
+    assert not repeated.exists()
     assert store.read_latest("daily_bars", source="eastmoney")["close"][0] == 1900.0
+
+
+def test_clean_source_snapshots_keeps_a_reading_no_newer_run_repeats(tmp_path):
+    """Some readings cannot be fetched again: age alone never deletes one."""
+    meta = tmp_path / "meta"
+    store = SnapshotStore(meta)
+    for run_id, close, day in (
+        ("run-stale", 1800.0, date(2024, 6, 1)),
+        ("run-fresh", 1900.0, date(2024, 6, 28)),
+    ):
+        store.write(
+            "daily_bars",
+            _bars_df("600519.SH", close),
+            source="eastmoney",
+            data_version="v1",
+            run_id=run_id,
+            trade_date=day,
+        )
+    stale = _age_snapshot_run(meta, "run-stale")
+
+    result = clean_source_snapshots(meta, retention_days=14, dry_run=False)
+    assert result.removed_run_dirs == []
+    assert stale.exists()
 
 
 def test_source_diff_detects_price_drift(tmp_path):

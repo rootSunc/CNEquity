@@ -487,7 +487,7 @@ def derive(
     show_default=True,
     help=(
         N_(
-            "Offer meta/source_snapshots run_id directories older than this many days (the latest one per dataset / source is always kept)."
+            "Offer meta/source_snapshots run_id directories older than this many days whose every reading a newer run repeats (the latest one per dataset / source is always kept)."
         )
     ),
 )
@@ -760,8 +760,9 @@ def _delete_preview_selection(cfg, selection: _Selection) -> None:
         deleted["run_logs"] = {"removed": len(logs.removed), "bytes_freed": logs.bytes_freed}
     if selection.snapshot_run_dirs and _confirm(
         _(
-            "Delete {count} source snapshot runs older than {days} days? The newest run per "
-            "dataset and source, and held runs, stay."
+            "Delete {count} source snapshot runs older than {days} days that newer runs repeat? "
+            "The newest run per dataset and source, held runs, and runs with a reading no "
+            "newer run repeats stay."
         ).format(count=selection.snapshot_run_dirs, days=selection.snapshot_retention_days)
     ):
         snaps = clean_source_snapshots(
