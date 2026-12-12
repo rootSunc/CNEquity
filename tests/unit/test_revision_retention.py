@@ -161,6 +161,41 @@ def test_release_drops_manual_and_retired_reference_holds_and_retention_then_pru
     assert _retained(cfg, revisions)[0] is False
 
 
+def test_releasing_a_case_drops_its_holds_and_keeps_the_others(tmp_path):
+    import hashlib
+
+    cfg, revisions = _lake(tmp_path)
+    lifecycle, evidence = _imported_notes(tmp_path, cfg)
+    first, second = (f"revision/daily_bars/{r.revision_id}" for r in revisions[:2])
+    case = {
+        "case_id": "repair-1",
+        "roots": ["case/repair-1"],
+        "evidence": [
+            {"path": str(evidence), "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest()}
+        ],
+        "dependencies": [
+            {"from": "case/repair-1", "to": oid, "kind": "requires_bytes"}
+            for oid in (first, second)
+        ],
+    }
+    lifecycle.register_case(case)
+    lifecycle.hold(second, "baseline")
+
+    result = lifecycle.release("case/repair-1", "repair verified; changed rows exported")
+
+    assert result["dropped"] == 3 and result["still_held"] == [second]
+    registry = lifecycle.registry()
+    assert registry["cases"] == []
+    assert first not in registry["holds"] and "case/repair-1" not in registry["holds"]
+    assert [r["reason"] for r in registry["holds"][second]] == ["baseline"]
+    assert registry["releases"][-1]["case"] == case
+    with pytest.raises(LifecycleError, match="No case"):
+        lifecycle.release("case/repair-1", "again")
+    cfg.revision_keep_generations = 1
+    apply_configured_revision_retention(cfg)
+    assert _retained(cfg, revisions) == [False, True, False, False, True]
+
+
 def test_release_requires_a_note_and_an_existing_hold(tmp_path):
     cfg, revisions = _lake(tmp_path, 1)
     lifecycle, _evidence = _imported_notes(tmp_path, cfg)

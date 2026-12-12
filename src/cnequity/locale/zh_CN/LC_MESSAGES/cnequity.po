@@ -2453,8 +2453,8 @@ msgid "Downstream derivation failed: {name}: {exc}"
 msgstr "下游派生失败：{name}: {exc}"
 
 #: cnequity/cli/storage_cmds.py
-msgid "Drop manual holds on versions; case dependencies stay."
-msgstr "解除版本上的手动保留；案例依赖保留不变。"
+msgid "Drop manual holds on versions; case/<id> releases a case and every hold it placed."
+msgstr "解除版本上的手动保留；case/<编号> 解除整个案例及其放下的全部保留。"
 
 #: cnequity/diagnostics/report.py
 #, python-format

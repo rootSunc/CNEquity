@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 新增：`cne storage release case/<编号>` 可以解除整个案例：案例本身和它放下的全部保留一起解除，案例清单原样记入解除日志，需要时可以据此重新登记。原先案例一经登记就无法解除，它保留的版本只能一直占着空间。
+
 - 变更：`cne contract show` 导出的契约文档不再包含 `contract_level`、`compatibility` 和 `negative_evidence_ttl_days`，`cne sources resilience` 的依赖报告也不再有 `contract_level`。它们对所有数据集都是同一个固定值，不表达任何信息。比较或校验 0.28.0 及更早的契约文档时，这几个键照常识别。配置里的 `[incremental].negative_evidence_ttl_days` 也已失效：“来源此处为空”现在逐格记在覆盖账本上，不再有这项有效期；配置里留着不会报错，会被忽略。
 
 - 变更：新写入的修订和新建的快照记录的 `contract_fingerprint` 只反映数据本身的形状：列与类型、主键、schema 版本、分区、单位和按时点语义。换来源、调整过期容忍或回补参数不再改变它，所以下游按 `dataset_state()` 的 `revision_id` 加 `contract_fingerprint` 做缓存时，不会因为这类改动失效。已有修订记下的值保持不变；`cne contract show` 导出的契约文档内容和它的 `fingerprint` 也不变。

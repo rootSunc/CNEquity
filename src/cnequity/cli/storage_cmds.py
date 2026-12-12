@@ -347,7 +347,7 @@ def hold(config_path: str, object_id: str, reason: str, until):
 @click.argument("object_ids", nargs=-1, required=True)
 @click.option("--note", required=True, help=N_("Why the protection is no longer needed."))
 def release(config_path: str, object_ids: tuple[str, ...], note: str):
-    """Drop manual holds on versions; case dependencies stay."""
+    """Drop manual holds on versions; case/<id> releases a case and every hold it placed."""
     store = _store(config_path)
     _emit({"released": [store.release(object_id, note) for object_id in object_ids]})
 

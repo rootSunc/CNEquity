@@ -345,18 +345,56 @@ class LifecycleStore:
         """Drop the manual holds on one object, and any retired reference holds.
 
         Case dependencies stay; they are reported so the caller sees why the
-        object is still kept. Each release is logged in the registry.
+        object is still kept. ``case/<case id>`` releases the case itself: the
+        case and every hold it placed go. Each release is logged in the registry.
         """
         if not note.strip():
             raise LifecycleError("A release requires a note")
         with lake_mutation_lock(lake_dir(self.meta)):
             value = self.registry(required=True)
             assert value is not None
+            if object_id.startswith("case/"):
+                return self._release_case(value, object_id.removeprefix("case/"), note)
             if not value["holds"].get(object_id):
                 raise LifecycleError(f"No hold on {object_id}")
             kept, dropped = self._drop(value, object_id, note, _releasable)
             self._save(value)
         return {"object_id": object_id, "dropped": len(dropped), "still_held_by": kept}
+
+    def _release_case(self, value: dict, case_id: str, note: str) -> dict:
+        cases = value.get("cases", [])
+        case = next((item for item in cases if item.get("case_id") == case_id), None)
+        if case is None:
+            raise LifecycleError(f"No case {case_id}")
+        objects = []
+        for oid in list(value["holds"]):
+            kept = [
+                r
+                for r in value["holds"][oid]
+                if not (r.get("kind") == "case_dependency" and r.get("case_id") == case_id)
+            ]
+            if len(kept) == len(value["holds"][oid]):
+                continue
+            objects.append(oid)
+            if kept:
+                value["holds"][oid] = kept
+            else:
+                value["holds"].pop(oid)
+        value["cases"] = [item for item in cases if item is not case]
+        # The manifest goes into the log: a case is immutable, so it can be
+        # registered again from here if it is ever needed.
+        value.setdefault("releases", []).append(
+            {
+                "object_id": f"case/{case_id}",
+                "note": note,
+                "released_at": datetime.now(timezone.utc).isoformat(),
+                "case": case,
+                "objects": objects,
+            }
+        )
+        self._save(value)
+        still = sorted(oid for oid in objects if oid in value["holds"])
+        return {"object_id": f"case/{case_id}", "dropped": len(objects), "still_held": still}
 
     @staticmethod
     def _drop(value: dict, object_id: str, note: str, releasable) -> tuple[list, list]:

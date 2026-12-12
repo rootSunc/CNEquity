@@ -370,7 +370,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "status": ("无", "读取运行状态与数据集覆盖"),
     "storage explain": ("无", "读取版本保留依据"),
     "storage hold": ("无", "增加对象保护，可用 --until 指定最后一天；保护期间自动清理不删除它"),
-    "storage release": ("无", "解除指定版本的手动保留；案例依赖保留不变"),
+    "storage release": (
+        "无",
+        "解除指定版本的手动保留（案例依赖保留不变）；`case/<编号>` 解除整个案例及其全部保留",
+    ),
     "storage import": ("无", "校验并登记已审核的保留与案例；只增加保护"),
     "storage inspect": ("无", "读取版本与保留原因"),
     "storage usage": (
