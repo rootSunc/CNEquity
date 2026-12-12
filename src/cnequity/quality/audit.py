@@ -55,6 +55,7 @@ from cnequity.quality.derived_checks import industry_index_findings, market_brea
 from cnequity.quality.intraday_checks import minute_bars_findings
 from cnequity.quality.macro_checks import macro_staleness_findings
 from cnequity.quality.pit_checks import pit_announce_date_findings
+from cnequity.quality.raw_replay import raw_replay_findings
 from cnequity.quality.run_health import degraded_job_findings
 from cnequity.quality.source_diff import run_source_diffs
 from cnequity.quality.st_coverage import st_evidence_coverage_report
@@ -630,6 +631,9 @@ def _lake_findings(
         findings.extend(daily_bars_arbitration_findings(config))
     findings.extend(financial_statement_peer_findings(config))
     findings.extend(index_constituents_peer_findings(config))
+    if feeds("announcement_index", "margin_trading"):
+        # Re-parses the archived answers of recent days; reads no network.
+        findings.extend(raw_replay_findings(config, trade_date))
     findings.extend(
         corporate_action_classification_findings(
             config, trade_date - timedelta(days=ADJ_RECON_LOOKBACK_DAYS), trade_date

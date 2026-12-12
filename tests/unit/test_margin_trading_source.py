@@ -184,19 +184,10 @@ def test_archived_pages_replay_to_the_same_rows(tmp_path):
         cfg, "margin_trading", "run-1", source="eastmoney", request_scope="daily:2025-01-02"
     )
     assert len(evidence.observation_ids) == 2
-    kept = archive.archive.records("margin_trading")
-    cells = (("2025-01-02", ""),)
-    pages = sorted(
-        (
-            (
-                Request(eastmoney_dc.SOURCE, r.key, r.url, cells=cells),
-                archive.archive.read(r),
-            )
-            for r in kept
-        ),
-        key=lambda page: page[0].key,
-    )
-    replayed = margin.replay(pages)
+    answers: dict[str, list[bytes]] = {}
+    for record in sorted(archive.archive.records("margin_trading"), key=lambda r: r.captured_at):
+        answers.setdefault(record.key, []).append(archive.archive.read(record))
+    replayed = margin.replay(DAY, answers)
     assert replayed.sort("symbol").equals(fetched.sort("symbol"))
 
 

@@ -877,6 +877,44 @@ class RawStore:
                 raise RawArchiveError(f"invalid raw archive metadata: {path}") from exc
         return out
 
+    def captures(self, dataset: str, source: str, *, since: date) -> list[RawRecord]:
+        """Answered (200) requests with a request key, captured on *since* or later.
+
+        Reads only those capture days' sidecars, never payloads: a replay of
+        recent days stays cheap however long the archive grows. Sorted by
+        capture time.
+        """
+        self._validate_roots()
+        home = _safe_archive_path(
+            self.root,
+            Path(_safe_component(dataset, "dataset"))
+            / f"source={_safe_component(source, 'unknown')}",
+            label="source",
+        )
+        if _lstat(home) is None:
+            return []
+        out: list[RawRecord] = []
+        for day in sorted(home.iterdir()):
+            if not day.name.startswith("captured_date=") or day.name < (
+                f"captured_date={since.isoformat()}"
+            ):
+                continue
+            for path in _sidecar_paths(day):
+                try:
+                    payload = _load_sidecar(path)
+                except (OSError, ValueError, RawArchiveError):
+                    continue
+                if (
+                    payload.get("schema_version") != ARCHIVE_SCHEMA_VERSION
+                    or payload.get("response_status") != 200
+                ):
+                    continue
+                payload.pop("schema_version", None)
+                record = self.record_type(**payload)
+                if record.key is not None:
+                    out.append(record)
+        return sorted(out, key=lambda record: record.captured_at)
+
     def latest_answer(
         self,
         dataset: str,

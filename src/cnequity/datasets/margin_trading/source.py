@@ -19,7 +19,7 @@ import polars as pl
 from cnequity.domain.symbols import infer_exchange_from_code
 from cnequity.sources import eastmoney_dc
 from cnequity.sources.eastmoney_common import _to_float, symbol_from_em, symbol_from_secucode
-from equitylake_core.source import Fetcher, FetchError, Request, gather
+from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, gather
 
 logger = logging.getLogger(__name__)
 
@@ -167,8 +167,10 @@ def fetch_margin_trading(
     return _finish(got.rows)
 
 
-def replay(pages: list[tuple[Request, bytes]]) -> pl.DataFrame:
-    """The rows archived *pages* of one day hold, parsed offline."""
-    source = MarginTrading()
-    frames = [source.parse(request, body) for request, body in pages]
-    return _finish(pl.concat(frames, how="vertical_relaxed") if frames else pl.DataFrame())
+def replay(day: date, answers) -> pl.DataFrame:
+    """*day*'s rows from saved answers (request key → bodies in capture order), offline."""
+    gaps = pl.DataFrame({"period": [day.isoformat()], "entity": [""]})
+    got = gather(ReplayFetcher(answers), MarginTrading(), gaps)
+    if got.failed:
+        raise got.failed[0]
+    return _finish(got.rows)
