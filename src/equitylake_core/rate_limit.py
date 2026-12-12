@@ -18,6 +18,26 @@ from equitylake_core import hooks
 from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import exclusive_lock
 
+__all__ = [
+    "DEFAULT_LOCK_TIMEOUT_SECONDS",
+    "DEFAULT_UNKNOWN_SOURCE_INTERVAL_SECONDS",
+    "http_status_of",
+    "LeaseNesting",
+    "LeaseStalled",
+    "RateLimiter",
+    "RateLimitSpec",
+    "read_state",
+    "record_metered_attempt",
+    "source_request",
+    "source_request_slot_spec",
+    "SourceConcurrencyLimiter",
+    "state_file_name",
+    "STATE_KINDS",
+    "todays_state",
+    "wait_spec",
+    "write_state",
+]
+
 DEFAULT_LOCK_TIMEOUT_SECONDS = 15.0
 # Pacing for a source no table names: never an unpaced request loop.
 DEFAULT_UNKNOWN_SOURCE_INTERVAL_SECONDS = 1.0
@@ -38,18 +58,18 @@ def record_metered_attempt(state_dir: Path | str, source: str, family: str) -> N
     """
     root = Path(state_dir)
     root.mkdir(parents=True, exist_ok=True)
-    name = _safe_source_name(family)
+    name = state_file_name(family)
     path = root / f"meter-{name}.json"
     with exclusive_lock(root / f"meter-{name}.lock"):
         now = time.time()
         day = _policy_day(now)
-        previous = _read_json(path)
+        previous = read_state(path)
         aliases = previous.get("aliases") if previous.get("policy_day") == day else None
         aliases = dict(aliases) if isinstance(aliases, dict) else {}
         lane = str(source).strip().lower()
         count = aliases.get(lane, 0)
         aliases[lane] = (count if type(count) is int and count >= 0 else 0) + 1
-        _write_json(
+        write_state(
             path,
             {
                 "version": 1,
@@ -59,6 +79,29 @@ def record_metered_attempt(state_dir: Path | str, source: str, family: str) -> N
                 "aliases": aliases,
             },
         )
+
+
+#: File name prefix of each kind of state a lane keeps in its state folder:
+#: pacing and concurrency here, the admission meter (:func:`record_metered_attempt`),
+#: wire responses, cache reuse and route events (``equitylake_core.http_policy``).
+STATE_KINDS = {
+    "pacing": "",
+    "concurrency": "concurrency-",
+    "meter": "meter-",
+    "wire": "wire-",
+    "reuse": "reuse-",
+    "events": "events-",
+}
+
+
+def todays_state(state_dir: Path | str, name: str, kind: str = "pacing") -> dict:
+    """What lane *name* saved today, read without reserving anything; ``{}`` when nothing today.
+
+    *kind* is one of :data:`STATE_KINDS`. Every kind starts afresh each local day.
+    """
+    prefix = STATE_KINDS[kind]
+    payload = read_state(Path(state_dir) / f"{prefix}{state_file_name(name)}.json")
+    return payload if payload.get("policy_day") == _policy_day(time.time()) else {}
 
 
 @dataclass(frozen=True)
@@ -107,7 +150,7 @@ class RateLimiter:
         lock_path = self.state_dir / f"{self.name}.lock"
         state_path = self.state_dir / f"{self.name}.json"
         with exclusive_lock(lock_path, timeout=self.lock_timeout):
-            state = _read_json(state_path)
+            state = read_state(state_path)
             try:
                 previous_last = float(state.get("last", 0.0))
             except (TypeError, ValueError):
@@ -122,7 +165,7 @@ class RateLimiter:
                 previous_next = 0.0
             deadline = max(previous_next, time.time() + seconds)
             state.update(last=previous_last, next_allowed_at=deadline)
-            _write_json(state_path, state)
+            write_state(state_path, state)
 
     def wait(self) -> None:
         if not math.isfinite(self.min_interval) or self.min_interval < 0:
@@ -135,7 +178,7 @@ class RateLimiter:
 
         while True:
             with exclusive_lock(lock_path, timeout=self.lock_timeout):
-                state = _read_json(state_path)
+                state = read_state(state_path)
                 try:
                     previous_last = float(state.get("last", 0.0))
                     next_allowed_at = float(state.get("next_allowed_at", 0.0))
@@ -162,7 +205,7 @@ class RateLimiter:
                     next_allowed_at = max(next_allowed_at, previous_last + interval)
                 delay = max(0.0, next_allowed_at - now)
                 if delay == 0:
-                    _write_json(
+                    write_state(
                         state_path,
                         {
                             "last": now,
@@ -195,13 +238,14 @@ _STALE_TMP_SECONDS = 3600.0
 _SWEPT_TMP_DIRS: set[Path] = set()
 
 
-def _safe_source_name(source: str) -> str:
-    """Return a stable filename component for a source name."""
+def state_file_name(source: str) -> str:
+    """*source* as a file name component: the name a lane's state files carry."""
     out = "".join(char if char.isalnum() or char in "._-" else "_" for char in str(source))
     return out.strip("._") or "source"
 
 
-def _read_json(path: Path) -> dict:
+def read_state(path: Path) -> dict:
+    """The JSON object in a state file; ``{}`` when it is missing, unreadable or not an object."""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, json.JSONDecodeError, TypeError, ValueError):
@@ -223,8 +267,11 @@ def _sweep_stale_tmp(directory: Path) -> None:
             continue
 
 
-def _write_json(path: Path, payload: Mapping[str, object]) -> None:
-    """Atomically write a small concurrency ledger while holding its lock."""
+def write_state(path: Path, payload: Mapping[str, object]) -> None:
+    """Replace a small state file atomically; call it while holding the file's lock.
+
+    Leftover temp files of writers that died are swept from the folder first.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     _sweep_stale_tmp(path.parent)
     fd, tmp_name = tempfile.mkstemp(
@@ -382,11 +429,11 @@ class SourceConcurrencyLimiter:
 
     @property
     def _lock_path(self) -> Path:
-        return self.state_dir / f"concurrency-{_safe_source_name(self.name)}.lock"
+        return self.state_dir / f"concurrency-{state_file_name(self.name)}.lock"
 
     @property
     def _state_path(self) -> Path:
-        return self.state_dir / f"concurrency-{_safe_source_name(self.name)}.json"
+        return self.state_dir / f"concurrency-{state_file_name(self.name)}.json"
 
     def _clean_leases(self, payload: Mapping[str, object], now: float) -> list[dict[str, object]]:
         leases = payload.get("leases", [])
@@ -458,12 +505,12 @@ class SourceConcurrencyLimiter:
                 "created_at": now,
             }
             with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
-                payload = _read_json(self._state_path)
+                payload = read_state(self._state_path)
                 leases = self._clean_leases(payload, now)
                 limit = self._effective_limit(payload, now)
                 if len(leases) < limit:
                     leases.append(lease)
-                    _write_json(
+                    write_state(
                         self._state_path,
                         {
                             "version": _CONCURRENCY_SCHEMA_VERSION,
@@ -486,7 +533,7 @@ class SourceConcurrencyLimiter:
                 previous_leases = payload.get("leases", [])
                 previous_count = len(previous_leases) if isinstance(previous_leases, list) else -1
                 if len(leases) != previous_count:
-                    _write_json(
+                    write_state(
                         self._state_path,
                         {
                             "version": _CONCURRENCY_SCHEMA_VERSION,
@@ -515,12 +562,12 @@ class SourceConcurrencyLimiter:
             return
         try:
             with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
-                payload = _read_json(self._state_path)
+                payload = read_state(self._state_path)
                 now = time.time()
                 leases = self._clean_leases(payload, now)
                 remaining = [lease for lease in leases if lease.get("token") != token]
                 if remaining != leases or not self._state_path.exists():
-                    _write_json(
+                    write_state(
                         self._state_path,
                         {
                             "version": _CONCURRENCY_SCHEMA_VERSION,

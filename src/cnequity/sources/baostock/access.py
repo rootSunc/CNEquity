@@ -31,7 +31,7 @@ from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.source_routes import source_family
 from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.lock import LockUnavailable, exclusive_lock
-from equitylake_core.rate_limit import _read_json, _safe_source_name, _write_json
+from equitylake_core.rate_limit import read_state, state_file_name, write_state
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ _connection = threading.local()
 
 
 def _circuit_path(root: Path) -> Path:
-    family = _safe_source_name(source_family("baostock"))
+    family = state_file_name(source_family("baostock"))
     return root / f"circuit-{family}.json"
 
 
@@ -122,7 +122,7 @@ def admit_request(config: object | None, *, now: float | None = None) -> None:
     path = root / _LEDGER_NAME
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(path.with_suffix(".lock")):
-        saved = _read_json(path)
+        saved = read_state(path)
         requests = saved.get("requests", 0) if saved.get("day") == day else 0
         try:
             count = int(requests)
@@ -135,7 +135,7 @@ def admit_request(config: object | None, *, now: float | None = None) -> None:
                 f"baostock: 今日请求已达 {DAILY_REQUEST_LIMIT} 次上限"
                 f"（上海自然日 {day}），本次不发请求。请等到次日再续跑，不要换 IP。"
             )
-        _write_json(
+        write_state(
             path,
             {"version": 1, "day": day, "requests": count + 1, "limit": DAILY_REQUEST_LIMIT},
         )
@@ -165,7 +165,7 @@ def record_blacklist(
     path = _circuit_path(root)
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(path.with_suffix(".lock")):
-        state = _read_json(path)
+        state = read_state(path)
         until = state.get("until")
         try:
             deadline = float(until)
@@ -208,7 +208,7 @@ def record_blacklist(
             )
         for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
             state.pop(key, None)
-        _write_json(path, state)
+        write_state(path, state)
     return {
         "strikes": strikes,
         "seconds": max(0.0, deadline - now),
@@ -227,13 +227,13 @@ def status(config: object) -> dict:
     requests = 0
     strikes = 0
     if root is not None:
-        ledger = _read_json(root / _LEDGER_NAME)
+        ledger = read_state(root / _LEDGER_NAME)
         if ledger.get("day") == day:
             try:
                 requests = max(0, int(ledger.get("requests", 0)))
             except (TypeError, ValueError):
                 requests = 0
-        circuit = _read_json(_circuit_path(root))
+        circuit = read_state(_circuit_path(root))
         if circuit.get("blacklist_year") == year:
             try:
                 strikes = max(0, int(circuit.get("blacklist_strikes", 0)))

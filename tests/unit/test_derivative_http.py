@@ -104,7 +104,7 @@ def test_first_request_removes_disk_entries_past_the_longest_ttl(tmp_path):
 
 
 def test_retry_event_counts_the_extra_admitted_send(tmp_path, monkeypatch):
-    from equitylake_core.rate_limit import _read_json
+    from equitylake_core.rate_limit import read_state
 
     cfg = Config(data_root=tmp_path / "lake", source_intervals={"sina": 0})
     monkeypatch.setattr(common.time, "sleep", lambda _seconds: None)
@@ -124,7 +124,7 @@ def test_retry_event_counts_the_extra_admitted_send(tmp_path, monkeypatch):
             == b"ok"
         )
     assert len(calls) == 2
-    assert _read_json(cfg.rate_limit_root / "events-sina.json")["retry"] == 1
+    assert read_state(cfg.rate_limit_root / "events-sina.json")["retry"] == 1
 
 
 def test_prior_receipts_survive_transport_change_but_czce_options_reparse(tmp_path):

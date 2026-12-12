@@ -33,6 +33,18 @@ from typing import Any
 
 import click
 
+__all__ = [
+    "CONTEXT_SETTINGS",
+    "ECHOED_BY_CLICK",
+    "LocalizedHelpOption",
+    "MarketCommand",
+    "MarketGroup",
+    "moved_hints",
+    "run",
+    "TranslatedHelp",
+    "use_translation",
+]
+
 #: The commands every market is expected to offer, in the order they are learned.
 STANDARD_COMMANDS = (
     "init",

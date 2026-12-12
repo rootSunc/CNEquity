@@ -28,6 +28,13 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from equitylake_core.lock import file_lock
 
+__all__ = [
+    "is_credential_name",
+    "RawArchive",
+    "redact_url",
+    "REDACTED",
+]
+
 INDEX = "index.jsonl"
 REDACTED = "<redacted>"
 

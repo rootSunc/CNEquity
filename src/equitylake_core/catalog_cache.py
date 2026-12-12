@@ -30,6 +30,15 @@ from equitylake_core import snapshot_store
 from equitylake_core.catalog import Catalog
 from equitylake_core.lock import lake_read
 
+__all__ = [
+    "close_shared",
+    "Options",
+    "per_snapshot",
+    "read_with",
+    "reading",
+    "T",
+]
+
 #: Catalog keyword options (``threads``, ``memory_limit``...) a caller may pin.
 Options = Mapping[str, Any]
 

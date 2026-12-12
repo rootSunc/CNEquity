@@ -31,6 +31,18 @@ from equitylake_core.lock import (
     is_locked,
 )
 
+__all__ = [
+    "held_elsewhere",
+    "held_here",
+    "is_run_locked",
+    "reentrant_run_lock",
+    "run_lock",
+    "run_state",
+    "RunLockError",
+    "RunState",
+    "UNLOCKED_RUN_GRACE_SECONDS",
+]
+
 #: How long an unlocked, unfinished run is given before it counts as
 #: interrupted. It only covers the gap between writing the start record and
 #: taking the lock, so a minute is generous; liveness itself is the lock.

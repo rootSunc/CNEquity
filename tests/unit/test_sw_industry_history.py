@@ -101,9 +101,9 @@ def test_sw_history_reuses_valid_bytes_and_refreshes_damaged_cache(tmp_path, mon
     assert [frame.height for frame in results] == [1, 1]
     assert len(calls) == 1
 
-    from equitylake_core.rate_limit import _read_json
+    from equitylake_core.rate_limit import read_state
 
-    assert _read_json(config.rate_limit_root / "reuse-sw.json")["hits"] == 1
+    assert read_state(config.rate_limit_root / "reuse-sw.json")["hits"] == 1
     path = next((config.meta_root / "source_cache" / "sw").glob("*.json"))
     # The hash protects the source bytes; a corrupt cache must trigger one
     # fresh download rather than serving a manufactured classification.

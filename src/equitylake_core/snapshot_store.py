@@ -22,6 +22,8 @@ from typing import Any
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_literal
 from equitylake_core.files import replace_with_retry
 
+__all__ = []
+
 _FORMAT = 1
 _MISS = object()
 

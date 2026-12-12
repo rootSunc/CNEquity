@@ -12,6 +12,12 @@ from contextlib import contextmanager
 from ctypes import wintypes
 from functools import lru_cache
 
+__all__ = [
+    "creation_time",
+    "pid_alive",
+    "verified_process",
+]
+
 _QUERY_AND_SYNC = 0x1000 | 0x00100000
 _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 258

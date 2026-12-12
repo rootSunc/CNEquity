@@ -22,6 +22,15 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
+__all__ = [
+    "CATALOG_EXTENSIONS",
+    "Connection",
+    "ExtensionUnavailableError",
+    "LOCAL_DIR_ENV",
+    "local_extension_file",
+    "MIRROR_ENV",
+]
+
 LOCAL_DIR_ENV = "EQUITYLAKE_EXTENSION_DIR"
 MIRROR_ENV = "EQUITYLAKE_EXTENSION_MIRROR"
 
@@ -68,7 +77,8 @@ def _reason(exc: Exception) -> str:
     return (str(exc).strip().splitlines() or [type(exc).__name__])[0][:200]
 
 
-def _local_file(name: str, local_dir: Path | None) -> Path | None:
+def local_extension_file(name: str, local_dir: Path | None) -> Path | None:
+    """The extension file *name* in *local_dir* (:data:`LOCAL_DIR_ENV`), or ``None``."""
     if local_dir is None:
         return None
     for stem in _FILE_NAMES.get(name, (name,)):
@@ -110,7 +120,7 @@ def ensure_extension(
         con.execute("RESET autoinstall_known_extensions")
 
     sources: list[tuple[str, str]] = []
-    file = _local_file(name, directory)
+    file = local_extension_file(name, directory)
     if file is not None:
         sources.append(("local", f"INSTALL {_quote(file.as_posix())}"))
     elif directory is not None:

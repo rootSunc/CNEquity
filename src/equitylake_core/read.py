@@ -19,6 +19,15 @@ import polars as pl
 from equitylake_core.catalog import Catalog, pinned_snapshots, quote_identifier
 from equitylake_core.spec import DatasetSpec, Lookup, Registry
 
+__all__ = [
+    "as_of_moment",
+    "empty",
+    "known_by",
+    "latest",
+    "load",
+    "scan",
+]
+
 #: The column a read adds while it needs a looked-up availability.
 _AVAILABLE = "__available"
 

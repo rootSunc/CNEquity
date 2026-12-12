@@ -31,6 +31,21 @@ import polars as pl
 
 from equitylake_core.catalog import ALIAS, Catalog, quote_identifier, quote_literal
 
+__all__ = [
+    "attempted",
+    "ATTEMPTS",
+    "By",
+    "Cell",
+    "Coverage",
+    "CoverageError",
+    "first_stored",
+    "Grain",
+    "label",
+    "partial",
+    "prepare",
+    "record",
+]
+
 Grain = Literal["session", "day", "week", "month", "quarter", "year"]
 By = Literal["rows", "write"]
 

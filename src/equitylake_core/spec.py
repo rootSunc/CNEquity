@@ -22,6 +22,19 @@ import polars as pl
 from equitylake_core.coverage import Coverage
 from equitylake_core.intervals import Interval
 
+__all__ = [
+    "CarriedEvidence",
+    "DatasetSpec",
+    "EvidenceRule",
+    "ExtraView",
+    "Lookup",
+    "Partition",
+    "ReadAlso",
+    "Registry",
+    "Rule",
+    "SpecError",
+]
+
 Partition = Literal["none", "year", "quarter", "month", "day"]
 
 PARTITIONS: tuple[Partition, ...] = ("none", "year", "quarter", "month", "day")

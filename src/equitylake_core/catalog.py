@@ -31,6 +31,29 @@ import duckdb
 from equitylake_core.extensions import ensure_extensions
 from equitylake_core.lock import LAKE_LOCK_TIMEOUT, lake_lock, lake_operation, snapshot_lock
 
+__all__ = [
+    "ALIAS",
+    "backup_sqlite",
+    "Catalog",
+    "CATALOG_FILE",
+    "catalog_needs_initialization",
+    "CatalogError",
+    "copy_catalog",
+    "DATA_DIR",
+    "DataFile",
+    "FILENAME",
+    "files_literal",
+    "ImportResult",
+    "KNOWN_METADATA_FORMATS",
+    "lake_data_root",
+    "METADATA",
+    "pinned_snapshots",
+    "quote_identifier",
+    "quote_literal",
+    "REVISIONS_TABLE",
+    "TransactionOutcome",
+]
+
 CATALOG_FILE = "catalog.sqlite"
 REVISIONS_TABLE = "_revisions"
 DATA_DIR = "data"

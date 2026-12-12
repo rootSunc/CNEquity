@@ -27,6 +27,11 @@ from typing import Any
 from equitylake_core.app.steps import Outcome, Status
 from equitylake_core.runs import lock_path, run_lock, run_state
 
+__all__ = [
+    "Journal",
+    "Run",
+]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,

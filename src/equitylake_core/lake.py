@@ -73,6 +73,13 @@ from equitylake_core.records import (
 from equitylake_core.spec import _NAME, DatasetSpec, Registry
 from equitylake_core.write import Write, WriteRejected, files_digest
 
+__all__ = [
+    "Commit",
+    "DatasetSummary",
+    "Lake",
+    "LakeWrite",
+]
+
 #: Rows a write left out, counted by reason, with a few of them as JSON.
 REJECTS = "_rejects"
 STAGING_DIR = "staging"

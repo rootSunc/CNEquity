@@ -25,6 +25,15 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+__all__ = [
+    "editable",
+    "installed",
+    "installed_from",
+    "InstallError",
+    "pin",
+    "Pinned",
+]
+
 
 class InstallError(RuntimeError):
     """A fixed install cannot be made here."""

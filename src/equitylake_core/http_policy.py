@@ -22,7 +22,18 @@ from urllib.parse import urlsplit
 
 from equitylake_core import hooks
 from equitylake_core.lock import exclusive_lock
-from equitylake_core.rate_limit import _owner_is_alive, _read_json, _safe_source_name, _write_json
+from equitylake_core.rate_limit import _owner_is_alive, read_state, state_file_name, write_state
+
+__all__ = [
+    "check_source_cooldown",
+    "cooldown_status",
+    "record_business_refusal",
+    "record_cache_reuse",
+    "record_http_response",
+    "record_request_event",
+    "source_probe_slot",
+    "SourceCoolingDown",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +60,7 @@ def retry_after_seconds(value: str, *, now: float | None = None) -> float:
 
 
 def _path(root: Path, source: str) -> Path:
-    return root / f"circuit-{_safe_source_name(hooks.source_family(source))}.json"
+    return root / f"circuit-{state_file_name(hooks.source_family(source))}.json"
 
 
 def _deadline(value: object) -> float:
@@ -59,7 +70,7 @@ def _deadline(value: object) -> float:
 
 
 def check_source_cooldown(root: Path, source: str) -> None:
-    state = _read_json(_path(root, source))
+    state = read_state(_path(root, source))
     until = _deadline(state.get("until"))
     if until > time.time():
         raise SourceCoolingDown(
@@ -72,7 +83,7 @@ def check_source_cooldown(root: Path, source: str) -> None:
 
 def cooldown_status(root: Path, source: str) -> dict:
     """Read one family policy without making state directories or requests."""
-    state = _read_json(_path(root, source))
+    state = read_state(_path(root, source))
     until = _deadline(state.get("until"))
     now = time.time()
     return {
@@ -95,7 +106,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
     token = None
     if path.exists():
         with exclusive_lock(path.with_suffix(".lock")):
-            state = _read_json(path)
+            state = read_state(path)
             now = time.time()
             if _deadline(state.get("until")) > now:
                 check_source_cooldown(root, source)
@@ -111,13 +122,13 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                 state["probe_started_at"] = now
                 state["probe_pid"] = os.getpid()
                 state["probe_thread"] = threading.get_ident()
-                _write_json(path, state)
+                write_state(path, state)
     try:
         yield
     except BaseException as exc:
         if token is not None:
             with exclusive_lock(path.with_suffix(".lock")):
-                state = _read_json(path)
+                state = read_state(path)
                 if state.get("probe_token") == token and isinstance(
                     exc, (KeyboardInterrupt, SystemExit, GeneratorExit)
                 ):
@@ -125,7 +136,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                     # Hand the probe back instead of re-cooling the source.
                     for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
                         state.pop(key, None)
-                    _write_json(path, state)
+                    write_state(path, state)
                 elif state.get("probe_token") == token:
                     response = getattr(exc, "response", None)
                     status = getattr(response, "status_code", None)
@@ -137,17 +148,17 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                         state["kind"] = "probe_failed"
                     for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
                         state.pop(key, None)
-                    _write_json(path, state)
+                    write_state(path, state)
         raise
     else:
         if token is not None:
             with exclusive_lock(path.with_suffix(".lock")):
-                state = _read_json(path)
+                state = read_state(path)
                 if state.get("probe_token") == token:
                     state["needs_probe"] = False
                     for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
                         state.pop(key, None)
-                    _write_json(path, state)
+                    write_state(path, state)
 
 
 def _refusal_kind(status: int, headers: object) -> str | None:
@@ -171,7 +182,7 @@ def record_business_refusal(
     path = _path(root, source)
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(path.with_suffix(".lock")):
-        state = _read_json(path)
+        state = read_state(path)
         state.update(
             until=max(_deadline(state.get("until")), time.time() + max(300.0, cooldown_seconds)),
             kind=kind,
@@ -180,7 +191,7 @@ def record_business_refusal(
         )
         for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
             state.pop(key, None)
-        _write_json(path, state)
+        write_state(path, state)
 
 
 def record_http_response(
@@ -233,7 +244,7 @@ def record_http_response(
     path = _path(root, source)
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(path.with_suffix(".lock")):
-        state = _read_json(path)
+        state = read_state(path)
         until = _deadline(state.get("until"))
         state.update(
             until=max(until, time.time() + delay),
@@ -243,7 +254,7 @@ def record_http_response(
         )
         for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
             state.pop(key, None)
-        _write_json(path, state)
+        write_state(path, state)
 
 
 def _record_wire_response(
@@ -272,12 +283,12 @@ def _record_wire_response(
     except (RuntimeError, TypeError, ValueError):
         body_bytes = 0
     family = hooks.source_family(source)
-    name = _safe_source_name(family)
+    name = state_file_name(family)
     path = root / f"wire-{name}.json"
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(root / f"wire-{name}.lock"):
         today = time.strftime("%Y-%m-%d", time.localtime())
-        saved = _read_json(path)
+        saved = read_state(path)
         if saved.get("policy_day") != today:
             saved = {"version": 1, "policy_day": today, "family": family}
         statuses = saved.get("statuses")
@@ -295,7 +306,7 @@ def _record_wire_response(
             statuses=statuses,
             endpoints=endpoints,
         )
-        _write_json(path, saved)
+        write_state(path, saved)
 
 
 def record_cache_reuse(config: object | None, source: str, cache_name: str) -> None:
@@ -304,14 +315,14 @@ def record_cache_reuse(config: object | None, source: str, cache_name: str) -> N
     if not isinstance(root, Path):
         return
     family = hooks.source_family(source)
-    name = _safe_source_name(family)
-    label = _safe_source_name(cache_name)
+    name = state_file_name(family)
+    label = state_file_name(cache_name)
     path = root / f"reuse-{name}.json"
     try:
         root.mkdir(parents=True, exist_ok=True)
         with exclusive_lock(root / f"reuse-{name}.lock"):
             today = time.strftime("%Y-%m-%d", time.localtime())
-            saved = _read_json(path)
+            saved = read_state(path)
             if saved.get("policy_day") != today:
                 saved = {"version": 1, "policy_day": today, "family": family}
             caches = saved.get("caches")
@@ -320,7 +331,7 @@ def record_cache_reuse(config: object | None, source: str, cache_name: str) -> N
                 label = "other"
             caches[label] = int(caches.get(label, 0)) + 1
             saved.update(hits=int(saved.get("hits", 0)) + 1, caches=caches)
-            _write_json(path, saved)
+            write_state(path, saved)
     except Exception as exc:
         logger.warning("%s: could not save cache reuse meter: %s", source, exc)
 
@@ -339,16 +350,16 @@ def record_request_event(config: object | None, source: str, event: str) -> None
     if not isinstance(root, Path):
         return
     family = hooks.source_family(source)
-    name = _safe_source_name(family)
+    name = state_file_name(family)
     path = root / f"events-{name}.json"
     try:
         root.mkdir(parents=True, exist_ok=True)
         with exclusive_lock(root / f"events-{name}.lock"):
             today = time.strftime("%Y-%m-%d", time.localtime())
-            saved = _read_json(path)
+            saved = read_state(path)
             if saved.get("policy_day") != today:
                 saved = {"version": 1, "policy_day": today, "family": family}
             saved[event] = int(saved.get(event, 0)) + 1
-            _write_json(path, saved)
+            write_state(path, saved)
     except Exception as exc:
         logger.warning("%s: could not save request event meter: %s", source, exc)

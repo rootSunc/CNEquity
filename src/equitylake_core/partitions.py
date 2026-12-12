@@ -29,6 +29,16 @@ from typing import Literal
 
 import polars as pl
 
+__all__ = [
+    "Granularity",
+    "granularity_of",
+    "parse_partition",
+    "partition_value",
+    "partition_value_expr",
+    "PartitionPeriod",
+    "uses_hive",
+]
+
 Granularity = Literal["day", "month", "quarter", "year"]
 
 GRANULARITIES: tuple[Granularity, ...] = ("day", "month", "quarter", "year")

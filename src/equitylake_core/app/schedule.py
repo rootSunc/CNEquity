@@ -34,6 +34,14 @@ from xml.parsers.expat import ExpatError
 from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import LockUnavailable, exclusive_lock
 
+__all__ = [
+    "claim_once",
+    "NS",
+    "ScheduleError",
+    "Timer",
+    "timer_name",
+]
+
 NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 EVERY_MINUTE = [{"Minute": minute} for minute in range(60)]
 

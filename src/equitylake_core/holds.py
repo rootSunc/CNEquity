@@ -22,9 +22,9 @@ from typing import Any
 from equitylake_core.files import write_json_atomic
 
 __all__ = [
-    "HoldStore",
     "entry",
     "held_snapshots",
+    "HoldStore",
     "lapsed",
     "revision_object",
     "snapshot_object",

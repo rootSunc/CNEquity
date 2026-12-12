@@ -29,6 +29,27 @@ from typing import IO, BinaryIO
 
 from equitylake_core import hooks
 
+__all__ = [
+    "DEFAULT_LOCK_WAIT_SECONDS",
+    "exclusive_lock",
+    "file_lock",
+    "holder_path",
+    "is_locked",
+    "IS_WINDOWS",
+    "lake_files",
+    "lake_lock",
+    "lake_lock_path",
+    "LAKE_LOCK_TIMEOUT",
+    "lake_maintenance",
+    "lake_mutation_lock",
+    "lake_operation",
+    "lake_read",
+    "LockBusy",
+    "LockIOError",
+    "LockTimeout",
+    "LockUnavailable",
+]
+
 logger = logging.getLogger(__name__)
 
 

@@ -36,7 +36,7 @@ from urllib.parse import urlparse
 import httpx
 
 from equitylake_core.lock import exclusive_lock
-from equitylake_core.rate_limit import _write_json
+from equitylake_core.rate_limit import write_state
 
 if TYPE_CHECKING:
     from cnequity.config import Config
@@ -176,7 +176,7 @@ def _load(path: Path, today: date, legacy_path: Path | None = None) -> dict[str,
 
 
 def _save(path: Path, state: dict[str, Any]) -> None:
-    _write_json(path, state)
+    write_state(path, state)
 
 
 def _section_policy(section: dict[str, Any], profile: _Profile, config: Config) -> None:

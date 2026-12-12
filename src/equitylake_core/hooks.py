@@ -14,6 +14,19 @@ import contextlib
 from collections.abc import Callable
 from typing import Any
 
+__all__ = [
+    "holder_activity",
+    "install",
+    "record_route",
+    "redact",
+    "run_busy",
+    "source_family",
+    "status_command",
+    "step_scope",
+    "upgrade_command",
+    "wait_scope",
+]
+
 
 def _no_scope(*_args: Any, **_kwargs: Any) -> contextlib.AbstractContextManager:
     return contextlib.nullcontext()

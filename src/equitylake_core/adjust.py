@@ -26,6 +26,11 @@ import polars as pl
 
 from equitylake_core.market import Adjustment, Read
 
+__all__ = [
+    "AdjustmentMissing",
+    "apply",
+]
+
 logger = logging.getLogger(__name__)
 
 #: The modes every market offers. ``hfq`` and ``qfq`` use the market's standard

@@ -48,6 +48,25 @@ import polars as pl
 
 from equitylake_core.rate_limit import RateLimiter
 
+__all__ = [
+    "Archive",
+    "BudgetExhausted",
+    "DrivenSource",
+    "Fetcher",
+    "FetchError",
+    "gather",
+    "Gathered",
+    "http_transport",
+    "PagedSource",
+    "Policy",
+    "ReplayFetcher",
+    "Request",
+    "Response",
+    "Retry",
+    "Source",
+    "Transport",
+]
+
 #: Statuses worth asking again for: throttling and the server's own failures.
 RETRYABLE = frozenset({408, 425, 429, 500, 502, 503, 504})
 

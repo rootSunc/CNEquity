@@ -19,6 +19,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 
+__all__ = [
+    "checked_findings",
+    "finding",
+    "FindingError",
+]
+
 logger = logging.getLogger(__name__)
 
 SEVERITIES: tuple[str, ...] = ("error", "warning", "info")

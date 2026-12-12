@@ -22,6 +22,17 @@ from equitylake_core.catalog import REVISIONS_TABLE, Catalog
 from equitylake_core.coverage import Cell, Coverage
 from equitylake_core.market import Calendar, Universe
 
+__all__ = [
+    "DatasetPlan",
+    "Declared",
+    "Plan",
+    "plan",
+    "plan_all",
+    "Redo",
+    "Scope",
+    "State",
+]
+
 State = Literal["covered", "empty", "gap", "blocked", "not_due"]
 
 #: ``covered``: rows are stored, and no later attempt said they fell short.

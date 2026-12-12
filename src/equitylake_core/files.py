@@ -35,6 +35,18 @@ from typing import Any
 
 import polars as pl
 
+__all__ = [
+    "FileInUseError",
+    "publish_once",
+    "raise_open_file_limit",
+    "replace_with_retry",
+    "RollbackIncompleteError",
+    "swap_with_backup",
+    "TARGET_OPEN_FILES",
+    "write_json_atomic",
+    "write_parquet_atomic",
+]
+
 logger = logging.getLogger(__name__)
 
 #: Comfortably above what one whole-lake streaming scan needs.

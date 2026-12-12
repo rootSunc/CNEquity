@@ -22,6 +22,11 @@ import polars as pl
 
 from equitylake_core.catalog import Catalog, quote_identifier
 
+__all__ = [
+    "Identity",
+    "Interval",
+]
+
 _NEVER = date(9999, 12, 31)
 
 

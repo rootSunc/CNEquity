@@ -115,7 +115,7 @@ def test_quote_keeps_exact_int64_volume_from_source_text(tmp_path, volume):
 
 
 def test_retries_a_same_endpoint_waf_redirect(tmp_path):
-    from equitylake_core.rate_limit import _read_json
+    from equitylake_core.rate_limit import read_state
 
     client = _Client({0: _jsonp([_row()], total=1)}, redirects=1)
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
@@ -124,7 +124,7 @@ def test_retries_a_same_endpoint_waf_redirect(tmp_path):
 
     assert out.height == 1
     assert client.posted == [0, 0]
-    assert _read_json(cfg.rate_limit_root / "events-bse.json")["retry"] == 1
+    assert read_state(cfg.rate_limit_root / "events-bse.json")["retry"] == 1
 
 
 def test_fails_loud_on_an_empty_page_before_advertised_total(tmp_path):

@@ -25,12 +25,12 @@ from equitylake_core.lock import LockTimeout, lake_files
 from equitylake_core.records import READS_TABLE, read_overrides, revision_snapshots
 
 __all__ = [
-    "FILE_GRACE_HOURS",
-    "RetentionPlan",
-    "RetentionResult",
     "apply_retention",
     "delete_orphans",
+    "FILE_GRACE_HOURS",
     "plan_retention",
+    "RetentionPlan",
+    "RetentionResult",
 ]
 
 

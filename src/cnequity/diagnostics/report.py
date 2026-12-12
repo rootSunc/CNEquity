@@ -299,7 +299,7 @@ def _check_duckdb_extensions(findings: list[Finding]) -> None:
         CATALOG_EXTENSIONS,
         LOCAL_DIR_ENV,
         MIRROR_ENV,
-        _local_file,
+        local_extension_file,
     )
 
     local_raw = os.environ.get(LOCAL_DIR_ENV)
@@ -312,7 +312,7 @@ def _check_duckdb_extensions(findings: list[Finding]) -> None:
                 continue
             except Exception:
                 pass
-            if _local_file(name, local_dir) is not None:
+            if local_extension_file(name, local_dir) is not None:
                 continue
             missing.append(name)
     if missing:

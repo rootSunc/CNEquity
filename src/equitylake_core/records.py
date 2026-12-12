@@ -37,6 +37,23 @@ from equitylake_core import hooks, snapshot_store
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalog, quote_literal
 from equitylake_core.catalog_cache import per_snapshot, read_with
 
+__all__ = [
+    "current_revision_id",
+    "current_revision_ids",
+    "keys_unique",
+    "LakeMigrationRequired",
+    "prepare_record_tables",
+    "READS_TABLE",
+    "receipt_columns",
+    "Records",
+    "records",
+    "Revision",
+    "revision_read_snapshots",
+    "revision_snapshot",
+    "revision_snapshots",
+    "set_current",
+]
+
 HISTORY_TABLE = "_revision_history"
 CURRENT_TABLE = "_sync_state"
 READS_TABLE = "_revision_reads"
