@@ -41,6 +41,12 @@ DECISIONS = Path("decisions")
 #: The old home of every record above.
 LEGACY_STATE = Path("state")
 
+#: Caches: deleting one costs time and nothing else; every answer read through
+#: it comes back the same (``tests/unit/test_cache_invariants.py``). Sina's
+#: factor series in ``adj_factors_cache`` is not one: it is the vendor's
+#: original answer, which snapshots carry (``snapshot_meta_dirs``).
+CACHES = (Path("stats"), Path("adj_factor_arbitration_cache"))
+
 #: Metadata kept in the daily archive. Caches, generations and locks are
 #: reproducible or have their own lifecycle.
 REVISION_RECORDS = Path("revisions")
