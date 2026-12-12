@@ -35,6 +35,7 @@ from cnequity.domain.pit import (  # noqa: F401
 )
 from cnequity.domain.value_rules import NO_RULES, ValueRules
 from cnequity.i18n import N_
+from equitylake_core.coverage import Coverage
 from equitylake_core.partitions import Granularity, partition_value
 from equitylake_core.spec import CarriedEvidence, EvidenceRule, ExtraView, ReadAlso
 
@@ -105,6 +106,9 @@ TIER_LABELS: dict[Tier, str] = {
     "L9": N_("Derivatives"),
 }
 
+
+#: Coverage of a dataset owed only its newest state (see ``DatasetSpec.coverage``).
+LATEST_ONLY = Coverage("session", by="write")
 
 #: Where the lake's live history begins: the default backfill floor, and
 #: where a dense dataset's watermark looks for its first hole.
@@ -478,36 +482,18 @@ class DatasetSpec:
     # missing one. For derived dense series, where a hole means the derive has
     # not caught up; not for fetched bars, whose history has real closures.
     coverage_end_contiguous: bool = False
-    # How the dataset's time is cut into the cells it owes, where that cannot
-    # be told from the fields above (``quality.planned_coverage.coverage_of``
-    # has the rule that reads them). ``week`` and ``quarter``: one value per
-    # period, dated to a day inside it. ``day``: a feed walked by trading day
-    # whose rows also fall on weekends. ``latest``: only the newest state is
+    # The cells the dataset owes, where they cannot be told from the fields
+    # above (``quality.planned_coverage.coverage_of`` has the rule that reads
+    # them). Declared without ``start``/``end``: those come from the source's
+    # history bounds and the config. ``LATEST_ONLY``: only the newest state is
     # owed, because readers take the last one on or before their date and a
-    # day without a capture is not a hole.
-    cells: Literal["session", "day", "week", "quarter", "latest"] | None = None
-    # The column naming the entity a cell is owed for, for a dataset owed once
-    # per entity per period rather than once per period: a day that has some
-    # of its rows is then still owed the rest.
-    cells_by: str | None = None
-    # A SQL condition a row must meet to cover its cell, where the dataset
-    # keeps rows that do not (a zero-volume bar is not a print).
-    cells_count: str | None = None
-    # The datasets a derived dataset is computed from. A period is owed only
-    # once each of them has answered it, so a derivation is not asked for days
-    # its inputs do not reach (5m bars before their source horizon).
-    derived_from: tuple[str, ...] = ()
-    # Days after a cell's last day before an empty answer for it is final.
-    # One given sooner stands only until the next ask, so the cell is asked
-    # again on every run until then.
-    cells_settle_days: int = 0
+    # day without a capture is not a hole. A derived dataset names its
+    # ``inputs``, so a period is owed only once each of them has answered it.
+    coverage: Coverage | None = None
     # Sources that file 送股 and 转增 together as one ``bonus`` ratio. Where
     # another source splits the same distribution, their combined row is
     # dropped rather than stored beside the split.
     combined_share_sources: tuple[str, ...] = ()
-    # Rows keep arriving through the day (a feed published as it happens), so
-    # a day that has not ended is owed even though it already holds rows.
-    cells_open_day: bool = False
     # Receipt metadata a new revision inherits from the previous one when its
     # writer does not restate it: facts about the dataset, not about one run.
     carried_receipt_metadata: tuple[str, ...] = ()
@@ -872,7 +858,7 @@ _SPECS = [
     DatasetSpec(
         "pledge_stats",
         # Tushare dates each week's statistics to its Friday.
-        cells="week",
+        coverage=Coverage("week", column="end_date"),
         support="best_effort",
         unit_contract={
             "unrestricted_pledged_shares": "share",
@@ -992,7 +978,7 @@ _SPECS = [
     DatasetSpec(
         "earnings_forecasts",
         # Announcements are also dated to Saturdays.
-        cells="day",
+        coverage=Coverage("day", column="ann_date"),
         support="best_effort",
         unit_contract={
             "change_min_pct": "percent",
@@ -1014,7 +1000,7 @@ _SPECS = [
     DatasetSpec(
         "business_segments",
         # Rows are dated to the report period's last day.
-        cells="quarter",
+        coverage=Coverage("quarter", column="period_end"),
         support="best_effort",
         unit_contract={
             "revenue": "source_native",
@@ -1226,7 +1212,7 @@ _SPECS = [
     DatasetSpec(
         "executives",
         # Announcements are also dated to Saturdays.
-        cells="day",
+        coverage=Coverage("day", column="ann_date"),
         support="best_effort",
         primary_source="tushare",
         tier="L0",
@@ -1240,7 +1226,7 @@ _SPECS = [
     DatasetSpec(
         "executive_compensation",
         # ``period_end`` is whatever day a filing names, not a period to walk.
-        cells="latest",
+        coverage=LATEST_ONLY,
         support="best_effort",
         unit_contract={"pay": "CNY", "shares_held": "share"},
         primary_source="tushare",
@@ -1345,11 +1331,15 @@ _SPECS = [
         "daily_bars",
         canonical_policy="positive_turnover_quantity_v1",
         evidence_rule=evidence_rules.BAR_QUANTITY_EVIDENCE,
-        cells_by="symbol",
-        cells_count="volume > 0 OR volume IS NULL",
+        coverage=Coverage(
+            "session",
+            column="trade_date",
+            counts="volume > 0 OR volume IS NULL",
+            entity="symbol",
+            settle=timedelta(days=3),
+        ),
         # No stock bar has been seen arriving days late (2026-09..11), but the
         # old ledger re-checked empty answers; three days spans a weekend.
-        cells_settle_days=3,
         adjustable=True,
         universe_filter=True,
         coverage_traded_only=True,
@@ -1737,7 +1727,7 @@ _SPECS = [
         "announcement_index",
         support="extended",
         # CNINFO files notices all day: today's rows are only part of today.
-        cells_open_day=True,
+        coverage=Coverage("day", column="announce_date", open_day=True),
         primary_source="cninfo",
         tier="L2",
         partition_col="announce_date",
@@ -2023,7 +2013,7 @@ _SPECS = [
     DatasetSpec(
         "northbound_holdings",
         # Daily until 2024-08-16; the exchanges have published quarter-end holdings since.
-        cells="quarter",
+        coverage=Coverage("quarter", column="trade_date"),
         support="best_effort",
         unit_contract={
             "holding_shares": "share",
@@ -2126,7 +2116,7 @@ _SPECS = [
         # same index-date.
         merge_group=("index_symbol", "as_of_date"),
         authoritative_sources=evidence_rules.OFFICIAL_INDEX_SOURCES,
-        cells="latest",
+        coverage=LATEST_ONLY,
         support="core",
         value_rules=ValueRules(
             zero_is_missing=("weight",), zero_is_missing_sources=("eastmoney", "cni")
@@ -2151,7 +2141,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "industry_members",
-        cells="latest",
+        coverage=LATEST_ONLY,
         # data_version v2: industry_code is the level-3 leaf and the level columns are filled.
         data_version="v2",
         support="extended",
@@ -2177,7 +2167,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "market_breadth",
-        derived_from=("daily_bars", "trading_status"),
+        coverage=Coverage("session", column="trade_date", inputs=("daily_bars", "trading_status")),
         coverage_end_contiguous=True,
         support="extended",
         primary_source="derived",
@@ -2192,7 +2182,11 @@ _SPECS = [
     # L7 sentiment / rotation
     DatasetSpec(
         "sentiment_scores",
-        derived_from=("daily_bars", "announcement_index", "hot_rank", "news_headlines"),
+        coverage=Coverage(
+            "session",
+            column="trade_date",
+            inputs=("daily_bars", "announcement_index", "hot_rank", "news_headlines"),
+        ),
         support="best_effort",
         unit_contract={"sentiment_score": "normalized[-1,1]", "headline_count": "headline"},
         primary_source="derived",
@@ -2412,7 +2406,7 @@ _SPECS = [
         "regulatory_events",
         support="extended",
         # CNINFO files notices all day: today's rows are only part of today.
-        cells_open_day=True,
+        coverage=Coverage("day", column="event_date", open_day=True),
         primary_source="cninfo",
         tier="L8",
         partition_col="event_date",
@@ -2430,7 +2424,11 @@ _SPECS = [
     # for, so these carry the tier of the question they answer, not "derived".
     DatasetSpec(
         "adj_factors",
-        derived_from=("daily_bars", "corporate_actions", "instruments", "share_structure"),
+        coverage=Coverage(
+            "session",
+            column="trade_date",
+            inputs=("daily_bars", "corporate_actions", "instruments", "share_structure"),
+        ),
         support="core",
         # v2 records month partitions. Columns and the primary key are unchanged.
         schema_version=2,
@@ -2467,7 +2465,9 @@ _SPECS = [
     # membership table that produces it rather than beside the bars.
     DatasetSpec(
         "industry_index",
-        derived_from=("daily_bars", "industry_members"),
+        coverage=Coverage(
+            "session", column="trade_date", inputs=("daily_bars", "industry_members")
+        ),
         coverage_end_contiguous=True,
         support="extended",
         unit_contract={"ret": "fraction", "amount": "source_native"},
@@ -2485,7 +2485,9 @@ _SPECS = [
     # futures_bars, so it has no incremental watermark of its own.
     DatasetSpec(
         "futures_continuous",
-        derived_from=("futures_bars", "futures_contracts"),
+        coverage=Coverage(
+            "session", column="trade_date", inputs=("futures_bars", "futures_contracts")
+        ),
         enable_switch="futures",
         support="optional",
         # Rolled from futures_bars and stored at raw contract prices (the
@@ -2511,7 +2513,11 @@ _SPECS = [
     # exchange, beside the exchanges' own delta/IV in option_bars.
     DatasetSpec(
         "option_greeks",
-        derived_from=("option_bars", "futures_bars", "option_contracts", "macro_indicators"),
+        coverage=Coverage(
+            "session",
+            column="trade_date",
+            inputs=("option_bars", "futures_bars", "option_contracts", "macro_indicators"),
+        ),
         enable_switch="futures_options",
         support="optional",
         unit_contract={
@@ -2559,7 +2565,7 @@ _SPECS = [
             row_grain=frequency,
             # Resampled from 5m; 1m only refines the days it reaches (95 sessions),
             # so it does not bound which days are owed.
-            derived_from=("minute_bars_5m",),
+            coverage=Coverage("session", column="trade_date", inputs=("minute_bars_5m",)),
         )
         for name, frequency in RESAMPLED_MINUTE_DATASETS.items()
     ),

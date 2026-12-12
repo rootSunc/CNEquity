@@ -19,7 +19,7 @@ import tempfile
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -99,31 +99,20 @@ def coverage_of(spec: DatasetSpec, today: date, config=None) -> Coverage:
     snapshot no source can replay, since a day it missed cannot be had any
     more. What the source serves bounds all of them, and so does where this
     lake's history begins and ends (``[datasets.history_from]``,
-    ``history_until``). A spec that names its
-    ``cells`` overrides the rule.
+    ``history_until``). A spec that declares its ``coverage`` overrides the
+    rule; only the bounds are filled in.
     """
     start, end = spec.history_bounds(today, config)
-    if spec.cells == "latest" or (
-        spec.cells is None and history_mode_for(spec, config) == "snapshot_only"
-    ):
+    if spec.coverage is not None:
+        return replace(spec.coverage, start=start, end=end)
+    if history_mode_for(spec, config) == "snapshot_only":
         return Coverage("session", by="write", start=start, end=end)
-    shared = {
-        "start": start,
-        "end": end,
-        "entity": spec.cells_by,
-        "inputs": spec.derived_from,
-        "counts": spec.cells_count,
-        "settle": timedelta(days=spec.cells_settle_days),
-        "open_day": spec.cells_open_day,
-    }
-    if spec.cells is not None:
-        return Coverage(spec.cells, column=spec.query_date_col, **shared)
     by_date = spec.watermark or (spec.layer == "derived" and spec.query_date_col == "trade_date")
     if spec.partition_col is not None and by_date:
         grain = "day" if spec.session_scope == "calendar" else "session"
-        return Coverage(grain, column=spec.query_date_col, **shared)
+        return Coverage(grain, column=spec.query_date_col, start=start, end=end)
     if spec.partition_col is not None and spec.partition_granularity == "quarter":
-        return Coverage("quarter", column=spec.partition_col, labelled=True, **shared)
+        return Coverage("quarter", column=spec.partition_col, labelled=True, start=start, end=end)
     return Coverage("session", by="write", start=start, end=end)
 
 

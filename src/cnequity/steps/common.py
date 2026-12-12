@@ -529,7 +529,9 @@ def fetch_incremental_daily(
         fetch_dates = dates
         findings = []
     # A dataset owed per entity (daily_bars) answers per key, not per day.
-    planned = semantics == "by_date" and (spec is None or spec.cells_by is None)
+    planned = semantics == "by_date" and (
+        spec is None or spec.coverage is None or spec.coverage.entity is None
+    )
     answered_empty: list[date] = []
     answered_rows: list[date] = []
     # Every day the source answered, rows or none: what a clean sweep walked.

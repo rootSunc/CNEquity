@@ -152,22 +152,22 @@ def test_a_derived_dataset_names_inputs_that_exist_and_never_itself():
 
     assert _of("minute_bars_15m").inputs == ("minute_bars_5m",)
     assert "daily_bars" in _of("industry_index").inputs
-    for name, spec in DATASETS.items():
-        for source in spec.derived_from:
+    for name in DATASETS:
+        for source in _of(name).inputs:
             assert source in DATASETS, (name, source)
-            assert name not in DATASETS[source].derived_from, (name, source)
+            assert name not in _of(source).inputs, (name, source)
 
 
 def test_a_derivation_is_owed_only_on_inputs_it_actually_reads():
     from cnequity.derive.adj_factors import INPUTS as ADJ
     from cnequity.derive.minute_resample import INPUTS as MINUTE
     from cnequity.derive.option_greeks import INPUTS as GREEKS
-    from cnequity.domain.datasets import DATASETS, RESAMPLED_MINUTE_DATASETS
+    from cnequity.domain.datasets import RESAMPLED_MINUTE_DATASETS
 
-    assert set(DATASETS["adj_factors"].derived_from) == set(ADJ)
-    assert set(DATASETS["option_greeks"].derived_from) == set(GREEKS)
+    assert set(_of("adj_factors").inputs) == set(ADJ)
+    assert set(_of("option_greeks").inputs) == set(GREEKS)
     for name in RESAMPLED_MINUTE_DATASETS:
-        assert set(DATASETS[name].derived_from) <= set(MINUTE)
+        assert set(_of(name).inputs) <= set(MINUTE)
 
 
 def test_a_part_answered_day_outside_the_sync_window_still_settles(tmp_path):
