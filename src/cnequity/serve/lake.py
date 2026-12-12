@@ -1552,8 +1552,8 @@ class LakeView:
             "layer": spec.layer,
             "partition_col": spec.partition_col,
             "max_staleness_days": spec.max_staleness_days,
-            "backfill_chunk_days": spec.backfill_chunk_days,
-            "backfill_chunk_symbols": getattr(spec, "backfill_chunk_symbols", None),
+            "backfill_chunk_days": spec.backfill.backfill_chunk_days,
+            "backfill_chunk_symbols": spec.backfill.backfill_chunk_symbols,
             # The source's own floor, not this lake's backlog: earlier windows
             # return nothing rather than less, and no backfill reaches past it.
             "earliest_available": spec.earliest_available(shanghai_today()),

@@ -157,7 +157,7 @@ def _cninfo_range_backfill(
     # (the CLI's generic ``_backfill_chunked`` path is only selected when both
     # --start and --end were supplied).  A malformed registry value must not
     # turn into an infinite loop or silently disable the guard.
-    configured_chunk_days = get_dataset(dataset).backfill_chunk_days
+    configured_chunk_days = get_dataset(dataset).backfill.backfill_chunk_days
     chunk_days = int(configured_chunk_days or 0)
     if chunk_days < 1:
         raise RuntimeError(f"{dataset}: CNINFO backfill chunk size must be a positive integer")

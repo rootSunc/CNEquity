@@ -204,7 +204,7 @@ def test_data_contract_fingerprint_follows_the_rows_not_how_they_are_fetched(mon
         spec,
         sources=replace(spec.sources, primary_source="elsewhere"),
         max_staleness_days=spec.max_staleness_days + 3,
-        backfill_chunk_days=7,
+        backfill=replace(spec.backfill, backfill_chunk_days=7),
     )
     monkeypatch.setitem(DATASETS, "trading_status", fetched_elsewhere)
     assert contracts.contract_fingerprint("trading_status") != full

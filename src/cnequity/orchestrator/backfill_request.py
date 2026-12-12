@@ -123,24 +123,24 @@ def validate(request: BackfillRequest) -> None:
             raise BackfillRequestError(
                 f"repair {request.repair} is for {mode.dataset}, not {request.dataset}"
             )
-    if request.source is not None and request.source not in spec.backfill_source_overrides:
-        if not spec.backfill_source_overrides:
+    if request.source is not None and request.source not in spec.backfill.backfill_source_overrides:
+        if not spec.backfill.backfill_source_overrides:
             offered = [
-                f"{name} ({', '.join(s.backfill_source_overrides)})"
+                f"{name} ({', '.join(s.backfill.backfill_source_overrides)})"
                 for name, s in DATASETS.items()
-                if s.backfill_source_overrides
+                if s.backfill.backfill_source_overrides
             ]
             raise BackfillRequestError(
                 _("--source is supported for {datasets}").format(datasets=_listed(offered))
             )
         raise BackfillRequestError(
             _("{dataset} sources are {sources}").format(
-                dataset=request.dataset, sources=", ".join(spec.backfill_source_overrides)
+                dataset=request.dataset, sources=", ".join(spec.backfill.backfill_source_overrides)
             ),
             param_hint="--source",
         )
-    if request.refetch and spec.backfill_refetch is None:
-        offered = [name for name, s in DATASETS.items() if s.backfill_refetch]
+    if request.refetch and spec.backfill.backfill_refetch is None:
+        offered = [name for name, s in DATASETS.items() if s.backfill.backfill_refetch]
         raise BackfillRequestError(
             _("--refetch applies to {datasets}").format(datasets=_listed(offered))
         )
@@ -176,7 +176,7 @@ def validate(request: BackfillRequest) -> None:
             )
     if request.workers < 1:
         raise BackfillRequestError(_("--workers must be at least 1"))
-    if request.workers > 1 and not spec.backfill_parallel_dates:
+    if request.workers > 1 and not spec.backfill.backfill_parallel_dates:
         raise BackfillRequestError(
             _(
                 "--workers > 1 is only supported for margin_trading for now; other backfills use a single date-advancing lane"
@@ -209,9 +209,13 @@ def run_flags(request: BackfillRequest) -> dict[str, Any]:
     if request.source and request.dataset == "option_bars":
         flags["option_source"] = request.source
     if request.dataset in DERIVATIVE_DATASETS:
-        flags["derivatives_refresh"] = request.refetch and spec.backfill_refetch == "derivatives"
+        flags["derivatives_refresh"] = (
+            request.refetch and spec.backfill.backfill_refetch == "derivatives"
+        )
     if request.dataset == "sector_bars":
-        flags["sector_bars_force"] = request.refetch and spec.backfill_refetch == "checkpoint"
+        flags["sector_bars_force"] = (
+            request.refetch and spec.backfill.backfill_refetch == "checkpoint"
+        )
     if request.repair is not None:
         flags.update(REPAIRS[request.repair].flags)
         if request.repair == "ex-dates":
@@ -225,11 +229,11 @@ def window(request: BackfillRequest) -> dict[str, Any]:
     """The ``BackfillWindow`` fields the request sets."""
     spec = _spec(request)
     values: dict[str, Any] = {
-        "refetch": bool(request.refetch and spec.backfill_refetch == "scope"),
+        "refetch": bool(request.refetch and spec.backfill.backfill_refetch == "scope"),
         "workers": request.workers,
         "redo": request.redo,
     }
-    if request.symbols is not None and spec.backfill_symbols_in_window:
+    if request.symbols is not None and spec.backfill.backfill_symbols_in_window:
         values["symbols"] = list(request.symbols)
     if request.start:
         values["start"] = request.start
@@ -241,6 +245,6 @@ def window(request: BackfillRequest) -> dict[str, Any]:
 def plan_modes(request: BackfillRequest) -> list[str]:
     """The ``repair_modes`` labels `--plan` prints."""
     modes = [REPAIRS[request.repair].plan_label] if request.repair else []
-    if request.refetch and _spec(request).backfill_refetch == "checkpoint":
+    if request.refetch and _spec(request).backfill.backfill_refetch == "checkpoint":
         modes.append("force")
     return modes

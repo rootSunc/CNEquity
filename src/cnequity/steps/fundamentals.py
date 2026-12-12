@@ -960,7 +960,7 @@ def _f10_daily(
     from cnequity.storage.raw_archive import begin_capture
 
     dataset = "financial_statement_items"
-    lookback = int(DATASETS[dataset].reconciliation_lookback_days or 1)
+    lookback = int(DATASETS[dataset].reconcile.reconciliation_lookback_days or 1)
     start = trade_date - timedelta(days=max(lookback - 1, 0))
     scope = f"daily-f10:{trade_date.isoformat()}"
     capture = (

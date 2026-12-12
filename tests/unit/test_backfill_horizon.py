@@ -269,11 +269,11 @@ def test_finish_backfill_run_surfaces_compact_warning():
 def test_minute_bars_declares_symbol_chunking_not_date_chunking():
     # Tip-paged: date chunks re-walk tip→start every slice. Symbol chunks keep
     # one walk per name and still bound compact memory.
-    assert get_dataset("minute_bars").backfill_chunk_symbols == 200
-    assert get_dataset("minute_bars").backfill_chunk_days is None
-    assert get_dataset("minute_bars_5m").backfill_chunk_symbols == 200
-    assert get_dataset("daily_bars").backfill_chunk_days is None
-    assert get_dataset("daily_bars").backfill_chunk_symbols is None
+    assert get_dataset("minute_bars").backfill.backfill_chunk_symbols == 200
+    assert get_dataset("minute_bars").backfill.backfill_chunk_days is None
+    assert get_dataset("minute_bars_5m").backfill.backfill_chunk_symbols == 200
+    assert get_dataset("daily_bars").backfill.backfill_chunk_days is None
+    assert get_dataset("daily_bars").backfill.backfill_chunk_symbols is None
 
 
 def test_all_intraday_scope_excludes_symbols_outside_listing_window(monkeypatch):

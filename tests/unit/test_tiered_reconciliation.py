@@ -15,7 +15,7 @@ from datetime import date
 import pytest
 
 from cnequity.config import Config, load_config, validate_config
-from cnequity.domain.datasets import DATASETS, DatasetSpec, Sources
+from cnequity.domain.datasets import DATASETS, DatasetSpec, Reconcile, Sources
 from cnequity.steps.common import incremental_window
 
 # 2026-09-15 is a Tuesday; 2026-09-19 is the Saturday after it.
@@ -60,8 +60,8 @@ def _watermark(monkeypatch, value: date) -> None:
 
 def test_announcement_index_declares_both_windows():
     spec = DATASETS["announcement_index"]
-    assert spec.reconciliation_lookback_days == 30
-    assert spec.shallow_reconciliation_lookback_days == 7
+    assert spec.reconcile.reconciliation_lookback_days == 30
+    assert spec.reconcile.shallow_reconciliation_lookback_days == 7
 
 
 def test_the_near_tail_is_walked_on_an_ordinary_run(tmp_path):
@@ -87,7 +87,7 @@ def test_zero_restores_the_full_window_on_every_run(tmp_path):
 def test_a_dataset_without_a_shallow_window_is_untouched(tmp_path):
     cfg = _cfg(tmp_path)
     spec = DATASETS["regulatory_events"]
-    assert spec.shallow_reconciliation_lookback_days == 0
+    assert spec.reconcile.shallow_reconciliation_lookback_days == 0
     assert (TUESDAY - incremental_window(cfg, "regulatory_events", TUESDAY)).days + 1 == 30
 
 
@@ -99,8 +99,9 @@ def test_a_shallow_window_must_be_shorter_than_the_full_one():
             sources=Sources(primary_source="cninfo"),
             tier="L2",
             partition_col="announce_date",
-            reconciliation_lookback_days=7,
-            shallow_reconciliation_lookback_days=7,
+            reconcile=Reconcile(
+                reconciliation_lookback_days=7, shallow_reconciliation_lookback_days=7
+            ),
         )
 
 

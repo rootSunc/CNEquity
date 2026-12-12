@@ -32,12 +32,12 @@ def test_a_retired_dataset_is_refused_with_its_reason():
 
 
 def _declaring(field: str) -> list[str]:
-    return [name for name, spec in DATASETS.items() if getattr(spec, field)]
+    return [name for name, spec in DATASETS.items() if getattr(spec.backfill, field)]
 
 
 @pytest.mark.parametrize("dataset", FETCHED)
 def test_source_override_is_whatever_the_spec_declares(dataset):
-    allowed = DATASETS[dataset].backfill_source_overrides
+    allowed = DATASETS[dataset].backfill.backfill_source_overrides
     for source in allowed:
         validate(BackfillRequest(dataset, source=source))
     with pytest.raises(BackfillRequestError) as raised:
@@ -51,13 +51,13 @@ def test_source_override_is_whatever_the_spec_declares(dataset):
 def test_refetch_and_parallel_dates_follow_the_spec(dataset):
     spec = DATASETS[dataset]
     refetch = BackfillRequest(dataset, refetch=True)
-    if spec.backfill_refetch is None:
+    if spec.backfill.backfill_refetch is None:
         with pytest.raises(BackfillRequestError, match="--refetch applies to"):
             validate(refetch)
     else:
         validate(refetch)
     parallel = BackfillRequest(dataset, workers=2)
-    if spec.backfill_parallel_dates:
+    if spec.backfill.backfill_parallel_dates:
         validate(parallel)
     else:
         with pytest.raises(BackfillRequestError, match="--workers"):
@@ -66,7 +66,9 @@ def test_refetch_and_parallel_dates_follow_the_spec(dataset):
 
 def test_declared_capabilities_are_the_ones_the_command_had():
     assert _declaring("backfill_parallel_dates") == ["margin_trading"]
-    assert {name: DATASETS[name].backfill_refetch for name in _declaring("backfill_refetch")} == {
+    assert {
+        name: DATASETS[name].backfill.backfill_refetch for name in _declaring("backfill_refetch")
+    } == {
         "futures_bars": "derivatives",
         "option_bars": "derivatives",
         "financial_statement_items": "scope",

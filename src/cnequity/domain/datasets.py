@@ -116,6 +116,71 @@ BACKFILL_START = date(2016, 1, 1)
 
 
 @dataclass(frozen=True)
+class Backfill:
+    """How ``cne backfill`` splits and runs a window of one dataset."""
+
+    # Calendar days of history one backfill sub-run may cover. None = one run
+    # for the whole window, which is what every daily-cadence dataset wants.
+    #
+    # Set it where a full window's staging would not fit in memory: compact
+    # reads *every* staging file of a run into one frame. Prefer
+    # ``backfill_chunk_symbols`` for tip-paged sources (see below) — date
+    # slices re-walk the same tip→start pages on every chunk.
+    backfill_chunk_days: int | None = None
+    # Symbols per backfill sub-run for tip-paged sources (TDX intraday pages
+    # backwards from today). None = do not symbol-chunk.
+    #
+    # Date-chunking a tip-paged source is catastrophically wasteful: each
+    # slice still has to walk tip → slice_start before any in-window row
+    # appears, so a 15-slice CSI300 1m seed paid ~8× the wire traffic of one
+    # tip→horizon walk. Symbol chunks keep one walk per name and still bound
+    # compact memory (200 × 240 × 95 ≈ 4.6M rows of 1m per sub-run).
+    backfill_chunk_symbols: int | None = None
+    # What `cne backfill` accepts beyond a window and a symbol list. The
+    # command looks these up instead of naming datasets; see
+    # ``cnequity.orchestrator.backfill_request``.
+    #
+    # ``--source`` values that replace the configured source for one run.
+    backfill_source_overrides: tuple[str, ...] = ()
+    # How ``--refetch`` reaches the run, or None when it does not apply:
+    # ``scope`` — the step reads it from the backfill window and ignores its
+    # receipts; ``checkpoint`` — the date checkpoint is reset once;
+    # ``derivatives`` — exchange files are downloaded again.
+    backfill_refetch: str | None = None
+    # ``--workers`` above 1: dates advance on parallel lanes.
+    backfill_parallel_dates: bool = False
+    # ``--symbols`` is carried on the backfill window, which the step reads;
+    # otherwise it overrides the dataset's configured scope for the run.
+    backfill_symbols_in_window: bool = False
+
+
+@dataclass(frozen=True)
+class Reconcile:
+    """How much already-covered history an incremental run re-reads."""
+
+    # Number of already-covered observations to reconcile on every
+    # incremental run. A non-zero value deliberately re-reads the tail
+    # instead of assuming a source will never revise a settled row. The
+    # default keeps legacy append-only behaviour for sparse/event datasets.
+    reconciliation_lookback_days: int = 0
+    # A second, shorter window for feeds whose full reconciliation is expensive
+    # enough that paying it on every run is the dominant cost of their job.
+    # ``announcement_index`` re-reads 30 days of CNINFO every sweep — ~40,000
+    # records over ~1,350 pages at 30 rows a page, which the endpoint will not
+    # widen — to pick up the few indexed late. Measured against the source: a
+    # 3-, 7- and 14-day-old day each returned exactly what the lake already
+    # held, while a 21-day-old day returned 21 more rows out of 5,932. So the
+    # deep tail does real work and cannot be dropped; it just need not be
+    # walked every run. 0 disables tiering.
+    shallow_reconciliation_lookback_days: int = 0
+    # ``trading_day`` counts exchange sessions through the watermark; the
+    # calendar form is useful for feeds whose date axis is not a market
+    # session. The name says ``days`` for API compatibility, but the unit is
+    # explicit so a weekend cannot accidentally consume a reconciliation slot.
+    reconciliation_lookback_mode: Literal["calendar", "trading_day"] = "calendar"
+
+
+@dataclass(frozen=True)
 class Sources:
     """Where one dataset's rows come from: its source chain.
 
@@ -372,39 +437,8 @@ class DatasetSpec:
     history_horizon_days: int | None = None
     history_floor_date: date | None = None
     source_retired_date: date | None = None
-    # Calendar days of history one backfill sub-run may cover. None = one run
-    # for the whole window, which is what every daily-cadence dataset wants.
-    #
-    # Set it where a full window's staging would not fit in memory: compact
-    # reads *every* staging file of a run into one frame. Prefer
-    # ``backfill_chunk_symbols`` for tip-paged sources (see below) — date
-    # slices re-walk the same tip→start pages on every chunk.
-    backfill_chunk_days: int | None = None
-    # Symbols per backfill sub-run for tip-paged sources (TDX intraday pages
-    # backwards from today). None = do not symbol-chunk.
-    #
-    # Date-chunking a tip-paged source is catastrophically wasteful: each
-    # slice still has to walk tip → slice_start before any in-window row
-    # appears, so a 15-slice CSI300 1m seed paid ~8× the wire traffic of one
-    # tip→horizon walk. Symbol chunks keep one walk per name and still bound
-    # compact memory (200 × 240 × 95 ≈ 4.6M rows of 1m per sub-run).
-    backfill_chunk_symbols: int | None = None
-    # What `cne backfill` accepts beyond a window and a symbol list. The
-    # command looks these up instead of naming datasets; see
-    # ``cnequity.orchestrator.backfill_request``.
-    #
-    # ``--source`` values that replace the configured source for one run.
-    backfill_source_overrides: tuple[str, ...] = ()
-    # How ``--refetch`` reaches the run, or None when it does not apply:
-    # ``scope`` — the step reads it from the backfill window and ignores its
-    # receipts; ``checkpoint`` — the date checkpoint is reset once;
-    # ``derivatives`` — exchange files are downloaded again.
-    backfill_refetch: str | None = None
-    # ``--workers`` above 1: dates advance on parallel lanes.
-    backfill_parallel_dates: bool = False
-    # ``--symbols`` is carried on the backfill window, which the step reads;
-    # otherwise it overrides the dataset's configured scope for the run.
-    backfill_symbols_in_window: bool = False
+    # How ``cne backfill`` runs over this dataset (see ``Backfill``).
+    backfill: Backfill = Backfill()
     # Bar frequency for intraday datasets ("1m", "5m"), None for everything
     # else. One dataset holds exactly one frequency, so this is also what marks
     # a dataset as intraday — steps, audit checks and the reader all derive the
@@ -466,26 +500,8 @@ class DatasetSpec:
     # ``pit`` flag and the ``pit_grade`` spelling of exported 0.x contracts
     # are derived from it; they used to be declared alongside and had to agree.
     pit_quality: PitQuality | None = None
-    # Number of already-covered observations to reconcile on every
-    # incremental run. A non-zero value deliberately re-reads the tail
-    # instead of assuming a source will never revise a settled row. The
-    # default keeps legacy append-only behaviour for sparse/event datasets.
-    reconciliation_lookback_days: int = 0
-    # A second, shorter window for feeds whose full reconciliation is expensive
-    # enough that paying it on every run is the dominant cost of their job.
-    # ``announcement_index`` re-reads 30 days of CNINFO every sweep — ~40,000
-    # records over ~1,350 pages at 30 rows a page, which the endpoint will not
-    # widen — to pick up the few indexed late. Measured against the source: a
-    # 3-, 7- and 14-day-old day each returned exactly what the lake already
-    # held, while a 21-day-old day returned 21 more rows out of 5,932. So the
-    # deep tail does real work and cannot be dropped; it just need not be
-    # walked every run. 0 disables tiering.
-    shallow_reconciliation_lookback_days: int = 0
-    # ``trading_day`` counts exchange sessions through the watermark; the
-    # calendar form is useful for feeds whose date axis is not a market
-    # session. The name says ``days`` for API compatibility, but the unit is
-    # explicit so a weekend cannot accidentally consume a reconciliation slot.
-    reconciliation_lookback_mode: Literal["calendar", "trading_day"] = "calendar"
+    # How much settled history each incremental run re-reads (see ``Reconcile``).
+    reconcile: Reconcile = Reconcile()
     # Whether a source promises immutable rows once observed.  This is kept
     # separate from the schema ``compatibility`` policy: a schema can be
     # additive while the upstream still revises a settled business key.  A
@@ -573,24 +589,25 @@ class DatasetSpec:
 
         if self.schema_version < 1:
             raise ValueError("schema_version must be >= 1")
-        if self.reconciliation_lookback_days < 0:
+        if self.reconcile.reconciliation_lookback_days < 0:
             raise ValueError("reconciliation_lookback_days must be >= 0")
-        if self.backfill_refetch not in (None, "scope", "checkpoint", "derivatives"):
-            raise ValueError(f"unknown backfill_refetch: {self.backfill_refetch!r}")
-        if self.shallow_reconciliation_lookback_days < 0:
+        if self.backfill.backfill_refetch not in (None, "scope", "checkpoint", "derivatives"):
+            raise ValueError(f"unknown backfill_refetch: {self.backfill.backfill_refetch!r}")
+        if self.reconcile.shallow_reconciliation_lookback_days < 0:
             raise ValueError("shallow_reconciliation_lookback_days must be >= 0")
         if (
-            self.shallow_reconciliation_lookback_days
-            and self.shallow_reconciliation_lookback_days >= self.reconciliation_lookback_days
+            self.reconcile.shallow_reconciliation_lookback_days
+            and self.reconcile.shallow_reconciliation_lookback_days
+            >= self.reconcile.reconciliation_lookback_days
         ):
             raise ValueError(
                 "shallow_reconciliation_lookback_days must be shorter than the full window"
             )
-        if self.reconciliation_lookback_mode not in {"calendar", "trading_day"}:
+        if self.reconcile.reconciliation_lookback_mode not in {"calendar", "trading_day"}:
             raise ValueError("reconciliation_lookback_mode must be 'calendar' or 'trading_day'")
         if not isinstance(self.append_only, bool):
             raise ValueError("append_only must be a bool")
-        if self.append_only and self.reconciliation_lookback_days:
+        if self.append_only and self.reconcile.reconciliation_lookback_days:
             raise ValueError("append_only datasets cannot have a reconciliation lookback")
         if self.negative_evidence_ttl_days < 0:
             raise ValueError("negative_evidence_ttl_days must be >= 0")
@@ -646,12 +663,12 @@ class DatasetSpec:
     @property
     def reconciliation_lookback(self) -> int:
         """Compatibility alias for callers that omit the ``_days`` suffix."""
-        return self.reconciliation_lookback_days
+        return self.reconcile.reconciliation_lookback_days
 
     @property
     def reconciliation_lookback_basis(self) -> str:
         """Compatibility alias for the explicit lookback unit."""
-        return self.reconciliation_lookback_mode
+        return self.reconcile.reconciliation_lookback_mode
 
     def earliest_available(self, today: date, *, trading_days_per_year: int = 242) -> date | None:
         """Rough calendar date before which the source serves nothing.
@@ -1332,7 +1349,7 @@ _SPECS = [
         ),
         support="core",
         value_rules=ValueRules(non_null=("is_trading", "status")),
-        backfill_symbols_in_window=True,
+        backfill=Backfill(backfill_symbols_in_window=True),
         sources=Sources(
             # The exchanges' own boards come first: both publish every listed
             # security with its OHLC and its 证券简称, which carries the halt
@@ -1399,7 +1416,7 @@ _SPECS = [
             "volume": "share",
             "amount": "CNY",
         },
-        backfill_symbols_in_window=True,
+        backfill=Backfill(backfill_symbols_in_window=True),
         # v2 records month partitions. Columns and the primary key are unchanged.
         schema_version=2,
         partial_rows=True,
@@ -1416,14 +1433,16 @@ _SPECS = [
         # ~44 KiB each (0.87 s); 432 month files answer it in 0.11 s, and a
         # daily compact merges one session into its month in ~30 ms.
         partition_granularity="month",
-        reconciliation_lookback_days=5,
-        # TDX bills per symbol, not per session — one request returns up to 800
-        # bars — so a short reconciliation window costs about the same as one
-        # session. The tip comes from each exchange's whole-board publication,
-        # which is priced separately and runs on its own cadence. The tail still
-        # catches vendor revisions, weekly rather than daily.
-        shallow_reconciliation_lookback_days=1,
-        reconciliation_lookback_mode="trading_day",
+        reconcile=Reconcile(
+            reconciliation_lookback_days=5,
+            # TDX bills per symbol, not per session — one request returns up to 800
+            # bars — so a short reconciliation window costs about the same as one
+            # session. The tip comes from each exchange's whole-board publication,
+            # which is priced separately and runs on its own cadence. The tail still
+            # catches vendor revisions, weekly rather than daily.
+            shallow_reconciliation_lookback_days=1,
+            reconciliation_lookback_mode="trading_day",
+        ),
         coverage_mode="session_dense",
     ),
     DatasetSpec(
@@ -1451,8 +1470,10 @@ _SPECS = [
         tier="L1",
         partition_col="trade_date",
         partition_granularity="year",
-        reconciliation_lookback_days=5,
-        reconciliation_lookback_mode="trading_day",
+        reconcile=Reconcile(
+            reconciliation_lookback_days=5,
+            reconciliation_lookback_mode="trading_day",
+        ),
         coverage_mode="session_dense",
     ),
     # 1-minute bars. Day partitions: ~240 bars × the configured scope, which is
@@ -1486,10 +1507,14 @@ _SPECS = [
         # symbol probed, across both exchanges and every liquidity band, so it
         # is a server retention window rather than a per-symbol artefact.
         history_horizon_days=95,
-        # Tip-paged: chunk by symbol, not by date (see backfill_chunk_symbols).
-        backfill_chunk_symbols=200,
-        reconciliation_lookback_days=2,
-        reconciliation_lookback_mode="trading_day",
+        backfill=Backfill(
+            # Tip-paged: chunk by symbol, not by date (see backfill_chunk_symbols).
+            backfill_chunk_symbols=200,
+        ),
+        reconcile=Reconcile(
+            reconciliation_lookback_days=2,
+            reconciliation_lookback_mode="trading_day",
+        ),
         intraday_frequency="1m",
         row_grain="1m",
     ),
@@ -1529,11 +1554,15 @@ _SPECS = [
         # 1,964 bars), which is what says it is a time-based retention policy
         # rather than a bar-count cap.
         history_horizon_days=491,
-        # Same tip-paged contract as 1m; 200 symbols × 48 bars × 491 days ≈
-        # 4.7M rows per sub-run — comparable compact memory to 1m's chunk.
-        backfill_chunk_symbols=200,
-        reconciliation_lookback_days=2,
-        reconciliation_lookback_mode="trading_day",
+        backfill=Backfill(
+            # Same tip-paged contract as 1m; 200 symbols × 48 bars × 491 days ≈
+            # 4.7M rows per sub-run — comparable compact memory to 1m's chunk.
+            backfill_chunk_symbols=200,
+        ),
+        reconcile=Reconcile(
+            reconciliation_lookback_days=2,
+            reconciliation_lookback_mode="trading_day",
+        ),
         intraday_frequency="5m",
         row_grain="5m",
     ),
@@ -1574,11 +1603,13 @@ _SPECS = [
         # year-granular rather than a fixed date, so re-measure each January
         # with scripts/dev/probe_trade_ticks.py.
         history_floor_date=date(2024, 1, 2),
-        # By-date requests, so date chunks are the cheap axis — the exact
-        # opposite of the minute bars above, where the wire always walks from
-        # today's tip and a date slice re-fetches everything newer than it.
-        # 5 days × 200 symbols × ~2,700 rows ≈ 2.7M rows per sub-run.
-        backfill_chunk_days=5,
+        backfill=Backfill(
+            # By-date requests, so date chunks are the cheap axis — the exact
+            # opposite of the minute bars above, where the wire always walks from
+            # today's tip and a date slice re-fetches everything newer than it.
+            # 5 days × 200 symbols × ~2,700 rows ≈ 2.7M rows per sub-run.
+            backfill_chunk_days=5,
+        ),
         append_only=True,
         # Intraday, but not a bar frequency — see DatasetSpec.row_grain for why
         # this is not `intraday_frequency`.
@@ -1681,7 +1712,10 @@ _SPECS = [
             "amount": "CNY",
             "open_interest": "contract_single_sided",
         },
-        backfill_refetch="derivatives",
+        backfill=Backfill(
+            backfill_refetch="derivatives",
+            backfill_chunk_days=365,
+        ),
         partial_rows=True,
         sources=Sources(
             primary_source="futures_exchange",
@@ -1693,9 +1727,10 @@ _SPECS = [
         partition_granularity="month",
         required=False,
         history_floor_date=date(2002, 1, 7),
-        backfill_chunk_days=365,
-        reconciliation_lookback_days=3,
-        reconciliation_lookback_mode="trading_day",
+        reconcile=Reconcile(
+            reconciliation_lookback_days=3,
+            reconciliation_lookback_mode="trading_day",
+        ),
     ),
     DatasetSpec(
         "option_bars",
@@ -1725,8 +1760,11 @@ _SPECS = [
             "implied_vol": "fraction",
             "series_implied_vol": "fraction",
         },
-        backfill_source_overrides=("tushare",),
-        backfill_refetch="derivatives",
+        backfill=Backfill(
+            backfill_source_overrides=("tushare",),
+            backfill_refetch="derivatives",
+            backfill_chunk_days=90,
+        ),
         partial_rows=True,
         sources=Sources(primary_source="futures_exchange"),
         tier="L9",
@@ -1734,9 +1772,10 @@ _SPECS = [
         partition_granularity="day",
         required=False,
         history_floor_date=date(2017, 4, 19),
-        backfill_chunk_days=90,
-        reconciliation_lookback_days=3,
-        reconciliation_lookback_mode="trading_day",
+        reconcile=Reconcile(
+            reconciliation_lookback_days=3,
+            reconciliation_lookback_mode="trading_day",
+        ),
     ),
     # L2 corporate events
     DatasetSpec(
@@ -1759,7 +1798,7 @@ _SPECS = [
             "allotment_price": "CNY/share",
             "reference_price": "CNY/share",
         },
-        backfill_symbols_in_window=True,
+        backfill=Backfill(backfill_symbols_in_window=True),
         schema_version=2,
         sources=Sources(
             # Daily: the exchange's adjusted previous close (TDX quotes) names the
@@ -1781,7 +1820,7 @@ _SPECS = [
         tier="L2",
         partition_col="ex_date",
         partition_granularity="year",
-        reconciliation_lookback_days=30,
+        reconcile=Reconcile(reconciliation_lookback_days=30),
     ),
     DatasetSpec(
         "announcement_index",
@@ -1795,15 +1834,19 @@ _SPECS = [
         # Listed companies disclose on Saturdays, and CNINFO indexes those
         # announcements under the calendar date they were published.
         session_scope="calendar",
-        reconciliation_lookback_days=30,
-        shallow_reconciliation_lookback_days=7,
-        # CNINFO's ``hisAnnouncement`` endpoint is page-limited and has been
-        # observed to replay an earlier page once a broad request gets deep
-        # enough.  Keep each historical request below one calendar month so a
-        # source-side pagination defect cannot turn a multi-year backfill into
-        # an unbounded walk.  The adapter still recursively halves a busy
-        # month/day and fails closed when a single day cannot be split.
-        backfill_chunk_days=31,
+        reconcile=Reconcile(
+            reconciliation_lookback_days=30,
+            shallow_reconciliation_lookback_days=7,
+        ),
+        backfill=Backfill(
+            # CNINFO's ``hisAnnouncement`` endpoint is page-limited and has been
+            # observed to replay an earlier page once a broad request gets deep
+            # enough.  Keep each historical request below one calendar month so a
+            # source-side pagination defect cannot turn a multi-year backfill into
+            # an unbounded walk.  The adapter still recursively halves a busy
+            # month/day and fails closed when a single day cannot be split.
+            backfill_chunk_days=31,
+        ),
     ),
     # Current-state timetable (revisions overwrite scheduled_date; not PIT).
     DatasetSpec(
@@ -1814,7 +1857,7 @@ _SPECS = [
         partition_col="report_period",
         partition_granularity="quarter",
         watermark=False,
-        reconciliation_lookback_days=120,
+        reconcile=Reconcile(reconciliation_lookback_days=120),
     ),
     # L3 fundamentals
     DatasetSpec(
@@ -1828,10 +1871,12 @@ _SPECS = [
         # v2: `consolidation`, `vintage_kind`, `evidence` (null on older rows);
         # items are those of domain/financial_items.
         schema_version=2,
-        # `--source eastmoney_f10` runs only the F10 periods (fill what the lake lacks).
-        backfill_source_overrides=("tdx_fin", "eastmoney_f10"),
-        backfill_refetch="scope",
-        backfill_symbols_in_window=True,
+        backfill=Backfill(
+            # `--source eastmoney_f10` runs only the F10 periods (fill what the lake lacks).
+            backfill_source_overrides=("tdx_fin", "eastmoney_f10"),
+            backfill_refetch="scope",
+            backfill_symbols_in_window=True,
+        ),
         sources=Sources(
             primary_source="eastmoney",
             # 通达信's quarterly packages: the daily route when EastMoney fails, and
@@ -1859,11 +1904,13 @@ _SPECS = [
         # value while borrowing the first-disclosure date from LICO.  It is
         # useful for exploratory reads but cannot be advertised as exact PIT.
         pit_quality="reconstructed",
-        # Daily ingestion is keyed by NOTICE_DATE while storage is keyed by
-        # report period.  Re-read the recent disclosure window so late
-        # filings/restatements are captured; the adapter's period backfill
-        # remains the source of truth for older reports.
-        reconciliation_lookback_days=30,
+        reconcile=Reconcile(
+            # Daily ingestion is keyed by NOTICE_DATE while storage is keyed by
+            # report period.  Re-read the recent disclosure window so late
+            # filings/restatements are captured; the adapter's period backfill
+            # remains the source of truth for older reports.
+            reconciliation_lookback_days=30,
+        ),
     ),
     # Shareholder structure — the dimensions the long-format statement table
     # cannot hold. `top_holders` is a ranked repeating group of ten, which no
@@ -1885,8 +1932,10 @@ _SPECS = [
             "float_a_shares": "share",
             "free_float_shares": "share",
         },
-        backfill_refetch="scope",
-        backfill_symbols_in_window=True,
+        backfill=Backfill(
+            backfill_refetch="scope",
+            backfill_symbols_in_window=True,
+        ),
         # v2: `float_a_shares` (流通A股).
         schema_version=2,
         sources=Sources(
@@ -1906,7 +1955,7 @@ _SPECS = [
         history_floor_date=date(1990, 1, 1),
         watermark=False,
         pit_quality="reconstructed",
-        reconciliation_lookback_days=30,
+        reconcile=Reconcile(reconciliation_lookback_days=30),
     ),
     DatasetSpec(
         "shareholder_counts",
@@ -1917,7 +1966,7 @@ _SPECS = [
             "avg_holding_value": "CNY",
             "holder_count_change_pct": "percent",
         },
-        backfill_refetch="scope",
+        backfill=Backfill(backfill_refetch="scope"),
         sources=Sources(primary_source="eastmoney"),
         tier="L3",
         partition_col="count_date",
@@ -1927,13 +1976,13 @@ _SPECS = [
         history_floor_date=date(1992, 1, 1),
         watermark=False,
         pit_quality="reconstructed",
-        reconciliation_lookback_days=30,
+        reconcile=Reconcile(reconciliation_lookback_days=30),
     ),
     DatasetSpec(
         "top_holders",
         support="extended",
         unit_contract={"holding_shares": "share", "holding_pct": "fraction"},
-        backfill_refetch="scope",
+        backfill=Backfill(backfill_refetch="scope"),
         sources=Sources(primary_source="eastmoney"),
         tier="L3",
         partition_col="record_date",
@@ -1949,7 +1998,7 @@ _SPECS = [
         history_floor_date=date(2003, 1, 1),
         watermark=False,
         pit_quality="reconstructed",
-        reconciliation_lookback_days=240,
+        reconcile=Reconcile(reconciliation_lookback_days=240),
     ),
     DatasetSpec(
         "valuation_metrics",
@@ -2035,7 +2084,7 @@ _SPECS = [
             "medium_net_inflow": "CNY",
             "small_net_inflow": "CNY",
         },
-        backfill_refetch="scope",
+        backfill=Backfill(backfill_refetch="scope"),
         partial_rows=True,
         sources=Sources(
             primary_source="eastmoney",
@@ -2057,8 +2106,10 @@ _SPECS = [
             "short_balance": "CNY",
             "short_sell_volume": "share",
         },
-        backfill_source_overrides=("exchange", "eastmoney"),
-        backfill_parallel_dates=True,
+        backfill=Backfill(
+            backfill_source_overrides=("exchange", "eastmoney"),
+            backfill_parallel_dates=True,
+        ),
         # Margin trading opened on 2010-03-31; no source has a day before it.
         history_floor_date=date(2010, 3, 31),
         # v2 records month partitions. v3 sets the history floor above.
@@ -2095,7 +2146,7 @@ _SPECS = [
         tier="L4",
         partition_col="trade_date",
         max_staleness_days=100,
-        reconciliation_lookback_days=5,
+        reconcile=Reconcile(reconciliation_lookback_days=5),
     ),
     DatasetSpec(
         "northbound_flows",
@@ -2114,7 +2165,7 @@ _SPECS = [
         # are dropped rather than zero-filled. The lake holds everything that
         # exists, so this is not staleness and no backfill can change it.
         source_retired_date=date(2024, 8, 16),
-        reconciliation_lookback_days=3,
+        reconcile=Reconcile(reconciliation_lookback_days=3),
     ),
     DatasetSpec(
         "dragon_tiger",
@@ -2298,7 +2349,7 @@ _SPECS = [
             "volume": "source_native",
             "amount": "source_native",
         },
-        backfill_refetch="checkpoint",
+        backfill=Backfill(backfill_refetch="checkpoint"),
         partial_rows=True,
         sources=Sources(
             primary_source="ths",
@@ -2508,12 +2559,14 @@ _SPECS = [
         partition_granularity="year",
         # Derived from announcement_index, so it inherits its calendar axis.
         session_scope="calendar",
-        reconciliation_lookback_days=30,
-        # Derived from announcement_index rather than fetched (see
-        # ``derive/regulatory_events``), so the lookback re-reads the same tail
-        # its source does and the chunk size only bounds how much one compact
-        # has to hold.
-        backfill_chunk_days=31,
+        reconcile=Reconcile(reconciliation_lookback_days=30),
+        backfill=Backfill(
+            # Derived from announcement_index rather than fetched (see
+            # ``derive/regulatory_events``), so the lookback re-reads the same tail
+            # its source does and the chunk size only bounds how much one compact
+            # has to hold.
+            backfill_chunk_days=31,
+        ),
     ),
     # derived — ``layer`` is where the parquet lives, ``tier`` what the data is
     # for, so these carry the tier of the question they answer, not "derived".

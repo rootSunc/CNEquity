@@ -15,6 +15,7 @@ from cnequity.datasets.instruments.tdx import fetch_instruments
 from cnequity.domain.datasets import (
     BACKFILL_START,
     DATASETS,
+    Reconcile,
     calendar_scope_datasets,
     fetch_semantics,
 )
@@ -119,10 +120,15 @@ def owe_keys(config: Config, dataset: str, pairs, *, run_id: str, reason: str) -
     return len(set(pairs))
 
 
+def _reconcile(spec) -> Reconcile:
+    """The reconciliation settings of *spec*, or the defaults for no spec."""
+    return spec.reconcile if spec is not None else Reconcile()
+
+
 def _deep_reconciliation_due(config: Config, dataset: str, trade_date: date) -> bool:
     """Whether this run of a tiered feed should walk its full window."""
     spec = DATASETS.get(dataset)
-    if not int(getattr(spec, "shallow_reconciliation_lookback_days", 0) or 0):
+    if not int(getattr(_reconcile(spec), "shallow_reconciliation_lookback_days", 0) or 0):
         return False
     dow = int(getattr(config, "deep_reconciliation_dow", 6) or 0)
     if dow <= 0:
@@ -148,7 +154,7 @@ def _reconciliation_depth(config: Config, dataset: str, trade_date: date) -> str
     None for a feed without a shallow tier (its full lookback every run).
     """
     spec = DATASETS.get(dataset)
-    if not int(getattr(spec, "shallow_reconciliation_lookback_days", 0) or 0):
+    if not int(getattr(_reconcile(spec), "shallow_reconciliation_lookback_days", 0) or 0):
         return None
     if _deep_reconciliation_due(config, dataset, trade_date):
         return "deep"
@@ -182,10 +188,10 @@ def incremental_window(config: Config, dataset: str, trade_date: date) -> date:
 
     watermark = covered_through(config, dataset)
     spec = DATASETS.get(dataset)
-    lookback = max(int(getattr(spec, "reconciliation_lookback_days", 0) or 0), 0)
-    shallow = max(int(getattr(spec, "shallow_reconciliation_lookback_days", 0) or 0), 0)
+    lookback = max(int(getattr(_reconcile(spec), "reconciliation_lookback_days", 0) or 0), 0)
+    shallow = max(int(getattr(_reconcile(spec), "shallow_reconciliation_lookback_days", 0) or 0), 0)
     depth = _reconciliation_depth(config, dataset, trade_date) if shallow else None
-    mode = getattr(spec, "reconciliation_lookback_mode", "calendar")
+    mode = getattr(_reconcile(spec), "reconciliation_lookback_mode", "calendar")
     if depth in {"tail", "tip"} and shallow == 1 and mode == "trading_day":
         # A one-session tier means the tip alone (daily_bars: a settled session
         # is not re-read daily — its tail is the weekly deep sweep). Counting
@@ -423,7 +429,7 @@ def _reconciliation_window_retries(dataset: str) -> bool:
     advance the watermark over a hole nothing would ever revisit.
     """
     spec = DATASETS.get(dataset)
-    return int(getattr(spec, "reconciliation_lookback_days", 0) or 0) > 0
+    return int(getattr(_reconcile(spec), "reconciliation_lookback_days", 0) or 0) > 0
 
 
 def _validate_trade_date(

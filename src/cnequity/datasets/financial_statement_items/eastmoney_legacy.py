@@ -499,9 +499,7 @@ def fetch_financial_statement_items(
             # date validation contract.
             lookback = (
                 int(
-                    getattr(
-                        DATASETS.get("financial_statement_items"), "reconciliation_lookback_days", 0
-                    )
+                    DATASETS["financial_statement_items"].reconcile.reconciliation_lookback_days
                     or 0
                 )
                 if config is not None
