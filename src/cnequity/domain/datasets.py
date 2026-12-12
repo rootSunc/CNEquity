@@ -22,7 +22,7 @@ from cnequity.domain.central_banks import CENTRAL_BANK_RATES_VIEW
 from cnequity.domain.flash_news import FLASH_FROM_NEWS
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.industry_views import INDUSTRY_CROSSWALK_VIEW, INDUSTRY_TAXONOMY_VIEW
-from cnequity.domain.membership import index_members_as_of
+from cnequity.domain.membership import INDEX_MEMBERS_AS_OF_SQL, index_members_as_of
 
 # Re-export the storage contract from the registry module for callers that
 # already use ``domain.datasets`` as their metadata entry point.
@@ -291,6 +291,8 @@ class ReadRules:
     read_also: ReadAlso | None = None
     # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
     as_of_rows: Callable[[pl.DataFrame, date], pl.DataFrame] | None = None
+    # The same rule as a SQL table macro over the dataset's view.
+    as_of_sql: str | None = None
     # Coverage starts and ends at rows that are a print (the ``traded_only``
     # scan): an edge session can hold nothing but zero-volume placeholders.
     coverage_traded_only: bool = False
@@ -2229,7 +2231,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_constituents",
-        read=ReadRules(as_of_rows=index_members_as_of),
+        read=ReadRules(as_of_rows=index_members_as_of, as_of_sql=INDEX_MEMBERS_AS_OF_SQL),
         canonical=Canonical(
             "dated_index_weight_evidence_v1",
             evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,

@@ -75,7 +75,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 
 只接受一条 `SELECT`，由 DuckDB 自己的解析器判定，所以注释里藏的第二条语句也会被识别。湖里有新闻等供应商文本，到达这个工具的 SQL 可能受这些内容影响，因此连接还做了这些限制：只读；只允许读已发布数据所在的目录；关闭外部访问和扩展的自动安装、加载，并锁定配置。指向湖外文件或网址的 `read_csv`、`read_parquet` 等会失败。这不是操作系统沙箱，部署给不可信的 agent 时仍应使用进程或容器隔离。
 
-`daily_bars_adj` 视图带复权列；有明确窗口时用 `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`、`daily_bars_hfq(...)` 或 `daily_bars_total_return(...)`；三者都可加 `symbols := ['600519.SH']` 只读这些标的。分钟线（`minute_bars`、`minute_bars_5m` 到 `minute_bars_60m`）和 `trade_ticks` 有同样写法的 `<数据集>_hfq`、`<数据集>_qfq` 宏，如 `minute_bars_5m_qfq(...)`。
+`daily_bars_adj` 视图带复权列；有明确窗口时用 `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`、`daily_bars_hfq(...)` 或 `daily_bars_total_return(...)`；三者都可加 `symbols := ['600519.SH']` 只读这些标的。分钟线（`minute_bars`、`minute_bars_5m` 到 `minute_bars_60m`）和 `trade_ticks` 有同样写法的 `<数据集>_hfq`、`<数据集>_qfq` 宏，如 `minute_bars_5m_qfq(...)`。某日的指数成分用 `index_constituents_as_of(DATE '2024-06-30', index_symbols := ['000300.SH'])`。
 
 ## --live {#live}
 

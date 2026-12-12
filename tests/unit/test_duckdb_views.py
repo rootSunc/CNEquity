@@ -817,3 +817,59 @@ def test_intraday_macros_match_load(tmp_path, dataset, price, carries):
         assert [(d, bool(e), round(v, 9)) for d, e, v in got] == want
         # 06-27 carries the 06-26 factor from before the window only for ticks.
         assert got[0][1] is carries
+
+
+def test_index_constituents_as_of_macro_takes_each_index_latest_book_like_load(tmp_path):
+    """One whole book per index, the latest not after as_of; no member carried forward."""
+    from cnequity.query.reader import load
+
+    data_root = tmp_path / "data"
+    (data_root / "curated" / "index_constituents").mkdir(parents=True)
+    stamp = datetime(2024, 7, 2, tzinfo=timezone.utc)
+    books = {
+        ("000300.SH", date(2024, 5, 31)): ["600519.SH", "000001.SZ"],
+        ("000300.SH", date(2024, 6, 28)): ["600519.SH"],
+        ("000905.SH", date(2024, 4, 30)): ["002415.SZ"],
+        ("000905.SH", date(2024, 7, 31)): ["300750.SZ"],
+    }
+    pl.DataFrame(
+        [
+            {
+                "index_symbol": index,
+                "symbol": member,
+                "as_of_date": day,
+                "weight": 1.0,
+                "source": "test",
+                "data_version": "v1",
+                "fetched_at": stamp,
+            }
+            for (index, day), members in books.items()
+            for member in members
+        ]
+    ).write_parquet(data_root / "curated" / "index_constituents" / "part.parquet")
+    cfg = Config(data_root=data_root)
+    db = _views(cfg)
+
+    expected = sorted(
+        load("index_constituents", as_of=date(2024, 6, 30), config=cfg)
+        .select("index_symbol", "symbol", "as_of_date")
+        .rows()
+    )
+    with duckdb.connect(str(db), read_only=True) as con:
+        got = con.execute(
+            "SELECT index_symbol, symbol, as_of_date "
+            "FROM index_constituents_as_of(DATE '2024-06-30') ORDER BY ALL"
+        ).fetchall()
+        one = con.execute(
+            "SELECT symbol FROM index_constituents_as_of(DATE '2024-06-30', "
+            "index_symbols := ['000905.SH'])"
+        ).fetchall()
+    assert (
+        got
+        == expected
+        == [
+            ("000300.SH", "600519.SH", date(2024, 6, 28)),
+            ("000905.SH", "002415.SZ", date(2024, 4, 30)),
+        ]
+    )
+    assert one == [("002415.SZ",)]

@@ -566,6 +566,8 @@ def _define_views(
             )
         else:
             con.execute(_empty_view_sql(name).replace(f"VIEW {name} AS", f"VIEW {view_name} AS"))
+        if spec.read.as_of_sql is not None:
+            con.execute(spec.read.as_of_sql)
 
     if only is not None and not (only & _composite_inputs()):
         # The views below bind every file of the datasets they read (~3.5 s for
