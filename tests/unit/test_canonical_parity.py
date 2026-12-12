@@ -233,9 +233,11 @@ def test_a_winners_own_previous_close_is_kept(tmp_path):
     )
 
 
-@pytest.mark.parametrize("dataset", sorted(n for n, s in DATASETS.items() if s.evidence_rule))
+@pytest.mark.parametrize(
+    "dataset", sorted(n for n, s in DATASETS.items() if s.canonical.evidence_rule)
+)
 def test_every_evidence_rule_has_both_forms(dataset):
     """A rule present in one read path only would be a silent divergence."""
-    rule = DATASETS[dataset].evidence_rule
+    rule = DATASETS[dataset].canonical.evidence_rule
     schema = pl.Schema(DATASET_SCHEMAS[dataset])
     assert (rule.polars(schema) is None) == (rule.sql(schema.names()) is None)

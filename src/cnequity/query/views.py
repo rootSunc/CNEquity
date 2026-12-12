@@ -290,11 +290,11 @@ def _authoritative_rows_sql(name: str, canonical: str, columns) -> str:
     group = merge_group(name)
     if (
         spec is None
-        or not spec.authoritative_sources
+        or not spec.canonical.authoritative_sources
         or not {"source", *group} <= set(columns or ())
     ):
         return canonical
-    official = ", ".join(_sql_literal(item) for item in spec.authoritative_sources)
+    official = ", ".join(_sql_literal(item) for item in spec.canonical.authoritative_sources)
     return (
         f"SELECT * FROM ({canonical}) "
         f"QUALIFY source IN ({official}) OR NOT bool_or(source IN ({official})) "

@@ -116,6 +116,38 @@ BACKFILL_START = date(2016, 1, 1)
 
 
 @dataclass(frozen=True)
+class Canonical:
+    """Which of several observations of one key wins, and what else a merge keeps.
+
+    Read by ``domain/canonical``, the storage merge and the DuckDB views.
+    """
+
+    # The versioned name of the rule, recorded with every compaction. Change
+    # the version when changing precedence, not for a new observation.
+    policy: str = "observation_recency_v1"
+    # An authority ordering that outranks recency (a later fetch is normally
+    # a correction; where it can be a worse answer, this says which wins).
+    evidence_rule: EvidenceRule | None = None
+    # Evidence the winning row inherits from an earlier one of the same terms.
+    carried_evidence: CarriedEvidence | None = None
+    # Columns whose equal values must share a file for the merge to be right;
+    # empty means the primary key. Wider when rows of different keys are
+    # judged together (one source's book, one corporate event).
+    merge_group: tuple[str, ...] = ()
+    # Sources whose rows, where any exists in a ``merge_group``, replace
+    # rather than merge with every other source's rows in that group.
+    authoritative_sources: tuple[str, ...] = ()
+    # Sources that file 送股 and 转增 together as one ``bonus`` ratio. Where
+    # another source splits the same distribution, their combined row is
+    # dropped rather than stored beside the split.
+    combined_share_sources: tuple[str, ...] = ()
+
+
+#: The default: the latest observation of a key wins.
+OBSERVATION_RECENCY = Canonical()
+
+
+@dataclass(frozen=True)
 class ReadRules:
     """What ``query.load`` offers on top of a plain read of one dataset."""
 
@@ -501,10 +533,6 @@ class DatasetSpec:
     # day without a capture is not a hole. A derived dataset names its
     # ``inputs``, so a period is owed only once each of them has answered it.
     coverage: Coverage | None = None
-    # Sources that file 送股 and 转增 together as one ``bonus`` ratio. Where
-    # another source splits the same distribution, their combined row is
-    # dropped rather than stored beside the split.
-    combined_share_sources: tuple[str, ...] = ()
     # Receipt metadata a new revision inherits from the previous one when its
     # writer does not restate it: facts about the dataset, not about one run.
     carried_receipt_metadata: tuple[str, ...] = ()
@@ -512,24 +540,8 @@ class DatasetSpec:
     # source's own state that is not stored rows but would cost a refetch to
     # lose. Their top-level parquet files are copied.
     snapshot_meta_dirs: tuple[str, ...] = ()
-    # Which of several observations of one key wins, and what else a merge
-    # keeps (``domain/canonical``, the storage merge, the DuckDB views).
-    #
-    # The versioned name of the rule, recorded with every compaction. Change
-    # the version when changing precedence, not for a new observation.
-    canonical_policy: str = "observation_recency_v1"
-    # An authority ordering that outranks recency (a later fetch is normally
-    # a correction; where it can be a worse answer, this says which wins).
-    evidence_rule: EvidenceRule | None = None
-    # Evidence the winning row inherits from an earlier one of the same terms.
-    carried_evidence: CarriedEvidence | None = None
-    # Columns whose equal values must share a file for the merge to be right;
-    # empty means the primary key. Wider when rows of different keys are
-    # judged together (one source's book, one corporate event).
-    merge_group: tuple[str, ...] = ()
-    # Sources whose rows, where any exists in a ``merge_group``, replace
-    # rather than merge with every other source's rows in that group.
-    authoritative_sources: tuple[str, ...] = ()
+    # Which of several observations of one key wins (see ``Canonical``).
+    canonical: Canonical = OBSERVATION_RECENCY
 
     @property
     def pit(self) -> bool:
@@ -709,7 +721,7 @@ _SPECS = [
     # path to a survivorship-free universe.
     DatasetSpec(
         "instruments",
-        canonical_policy="instrument_identity_merge_v1",
+        canonical=Canonical("instrument_identity_merge_v1"),
         support="core",
         primary_source="tdx_protocol",
         backup_source="baostock",
@@ -1300,8 +1312,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "trading_status",
-        canonical_policy="trading_status_evidence_v1",
-        evidence_rule=evidence_rules.TRADING_STATUS_EVIDENCE,
+        canonical=Canonical(
+            "trading_status_evidence_v1", evidence_rule=evidence_rules.TRADING_STATUS_EVIDENCE
+        ),
         support="core",
         value_rules=ValueRules(non_null=("is_trading", "status")),
         backfill_symbols_in_window=True,
@@ -1340,8 +1353,9 @@ _SPECS = [
     # L1 bars
     DatasetSpec(
         "daily_bars",
-        canonical_policy="positive_turnover_quantity_v1",
-        evidence_rule=evidence_rules.BAR_QUANTITY_EVIDENCE,
+        canonical=Canonical(
+            "positive_turnover_quantity_v1", evidence_rule=evidence_rules.BAR_QUANTITY_EVIDENCE
+        ),
         coverage=Coverage(
             "session",
             column="trade_date",
@@ -1700,11 +1714,14 @@ _SPECS = [
     # L2 corporate events
     DatasetSpec(
         "corporate_actions",
-        canonical_policy="corporate_action_evidence_v1",
-        evidence_rule=evidence_rules.CORPORATE_ACTION_EVIDENCE,
-        carried_evidence=evidence_rules.PAYMENT_EVIDENCE,
-        # A combined 送转 row is judged against the split rows of the same event.
-        merge_group=("symbol", "ex_date"),
+        canonical=Canonical(
+            "corporate_action_evidence_v1",
+            evidence_rule=evidence_rules.CORPORATE_ACTION_EVIDENCE,
+            carried_evidence=evidence_rules.PAYMENT_EVIDENCE,
+            # A combined 送转 row is judged against the split rows of the same event.
+            merge_group=("symbol", "ex_date"),
+            combined_share_sources=("tdx_protocol",),
+        ),
         support="core",
         unit_contract={
             "cash_dividend": "CNY/share",
@@ -1728,7 +1745,6 @@ _SPECS = [
         # baostock supplies actions for delisted names the live boards cannot
         # answer for; the THS dividend page is the explicit BJ repair route.
         supplementary_sources=("baostock", "ths"),
-        combined_share_sources=("tdx_protocol",),
         # Issuer payment-date repair can publish CNINFO and exchange notice
         # evidence, but neither is an automatic failover for daily actions.
         repair_sources=("cninfo", "exchange"),
@@ -1775,8 +1791,9 @@ _SPECS = [
     DatasetSpec(
         "financial_statement_items",
         read=ReadRules(quarter_label_dates=True),
-        canonical_policy="issuer_original_evidence_v1",
-        evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE,
+        canonical=Canonical(
+            "issuer_original_evidence_v1", evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE
+        ),
         support="core",
         unit_contract={"item_value": "source_native"},
         # v2: `consolidation`, `vintage_kind`, `evidence` (null on older rows);
@@ -2125,12 +2142,14 @@ _SPECS = [
     DatasetSpec(
         "index_constituents",
         read=ReadRules(as_of_rows=index_members_as_of),
-        canonical_policy="dated_index_weight_evidence_v1",
-        evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,
-        # An official book replaces, rather than merges with, a vendor's on the
-        # same index-date.
-        merge_group=("index_symbol", "as_of_date"),
-        authoritative_sources=evidence_rules.OFFICIAL_INDEX_SOURCES,
+        canonical=Canonical(
+            "dated_index_weight_evidence_v1",
+            evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,
+            # An official book replaces, rather than merges with, a vendor's on
+            # the same index-date.
+            merge_group=("index_symbol", "as_of_date"),
+            authoritative_sources=evidence_rules.OFFICIAL_INDEX_SOURCES,
+        ),
         coverage=LATEST_ONLY,
         support="core",
         value_rules=ValueRules(
