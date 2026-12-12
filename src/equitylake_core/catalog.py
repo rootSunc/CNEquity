@@ -564,6 +564,13 @@ class Catalog:
             "allow_missing => true)"
         )
 
+    def canonical_type(self, kind: str) -> str:
+        """The name the catalog reports for SQL type *kind* (``TIMESTAMPTZ`` is
+        ``TIMESTAMP WITH TIME ZONE``), as :meth:`column_types` spells it."""
+        row = self.con.execute(f"SELECT typeof(CAST(NULL AS {kind}))").fetchone()
+        assert row is not None
+        return str(row[0])
+
     def column_types(self, table: str) -> dict[str, str]:
         return {
             row[0]: row[1]

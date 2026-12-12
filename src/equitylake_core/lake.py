@@ -159,11 +159,6 @@ def _head(catalog: Catalog, dataset: str) -> int | None:
     return max((int(value) for value in found), default=None)
 
 
-def _canonical(catalog: Catalog, kind: str) -> str:
-    """The name the catalog reports for SQL type *kind* (``TEXT`` is ``VARCHAR``)."""
-    return str(catalog.execute(f"SELECT typeof(CAST(NULL AS {kind}))").fetchone()[0])
-
-
 class Lake:
     """The lake at *root*, holding the datasets *registry* declares.
 
@@ -543,7 +538,7 @@ class LakeWrite:
     def _spec_types(self, spec: DatasetSpec) -> dict[str, str]:
         if spec.name not in self._types:
             self._types[spec.name] = {
-                name: _canonical(self.catalog, kind) for name, kind in spec.columns.items()
+                name: self.catalog.canonical_type(kind) for name, kind in spec.columns.items()
             }
         return self._types[spec.name]
 

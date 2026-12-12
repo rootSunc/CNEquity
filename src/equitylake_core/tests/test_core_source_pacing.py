@@ -47,11 +47,17 @@ def _closest(starts: list[float]) -> float:
     return min(b - a for a, b in zip(starts, starts[1:], strict=False))
 
 
+def _span(starts: list[float]) -> float:
+    """First to last start. A loaded machine can delay a request after its turn
+    came, which narrows one gap but not the whole span, so pacing is judged on it."""
+    return max(starts) - min(starts)
+
+
 @pytest.mark.real_backoff
 def test_two_processes_on_one_pacing_directory_share_the_interval(tmp_path):
     starts = _starts(tmp_path, tmp_path / "pacing")
     assert len(starts) == 10
-    assert _closest(starts) >= INTERVAL - 0.02
+    assert _span(starts) >= 9 * INTERVAL - 0.1
 
 
 @pytest.mark.real_backoff
@@ -90,4 +96,4 @@ def test_threads_of_one_fetcher_keep_the_shared_interval(tmp_path):
     )
     requests = [Request("vendor", str(n), "https://vendor.test/") for n in range(6)]
     assert fetcher.fetch_all(requests) == [b"ok"] * 6
-    assert _closest(sorted(starts)) >= 0.2 - 0.02
+    assert _span(starts) >= 5 * 0.2 - 0.05

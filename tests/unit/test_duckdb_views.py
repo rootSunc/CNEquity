@@ -435,7 +435,8 @@ def test_duckdb_trading_status_view_accepts_legacy_text_fetch_time(tmp_path):
     with duckdb.connect(str(db), read_only=True) as con:
         rows = con.execute("SELECT symbol, fetched_at FROM trading_status").fetchall()
 
-    assert rows == [("600519.SH", "2024-06-28T08:00:00+00:00")]
+    # Published with its declared type: the text becomes the same instant.
+    assert rows == [("600519.SH", datetime(2024, 6, 28, 8, tzinfo=timezone.utc))]
 
 
 def test_duckdb_views_merge_optional_columns_by_name(tmp_path):

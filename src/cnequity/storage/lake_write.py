@@ -782,7 +782,7 @@ class LakeWrite:
             holding: dict[str, list[str]] = {}
             for dataset, found in swaps.items():
                 add, remove, holding[dataset] = self._place_files(write, dataset, found)
-                write.swap(dataset, add=add, remove=remove)
+                write.swap(dataset, add=add, remove=remove, columns=declared_columns(dataset))
             for name, check in self._checks:
                 write.check(name, check)
             for dataset, receipt in receipts.items():
@@ -825,6 +825,20 @@ class LakeWrite:
         if checkout.has_foreign_files() and catalog.has_table(dataset):
             # Registered files are refused by a table the catalog partitions itself.
             catalog.unpartition(dataset)
+        # Each file column is registered with the table's type where the table
+        # has the column, else the declared one (a new table, a column added
+        # now), and must have exactly that type: readers take one type per
+        # column. A file that differs is written again with those types.
+        existing = catalog.column_types(dataset) if catalog.has_table(dataset) else {}
+        types = {
+            name: catalog.canonical_type(kind) for name, kind in declared_columns(dataset).items()
+        }
+        types.update(existing)
+
+        def fits(source: Path) -> bool:
+            found = catalog.file_types([source])
+            return all(kind == types[name] for name, kind in found.items() if name in types)
+
         for swap in swaps:
             where = checkout.where(swap.label)
             if where and swap.add:
@@ -840,8 +854,8 @@ class LakeWrite:
             directory = checkout.layout_dir(swap.label, catalog)
             for source in swap.add:
                 target = directory / lake_file_name(source.name)
-                conform_to = None if catalog.file_fits(dataset, source) else dataset
-                write.place(source, target, conform_to=conform_to)
+                conform = None if fits(source) else dataset
+                write.place(source, target, conform_to=conform, types=types)
                 add.append(target)
                 holding.append(target.as_posix())
             # A copy of the lake's catalog reads the same files at the same place.
@@ -925,6 +939,14 @@ def export_tree(data_root: Path, dataset: str, destination: Path) -> None:
         )
         for label in checkout.labels():
             checkout.partition(label)
+
+
+def declared_columns(dataset: str) -> dict[str, str]:
+    """*dataset*'s declared columns, name to SQL type; empty for one the registry lacks."""
+    from cnequity.domain.core_registry import core_registry
+
+    registry = core_registry()
+    return dict(registry[dataset].columns) if dataset in registry else {}
 
 
 def _declared_type(dataset: str, column: str) -> str:

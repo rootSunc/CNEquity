@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from equitylake_core import records
-from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, backup_sqlite
+from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, backup_sqlite, quote_identifier
 from equitylake_core.files import write_json_atomic
 from equitylake_core.holds import HoldStore, snapshot_object
 from equitylake_core.lock import lake_maintenance
@@ -168,10 +168,70 @@ def _move_lean_records(root: Path, *, apply: bool) -> dict[str, Any]:
         return {"affected": records.move_lean_records(catalog)}
 
 
-def format_migrations(root: str | Path) -> tuple[Migration, ...]:
-    """The core's format migrations for the lake at *root*, in the order they apply."""
+_INTEGERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT")
+_UNSIGNED = ("UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT")
+
+
+def _widens(stored: str, declared: str) -> bool:
+    """Whether every value of type *stored* is a value of type *declared*, unchanged."""
+    if stored in _INTEGERS and declared in _INTEGERS:
+        return _INTEGERS.index(stored) < _INTEGERS.index(declared)
+    if stored in _UNSIGNED and declared in _INTEGERS:
+        # An unsigned type needs the signed type one size up.
+        return _UNSIGNED.index(stored) + 1 <= _INTEGERS.index(declared)
+    return stored == "FLOAT" and declared == "DOUBLE"
+
+
+def _type_drift(catalog: Catalog, registry) -> list[tuple[str, str, str, str]]:
+    """``(table, column, stored, declared)`` for each stored type a declared one widens."""
+    tables = set(catalog.tables())
+    found = []
+    for spec in registry:
+        if spec.name not in tables:
+            continue
+        stored = catalog.column_types(spec.name)
+        for column, kind in spec.columns.items():
+            declared = catalog.canonical_type(kind)
+            if column in stored and _widens(stored[column], declared):
+                found.append((spec.name, column, stored[column], declared))
+    return found
+
+
+def _drifted(root: Path, registry) -> bool:
+    if not _has_catalog(root):
+        return False
+    with Catalog(root, read_only=True) as catalog:
+        return bool(_type_drift(catalog, registry))
+
+
+def _widen_types(root: Path, registry, *, apply: bool) -> dict[str, Any]:
+    """Give each column stored narrower than declared its declared type; rows are unchanged."""
+    if not _has_catalog(root):
+        return {"affected": 0, "columns": []}
+    with Catalog(root, read_only=not apply) as catalog:
+        drift = _type_drift(catalog, registry)
+        if apply and drift:
+            with catalog.transaction(message="widen columns to their declared types"):
+                for table, column, _, declared in drift:
+                    catalog.execute(
+                        f"ALTER TABLE {quote_identifier(table)} ALTER {quote_identifier(column)} "
+                        f"SET DATA TYPE {declared}"
+                    )
+    columns = [
+        f"{table}.{column}: {stored} -> {declared}" for table, column, stored, declared in drift
+    ]
+    return {"affected": len(drift), "columns": columns}
+
+
+def format_migrations(root: str | Path, registry=None) -> tuple[Migration, ...]:
+    """The core's format migrations for the lake at *root*, in the order they apply.
+
+    With the market's *registry*, also the one that widens a column stored
+    narrower than declared (a table once took its types from the first file
+    written to it).
+    """
     root = Path(root)
-    return (
+    found = [
         Migration(
             id="core.revision-history",
             title=(
@@ -181,7 +241,17 @@ def format_migrations(root: str | Path) -> tuple[Migration, ...]:
             run=partial(_move_lean_records, root),
             needed=partial(_lean_records, root),
         ),
-    )
+    ]
+    if registry is not None:
+        found.append(
+            Migration(
+                id="core.declared-types",
+                title="Widen columns stored narrower than their declared type",
+                run=partial(_widen_types, root, registry),
+                needed=partial(_drifted, root, registry),
+            )
+        )
+    return tuple(found)
 
 
 # --- running -------------------------------------------------------------------

@@ -504,3 +504,32 @@ def test_an_upgrade_holds_the_lake_as_it_found_it_and_retention_keeps_it(tmp_pat
     catalog_retention(config, apply=True, keep=1)
     assert before in _live(root)
     assert not found & _live(root)  # an unheld older snapshot went
+
+
+def test_a_new_table_takes_the_declared_types_not_the_first_files(tmp_path):
+    # industry_index once stored its counts as UINTEGER (the frame's UInt32)
+    # though they are declared BIGINT.
+    config = Config(data_root=tmp_path)
+    rows = pl.DataFrame(
+        {
+            "trade_date": [date(2024, 1, 2)],
+            "industry_code": ["801010"],
+            "level": ["L1"],
+            "weighting": ["equal"],
+            "ret": [0.01],
+            "n_members": [10],
+            "n_priced": [9],
+            "n_excluded": [1],
+            "amount": [1.0],
+            "source": ["derived"],
+            "data_version": ["v"],
+            "fetched_at": [datetime(2024, 1, 2, tzinfo=timezone.utc)],
+        },
+        schema_overrides={c: pl.UInt32 for c in ("n_members", "n_priced", "n_excluded")},
+    )
+    publish_rows(config, "industry_index", rows)
+    with Catalog(lake_root(config), read_only=True) as catalog:
+        types = catalog.column_types("industry_index")
+        stored = catalog.execute("SELECT n_members, n_excluded FROM industry_index").fetchall()
+    assert {types[c] for c in ("n_members", "n_priced", "n_excluded")} == {"BIGINT"}
+    assert stored == [(10, 1)]

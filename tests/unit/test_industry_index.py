@@ -576,9 +576,10 @@ def test_derive_industry_index_aligns_new_schema_with_existing_partition(tmp_pat
         cfg, "industry_index", derive_industry_index, start=date(2026, 5, 15), end=date(2026, 5, 15)
     )
 
-    # The new date is a file of its own, typed like the file beside it.
+    # Every file has the declared type, the old UInt32 one included: the lake
+    # wrote it again with the table's types when it was published.
     files = _index_files(cfg)
-    assert all(pl.read_parquet_schema(path)["n_priced"] == pl.UInt32 for path in files)
+    assert all(pl.read_parquet_schema(path)["n_priced"] == pl.Int64 for path in files)
     assert sum(pl.read_parquet(path).height for path in files) == 3
 
 

@@ -305,12 +305,12 @@ def compute_industry_index(
         agg = (
             known.join(priced_agg, on=["trade_date", "industry_code"], how="left")
             .with_columns(
-                pl.col("n_members").cast(pl.UInt32),
-                pl.col("n_priced").fill_null(0).cast(pl.UInt32),
+                pl.col("n_members").cast(pl.Int64),
+                pl.col("n_priced").fill_null(0).cast(pl.Int64),
                 pl.col("amount").fill_null(0.0),
             )
             .with_columns(
-                (pl.col("n_members") - pl.col("n_priced")).cast(pl.UInt32).alias("n_excluded"),
+                (pl.col("n_members") - pl.col("n_priced")).alias("n_excluded"),
                 pl.lit(level).alias("level"),
             )
         )

@@ -146,10 +146,11 @@ def bind(config, migration: Migration):
 
 def format_migrations(config) -> tuple:
     """The core's format migrations for this lake (``equitylake_core.upgrade``)."""
+    from cnequity.domain.core_registry import core_registry
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.upgrade import format_migrations as core_format
 
-    return core_format(lake_root(config))
+    return core_format(lake_root(config), core_registry())
 
 
 def format_owed(config) -> list:

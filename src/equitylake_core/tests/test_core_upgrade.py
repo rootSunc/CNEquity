@@ -157,3 +157,37 @@ def test_a_new_lake_owes_no_format_migration(tmp_path):
         pytest.skip(str(exc))
     assert owed({}, format_migrations(tmp_path / "lake")) == []
     assert owed({}, format_migrations(tmp_path / "nowhere")) == []
+
+
+def test_a_column_stored_narrower_than_declared_is_widened(tmp_path):
+    from dataclasses import replace
+
+    narrow = replace(BARS, columns={**BARS.columns, "n": "UINTEGER", "w": "FLOAT"})
+    wide = replace(BARS, columns={**BARS.columns, "n": "BIGINT", "w": "DOUBLE"})
+    try:
+        lake = Lake.init(tmp_path / "lake", Registry([narrow]))
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+    row = {"day": [date(2024, 1, 2)], "code": ["A"], "close": [1.0], "n": [3], "w": [0.5]}
+    with lake.write("seed") as write:
+        write.put("bars", pl.DataFrame(row))
+        write.commit()
+    close_shared()
+
+    (_, widen) = format_migrations(lake.root, Registry([wide]))
+    assert widen.id == "core.declared-types" and widen.needed()
+    assert widen.run(apply=False)["columns"] == [
+        "bars.n: UINTEGER -> BIGINT",
+        "bars.w: FLOAT -> DOUBLE",
+    ]
+    assert widen.run(apply=True)["affected"] == 2
+    assert not widen.needed()
+    with Catalog(lake.root, read_only=True) as catalog:
+        assert catalog.column_types("bars")["n"] == "BIGINT"
+        assert catalog.execute("SELECT n, w FROM bars").fetchall() == [(3, 0.5)]
+    # A declared type the stored one does not widen into is left alone.
+    (_, other) = format_migrations(
+        lake.root,
+        Registry([replace(BARS, columns={**BARS.columns, "n": "INTEGER", "w": "DOUBLE"})]),
+    )
+    assert not other.needed()
