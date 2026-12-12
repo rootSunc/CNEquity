@@ -641,9 +641,42 @@ def test_sql_adjustment_carries_the_factor_onto_suspended_bars_like_load(tmp_pat
             "DATE '2024-07-01') ORDER BY trade_date"
         )
 
+        chosen = {
+            macro: sql(
+                f"SELECT adj_is_exact, adj_close FROM daily_bars_{macro}(DATE '2024-06-27', "
+                "DATE '2024-07-01', symbols := ['600519.SH']) ORDER BY trade_date"
+            )
+            for macro in ("hfq", "qfq", "total_return")
+        }
+        none_chosen = con.execute(
+            "SELECT count(*) FROM daily_bars_hfq(NULL, NULL, symbols := ['000001.SZ'])"
+        ).fetchone()
+
+    # Naming the symbol reads only its factors, and changes no number: the
+    # suspended 06-27 still reaches back before the window for its factor.
+    assert chosen["hfq"] == python("hfq", "2024-06-27", "2024-07-01")
+    assert chosen["qfq"] == python("qfq", "2024-06-27", "2024-07-01")
+    assert chosen["total_return"] == chosen["hfq"]  # no fund in this lake: stocks read as hfq
+    assert none_chosen == (0,)
     assert view == [(True, 20.0), (True, 20.0), (True, 44.0), (False, 12.0)]
     assert view == python("hfq", None, None)
     assert window == python("qfq", "2024-06-26", "2024-06-28")
     assert inside == python("qfq", "2024-06-27", "2024-06-27") == [(True, 10.0)]
     # The suspended 06-27 carries the 06-26 factor from before the window.
     assert hfq_inside == python("hfq", "2024-06-27", "2024-07-01") == view[1:]
+
+
+def test_the_view_database_is_rebuilt_when_the_code_writing_its_sql_changes():
+    """The adjustment macros and the PIT rules live outside query/views.py."""
+    from cnequity.query.views import _sql_sources
+
+    names = {path.relative_to(path.parents[1]).as_posix() for path in _sql_sources()}
+    for module in (
+        "query/views.py",
+        "domain/adjustment.py",
+        "domain/canonical.py",
+        "domain/evidence_rules.py",
+        "domain/industry_views.py",
+        "query/universe.py",
+    ):
+        assert module in names

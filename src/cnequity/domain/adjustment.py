@@ -193,7 +193,14 @@ def _with_carried_suspension_factors(
     )
 
 
-def _hfq_ctes(bars: str, since: str | None = None, until: str | None = None) -> str:
+def _chosen(symbols: str, column: str = "symbol") -> str:
+    """The SQL test that *column* is one of a macro's *symbols* (all when it is NULL)."""
+    return f"({symbols} IS NULL OR list_contains({symbols}, {column}))"
+
+
+def _hfq_ctes(
+    bars: str, since: str | None = None, until: str | None = None, symbols: str | None = None
+) -> str:
     """SQL CTEs ``hfq`` (stored positive hfq factors) and ``carried``.
 
     The SQL twin of :func:`_with_carried_suspension_factors`: a zero-volume
@@ -208,6 +215,10 @@ def _hfq_ctes(bars: str, since: str | None = None, until: str | None = None) -> 
     bars, not used as an anchor), ``hfq`` itself holds only the factors from
     the lookback floor to *until*: no other factor can be joined or carried,
     and the table is scanned once per reference.
+
+    With *symbols* (a macro's optional list parameter), only those symbols'
+    factors are read: the windows and the ASOF join then sort a few rows, not
+    the whole market's.
     """
     floor = (
         ""
@@ -220,11 +231,12 @@ def _hfq_ctes(bars: str, since: str | None = None, until: str | None = None) -> 
         if until is None
         else f"{floor} AND ({until} IS NULL OR trade_date <= CAST({until} AS DATE))"
     )
+    chosen = "" if symbols is None else f"AND {_chosen(symbols)}"
     return f"""hfq AS (
                 SELECT symbol, trade_date, factor
                 FROM adj_factors
                 WHERE adjust_type = '{STORED_ADJUST_TYPE}' AND factor > 0 AND isfinite(factor)
-                {window}
+                {window} {chosen}
             ),
             placeholders AS (
                 -- A lake whose bars have no volume column has no placeholders.
@@ -344,14 +356,15 @@ _DAILY_BARS_ADJ = f"""
 # over the whole lake before any outer WHERE applies (about 2 s); this reads
 # the window, and reaches back for a carried factor as far as load() does.
 _DAILY_BARS_HFQ = f"""
-        CREATE OR REPLACE MACRO daily_bars_hfq(start_date, end_date) AS TABLE (
+        CREATE OR REPLACE MACRO daily_bars_hfq(start_date, end_date, symbols := NULL) AS TABLE (
             WITH bars AS (
                 SELECT *
                 FROM daily_bars
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+                  AND {_chosen("symbols")}
             ),
-            {_hfq_ctes("bars", "start_date", "end_date")}
+            {_hfq_ctes("bars", "start_date", "end_date", "symbols")}
             SELECT
                 b.*,
                 COALESCE(h.factor, c.factor) IS NOT NULL AS adj_is_exact,
@@ -372,14 +385,15 @@ _DAILY_BARS_HFQ = f"""
 # qfq column cannot be correct for a historical sub-window.  This macro
 # is the SQL equivalent of load(..., adjust='qfq', start=..., end=...).
 _DAILY_BARS_QFQ = f"""
-        CREATE OR REPLACE MACRO daily_bars_qfq(start_date, end_date) AS TABLE (
+        CREATE OR REPLACE MACRO daily_bars_qfq(start_date, end_date, symbols := NULL) AS TABLE (
             WITH bars AS (
                 SELECT *
                 FROM daily_bars
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+                  AND {_chosen("symbols")}
             ),
-            {_hfq_ctes("bars", "start_date")},
+            {_hfq_ctes("bars", "start_date", symbols="symbols")},
             bar_anchors AS (
                 SELECT symbol, MAX(trade_date) AS anchor_date
                 FROM bars
@@ -421,14 +435,15 @@ _DAILY_BARS_QFQ = f"""
 # ex-date. Stocks read as hfq. Window-scoped like daily_bars_qfq, because
 # each fund's level is anchored on its first bar in scope.
 _DAILY_BARS_TOTAL_RETURN = f"""
-        CREATE OR REPLACE MACRO daily_bars_total_return(start_date, end_date) AS TABLE (
+        CREATE OR REPLACE MACRO daily_bars_total_return(start_date, end_date, symbols := NULL) AS TABLE (
             WITH bars AS (
                 SELECT *
                 FROM daily_bars
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+                  AND {_chosen("symbols")}
             ),
-            {_hfq_ctes("bars", "start_date", "end_date")},
+            {_hfq_ctes("bars", "start_date", "end_date", "symbols")},
             funds AS (
                 SELECT DISTINCT symbol FROM instruments WHERE asset_type = 'etf'
             ),
@@ -438,6 +453,7 @@ _DAILY_BARS_TOTAL_RETURN = f"""
                 WHERE action_type = 'cash_dividend'
                   AND cash_dividend > 0
                   AND symbol IN (SELECT symbol FROM funds)
+                  AND {_chosen("symbols")}
                   AND (start_date IS NULL OR ex_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR ex_date <= CAST(end_date AS DATE))
                 GROUP BY symbol, ex_date

@@ -721,7 +721,7 @@ def run_sql(config: Config, *, sql: str, limit: int | None = None) -> dict:
     context and having it add them up. ``daily_bars_adj`` is a view with hfq_*
     and open-lake qfq_* columns already computed; for a bounded window use the
     ``daily_bars_qfq(start_date, end_date)`` or ``daily_bars_hfq(start_date,
-    end_date)`` table macro.
+    end_date)`` table macro, with ``symbols := [...]`` to read only those symbols.
     """
     from cnequity.query.views import views_connection
 

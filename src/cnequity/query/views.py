@@ -321,6 +321,22 @@ def views_connection(config: Config, *, require_data: bool = False) -> duckdb.Du
     return con
 
 
+def _sql_sources() -> list[Path]:
+    """The modules that write the views' and macros' SQL.
+
+    The adjustment macros, the PIT selection rules and the extra views are
+    written outside this module; a change to any of them must rebuild the
+    database, or it keeps serving the old SQL. All of ``domain/`` is read
+    (about 0.7 MB): a list of files would miss the next module that writes SQL.
+    """
+    package = Path(__file__).resolve().parents[1]
+    query = [
+        package / "query" / name
+        for name in ("views.py", "universe.py", "market.py", "catalog_read.py")
+    ]
+    return sorted([*query, *(package / "domain").glob("*.py")])
+
+
 def _views_inputs(config: Config, *, require_data: bool) -> dict:
     """Digests of everything the view database is derived from.
 
@@ -336,10 +352,8 @@ def _views_inputs(config: Config, *, require_data: bool) -> dict:
 
     common = hashlib.sha256()
     common.update(__version__.encode())
-    for module in ("query/views.py", "domain/datasets.py", "domain/schemas.py"):
-        source = Path(__file__).resolve().parents[1] / module
-        if source.is_file():
-            common.update(source.read_bytes())
+    for source in _sql_sources():
+        common.update(source.read_bytes())
     common.update(
         repr(
             (

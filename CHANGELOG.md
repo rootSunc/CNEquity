@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 新增：SQL 表宏 `daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return` 可加 `symbols := [...]`，只读这些标的的行情和因子。结果与不加时逐行一致；7 年窗口约快 2 倍，全历史前复权从约 3 秒降到 0.3 秒。
+- 修复：DuckDB 视图库只在 `query/views.py`、`datasets.py`、`schemas.py` 改动时重建，复权宏、PIT 取舍规则、行业视图在别的模块里，改了也不会重建，已有视图库会继续用旧 SQL。现在生成视图 SQL 的模块都纳入重建判断。
 - 新增：审计把最近 7 天公告索引（`announcement_index`）和两融（`margin_trading`）存档的原始响应离线重新解析，与已发布的行比对：每条已发布的行都要有存档响应支持，最新一次响应里的行都要已发布，对不上就报 `raw_replay_mismatch` 警告。真实湖上 8/8、5/5 天一致，约 9 秒，不发网络请求。
 - 新增：指数成分的中证、国证成分表和权重表，以及未来 180 天的限售解禁表，原始响应每天存进 `meta/raw`（`[raw_archive]` 打开时）。这些来源只给当前一期，湖里只留最新值，存下来才能查到当时的说法；每天只有几个小文件。
 - 新增：`cne run maintain` 把 `meta/raw` 里每个已结束的原文采集日备份一次，存成备份目录下的 `raw/<数据集>/source=<来源>/captured_date=<日期>.tar`，不轮换（原文是来源不再提供的内容，之前没有任何备份）；丢失的一天用 `tar -xf <文件> -C <数据目录>/meta` 放回。
