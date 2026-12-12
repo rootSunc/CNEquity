@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 import click
 import pytest
@@ -117,3 +118,17 @@ def test_a_translation_reads_help_and_chrome_when_shown(capsys):
         assert "SHOW THIS MESSAGE AND EXIT." in out
     finally:
         core.use_translation(help=installed[0], text=installed[1])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no RLIMIT_NOFILE on Windows")
+def test_a_command_starts_with_the_open_file_limit_raised():
+    """A scheduled run starts at launchd's 256 open files; a large table needs more."""
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))
+    try:
+        assert toy.main(["update"], standalone_mode=False) is None
+        assert resource.getrlimit(resource.RLIMIT_NOFILE)[0] > 256
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))

@@ -33,6 +33,8 @@ from typing import Any
 
 import click
 
+from equitylake_core.files import raise_open_file_limit
+
 __all__ = [
     "CONTEXT_SETTINGS",
     "ECHOED_BY_CLICK",
@@ -321,6 +323,9 @@ class MarketGroup(LocalizedHelpOption, TranslatedHelp, click.Group):
     def invoke(self, ctx: click.Context):
         root = ctx.parent is None
         if root:
+            # A lake read or write opens a file per partition; launchd and many
+            # shells start a process at 256 open files, which a large table exceeds.
+            raise_open_file_limit()
             self.begin(ctx)
         started = time.monotonic()
         if root and ctx.invoked_subcommand not in self.owns_logging:
