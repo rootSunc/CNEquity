@@ -46,6 +46,10 @@ ST_EVIDENCE_UNSUPPORTED_EXCHANGES = frozenset(unserved_exchanges("baostock"))
 BSE_ST_SOURCE = "bse"
 ST_EVIDENCE_SOURCES = ("baostock", "tushare", BSE_ST_SOURCE)
 ST_EVIDENCE_COMPATIBLE_UNIVERSES = frozenset({"all_a", "all_a_sz", "all_a_sh_sz"})
+#: First-hand readings of a session's SH/SZ ST designation: the exchanges' own
+#: daily lists and the historical sweep's per-symbol rows. Carried and derived
+#: rows (``trading_status.NOT_FIRST_HAND_SOURCES``) are not readings.
+SH_SZ_FIRST_HAND_SOURCES = ("exchange", "baostock")
 _RECEIPT_INTEGRITY_CACHE_LIMIT = 64
 _receipt_integrity_cache: dict[tuple[str, str, str, str], bool] = {}
 
@@ -1119,6 +1123,92 @@ def compose_st_coverage_receipt(
     return path
 
 
+def _sessions_proven(
+    config: Config,
+    symbols: list[str],
+    start: date,
+    end: date,
+    read_context: ReadContext | None = None,
+) -> bool:
+    """Whether every session in the window is backed, one session at a time.
+
+    A session is backed when every name that traded in it has a first-hand ST
+    reading for it (:data:`SH_SZ_FIRST_HAND_SOURCES`), or when the names that
+    lack one are in an intact historical receipt spanning that session. The
+    exchange lists every listed name each day, which is the same claim a sweep
+    receipt makes, and the BJ board's window already rests on it. Without
+    this the receipt was the only proof, and it ends where the last manual
+    sweep stopped: 2026-12-12, every month after 2026-10-09 refused.
+    """
+    from cnequity.storage.published import published
+
+    if not symbols or start > end or not has_dataset(config, "daily_bars", context=read_context):
+        return False
+    traded = (
+        scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
+            partition_col="trade_date",
+            start=start,
+            end=end,
+            symbols=symbols,
+        )
+        .filter(pl.col("volume") > 0)
+        .select("symbol", "trade_date")
+        .unique()
+        .collect(engine="streaming")
+    )
+    if traded.is_empty():
+        return False
+    scan = published(config, "trading_status", read_context).scan()
+    if scan is None or "source" not in scan.collect_schema().names():
+        return False
+    read = (
+        scan.filter(
+            pl.col("symbol").is_in(symbols),
+            pl.col("trade_date").is_between(start, end),
+            pl.col("source").is_in(SH_SZ_FIRST_HAND_SOURCES),
+        )
+        .select("symbol", "trade_date")
+        .unique()
+        .collect(engine="streaming")
+    )
+    unread = traded.join(read, on=["symbol", "trade_date"], how="anti")
+    if unread.is_empty():
+        return True
+    receipts = []
+    for receipt in _receipts(config):
+        parsed = _valid_receipt_scope(receipt)
+        if parsed is None:
+            continue
+        scope, scope_start, scope_end = parsed
+        if (
+            scope.get("evidence_version") == ST_EVIDENCE_VERSION
+            and scope.get("source") == "baostock"
+            and scope.get("universe") in ST_EVIDENCE_COMPATIBLE_UNIVERSES
+        ):
+            receipts.append((scope_start, scope_end, set(receipt["completed_symbols"]), receipt))
+    # The deepest-reaching receipts first, so one receipt answers for as many
+    # sessions as it can and is revalidated once.
+    receipts.sort(key=lambda item: (-item[1].toordinal(), item[0]))
+    needed: dict[str, tuple[dict[str, Any], set[str]]] = {}
+    for session, group in unread.group_by("trade_date"):
+        names = set(group["symbol"].to_list())
+        day = session[0]
+        for scope_start, scope_end, completed, receipt in receipts:
+            if scope_start <= day <= scope_end and names <= completed:
+                key = receipt["scope"]["scope_id"]
+                needed.setdefault(key, (receipt, set()))[1].update(names)
+                break
+        else:
+            return False
+    return all(
+        _receipt_rows_intact(config, receipt, receipt["scope"], names, read_context)
+        for receipt, names in needed.values()
+    )
+
+
 def st_evidence_supported_window(
     config: Config,
     *,
@@ -1301,6 +1391,21 @@ def st_evidence_coverage_report(
                 best = candidate
                 break
             receipt_integrity_failures.add(source)
+        if (
+            best is None
+            and source == "baostock"
+            and start is not None
+            and end is not None
+            and _sessions_proven(config, source_symbols, start, end, read_context)
+        ):
+            scope = {
+                "source": "baostock+exchange",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "basis": "session_readings",
+            }
+            best = {"scope": {**scope, "scope_id": _canonical_hash(scope)}}
+            receipt_integrity_failures.discard(source)
         if best is not None:
             best_by_source[source] = best
 

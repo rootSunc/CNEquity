@@ -59,7 +59,9 @@ def test_snapshot_restores_coverage_evidence_without_live_credentials(tmp_path):
     assert st_evidence_coverage_report(restored, day, day)["verified"]
     for receipt in (cfg.meta_root / "quality/coverage").rglob("*.json"):
         receipt.unlink()
-    assert not st_evidence_coverage_report(cfg, day, day)["verified"]
+    # Without its receipt the live lake still has the session's own reading.
+    live = st_evidence_coverage_report(cfg, day, day)
+    assert live["source_coverage"]["baostock"]["coverage_start"] == day.isoformat()
     assert st_evidence_coverage_report(restored, day, day)["verified"]
     saved = next((store.path("research") / "meta/quality/coverage").rglob("*.json"))
     saved.write_text("{}")
@@ -884,3 +886,35 @@ def test_audit_st_evidence_uses_last_traded_bar_on_weekend(tmp_path):
     assert coverage[0]["severity"] == "info"
     assert coverage[0]["st_evidence_verified"] is True
     assert coverage[0]["daily_bars_end"] == last_trading_day.isoformat()
+
+
+def test_sessions_the_exchange_read_extend_a_receipt_that_stopped(tmp_path):
+    """Past the last sweep, a session every traded name was read in is backed."""
+    cfg = Config(data_root=tmp_path / "lake")
+    swept, read, carried = date(2024, 6, 27), date(2024, 6, 28), date(2024, 7, 1)
+    _write_status_partition(cfg, swept, source="baostock")
+    _write_status_partition(cfg, read, source="exchange")
+    _write_status_partition(cfg, carried, source="exchange_cached")
+    for day in (swept, read, carried):
+        _write_bars_partition(cfg, day)
+    _write_st_receipt(cfg, swept, swept)
+    _publish_trees(cfg)
+
+    assert st_evidence_coverage_report(cfg, swept, read)["verified"]
+    # A carried row is not a reading of the session it is stamped on.
+    report = st_evidence_coverage_report(cfg, swept, carried)
+    assert not report["verified"]
+    assert report["reason"] == "no_matching_complete_receipt"
+
+
+def test_a_session_without_a_reading_still_needs_the_receipt(tmp_path):
+    cfg = Config(data_root=tmp_path / "lake")
+    day = date(2024, 6, 28)
+    _write_status_partition(cfg, day, source="derived_traded")
+    _write_bars_partition(cfg, day)
+    root = cfg.curated_root / "instruments"
+    root.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame({"symbol": ["600519.SH"]}).write_parquet(root / "part-merged.parquet")
+    _publish_trees(cfg)
+
+    assert not st_evidence_coverage_report(cfg, day, day)["verified"]
