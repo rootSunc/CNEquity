@@ -21,6 +21,7 @@ from cnequity.domain import evidence_rules
 from cnequity.domain.central_banks import CENTRAL_BANK_RATES_VIEW
 from cnequity.domain.flash_news import FLASH_FROM_NEWS
 from cnequity.domain.holidays_cn import exchange_may_open
+from cnequity.domain.industry_views import INDUSTRY_CROSSWALK_VIEW, INDUSTRY_TAXONOMY_VIEW
 from cnequity.domain.membership import index_members_as_of
 
 # Re-export the storage contract from the registry module for callers that
@@ -2762,7 +2763,11 @@ if _unsupported := [
 DATASETS: dict[str, DatasetSpec] = {spec.name: spec for spec in _SPECS}
 
 #: DuckDB views that are no one dataset's (``query.views``).
-EXTRA_VIEWS: tuple[ExtraView, ...] = (CENTRAL_BANK_RATES_VIEW,)
+EXTRA_VIEWS: tuple[ExtraView, ...] = (
+    CENTRAL_BANK_RATES_VIEW,
+    INDUSTRY_TAXONOMY_VIEW,
+    INDUSTRY_CROSSWALK_VIEW,
+)
 
 
 def get_dataset(name: str) -> DatasetSpec:

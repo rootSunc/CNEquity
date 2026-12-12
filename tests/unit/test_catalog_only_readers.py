@@ -83,29 +83,6 @@ def test_index_constituent_dates_come_from_published_rows(cfg):
     assert structure._existing_as_of_dates(cfg, "index_constituents") == {date(2024, 6, 28)}
 
 
-def test_latest_sector_boards_come_from_the_newest_published_period(cfg):
-    from cnequity.derive import sector_routing
-
-    def board(day, code):
-        return {
-            "sector_code": code,
-            "sector_name": code,
-            "board_type": "industry",
-            "trade_date": day,
-            "close": 1.0,
-        }
-
-    _seed(
-        cfg,
-        "sector_bars",
-        [board(date(2024, 1, 31), "BK0001"), board(date(2024, 2, 1), "BK0002")],
-    )
-
-    boards = sector_routing._latest_em_boards_from_lake(cfg)
-
-    assert [row["sector_code"] for row in boards] == ["BK0002"]
-
-
 def test_bar_dates_and_stats_groups_see_catalog_files(cfg):
     from cnequity.datasets.trading_calendar.exchange_calendar import curated_bar_dates
     from cnequity.domain.datasets import DATASETS

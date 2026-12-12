@@ -358,10 +358,6 @@ def derive(
     `derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init
     and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.
     So running them here is a repair or covers an earlier window, not part of a normal day.
-    `sector_routing` and `sector_code_map` are run by no schedule and only by hand.
-    `industry_taxonomy` writes one stable identity per industry (`system:version:code`, e.g. `sw:2021:480101`) to meta, also by hand.
-    `industry_crosswalk` adds member-overlap evidence between Shenwan and EastMoney industries for the latest day both have a full
-    snapshot (or the latest on or before `--end`); nothing is merged.
     `adj_factor_source` arbitrates conflicts between factors and corporate actions with Baostock; securities
     where Sina is shown wrong and Baostock agrees with the other events switch their whole factor to Baostock with `--apply`.
     `futures_continuous` and `option_greeks` update daily in the `derivatives` group.
@@ -462,38 +458,12 @@ def derive(
         )
         if exit_code:
             raise SystemExit(exit_code)
-    elif name == "sector_routing":
-        from cnequity.derive.sector_routing import derive_sector_routing
-
-        try:
-            summary = derive_sector_routing(cfg)
-        except RuntimeError as exc:  # missing input or source: the message says what to do
-            raise click.ClickException(str(exc)) from exc
-        emit_json(summary, indent=2, default=str)
-    elif name == "sector_code_map":
-        from cnequity.derive.sector_code_map import derive_sector_code_map
-
-        try:
-            summary = derive_sector_code_map(cfg)
-        except RuntimeError as exc:  # missing input or source: the message says what to do
-            raise click.ClickException(str(exc)) from exc
-        emit_json(summary, indent=2, default=str)
-    elif name == "industry_taxonomy":
-        from cnequity.derive.industry_taxonomy import derive_industry_taxonomy
-
-        try:
-            summary = derive_industry_taxonomy(cfg)
-        except RuntimeError as exc:  # missing input: the message says what to do
-            raise click.ClickException(str(exc)) from exc
-        emit_json(summary, indent=2, default=str)
-    elif name == "industry_crosswalk":
-        from cnequity.derive.industry_crosswalk import derive_industry_crosswalk
-
-        try:
-            summary = derive_industry_crosswalk(cfg, as_of=end)
-        except RuntimeError as exc:  # no same-day evidence yet: the message says what to run
-            raise click.ClickException(str(exc)) from exc
-        emit_json(summary, indent=2, default=str, ensure_ascii=False)
+    elif name in ("industry_taxonomy", "industry_crosswalk"):
+        raise click.ClickException(
+            _(
+                '{name} is a SQL view now; read it with: cne query --sql "SELECT * FROM {name}"'
+            ).format(name=name)
+        )
     else:
         raise click.ClickException(_("Unknown derive target: {name}").format(name=name))
 

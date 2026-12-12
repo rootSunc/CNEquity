@@ -2367,10 +2367,6 @@ msgid ""
 "`derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init\n"
 "and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.\n"
 "So running them here is a repair or covers an earlier window, not part of a normal day.\n"
-"`sector_routing` and `sector_code_map` are run by no schedule and only by hand.\n"
-"`industry_taxonomy` writes one stable identity per industry (`system:version:code`, e.g. `sw:2021:480101`) to meta, also by hand.\n"
-"`industry_crosswalk` adds member-overlap evidence between Shenwan and EastMoney industries for the latest day both have a full\n"
-"snapshot (or the latest on or before `--end`); nothing is merged.\n"
 "`adj_factor_source` arbitrates conflicts between factors and corporate actions with Baostock; securities\n"
 "where Sina is shown wrong and Baostock agrees with the other events switch their whole factor to Baostock with `--apply`.\n"
 "`futures_continuous` and `option_greeks` update daily in the `derivatives` group.\n"
@@ -2386,10 +2382,6 @@ msgstr ""
 "`derive_industry_index`）；`trading_status` 的停牌派生在 init 和\n"
 "`cne backfill daily_bars` 之后自动运行，`cne backfill corporate_actions` 之后也会自动重算受影响证券的因子。\n"
 "所以在这里跑它们属于修复或补更早的窗口，不是正常一天的一部分。\n"
-"`sector_routing` 和 `sector_code_map` 没有任何调度会跑，只能手动执行。\n"
-"`industry_taxonomy` 为每个行业写一个稳定身份（`体系:版本:代码`，如 `sw:2021:480101`）到 meta，同样手动执行。\n"
-"`industry_crosswalk` 为两边都有完整快照的最近一天（或 `--end` 当天及之前最近一天）追加申万与东财行业的成员重叠证据；\n"
-"不合并任何行业。\n"
 "`adj_factor_source` 用 Baostock 仲裁因子与公司行为的矛盾；证明新浪有误且 Baostock\n"
 "与其余事件一致的证券，`--apply` 后整条因子改用 Baostock。\n"
 "`futures_continuous` 和 `option_greeks` 在 `derivatives` 组里日更。\n"
@@ -7595,6 +7587,11 @@ msgstr "{label}须是 YYYY-MM-DD。"
 #, python-brace-format
 msgid "{name} ({step})"
 msgstr "{name}（{step}）"
+
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "{name} is a SQL view now; read it with: cne query --sql \"SELECT * FROM {name}\""
+msgstr "{name} 现在是 SQL 视图，这样读取：cne query --sql \"SELECT * FROM {name}\""
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format

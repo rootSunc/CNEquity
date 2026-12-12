@@ -2871,24 +2871,6 @@ def test_corporate_action_gaps_without_evidence_names_the_command_to_run(tmp_pat
     assert isinstance(result.exception, SystemExit)
 
 
-@pytest.mark.parametrize(
-    ("target", "needle"),
-    [("sector_code_map", "sector_bars")],
-)
-def test_derive_with_missing_input_data_is_an_error_not_a_traceback(tmp_path, target, needle):
-    from cnequity.config import load_config
-    from cnequity.storage.layout import init_data_layout
-
-    cfg_path = _demo_config(tmp_path)
-    init_data_layout(load_config(cfg_path))
-
-    result = CliRunner().invoke(cli, ["derive", target, "--config", cfg_path])
-
-    assert result.exit_code == 1
-    assert needle in result.output
-    assert isinstance(result.exception, SystemExit)
-
-
 def test_retry_of_a_succeeded_run_says_there_is_nothing_to_retry(cfg_path, monkeypatch):
     class FakeManifest:
         def get_run(self, run_id):

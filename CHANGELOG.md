@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 变更：`industry_taxonomy`（行业身份）和 `industry_crosswalk`（申万↔东财重叠证据）改成 SQL 视图，读取时由 `industry_members` 算出，不再是手动运行 `cne derive` 写进 `meta/` 的文件；结果与原来的计算逐列一致，跟随固定的快照，也不会过期（真实湖上原文件停在 10-23，缺 156 个行业）。`crosswalk` 现在覆盖所有两边都有完整快照的日子。删除无人读取的遗留派生 `cne derive sector_routing`、`cne derive sector_code_map`。
+
 - 新增：SQL 表宏 `daily_bars_hfq(start_date, end_date)`，结果与 `load(adjust="hfq")` 一致，只读窗口内的K线和因子；`daily_bars_total_return` 同样只读窗口内的因子。真实湖上一只股票一年 123 ms、50 只一年 166 ms，原来只能用全湖视图 `daily_bars_adj` 过滤（520–1,020 ms）。
 
 - 新增：`cne storage compact` 把结束超过 35 天的分区的小文件合并成约 64 MB 的文件，作为行不变的新修订发布（提交前核对行摘要），定时维护在保留清理前自动运行。真实湖克隆上文件数从 34,489 降到 1,733，体积少 2.7%，所有读取结果不变；`load()` 常见查询快 1–2.3 倍，SQL 查询最多快 13 倍。之后写到已合并的分区时，合并文件自动拆回按分区存放。快照创建遇到合并文件时一次读完再按分区写出，不再逐分区查询。

@@ -103,7 +103,6 @@ def test_importing_the_lake_does_not_load_a_retired_package():
         "import sys;"
         "import cnequity.steps;"
         "import cnequity.sources.tdx_protocol.client;"
-        "import cnequity.derive.sector_routing;"
         "import cnequity.sources.tdx_protocol.quotes;"
         f"bad=[m for m in sys.modules if m.split('.')[0] in {RETIRED_PACKAGES!r}];"
         "print(','.join(sorted(bad)))"

@@ -795,11 +795,12 @@ PIT 查询过滤 `announce_date <= as_of`。
 `cne migrate` 的 `industry-levels` 为这些行补上所存板块本身及其上级的层级列，下级保持为空，`industry_code` 不改；
 按层级统计请读 `l1_*`..`l3_*`，不要读这些行的 `industry_code`。
 
-行业代码本身不是身份：申万 2021-07-30 换代时复用了旧代码字符串。`cne derive industry_taxonomy` 把每个行业写成
-`industry_id = 体系:版本:代码`（如 `sw:2014:480101`、`sw:2021:480101`、`eastmoney:board:1279`）存到
-`meta/industry_taxonomy.parquet`，含层级、名称、上级 `parent_id`、首末出现的快照日和最大成员数；申万版本按快照日判定。
-`cne derive industry_crosswalk` 在两边都有完整快照的同一天比较申万与东财同层级行业的成员，把每对行业的重叠证据和关系
-（`equivalent`、`left_within_right`、`right_within_left`、`partial`）追加到 `meta/industry_crosswalk.parquet`；只是证据，不合并身份。
+行业代码本身不是身份：申万 2021-07-30 换代时复用了旧代码字符串。SQL 视图 `industry_taxonomy` 把每个行业写成
+`industry_id = 体系:版本:代码`（如 `sw:2014:480101`、`sw:2021:480101`、`eastmoney:board:1279`），
+含层级、名称、上级 `parent_id`、首末出现的快照日和最大成员数；申万版本按快照日判定。
+视图 `industry_crosswalk` 在两边都有完整快照的每一天比较申万与东财同层级行业的成员，给出每对行业的重叠证据和关系
+（`equivalent`、`left_within_right`、`right_within_left`、`partial`）；只是证据，不合并身份。
+两者都在读取时由 `industry_members` 算出，跟随读取方固定的快照，例如 `cne query --sql "SELECT * FROM industry_taxonomy"`。
 
 #### macro_indicators
 
