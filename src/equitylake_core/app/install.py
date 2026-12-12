@@ -10,11 +10,17 @@ minute, half-made edits included. :func:`pin` installs the checkout's current
 commit as a ``uv tool`` instead, with the versions the commit's ``uv.lock``
 pins, and returns that install's command: edits made afterwards, committed or
 not, do not reach scheduled runs until the market pins again.
+
+Each commit gets its own folder (``<uv tool dir>/../tool-pins/<package>/<commit>``) and
+is never rebuilt in place: a run started from the previous pin keeps importing
+its own files while a new pin is made (reinstalling one folder broke imports in
+a running process). The newest :data:`KEEP` pins of a package stay.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,6 +39,10 @@ __all__ = [
     "pin",
     "Pinned",
 ]
+
+
+#: Pins of a package kept on disk: the new one and the one a running job may still use.
+KEEP = 2
 
 
 class InstallError(RuntimeError):
@@ -130,8 +140,10 @@ def tool_script(tools: Path, package: str, script: str) -> Path:
     return tools / package / "bin" / script
 
 
-def _run(arguments: list[str]) -> str:
-    done = subprocess.run(arguments, capture_output=True, text=True)
+def _run(arguments: list[str], env: dict[str, str] | None = None) -> str:
+    done = subprocess.run(
+        arguments, capture_output=True, text=True, env={**os.environ, **env} if env else None
+    )
     if done.returncode != 0:
         raise InstallError(f"{' '.join(arguments)}: {(done.stderr or done.stdout).strip()}")
     return done.stdout
@@ -155,6 +167,27 @@ def pin(package: str, script: str, *, unpinned: tuple[str, ...] = ()) -> Pinned:
         raise InstallError(f"cannot read the commit of {checkout}")
     commit = head.strip()
     edits = bool((_git(checkout, "status", "--porcelain", "--untracked-files=no") or "").strip())
+    # Beside uv's tool folder, not in it: uv reads every folder there as a tool.
+    pins = Path(_run([uv, "tool", "dir"]).strip()).parent / "tool-pins" / package
+    folder = pins / commit[:12]
+    executable = tool_script(folder, package, script)
+    if not executable.is_file():
+        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            _install(uv, package, checkout, commit, folder, unpinned)
+        except InstallError:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        if not executable.is_file():
+            raise InstallError(f"uv installed {package}, but {executable} is not there")
+    folder.touch()
+    _prune(pins, keep=folder)
+    return Pinned(str(executable), commit[:12], edits)
+
+
+def _install(
+    uv: str, package: str, checkout: Path, commit: str, folder: Path, unpinned: tuple[str, ...]
+) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch) / "tree"
         archive = Path(scratch) / "tree.tar"
@@ -167,11 +200,21 @@ def pin(package: str, script: str, *, unpinned: tuple[str, ...] = ()) -> Pinned:
         for name in unpinned:
             export += ["--no-emit-package", name]
         _run([*export, "--project", str(tree), "-o", str(constraints)])
-        _run(tool_install(uv, package, checkout, commit, constraints))
-    executable = tool_script(Path(_run([uv, "tool", "dir"]).strip()), package, script)
-    if not executable.is_file():
-        raise InstallError(f"uv installed {package}, but {executable} is not there")
-    return Pinned(str(executable), commit[:12], edits)
+        # Its own folder, and its command links kept inside it, off the user's PATH.
+        env = {"UV_TOOL_DIR": str(folder), "UV_TOOL_BIN_DIR": str(folder / "links")}
+        _run(tool_install(uv, package, checkout, commit, constraints), env)
+
+
+def _prune(pins: Path, *, keep: Path) -> None:
+    """Remove all but the newest :data:`KEEP` pins in *pins*; never *keep*."""
+    found = sorted(
+        (entry for entry in pins.iterdir() if entry.is_dir()),
+        key=lambda entry: entry.stat().st_mtime_ns,
+        reverse=True,
+    )
+    for entry in found[KEEP:]:
+        if entry != keep:
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def installed_from(executable: str, package: str) -> str | None:

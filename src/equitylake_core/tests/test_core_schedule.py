@@ -135,6 +135,66 @@ def test_a_checkout_is_pinned_to_a_tool_install_of_its_commit(tmp_path, monkeypa
     assert install.pin("market", "market") == install.Pinned("/opt/market")
 
 
+def test_each_commit_is_pinned_once_in_its_own_folder_and_old_pins_are_pruned(
+    tmp_path, monkeypatch
+):
+    tools = tmp_path / "uv" / "tools"
+    head = {"commit": "a" * 40}
+    installs = []
+
+    def fake_install(uv, package, checkout, commit, folder, unpinned):
+        installs.append(commit[:12])
+        script = install.tool_script(folder, package, "market")
+        script.parent.mkdir(parents=True)
+        script.write_text("")
+
+    def fake_git(folder, *arguments):
+        return head["commit"] + "\n" if arguments[0] == "rev-parse" else ""
+
+    monkeypatch.setattr(install, "editable", lambda name: tmp_path / "checkout")
+    monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(install, "_git", fake_git)
+    monkeypatch.setattr(install, "_run", lambda arguments, env=None: f"{tools}\n")
+    monkeypatch.setattr(install, "_install", fake_install)
+    pins = tmp_path / "uv" / "tool-pins" / "market"
+
+    first = install.pin("market", "market")
+    assert first.commit == "a" * 12
+    assert first.executable == str(install.tool_script(pins / ("a" * 12), "market", "market"))
+    # The same commit again is not rebuilt: a running job keeps its files.
+    assert install.pin("market", "market") == first
+    assert len(installs) == 1
+    for letter in "bcd":
+        head["commit"] = letter * 40
+        install.pin("market", "market")
+    assert sorted(entry.name for entry in pins.iterdir()) == ["c" * 12, "d" * 12]
+    assert not tools.exists()  # nothing under uv's own tool folder
+
+
+def test_a_pin_installs_with_its_command_links_inside_its_folder(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(install, "_run", lambda arguments, env=None: calls.append(env) or "")
+    tree = tmp_path / "checkout"
+    tree.mkdir()
+    monkeypatch.setattr(install.tarfile, "open", lambda path: _EmptyArchive())
+    install._install("uv", "market", tree, "abc", tmp_path / "pin", ())
+    assert calls[-1] == {
+        "UV_TOOL_DIR": str(tmp_path / "pin"),
+        "UV_TOOL_BIN_DIR": str(tmp_path / "pin" / "links"),
+    }
+
+
+class _EmptyArchive:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def extractall(self, path, filter=None):
+        pass
+
+
 def test_installed_names_a_version(monkeypatch):
     assert install.installed("no-such-package-here") == "not installed"
     assert install.installed("polars")[0].isdigit()
