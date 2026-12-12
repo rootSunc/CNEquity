@@ -28,6 +28,8 @@
 
 - 变更：运行记录改存在湖引擎的运行表里：`meta/manifest.db` 的 `ingestion_runs` 拆成 `runs`（引擎的运行行，新增 `code_json`，记下这次运行的 cnequity 和 equitylake-core 版本与提交）和 `run_results`（行数和三个状态轴）。升级后第一次打开时自动搬移，已有记录全部保留；`cne status`、网页和 JSON 输出的字段名不变。直接查询 `ingestion_runs` 的脚本要改查这两张表。另外，被回收的孤儿运行现在 `execution_status` 记为 `interrupted`，原先停留在 `running`。
 
+- 变更：直接用 `equitylake_core` 写湖的市场包，修订记录按 cnequity 的同一定义填写：`schema_version`、`contract_fingerprint`、`content_digest`、`digest_where` 不再为空，`changed_partitions` 记为 `<数据集>/<分区>`，元数据记下上一个修订 `base_revision_id`。`Lake.revisions()` 返回的 `partitions` 仍是分区名本身；之前写下的修订保持原样。cnequity 自己的修订记录不变。
+
 ## [0.28.0] — 2026-12-10 · 快讯换源、通达信恢复、升级与新湖验收修复
 
 - 改进：在 quick 档新建的湖上，init 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING。它来自 `instruments` 推算早年退市股票的最后交易日，湖里只发布了近几年的日历，其余日期由内置日历补齐，这是预期行为；结果不变。

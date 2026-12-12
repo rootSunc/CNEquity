@@ -66,7 +66,8 @@ def test_every_publish_is_a_numbered_revision_and_the_latest_is_current(lake):
     held = records.records(lake.root)
     assert held.current["bars"].revision == 2
     assert [r.revision for r in held.history("bars")] == [1, 2]
-    assert held.find("bars", found[0]["revision_id"]).changed_partitions == ("2024-01",)
+    # Recorded as <dataset>/<label>; Lake.revisions() gives the labels.
+    assert held.find("bars", found[0]["revision_id"]).changed_partitions == ("bars/2024-01",)
 
 
 def _lean_lake(root):
@@ -169,3 +170,37 @@ def test_a_record_whose_snapshot_expired_moves_without_one(tmp_path):
     assert moved[0][2:] == (None, None, "a")
     assert moved[1][:3] == (2, f"{bars_2}-2", bars_2)
     assert [r["revision"] for r in Lake(root, REGISTRY).revisions("bars")] == [2]
+
+
+def test_a_core_revision_records_the_shape_and_the_files_it_wrote(lake):
+    _put(lake, date(2024, 1, 2), 1.0, run="one")
+    _put(lake, date(2024, 1, 3), 2.0, run="two")
+    spec = lake.registry["bars"]
+    with Catalog(lake.root, read_only=True) as catalog:
+        rows = catalog.execute(
+            "SELECT schema_version, contract_fingerprint, content_digest, changed_partitions,"
+            " digest_where, metadata, revision_id FROM _revisions WHERE dataset = 'bars'"
+            " ORDER BY revision"
+        ).fetchall()
+    first, second = rows
+    assert first[0] == spec.schema_version == 1
+    assert first[1] == spec.contract_fingerprint and len(first[1]) == 64
+    assert len(first[2]) == 64 and first[2] != second[2]
+    assert json.loads(first[3]) == ["bars/2024-01"]
+    assert "2024-01" in first[4]
+    assert json.loads(first[5]) == {"base_revision_id": None}
+    assert json.loads(second[5]) == {"base_revision_id": first[6]}
+
+
+def test_content_digest_matches_the_market_receipt_digest():
+    files = [{"path": "bars/2024-01/part.parquet", "size_bytes": 10, "sha256": "ab" * 32}]
+    import hashlib
+
+    expected = hashlib.sha256(
+        json.dumps(
+            {"dataset": "bars", "schema_version": 2, "contract_fingerprint": "f", "files": files},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    assert records.content_digest("bars", 2, "f", files) == expected

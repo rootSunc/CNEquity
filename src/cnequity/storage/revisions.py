@@ -236,14 +236,11 @@ class RevisionStore:
         contract_fingerprint: str,
         files: tuple[RevisionFile, ...],
     ) -> str:
-        payload = {
-            "dataset": dataset,
-            "schema_version": schema_version,
-            "contract_fingerprint": contract_fingerprint,
-            "files": [asdict(item) for item in files],
-        }
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        return hashlib.sha256(encoded).hexdigest()
+        from equitylake_core.records import content_digest
+
+        return content_digest(
+            dataset, schema_version, contract_fingerprint, [asdict(item) for item in files]
+        )
 
     def next_catalog_revision(
         self,

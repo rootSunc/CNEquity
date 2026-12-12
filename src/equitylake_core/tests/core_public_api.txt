@@ -198,6 +198,8 @@ equitylake_core.records.LakeMigrationRequired
 equitylake_core.records.READS_TABLE
 equitylake_core.records.Records
 equitylake_core.records.Revision
+equitylake_core.records.changed_partitions
+equitylake_core.records.content_digest
 equitylake_core.records.current_revision_id
 equitylake_core.records.current_revision_ids
 equitylake_core.records.keys_unique

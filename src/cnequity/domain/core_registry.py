@@ -132,7 +132,16 @@ def _build_core_spec(
         available=available,
         fact=fact,
         prices=tuple(c for c in _PRICES if c in sql_columns) if spec.read.adjustable else (),
+        schema_version=spec.schema_version,
+        fingerprint=_fingerprint(dataset),
     )
+
+
+def _fingerprint(dataset: str) -> str:
+    """The shape fingerprint every revision of *dataset* records (CNEquity's contract)."""
+    from cnequity.domain.contracts import data_contract_fingerprint
+
+    return data_contract_fingerprint(dataset)
 
 
 @lru_cache(maxsize=1)

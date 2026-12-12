@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -40,6 +41,8 @@ from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalo
 from equitylake_core.catalog_cache import per_snapshot, read_with
 
 __all__ = [
+    "changed_partitions",
+    "content_digest",
     "current_revision_id",
     "current_revision_ids",
     "keys_unique",
@@ -101,6 +104,36 @@ def receipt_columns(receipt: dict) -> dict[str, object]:
 
 
 # --- writing -------------------------------------------------------------------
+
+
+def content_digest(
+    dataset: str,
+    schema_version: int,
+    contract_fingerprint: str,
+    files: Sequence[Mapping[str, Any]],
+) -> str:
+    """A revision's ``content_digest``: its dataset, shape and the files it wrote.
+
+    *files* are ``{"path", "size_bytes", "sha256"}`` for each file the revision
+    placed, ``path`` relative to the lake's data root and led by the dataset.
+    """
+    import hashlib
+
+    payload = {
+        "dataset": dataset,
+        "schema_version": schema_version,
+        "contract_fingerprint": contract_fingerprint,
+        "files": [
+            {"path": f["path"], "size_bytes": f["size_bytes"], "sha256": f["sha256"]} for f in files
+        ],
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def changed_partitions(dataset: str, labels) -> list[str]:
+    """``<dataset>/<label>`` for each partition a revision changed; the dataset alone for ``""``."""
+    return sorted(f"{dataset}/{label}" if label else dataset for label in labels)
 
 
 class LakeMigrationRequired(RuntimeError):

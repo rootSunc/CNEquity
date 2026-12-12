@@ -147,6 +147,30 @@ class DatasetSpec:
     fact: tuple[str, ...] = ()
     prices: tuple[str, ...] = ()
     interval: Interval | None = None
+    #: Raised by the market when the stored rows change shape or meaning.
+    schema_version: int = 1
+    #: The market's fingerprint of the rows' shape and meaning; empty for
+    #: :attr:`contract_fingerprint` to take the core's, of what the spec says.
+    fingerprint: str = ""
+
+    @property
+    def contract_fingerprint(self) -> str:
+        """What each revision records as the shape its rows have."""
+        if self.fingerprint:
+            return self.fingerprint
+        import hashlib
+        import json
+
+        shape = {
+            "name": self.name,
+            "columns": dict(self.columns),
+            "key": list(self.key),
+            "time": self.time,
+            "partition": self.partition,
+            "schema_version": self.schema_version,
+        }
+        encoded = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
 
     def __post_init__(self) -> None:
         if not _NAME.match(self.name):
@@ -162,6 +186,8 @@ class DatasetSpec:
         if not key:
             raise SpecError(f"{self.name}: no key")
         object.__setattr__(self, "key", key)
+        if isinstance(self.schema_version, bool) or int(self.schema_version) < 1:
+            raise SpecError(f"{self.name}: schema_version must be a positive integer")
         if self.partition not in PARTITIONS:
             raise SpecError(f"{self.name}: unknown partition {self.partition!r}")
         if self.partition != "none" and self.time is None:

@@ -66,6 +66,9 @@ from equitylake_core.market import Adjustment
 from equitylake_core.read import _day, as_of_moment, empty, load
 from equitylake_core.records import (
     HISTORY_TABLE,
+    changed_partitions,
+    content_digest,
+    current_revision_ids,
     next_revision,
     prepare_record_tables,
     set_current,
@@ -161,6 +164,21 @@ def _head(catalog: Catalog, dataset: str) -> int | None:
         rows = catalog.records(HISTORY_TABLE, "dataset, snapshot")
         found += rows.filter(pl.col("dataset") == dataset)["snapshot"].drop_nulls().to_list()
     return max((int(value) for value in found), default=None)
+
+
+def _file_entry(dataset: str, source: Path, target: Path, home: Path) -> dict[str, object]:
+    """What a revision's ``content_digest`` records of one file it placed."""
+    import hashlib
+
+    sha = hashlib.sha256()
+    with open(source, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            sha.update(block)
+    return {
+        "path": f"{dataset}/{target.relative_to(home).as_posix()}",
+        "size_bytes": source.stat().st_size,
+        "sha256": sha.hexdigest(),
+    }
 
 
 class Lake:
@@ -450,7 +468,11 @@ class Lake:
         for row in found:
             row["committed_at"] = row["committed_at"].replace(tzinfo=timezone.utc)
             parts = json.loads(row.pop("parts") or "[]")
-            row["partitions"] = tuple(part for part in parts if part)
+            # Recorded as ``<dataset>/<label>`` (the dataset alone when it has
+            # none); rows written before that hold the bare label.
+            prefix = f"{row['dataset']}/"
+            labels = ("" if part == row["dataset"] else part.removeprefix(prefix) for part in parts)
+            row["partitions"] = tuple(label for label in labels if label)
         return found
 
 
@@ -863,12 +885,14 @@ class LakeWrite:
                     spec = registry[dataset]
                     write.create(dataset, spec.columns)
                     add = []
+                    written = []
+                    home = catalog.table_dir(dataset)
                     for change in changes:
-                        home = catalog.table_dir(dataset)
                         for source in change.add:
                             target = (
                                 home / change.label if change.label else home
                             ) / f"part.{uuid.uuid4().hex[:8]}.parquet"
+                            written.append(_file_entry(dataset, source, target, home))
                             write.place(source, target)
                             add.append(target)
                     remove = [path for change in changes for path in change.remove]
@@ -879,7 +903,9 @@ class LakeWrite:
                         write.check(f"{dataset} intervals", self._interval_check(spec))
                     write.record(
                         REVISIONS,
-                        self._revision(dataset, changes, add, rejected.get(dataset, {}), rows),
+                        self._revision(
+                            spec, changes, add, written, rejected.get(dataset, {}), rows
+                        ),
                     )
                 for dataset, reasons in rejected.items():
                     for reason, count in reasons.items():
@@ -928,21 +954,33 @@ class LakeWrite:
 
     def _revision(
         self,
-        dataset: str,
+        spec: DatasetSpec,
         changes: list[_Change],
         files: list[Path],
+        written: list[dict[str, object]],
         rejected: dict[str, int],
         rows: dict[str, int],
     ):
-        """The ``_revisions`` row of this write for *dataset*, built inside the transaction."""
+        """The ``_revisions`` row of this write for *spec*, built inside the transaction."""
+        dataset = spec.name
+        labels = [change.label for change in changes]
+        where = " OR ".join(
+            f"({spec.label_sql()} = {quote_literal(label)})" for label in labels if label
+        )
+        removed = changed_partitions(dataset, [c.label for c in changes if not c.add])
 
         def row(catalog: Catalog) -> dict[str, object]:
             digest = files_digest(catalog, dataset, files)
             rows[dataset] = digest.rows
+            base = current_revision_ids(catalog).get(dataset)
             revision_id = uuid.uuid4().hex
             # A write merges by key and refuses a frame with two rows for one,
             # so the table holds one row per key.
             set_current(catalog, dataset, revision_id, True)
+            fingerprint = spec.contract_fingerprint
+            metadata: dict[str, object] = {"base_revision_id": base}
+            if removed:
+                metadata["removed_partitions"] = removed
             return {
                 "dataset": dataset,
                 "revision_id": revision_id,
@@ -950,11 +988,17 @@ class LakeWrite:
                 "revision": next_revision(catalog, dataset),
                 "run_id": self.run,
                 "committed_at": datetime.now(timezone.utc).isoformat(),
-                "changed_partitions": json.dumps([change.label for change in changes]),
-                "metadata": "{}",
+                "schema_version": spec.schema_version,
+                "contract_fingerprint": fingerprint,
+                "content_digest": content_digest(
+                    dataset, spec.schema_version, fingerprint, written
+                ),
+                "changed_partitions": json.dumps(changed_partitions(dataset, labels)),
+                "metadata": json.dumps(metadata, sort_keys=True),
                 "rows": digest.rows,
                 "rows_digest": digest.digest,
                 "digest_algorithm": digest.algorithm,
+                "digest_where": where,
                 "rejected": sum(rejected.values()),
             }
 

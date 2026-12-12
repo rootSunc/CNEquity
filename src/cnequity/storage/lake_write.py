@@ -66,6 +66,7 @@ from equitylake_core.catalog_cache import reading
 from equitylake_core.lock import lake_mutation_lock, lake_read
 from equitylake_core.records import (
     READS_TABLE,
+    changed_partitions,
     current_revision_id,
     current_revision_ids,
     keys_unique,
@@ -884,7 +885,7 @@ class LakeWrite:
             for swap in swaps
             for path in swap.add
         )
-        partitions = tuple(f"{dataset}/{label}" if label else dataset for label in changed)
+        partitions = tuple(changed_partitions(dataset, changed))
         removed = [f"{dataset}/{label}" for label, files in changed.items() if not files]
         return store.next_catalog_revision(
             dataset,
