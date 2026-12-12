@@ -1,6 +1,7 @@
 """The run table: every run and each of its steps, written before the work starts.
 
-A SQLite file at a path the market picks (one per lake), with two tables:
+A SQLite file at a path the market picks (one per lake, its own or a database
+the market already keeps, whose ``user_version`` stays the market's), with two tables:
 ``runs`` (one row per run) and ``run_steps`` (one per step of a run). A run's
 row is inserted as ``running`` before anything else happens, so a run that
 dies still shows; while it works it holds the core run lock, and readers
@@ -59,7 +60,6 @@ CREATE TABLE IF NOT EXISTS run_steps (
     PRIMARY KEY (run_id, step)
 );
 CREATE INDEX IF NOT EXISTS steps_by_name ON run_steps(step, status, finished_at);
-PRAGMA user_version = 1;
 """
 
 
@@ -79,7 +79,13 @@ class Journal:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         try:
-            if connection.execute("PRAGMA user_version").fetchone()[0] < 1:
+            # By its tables, not PRAGMA user_version: the file may be a market's
+            # own database, whose user_version is the market's.
+            found = connection.execute(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
+                " AND name IN ('runs', 'run_steps')"
+            ).fetchone()[0]
+            if found < 2:
                 connection.executescript(SCHEMA)
             with connection:
                 yield connection

@@ -260,3 +260,16 @@ def test_runs_filter_by_job_and_an_absent_file_is_empty(tmp_path):
             run.finish(Status.SUCCESS)
     assert [r["job"] for r in journal.runs(job="update")] == ["update", "update"]
     assert len(journal.runs(last=2)) == 2
+
+
+def test_the_journal_shares_a_market_database_and_leaves_its_user_version(tmp_path):
+    path = tmp_path / "manifest.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("CREATE TABLE batches (run_id TEXT); PRAGMA user_version = 7;")
+    journal = Journal(path, lock_root=tmp_path)
+    with journal.run("daily") as run:
+        run.finish(Status.SUCCESS)
+    assert [entry["status"] for entry in journal.runs()] == ["success"]
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("SELECT count(*) FROM batches").fetchone()[0] == 0
