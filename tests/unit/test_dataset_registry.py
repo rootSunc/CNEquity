@@ -362,7 +362,7 @@ def test_what_load_offers_is_declared_on_the_entry():
     from cnequity.query.reader import ADJUSTABLE_DATASETS
 
     def declaring(field):
-        return {name for name, spec in DATASETS.items() if getattr(spec, field)}
+        return {name for name, spec in DATASETS.items() if getattr(spec.read, field)}
 
     assert ADJUSTABLE_DATASETS == declaring("adjustable")
     assert set(intraday_dataset_names()) <= ADJUSTABLE_DATASETS

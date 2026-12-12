@@ -116,6 +116,40 @@ BACKFILL_START = date(2016, 1, 1)
 
 
 @dataclass(frozen=True)
+class ReadRules:
+    """What ``query.load`` offers on top of a plain read of one dataset."""
+
+    # ``adjust=`` joins ``adj_factors``: per-share prices stored unadjusted.
+    adjustable: bool = False
+    # ``universe=`` / ``profile=`` filter the rows by a research universe.
+    universe_filter: bool = False
+    # ``adjust="total_return"`` also reinvests fund distributions.
+    total_return: bool = False
+    # Why ``adjust=`` is refused outright rather than ignored.
+    adjust_refusal: str | None = None
+    # The query date column holds report-period labels (``2024Q1``), so
+    # ``start``/``end`` select the quarters they fall in.
+    quarter_label_dates: bool = False
+    # Another dataset whose rows a read of this one includes.
+    read_also: ReadAlso | None = None
+    # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
+    as_of_rows: Callable[[pl.DataFrame, date], pl.DataFrame] | None = None
+    # Coverage starts and ends at rows that are a print (the ``traded_only``
+    # scan): an edge session can hold nothing but zero-volume placeholders.
+    coverage_traded_only: bool = False
+    # The catalog reports coverage only up to the last session before the first
+    # missing one. For derived dense series, where a hole means the derive has
+    # not caught up; not for fetched bars, whose history has real closures.
+    coverage_end_contiguous: bool = False
+
+
+#: A dataset read as stored.
+NO_READ_RULES = ReadRules()
+#: Per-share prices stored unadjusted, so ``adjust=`` applies.
+ADJUSTABLE = ReadRules(adjustable=True)
+
+
+@dataclass(frozen=True)
 class DatasetSpec:
     """Orchestration/query metadata for one dataset.
 
@@ -457,31 +491,8 @@ class DatasetSpec:
     # reader has no other way to tell them apart. Stamped on every row as
     # ``data_version`` (see ``domain.schemas.data_version_for``).
     data_version: str = "v1"
-    # What ``query.load`` offers on top of a plain read. They used to be names
-    # written into the reader.
-    #
-    # ``adjust=`` joins ``adj_factors``: per-share prices stored unadjusted.
-    adjustable: bool = False
-    # ``universe=`` / ``profile=`` filter the rows by a research universe.
-    universe_filter: bool = False
-    # ``adjust="total_return"`` also reinvests fund distributions.
-    total_return: bool = False
-    # Why ``adjust=`` is refused outright rather than ignored.
-    adjust_refusal: str | None = None
-    # The query date column holds report-period labels (``2024Q1``), so
-    # ``start``/``end`` select the quarters they fall in.
-    quarter_label_dates: bool = False
-    # Another dataset whose rows a read of this one includes.
-    read_also: ReadAlso | None = None
-    # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
-    as_of_rows: Callable[[pl.DataFrame, date], pl.DataFrame] | None = None
-    # Coverage starts and ends at rows that are a print (the ``traded_only``
-    # scan): an edge session can hold nothing but zero-volume placeholders.
-    coverage_traded_only: bool = False
-    # The catalog reports coverage only up to the last session before the first
-    # missing one. For derived dense series, where a hole means the derive has
-    # not caught up; not for fetched bars, whose history has real closures.
-    coverage_end_contiguous: bool = False
+    # What ``query.load`` offers on top of a plain read (see ``ReadRules``).
+    read: ReadRules = NO_READ_RULES
     # The cells the dataset owes, where they cannot be told from the fields
     # above (``quality.planned_coverage.coverage_of`` has the rule that reads
     # them). Declared without ``start``/``end``: those come from the source's
@@ -1336,14 +1347,16 @@ _SPECS = [
             column="trade_date",
             counts="volume > 0 OR volume IS NULL",
             entity="symbol",
+            # No stock bar has been seen arriving days late (2026-09..11), but
+            # the old ledger re-checked empty answers; three days spans a weekend.
             settle=timedelta(days=3),
         ),
-        # No stock bar has been seen arriving days late (2026-09..11), but the
-        # old ledger re-checked empty answers; three days spans a weekend.
-        adjustable=True,
-        universe_filter=True,
-        coverage_traded_only=True,
-        total_return=True,
+        read=ReadRules(
+            adjustable=True,
+            universe_filter=True,
+            coverage_traded_only=True,
+            total_return=True,
+        ),
         # data_version v2: `volume` is 股 for every source. v1 rows are 手 from
         # tdx_protocol and sina, 股 from ths and baostock — see
         # `cnequity.domain.units` and docs/zh/datasets/schema.md.
@@ -1382,8 +1395,10 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_bars",
-        adjust_refusal=(
-            "adjustment applies to per-share prices only; index_bars levels are not adjustable"
+        read=ReadRules(
+            adjust_refusal=(
+                "adjustment applies to per-share prices only; index_bars levels are not adjustable"
+            )
         ),
         support="core",
         value_rules=ValueRules(non_null=_BAR, bar_kind="market"),
@@ -1415,7 +1430,7 @@ _SPECS = [
     # that never enabled it must not be judged unhealthy for holding no rows.
     DatasetSpec(
         "minute_bars",
-        adjustable=True,
+        read=ADJUSTABLE,
         enable_switch="minute_bars_1m",
         support="optional",
         value_rules=ValueRules(non_null=_BAR, bar_kind="market"),
@@ -1457,7 +1472,7 @@ _SPECS = [
     # opt-in derived datasets below (`cne derive minute_bars_15m`).
     DatasetSpec(
         "minute_bars_5m",
-        adjustable=True,
+        read=ADJUSTABLE,
         enable_switch="minute_bars_5m",
         support="optional",
         value_rules=ValueRules(non_null=_BAR, bar_kind="market"),
@@ -1499,7 +1514,7 @@ _SPECS = [
     # on the wrong column. It carries its own step group and its own checks.
     DatasetSpec(
         "trade_ticks",
-        adjustable=True,
+        read=ADJUSTABLE,
         enable_switch="trade_ticks",
         support="optional",
         value_rules=ValueRules(
@@ -1759,7 +1774,7 @@ _SPECS = [
     # L3 fundamentals
     DatasetSpec(
         "financial_statement_items",
-        quarter_label_dates=True,
+        read=ReadRules(quarter_label_dates=True),
         canonical_policy="issuer_original_evidence_v1",
         evidence_rule=evidence_rules.ISSUER_ORIGINAL_EVIDENCE,
         support="core",
@@ -2109,7 +2124,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "index_constituents",
-        as_of_rows=index_members_as_of,
+        read=ReadRules(as_of_rows=index_members_as_of),
         canonical_policy="dated_index_weight_evidence_v1",
         evidence_rule=evidence_rules.INDEX_WEIGHT_EVIDENCE,
         # An official book replaces, rather than merges with, a vendor's on the
@@ -2168,7 +2183,7 @@ _SPECS = [
     DatasetSpec(
         "market_breadth",
         coverage=Coverage("session", column="trade_date", inputs=("daily_bars", "trading_status")),
-        coverage_end_contiguous=True,
+        read=ReadRules(coverage_end_contiguous=True),
         support="extended",
         primary_source="derived",
         tier="L6",
@@ -2312,7 +2327,7 @@ _SPECS = [
     ),
     DatasetSpec(
         "flash_news_wire",
-        read_also=FLASH_FROM_NEWS,
+        read=ReadRules(read_also=FLASH_FROM_NEWS),
         support="best_effort",
         primary_source="sina",
         tier="L7",
@@ -2468,7 +2483,7 @@ _SPECS = [
         coverage=Coverage(
             "session", column="trade_date", inputs=("daily_bars", "industry_members")
         ),
-        coverage_end_contiguous=True,
+        read=ReadRules(coverage_end_contiguous=True),
         support="extended",
         unit_contract={"ret": "fraction", "amount": "source_native"},
         primary_source="derived",
@@ -2547,7 +2562,7 @@ _SPECS = [
     *(
         DatasetSpec(
             name,
-            adjustable=True,
+            read=ADJUSTABLE,
             support="optional",
             value_rules=ValueRules(non_null=_BAR, bar_kind="market"),
             unit_contract={

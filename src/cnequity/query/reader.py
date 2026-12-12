@@ -76,8 +76,8 @@ PIT_DATASETS = pit_dataset_names()
 # (see its DatasetSpec), but its prices still cross ex-dividend dates and a
 # comparison spanning one would otherwise see a gap that is not a price move.
 # The stored 15m/30m/60m resamples are unadjusted per-share prices too.
-#: Datasets ``adjust=`` applies to (``DatasetSpec.adjustable``).
-ADJUSTABLE_DATASETS = frozenset(name for name, spec in DATASETS.items() if spec.adjustable)
+#: Datasets ``adjust=`` applies to (``ReadRules.adjustable``).
+ADJUSTABLE_DATASETS = frozenset(name for name, spec in DATASETS.items() if spec.read.adjustable)
 
 
 class ReaderError(ValueError):
@@ -278,7 +278,7 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     if parts and spec.query_date_col != spec.partition_col and not root_files:
         return parts[0].start, parts[-1].end
     if parts and all(part.start == part.end for part in parts) and not root_files:
-        if not spec.coverage_traded_only:
+        if not spec.read.coverage_traded_only:
             return parts[0].start, parts[-1].end
         # An empty or all-zero day must not extend coverage, but the days in
         # between are not needed to name the two endpoints.
@@ -308,7 +308,7 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
             dataset,
             partition_col=spec.partition_col,
             hive=day_hive,
-            traded_only=spec.coverage_traded_only,
+            traded_only=spec.read.coverage_traded_only,
         )
         if date_col not in lf.collect_schema().names():
             return None, None
@@ -322,7 +322,7 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
         )
     except FileNotFoundError:
         return None, None
-    if spec.coverage_end_contiguous and bounds[1] is not None:
+    if spec.read.coverage_end_contiguous and bounds[1] is not None:
         from cnequity.quality.verify import last_contiguous_dense_date
 
         safe_end = last_contiguous_dense_date(config, spec)
@@ -487,7 +487,7 @@ def _apply_pit_date_range(
         return df
     dtype = df.schema[column]
     if dtype == pl.String:
-        if not DATASETS[dataset].quarter_label_dates:
+        if not DATASETS[dataset].read.quarter_label_dates:
             raise ReaderError(
                 f"{dataset}: start/end cannot filter non-temporal date column {column!r}"
             )
@@ -664,8 +664,8 @@ def read_dependencies(
     """
     dependencies = {dataset}
     spec = DATASETS.get(dataset)
-    if spec is not None and spec.read_also is not None:
-        dependencies.add(spec.read_also.dataset)
+    if spec is not None and spec.read.read_also is not None:
+        dependencies.add(spec.read.read_also.dataset)
     if adjust and dataset in ADJUSTABLE_DATASETS:
         dependencies.update(market_adjustment().inputs(adjust))
     dependencies.update(
@@ -817,15 +817,15 @@ def load(
             raise ReaderError(f"unsupported pit_mode {pit_mode!r}; use 'strict' or 'best_effort'")
 
         spec = DATASETS[dataset]
-        if scope is not None and not spec.universe_filter:
-            supported = ", ".join(n for n, s in DATASETS.items() if s.universe_filter)
+        if scope is not None and not spec.read.universe_filter:
+            supported = ", ".join(n for n, s in DATASETS.items() if s.read.universe_filter)
             raise ReaderError(
                 f"universe filter applies to {supported} only; it is not supported for {dataset}"
             )
-        if adjust and spec.adjust_refusal:
-            raise ReaderError(spec.adjust_refusal)
-        if adjust == "total_return" and not spec.total_return:
-            supported = ", ".join(n for n, s in DATASETS.items() if s.total_return)
+        if adjust and spec.read.adjust_refusal:
+            raise ReaderError(spec.read.adjust_refusal)
+        if adjust == "total_return" and not spec.read.total_return:
+            supported = ", ".join(n for n, s in DATASETS.items() if s.read.total_return)
             raise ReaderError(f"adjust='total_return' applies to {supported} only")
 
         start_d = _parse_date(start)
@@ -884,7 +884,7 @@ def load(
             sort_cols = [c for c in (*leading, *tie_break) if c in df.columns]
             return df.sort(sort_cols) if sort_cols else df
 
-        if (also := spec.read_also) is not None:
+        if (also := spec.read.read_also) is not None:
             frames: list[pl.DataFrame] = []
             if has_dataset(cfg, also.dataset, context=read_context):
                 other = _read_dataset(
@@ -917,8 +917,8 @@ def load(
         if scope is not None:
             read_scope_rules.verify(df, dataset, scope, LakeRead(cfg, read_context))
 
-        if spec.as_of_rows is not None and as_of_d is not None:
-            df = spec.as_of_rows(df, as_of_d)
+        if spec.read.as_of_rows is not None and as_of_d is not None:
+            df = spec.read.as_of_rows(df, as_of_d)
 
         # Intraday datasets join on (symbol, trade_date) like the daily bars do: a
         # corporate action applies to a whole session, so every bar in a day shares

@@ -457,7 +457,7 @@ def _build_duckdb_views(config: Config, db_path: Path, *, require_data: bool, fo
     return db_path
 
 
-_ADJUSTABLE = frozenset(name for name, spec in DATASETS.items() if spec.adjustable)
+_ADJUSTABLE = frozenset(name for name, spec in DATASETS.items() if spec.read.adjustable)
 _ADJUST_MODES = ("qfq", "hfq", "total_return")
 
 
@@ -472,8 +472,12 @@ def _composite_inputs() -> frozenset[str]:
             *(name for views in scoped.values() if views is not None for name in views.inputs),
             *(name for name in _ADJUSTABLE if adjustment.views(name)),
             *(name for mode in _ADJUST_MODES for name in adjustment.inputs(mode)),
-            *(name for name, spec in DATASETS.items() if spec.read_also is not None),
-            *(spec.read_also.dataset for spec in DATASETS.values() if spec.read_also is not None),
+            *(name for name, spec in DATASETS.items() if spec.read.read_also is not None),
+            *(
+                spec.read.read_also.dataset
+                for spec in DATASETS.values()
+                if spec.read.read_also is not None
+            ),
             *(name for view in EXTRA_VIEWS for name in view.inputs),
         }
     )
@@ -504,7 +508,7 @@ def _define_views(
             continue
         # A dataset that also reads another keeps its own rows under
         # <name>_legacy; its public view is defined below the loop.
-        view_name = f"{name}_legacy" if spec.read_also is not None else name
+        view_name = f"{name}_legacy" if spec.read.read_also is not None else name
         if (scoped := read_scope.views(name)) is not None:
             # The market's default scope defines the public view below, once
             # the datasets it binds against exist.
@@ -563,8 +567,8 @@ def _define_views(
                 con.execute(statement)
 
     for name, spec in sorted(DATASETS.items()):
-        if spec.read_also is not None:
-            con.execute(f"CREATE OR REPLACE VIEW {name} AS {spec.read_also.view_sql}")
+        if spec.read.read_also is not None:
+            con.execute(f"CREATE OR REPLACE VIEW {name} AS {spec.read.read_also.view_sql}")
 
     for view in EXTRA_VIEWS:
         con.execute(f"CREATE OR REPLACE VIEW {view.name} AS {view.sql(columns)}")

@@ -131,7 +131,7 @@ def _build_core_spec(
         coverage=coverage,
         available=available,
         fact=fact,
-        prices=tuple(c for c in _PRICES if c in sql_columns) if spec.adjustable else (),
+        prices=tuple(c for c in _PRICES if c in sql_columns) if spec.read.adjustable else (),
     )
 
 

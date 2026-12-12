@@ -117,7 +117,9 @@ def _date_bound(
     found = published(config, dataset, read_context)
     if not found.groups:
         return None
-    traded = DATASETS[dataset].coverage_traded_only and date_col == DATASETS[dataset].query_date_col
+    traded = (
+        DATASETS[dataset].read.coverage_traded_only and date_col == DATASETS[dataset].query_date_col
+    )
     pick = pl.col(date_col).max() if latest else pl.col(date_col).min()
 
     def scan(start: date | None = None, end: date | None = None) -> date | None:
@@ -518,7 +520,7 @@ class ExchangeReadScope:
         # legitimately contain retired, future-listed, and unavailable quote
         # rows; those rows are outside an ``all_a`` query and must not make a
         # scoped research read fail before the scope can remove them.
-        if universe and DATASETS[dataset].universe_filter:
+        if universe and DATASETS[dataset].read.universe_filter:
             df = apply_universe_filter(
                 df,
                 config,
