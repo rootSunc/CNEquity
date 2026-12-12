@@ -57,6 +57,7 @@ cne contract diff old-contract.json dataset-contract.json
 | minute_bars_30m | optional | derived | by_date | — | — |
 | minute_bars_60m | optional | derived | by_date | — | — |
 | delisting_events | core | derived | by_date | — | — |
+| delisting_evidence | core | derived | by_date | — | — |
 
 ## L2 公司事件
 

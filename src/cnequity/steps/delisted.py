@@ -43,25 +43,16 @@ from cnequity.quality.delisted_coverage import (
     _bar_spans as _bar_spans,
 )
 from cnequity.quality.delisted_coverage import (
-    _identity_evidence_path as _identity_evidence_path,
-)
-from cnequity.quality.delisted_coverage import (
     _in_historical_universe as _in_historical_universe,
 )
 from cnequity.quality.delisted_coverage import (
     _known_listing_dates as _known_listing_dates,
 )
 from cnequity.quality.delisted_coverage import (
-    _read_catalog as _read_catalog,
-)
-from cnequity.quality.delisted_coverage import (
     _reference_date as _reference_date,
 )
 from cnequity.quality.delisted_coverage import (
     _verified_suspended_windows as _verified_suspended_windows,
-)
-from cnequity.quality.delisted_coverage import (
-    catalog_path as catalog_path,
 )
 from cnequity.quality.delisted_coverage import (
     classify_catalog as classify_catalog,
@@ -89,6 +80,21 @@ from cnequity.steps.common import (
     is_trading_day,
     load_curated_instruments,
     load_symbols,
+)
+from cnequity.storage.delisting_evidence import (
+    _evidence_frame as _evidence_frame,
+)
+from cnequity.storage.delisting_evidence import (
+    _identity_evidence_path as _identity_evidence_path,
+)
+from cnequity.storage.delisting_evidence import (
+    catalog_path as catalog_path,
+)
+from cnequity.storage.delisting_evidence import (
+    publish_delisting_evidence as publish_delisting_evidence,
+)
+from cnequity.storage.delisting_evidence import (
+    read_catalog as _read_catalog,
 )
 from cnequity.storage.read_context import ReadContext
 from equitylake_core.files import replace_with_retry
@@ -286,6 +292,7 @@ def discover_delisted(
                 )
 
     _write_catalog(config, catalog)
+    publish_delisting_evidence(config)
     result.remaining = len(pending_codes(config))
     logger.info(
         "delisted discovery: probed=%d delisted=%d never_issued=%d failed=%d remaining=%d",
@@ -397,6 +404,7 @@ def write_delisted_identity_evidence(config: Config, delisted: pl.DataFrame) -> 
         if not history.exists():
             history.write_bytes(previous)
     _write_json_atomic(path, payload)
+    publish_delisting_evidence(config)
     return path
 
 
@@ -991,6 +999,7 @@ def reconcile_delisted_catalog(config: Config, *, sample: int = 15, probe=None) 
             payload["delisted"][correction["symbol"]] = correction["proposed_last_traded"]
         payload["last_reconciled_at"] = now.isoformat()
         _write_catalog(config, payload)
+        publish_delisting_evidence(config)
         after_sha256 = _file_sha256(source)
 
         receipt = {
@@ -1239,6 +1248,7 @@ def backfill_delisted_bars(
     # A pre-window terminal probe is terminal evidence too: retrying it on
     # every run defeats the scoped checkpoint and wastes a provider request.
     todo = sorted(dedicated - set(recovered_spans) - expected_no_data)
+    catalog_changed = False
     if not targets:
         checkpoint["status"] = "complete"
         checkpoint["completion_run_id"] = run_id
@@ -1355,6 +1365,7 @@ def backfill_delisted_bars(
                 catalog = _read_catalog(config)
                 catalog["delisted"][symbol] = terminal.isoformat()
                 _write_catalog(config, catalog)
+                catalog_changed = True
                 expected_no_data.add(symbol)
                 unresolved.discard(symbol)
                 checkpoint["expected_no_data_symbols"] = sorted(expected_no_data)
@@ -1460,6 +1471,8 @@ def backfill_delisted_bars(
                 ),
             }
         ]
+    if catalog_changed:
+        publish_delisting_evidence(config)
     return result
 
 

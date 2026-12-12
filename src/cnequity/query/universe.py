@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import cast
 
 import polars as pl
 
@@ -387,6 +388,17 @@ def _resolve_reader_scope(
     return universe, None, strict_universe
 
 
+def _checks_delisting_coverage(profile: UniverseProfile | None) -> bool:
+    return (
+        profile is not None
+        and profile.strict_research
+        and any(
+            requirement.startswith("historical_delisting_coverage")
+            for requirement in profile.evidence_requirements
+        )
+    )
+
+
 def _require_profile_delisting_evidence(
     config: Config,
     frame: pl.DataFrame,
@@ -394,12 +406,9 @@ def _require_profile_delisting_evidence(
     read_context: ReadContext | None = None,
 ) -> None:
     """Fail closed when a strict profile cannot prove survivorship coverage."""
-    if not profile.strict_research or frame.is_empty() or "trade_date" not in frame.columns:
+    if not _checks_delisting_coverage(profile) or frame.is_empty():
         return
-    if not any(
-        requirement.startswith("historical_delisting_coverage")
-        for requirement in profile.evidence_requirements
-    ):
+    if "trade_date" not in frame.columns:
         return
     from cnequity.quality.delisted_coverage import delisted_coverage_report
 
@@ -497,6 +506,10 @@ class ExchangeReadScope:
         needed: list[str] = []
         if scope is not None:
             needed += ["instruments", "trading_status", "trading_calendar"]
+            detail = cast("tuple[str | None, UniverseProfile | None]", scope.detail)
+            if _checks_delisting_coverage(detail[1]):
+                # The survivorship gate: its catalogue and the bars it checks.
+                needed += ["daily_bars", "delisting_evidence"]
         if dataset in OTC_SCOPED_DATASETS and not include_otc and has_listing_dates(lake.config):
             # Which Beijing rows are NEEQ quotes is read from listing dates.
             needed.append("instruments")

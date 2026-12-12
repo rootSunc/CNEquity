@@ -839,9 +839,15 @@ class SnapshotStore:
         _reject_symlink_path(self.config.meta_root, label="metadata root")
         _reject_symlink_path(self.config.data_root, label="data root")
         if research:
-            from cnequity.storage.research_inputs import RESEARCH_DATASETS
+            from cnequity.storage.read_context import revision_store
+            from cnequity.storage.research_inputs import (
+                OPTIONAL_RESEARCH_DATASETS,
+                RESEARCH_DATASETS,
+            )
 
-            datasets = sorted(set(datasets) | RESEARCH_DATASETS)
+            store = revision_store(self.config)
+            optional = {d for d in OPTIONAL_RESEARCH_DATASETS if store.revision_id(d) is not None}
+            datasets = sorted(set(datasets) | RESEARCH_DATASETS | optional)
         from cnequity.storage.catalog_bridge import lake_root
         from equitylake_core.lock import lake_read
 

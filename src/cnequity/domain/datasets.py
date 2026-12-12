@@ -2735,6 +2735,24 @@ _SPECS = [
         date_col="last_trade_date",
         watermark=False,
     ),
+    # The delisting catalogue and the vendor identity observation the strict
+    # profiles' survivorship gate reads (DELISTING_EVIDENCE_SCHEMA). Written
+    # whole by the delisting step; a few thousand rows.
+    DatasetSpec(
+        "delisting_evidence",
+        support="core",
+        sources=Sources(
+            primary_source="derived",
+            # Rows keep the label of what observed them: the Sina catalogue
+            # probe, Baostock's stock_basic identity observation.
+            supplementary_sources=("sina", "baostock"),
+        ),
+        tier="L1",
+        layer="derived",
+        partition_col=None,
+        watermark=False,
+        required=False,
+    ),
 ]
 if _unsupported := [
     spec.name for spec in _SPECS if spec.support not in SUPPORT_LEVELS

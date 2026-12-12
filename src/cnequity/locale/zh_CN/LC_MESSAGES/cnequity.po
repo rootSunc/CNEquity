@@ -4312,6 +4312,10 @@ msgstr "发布官方 IPO 日历证实的股票上市日期；保留旧版本。"
 msgid "Publish supported factor corrections and retain old revisions; unresolved events remain advisory."
 msgstr "应用可确定的因子修正并保留旧版本；未解决项只作提示。"
 
+#: cnequity/storage/migrations.py
+msgid "Publish the delisting catalogue strict research profiles check into the lake"
+msgstr "把严格研究口径校验所用的退市目录写入数据湖"
+
 #: cnequity/ops/catalog.py
 msgid "Publish the finished data this run left in staging to the lake."
 msgstr "把这次 run 留在 staging 里、已经结束的数据发布到湖里。"

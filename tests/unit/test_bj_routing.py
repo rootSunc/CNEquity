@@ -12,7 +12,7 @@ from cnequity.domain.schemas import DAILY_BARS_SCHEMA
 from cnequity.domain.symbols import is_tdx_servable, split_by_quote_source
 from cnequity.steps.bars import fetch_bars_via_sina, repair_bse_tip_amounts_from_curated
 from cnequity.steps.bars.bar_scope import _resolve_daily_bar_scope
-from cnequity.steps.delisted import catalog_path
+from cnequity.steps.delisted import catalog_path, publish_delisting_evidence
 from cnequity.steps.reference import _merge_untdxable_instruments
 from cnequity.storage.parquet import StagingWriter
 
@@ -423,6 +423,8 @@ def _cfg_with_catalog(tmp_path, entries: dict[str, str], bars_through: date):
     path = catalog_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"delisted": entries, "never_issued": []}))
+    # Readers take the published copy, as the delisting step leaves it.
+    publish_delisting_evidence(cfg)
     part = cfg.curated_root / "daily_bars" / f"trade_date={bars_through.isoformat()}"
     part.mkdir(parents=True, exist_ok=True)
     pl.DataFrame({"symbol": ["600519.SH"], "trade_date": [bars_through]}).write_parquet(

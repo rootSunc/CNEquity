@@ -101,6 +101,15 @@ def _repartition(dataset: str) -> Callable[..., dict]:
     return run
 
 
+def _publish_delisting_evidence(config, *, apply: bool) -> dict:
+    """Publish the delisting catalogue and identity observation from ``meta/`` into the lake."""
+    from cnequity.storage.delisting_evidence import _evidence_frame, publish_delisting_evidence
+
+    if not apply:
+        return {"dataset": "delisting_evidence", "rows": _evidence_frame(config).height}
+    return {"dataset": "delisting_evidence", **publish_delisting_evidence(config)}
+
+
 #: In the order they are applied. The ones 0.25.x ran to bring an older lake
 #: onto its catalog are gone with that upgrade (see
 #: ``lake_record.BRIDGE_MIGRATIONS``): a lake that did not finish it is refused.
@@ -110,6 +119,12 @@ MIGRATIONS: tuple[Migration, ...] = (
         N_("Rewrite trading_status from one file per month into one file per year"),
         "0.28.0",
         _repartition("trading_status"),
+    ),
+    Migration(
+        "delisting-evidence-in-lake",
+        N_("Publish the delisting catalogue strict research profiles check into the lake"),
+        "0.29.0",
+        _publish_delisting_evidence,
     ),
 )
 

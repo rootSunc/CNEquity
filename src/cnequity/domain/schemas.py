@@ -1436,6 +1436,22 @@ DELISTING_EVENTS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
+#: What the strict research profiles prove survivorship coverage from, in the
+#: lake so a pinned snapshot gives the same verdict. One row per symbol and
+#: source: ``sina`` is the catalogue probe (``status`` delisted or
+#: never_issued, ``last_traded_date`` its last traded session); ``baostock``
+#: is the vendor identity observation (``list_date``, ``delist_date``).
+DELISTING_EVIDENCE_SCHEMA = {
+    "symbol": pl.Utf8,
+    "status": pl.Utf8,
+    "last_traded_date": pl.Date,
+    "list_date": pl.Date,
+    "delist_date": pl.Date,
+    "source": pl.Utf8,
+    "data_version": pl.Utf8,
+    "fetched_at": FETCHED_AT_DTYPE,
+}
+
 DATASET_SCHEMAS = {
     "instruments": INSTRUMENTS_SCHEMA,
     "etf_profiles": ETF_PROFILES_SCHEMA,
@@ -1520,6 +1536,7 @@ DATASET_SCHEMAS = {
     "economic_events": ECONOMIC_EVENTS_SCHEMA,
     "market_holidays": MARKET_HOLIDAYS_SCHEMA,
     "delisting_events": DELISTING_EVENTS_SCHEMA,
+    "delisting_evidence": DELISTING_EVIDENCE_SCHEMA,
 }
 
 PRIMARY_KEYS = {
@@ -1640,6 +1657,7 @@ PRIMARY_KEYS = {
     "economic_events": ["event_id"],
     "market_holidays": ["holiday_id"],
     "delisting_events": ["symbol"],
+    "delisting_evidence": ["symbol", "source"],
 }
 
 

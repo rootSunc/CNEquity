@@ -16,6 +16,7 @@ from cnequity.steps.delisted import (
     discover_delisted,
     load_delisted_catalog,
     pending_codes,
+    publish_delisting_evidence,
 )
 
 # Codes verified against Sina during the source investigation.
@@ -182,6 +183,8 @@ def _catalog(cfg, entries: dict[str, str]):
     path = catalog_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"delisted": entries, "never_issued": []}))
+    # Readers take the published copy, as the delisting step leaves it.
+    publish_delisting_evidence(cfg)
 
 
 def _with_bars_through(cfg, last: date):

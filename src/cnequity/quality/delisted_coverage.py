@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
-from pathlib import Path
 
 import polars as pl
 
@@ -12,12 +10,10 @@ from cnequity.config import Config
 from cnequity.domain.symbols import is_all_a_symbol, is_cdr_symbol, issued_code_space, parse_symbol
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.query.universe import coverage_end_date
+from cnequity.storage.delisting_evidence import EVIDENCE_DATASET
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.read_context import ReadContext
 
-_CATALOG_FILE = "delisted_catalog.json"
-_IDENTITY_CLAIM = "delisted_security_identity"
-_IDENTITY_EVIDENCE_VERSION = 1
 LIVE_RECENCY_DAYS = 30
 #: ``instruments`` sources whose ``list_date`` is the exchange listing date.
 #: Sina's is not: delisting recovery writes the first recovered bar
@@ -27,20 +23,37 @@ LIVE_RECENCY_DAYS = 30
 _LISTING_DATE_SOURCES = ("tdx_protocol", "bse")
 
 
-def catalog_path(config: Config) -> Path:
-    from cnequity.meta_layout import SOURCE_CACHE
+def _published_rows(
+    config: Config, source: str, read_context: ReadContext | None = None
+) -> pl.DataFrame | None:
+    if not has_dataset(config, EVIDENCE_DATASET, context=read_context):
+        return None
+    return (
+        scan_dataset(config, EVIDENCE_DATASET, context=read_context)
+        .filter(pl.col("source") == source)
+        .collect()
+    )
 
-    return config.meta_root / SOURCE_CACHE / _CATALOG_FILE
 
+def published_catalog(config: Config, read_context: ReadContext | None = None) -> dict:
+    """The catalogue as the lake (or the pinned snapshot) publishes it.
 
-def _read_catalog(config: Config) -> dict:
-    path = catalog_path(config)
-    if not path.exists():
-        return {"delisted": {}, "never_issued": [], "version": 1}
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    payload.setdefault("delisted", {})
-    payload.setdefault("never_issued", [])
-    return payload
+    Absent, nothing has been classified: every unlisted code is pending and
+    the coverage gate fails closed.
+    """
+    rows = _published_rows(config, "sina", read_context)
+    if rows is None or rows.is_empty():
+        return {"delisted": {}, "never_issued": []}
+    delisted = rows.filter(pl.col("status") == "delisted")
+    return {
+        "delisted": {
+            symbol: value.isoformat()
+            for symbol, value in zip(
+                delisted["symbol"].to_list(), delisted["last_traded_date"].to_list(), strict=True
+            )
+        },
+        "never_issued": rows.filter(pl.col("status") == "never_issued")["symbol"].to_list(),
+    }
 
 
 def _reference_date(config: Config, read_context: ReadContext | None = None) -> date:
@@ -54,7 +67,7 @@ def classify_catalog(
     config: Config, read_context: ReadContext | None = None
 ) -> tuple[dict[str, date], dict[str, date]]:
     """Split the swept catalogue into (delisted, live-but-missing)."""
-    raw = _read_catalog(config)["delisted"]
+    raw = published_catalog(config, read_context)["delisted"]
     reference = _reference_date(config, read_context)
     cutoff = reference - timedelta(days=LIVE_RECENCY_DAYS)
     # A probe can be stale even when it is just outside the calendar-day
@@ -158,33 +171,22 @@ def _in_historical_universe(symbol: str, universe: str) -> bool:
     return universe == "all_a" or info.exchange in {"SH", "SZ"}
 
 
-def _identity_evidence_path(config: Config) -> Path:
-    return (
-        config.meta_root
-        / "quality"
-        / "evidence"
-        / _IDENTITY_CLAIM
-        / f"baostock-v{_IDENTITY_EVIDENCE_VERSION}.json"
-    )
-
-
-def _known_listing_dates(config: Config) -> dict[str, date]:
+def _known_listing_dates(
+    config: Config, read_context: ReadContext | None = None
+) -> dict[str, date]:
     """IPO dates from the complete vendor identity observation, never first bars."""
-    try:
-        payload = json.loads(_identity_evidence_path(config).read_text())
-        if (
-            payload.get("claim") != _IDENTITY_CLAIM
-            or payload.get("evidence_version") != _IDENTITY_EVIDENCE_VERSION
-            or payload.get("status") != "complete"
-            or payload.get("source") != "baostock.query_stock_basic"
-        ):
-            return {}
-        return {k: date.fromisoformat(v) for k, v in payload.get("listing_dates", {}).items()}
-    except (OSError, ValueError, TypeError):
+    rows = _published_rows(config, "baostock", read_context)
+    if rows is None:
         return {}
+    rows = rows.filter(pl.col("list_date").is_not_null())
+    return dict(zip(rows["symbol"].to_list(), rows["list_date"].to_list(), strict=True))
 
 
-def _listing_dates(config: Config, instruments: pl.DataFrame | None) -> dict[str, date]:
+def _listing_dates(
+    config: Config,
+    instruments: pl.DataFrame | None,
+    read_context: ReadContext | None = None,
+) -> dict[str, date]:
     """Exchange listing dates: the vendor identity observation, else the security master.
 
     The identity observation names only the securities delisted before it was
@@ -198,7 +200,7 @@ def _listing_dates(config: Config, instruments: pl.DataFrame | None) -> dict[str
             pl.col("source").is_in(_LISTING_DATE_SOURCES) & pl.col("list_date").is_not_null()
         )
         dates = dict(zip(listed["symbol"].to_list(), listed["list_date"].to_list(), strict=True))
-    dates.update(_known_listing_dates(config))
+    dates.update(_known_listing_dates(config, read_context))
     return dates
 
 
@@ -287,27 +289,15 @@ def _verified_suspended_windows(
     return evidence
 
 
-def known_delisted_instruments(config: Config, as_of: date) -> dict[str, date]:
+def known_delisted_instruments(
+    config: Config, as_of: date, read_context: ReadContext | None = None
+) -> dict[str, date]:
     """Formal delisting identity from source evidence, independent of probes."""
-    path = _identity_evidence_path(config)
-    if not path.exists():
+    rows = _published_rows(config, "baostock", read_context)
+    if rows is None:
         return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if (
-            payload.get("claim") != _IDENTITY_CLAIM
-            or payload.get("evidence_version") != _IDENTITY_EVIDENCE_VERSION
-            or payload.get("status") != "complete"
-            or payload.get("source") != "baostock.query_stock_basic"
-        ):
-            return {}
-        evidence = {
-            symbol: date.fromisoformat(value)
-            for symbol, value in payload.get("delisted_symbols", {}).items()
-        }
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        return {}
-    return {symbol: value for symbol, value in evidence.items() if value <= as_of}
+    rows = rows.filter(pl.col("delist_date").is_not_null() & (pl.col("delist_date") <= as_of))
+    return dict(zip(rows["symbol"].to_list(), rows["delist_date"].to_list(), strict=True))
 
 
 def _bar_spans(
@@ -390,7 +380,7 @@ def delisted_coverage_report(
     candidates = {symbol: last for symbol, last in catalog.items() if last >= start}
     formal = {
         symbol: delist_date
-        for symbol, delist_date in known_delisted_instruments(config, end).items()
+        for symbol, delist_date in known_delisted_instruments(config, end, read_context).items()
         if _in_historical_universe(symbol, universe)
     }
     formal_in_window = {symbol: value for symbol, value in formal.items() if value >= start}
@@ -437,7 +427,7 @@ def delisted_coverage_report(
             for row in instruments.select(["symbol", "delist_date"]).iter_rows(named=True)
         }
 
-    listing_dates = _listing_dates(config, instruments)
+    listing_dates = _listing_dates(config, instruments, read_context)
     not_yet_listed: list[dict] = []
     verified_nontrading: list[dict] = []
     uncertain = [
@@ -552,7 +542,7 @@ def delisted_coverage_report(
 
     raw_catalog = {
         symbol: date.fromisoformat(value)
-        for symbol, value in _read_catalog(config)["delisted"].items()
+        for symbol, value in published_catalog(config, read_context)["delisted"].items()
         if _in_historical_universe(symbol, universe)
     }
     recent_quarantined = [
@@ -681,6 +671,6 @@ def pending_codes(config: Config, read_context: ReadContext | None = None) -> li
                 pl.col("delist_date").is_null() | (pl.col("delist_date") > reference)
             )
         live = set(metadata["symbol"].to_list())
-    catalog = _read_catalog(config)
+    catalog = published_catalog(config, read_context)
     done = set(catalog["delisted"]) | set(catalog["never_issued"]) | renamed_symbols()
     return [symbol for symbol in issued_code_space() if symbol not in live and symbol not in done]

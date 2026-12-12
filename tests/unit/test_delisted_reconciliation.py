@@ -13,6 +13,7 @@ from cnequity.orchestrator.manifest import Manifest
 from cnequity.steps.delisted import (
     catalog_path,
     delisted_catalog_reconciliation_report,
+    publish_delisting_evidence,
     reconcile_delisted_catalog,
 )
 
@@ -33,6 +34,8 @@ def _cfg(tmp_path) -> Config:
             }
         )
     )
+    # Readers take the published copy, as the delisting step leaves it.
+    publish_delisting_evidence(cfg)
     bars_root = cfg.curated_root / "daily_bars" / "trade_date=2020-01-01"
     bars_root.mkdir(parents=True, exist_ok=True)
     pl.DataFrame(

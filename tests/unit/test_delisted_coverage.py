@@ -6,7 +6,11 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.steps.delisted import catalog_path, delisted_coverage_report
+from cnequity.steps.delisted import (
+    catalog_path,
+    delisted_coverage_report,
+    publish_delisting_evidence,
+)
 
 
 def _cfg(tmp_path, catalog: dict[str, str]) -> Config:
@@ -14,6 +18,8 @@ def _cfg(tmp_path, catalog: dict[str, str]) -> Config:
     path = catalog_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"delisted": catalog, "never_issued": []}))
+    # Readers take the published copy, as the delisting step leaves it.
+    publish_delisting_evidence(cfg)
     return cfg
 
 
@@ -323,3 +329,61 @@ def test_trading_before_and_after_a_window_proves_a_suspension_through_it(tmp_pa
     assert [row["symbol"] for row in report["samples"]["verified_nontrading"]] == ["600001.SH"]
     assert report["samples"]["verified_nontrading"][0]["source"] == "traded_before_and_after"
     assert [row["symbol"] for row in report["samples"]["unknown_overlap"]] == ["600002.SH"]
+
+
+def test_a_pinned_read_keeps_the_catalogue_it_was_given(tmp_path, monkeypatch):
+    """A catalogue correction after the pin cannot change the pinned verdict."""
+    from cnequity.storage.read_context import ReadContext
+
+    cfg = _cfg(tmp_path, {"600001.SH": "2020-01-03"})
+    _write_bars(cfg, "600001.SH", date(2019, 1, 2), date(2020, 1, 3))
+    _write_bars(cfg, "600519.SH", date(2026, 7, 24))
+    _write_instruments(cfg, [("600001.SH", date(2020, 1, 3))])
+    monkeypatch.setattr(
+        "cnequity.quality.delisted_coverage.pending_codes", lambda cfg, read_context=None: []
+    )
+    inputs = ["delisting_evidence", "daily_bars", "instruments", "trading_status"]
+    pinned = ReadContext.capture(cfg, inputs, {})
+    assert delisted_coverage_report(cfg, date(2019, 1, 1), date(2019, 12, 31))["verified"]
+
+    # Later the catalogue learns of a name the lake holds nothing for.
+    path = catalog_path(cfg)
+    catalog = json.loads(path.read_text())
+    catalog["delisted"]["600002.SH"] = "2019-06-03"
+    path.write_text(json.dumps(catalog))
+    assert publish_delisting_evidence(cfg)["published"] is True
+
+    assert not delisted_coverage_report(cfg, date(2019, 1, 1), date(2019, 12, 31))["verified"]
+    report = delisted_coverage_report(
+        cfg, date(2019, 1, 1), date(2019, 12, 31), read_context=pinned
+    )
+    assert report["verified"]
+
+
+def test_republishing_an_unchanged_catalogue_writes_nothing(tmp_path):
+    from cnequity.storage.read_context import revision_store
+
+    cfg = _cfg(tmp_path, {"600001.SH": "2020-01-03"})
+    before = revision_store(cfg).revision_id("delisting_evidence")
+    assert publish_delisting_evidence(cfg) == {"rows": 1, "published": False}
+    assert revision_store(cfg).revision_id("delisting_evidence") == before
+
+
+def test_the_upgrade_publishes_what_meta_holds(tmp_path):
+    from cnequity.storage.migrations import MIGRATIONS
+
+    cfg = Config(data_root=tmp_path / "data", sources={"sina": True})
+    path = catalog_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"delisted": {"600001.SH": "2020-01-03"}, "never_issued": ["600003.SH"]})
+    )
+    migration = next(m for m in MIGRATIONS if m.id == "delisting-evidence-in-lake")
+    assert migration.apply(cfg, apply=False)["rows"] == 2
+    assert migration.apply(cfg, apply=True)["published"] is True
+    from cnequity.quality.delisted_coverage import published_catalog
+
+    assert published_catalog(cfg) == {
+        "delisted": {"600001.SH": "2020-01-03"},
+        "never_issued": ["600003.SH"],
+    }

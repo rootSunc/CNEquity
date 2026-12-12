@@ -13,6 +13,7 @@ from cnequity.steps.delisted import (
     _ingested_symbols,
     catalog_path,
     delisted_symbols_in_window,
+    publish_delisting_evidence,
     repair_delisted_instruments,
 )
 from cnequity.storage.parquet import StagingWriter
@@ -47,6 +48,8 @@ def _cfg(tmp_path, catalog: dict[str, str], live=("600519.SH",)):
     path = catalog_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"delisted": catalog, "never_issued": []}))
+    # Readers take the published copy, as the delisting step leaves it.
+    publish_delisting_evidence(cfg)
     inst = cfg.curated_root / "instruments"
     inst.mkdir(parents=True, exist_ok=True)
     symbols, name_list = [], []
