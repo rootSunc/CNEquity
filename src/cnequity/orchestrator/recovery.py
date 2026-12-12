@@ -60,13 +60,16 @@ def fallback_options(config, manifest, run_id: str) -> list[dict]:
                 "source": source,
                 "role": role,
                 "enabled": source_route_enabled(config, source)
-                and (source != spec.keyed_backfill_source or keyed_source_ready(source, config)),
+                and (
+                    source != spec.sources.keyed_backfill_source
+                    or keyed_source_ready(source, config)
+                ),
             }
             for role, names in (
-                ("primary", (spec.primary_source,)),
-                ("backup", (spec.backup_source,)),
-                ("backfill", (spec.backfill_source or spec.keyed_backfill_source,)),
-                ("supplementary", spec.supplementary_sources),
+                ("primary", (spec.sources.primary_source,)),
+                ("backup", (spec.sources.backup_source,)),
+                ("backfill", (spec.sources.backfill_source or spec.sources.keyed_backfill_source,)),
+                ("supplementary", spec.sources.supplementary_sources),
             )
             for source in names
             if source

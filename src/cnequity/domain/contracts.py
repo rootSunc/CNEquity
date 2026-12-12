@@ -141,9 +141,9 @@ def _metadata(spec: DatasetSpec) -> dict[str, Any]:
             if spec.pit
             else {}
         ),
-        "primary_source": spec.primary_source,
-        "backup_source": spec.backup_source,
-        "backfill_source": spec.backfill_source,
+        "primary_source": spec.sources.primary_source,
+        "backup_source": spec.sources.backup_source,
+        "backfill_source": spec.sources.backfill_source,
         "max_staleness_days": spec.max_staleness_days,
         "required": spec.required,
         "empty_severity": spec.empty_severity,

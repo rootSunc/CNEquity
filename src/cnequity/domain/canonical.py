@@ -57,10 +57,10 @@ def _source_rank_expr(dataset: str, columns: set[str]) -> pl.Expr | None:
     if spec is None:
         return pl.lit(0)
     rank = pl.lit(0)
-    if spec.backup_source:
-        rank = pl.when(pl.col("source") == spec.backup_source).then(1).otherwise(rank)
-    if spec.primary_source:
-        rank = pl.when(pl.col("source") == spec.primary_source).then(2).otherwise(rank)
+    if spec.sources.backup_source:
+        rank = pl.when(pl.col("source") == spec.sources.backup_source).then(1).otherwise(rank)
+    if spec.sources.primary_source:
+        rank = pl.when(pl.col("source") == spec.sources.primary_source).then(2).otherwise(rank)
     return rank
 
 
@@ -70,10 +70,10 @@ def source_rank_sql(dataset: str, columns: Iterable[str]) -> str | None:
         return None
     spec = DATASETS.get(dataset)
     cases: list[str] = []
-    if spec and spec.backup_source:
-        cases.append(f"WHEN source = {_sql_literal(spec.backup_source)} THEN 1")
-    if spec and spec.primary_source:
-        cases.append(f"WHEN source = {_sql_literal(spec.primary_source)} THEN 2")
+    if spec and spec.sources.backup_source:
+        cases.append(f"WHEN source = {_sql_literal(spec.sources.backup_source)} THEN 1")
+    if spec and spec.sources.primary_source:
+        cases.append(f"WHEN source = {_sql_literal(spec.sources.primary_source)} THEN 2")
     return "CASE " + " ".join(cases) + " ELSE 0 END" if cases else None
 
 

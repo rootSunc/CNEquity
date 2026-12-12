@@ -155,7 +155,7 @@ def test_a_declared_recovery_chain_member_is_on_its_route(tmp_path):
     from cnequity.domain.datasets import DATASETS
     from cnequity.quality.cross_checks import undeclared_source_findings
 
-    assert "exchange" in DATASETS["daily_bars"].supplementary_sources
+    assert "exchange" in DATASETS["daily_bars"].sources.supplementary_sources
 
     for source in ("exchange", "bse", "ths_official"):
         _lake_with_source(tmp_path / source, "daily_bars", "trade_date", source)

@@ -194,11 +194,11 @@ def build_source_limits(config) -> dict:
         names.update(
             name
             for name in (
-                spec.primary_source,
-                spec.backup_source,
-                spec.backfill_source,
-                *spec.supplementary_sources,
-                *spec.repair_sources,
+                spec.sources.primary_source,
+                spec.sources.backup_source,
+                spec.sources.backfill_source,
+                *spec.sources.supplementary_sources,
+                *spec.sources.repair_sources,
             )
             if name
         )

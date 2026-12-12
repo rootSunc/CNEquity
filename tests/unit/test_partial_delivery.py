@@ -211,7 +211,10 @@ def test_fallback_reports_effective_source_switches(
     monkeypatch.setitem(
         DATASETS,
         "market_breadth",
-        replace(DATASETS["market_breadth"], primary_source=source),
+        replace(
+            DATASETS["market_breadth"],
+            sources=replace(DATASETS["market_breadth"].sources, primary_source=source),
+        ),
     )
     _entries(monkeypatch, {"market_breadth": StepEntry(fn=_outage, group="core")})
     result = _backfill_once(cfg, "market_breadth")

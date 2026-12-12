@@ -70,10 +70,12 @@ def test_failover_sources_match_the_registry():
         if spec is None:
             mismatches.append(f"{failover.name}: missing from registry")
             continue
-        peers = PEER_SNAPSHOT_BATCH if failover.name == "daily_bars" else {spec.backup_source}
-        if spec.primary_source != failover.primary or failover.backup not in peers:
+        peers = (
+            PEER_SNAPSHOT_BATCH if failover.name == "daily_bars" else {spec.sources.backup_source}
+        )
+        if spec.sources.primary_source != failover.primary or failover.backup not in peers:
             mismatches.append(
-                f"{failover.name}: registry={spec.primary_source}/{spec.backup_source} "
+                f"{failover.name}: registry={spec.sources.primary_source}/{spec.sources.backup_source} "
                 f"config={failover.primary}/{failover.backup}"
             )
     assert mismatches == []
@@ -81,4 +83,4 @@ def test_failover_sources_match_the_registry():
 
 def test_every_dataset_declares_a_primary_source():
     """An empty primary_source would leave the catalog 主源 cell without a feed."""
-    assert [n for n, s in DATASETS.items() if not s.primary_source] == []
+    assert [n for n, s in DATASETS.items() if not s.sources.primary_source] == []

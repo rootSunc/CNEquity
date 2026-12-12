@@ -1106,7 +1106,7 @@ def list_datasets(
                 "date_col": spec.query_date_col,
                 "fetch_semantics": spec.fetch_semantics,
                 "history_mode": history_mode_for(spec),
-                "backfill_source": spec.backfill_source,
+                "backfill_source": spec.sources.backfill_source,
                 "pit_quality": spec.pit_quality,
                 "pit_storage_columns": list(PIT_STORAGE_COLUMNS) if spec.pit else [],
                 # None = unbounded. A number means the source itself serves only

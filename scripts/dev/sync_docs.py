@@ -485,16 +485,16 @@ def render_dataset_catalog(lang: str = "zh") -> str:
         lines.extend([f"## {tier} {label}", "", _CATALOG_HEADER[lang], "|---|---|---|---|---|---|"])
         for name in names:
             spec = DATASETS[name]
-            source = spec.backfill_source
-            if spec.keyed_backfill_source:
-                source = f"{spec.keyed_backfill_source} (API key)"
-            limit = str(spec.history_floor_date or spec.keyed_backfill_floor or "—")
+            source = spec.sources.backfill_source
+            if spec.sources.keyed_backfill_source:
+                source = f"{spec.sources.keyed_backfill_source} (API key)"
+            limit = str(spec.history_floor_date or spec.sources.keyed_backfill_floor or "—")
             if spec.history_horizon_days is not None:
                 limit = f"{spec.history_horizon_days} {_SESSION_UNIT[lang]}"
             if spec.source_retired_date is not None:
                 limit = _RETIRED[lang].format(start=limit, end=spec.source_retired_date)
             lines.append(
-                f"| {name} | {spec.support} | {spec.primary_source} | "
+                f"| {name} | {spec.support} | {spec.sources.primary_source} | "
                 f"{history_mode_for(spec)} | {source or '—'} | {limit} |"
             )
         lines.append("")

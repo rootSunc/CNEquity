@@ -1711,11 +1711,11 @@ def validate_config(cfg: Config) -> list[str]:
 
     known_sources: set[str] = set()
     for ds_spec in DATASETS.values():
-        known_sources.add(ds_spec.primary_source)
-        if ds_spec.backup_source:
-            known_sources.add(ds_spec.backup_source)
-        if ds_spec.backfill_source:
-            known_sources.add(ds_spec.backfill_source)
+        known_sources.add(ds_spec.sources.primary_source)
+        if ds_spec.sources.backup_source:
+            known_sources.add(ds_spec.sources.backup_source)
+        if ds_spec.sources.backfill_source:
+            known_sources.add(ds_spec.sources.backfill_source)
 
     seen_failover_names: set[str] = set()
     for spec in cfg.failover_datasets:

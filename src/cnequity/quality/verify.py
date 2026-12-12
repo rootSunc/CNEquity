@@ -120,7 +120,7 @@ def _backfillable(spec: DatasetSpec) -> bool:
     # caller of verify_lake receives the same honest repairability flag.
     if history_mode_for(spec) == "snapshot_only":
         return False
-    return spec.fetch_semantics == "by_date" or spec.backfill_source is not None
+    return spec.fetch_semantics == "by_date" or spec.sources.backfill_source is not None
 
 
 def _effective_anchor(spec: DatasetSpec, anchor: date) -> date:

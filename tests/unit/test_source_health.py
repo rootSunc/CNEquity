@@ -489,11 +489,11 @@ def test_a_sole_probe_names_the_core_datasets_its_source_serves():
     for probe in PROBES:
         probes[probe.config_key].append(probe)
     unlisted = sorted(
-        (spec.primary_source, name)
+        (spec.sources.primary_source, name)
         for name, spec in DATASETS.items()
         if spec.support == "core"
-        and len(probes.get(spec.primary_source, ())) == 1
-        and name not in probes[spec.primary_source][0].powers
+        and len(probes.get(spec.sources.primary_source, ())) == 1
+        and name not in probes[spec.sources.primary_source][0].powers
     )
     assert not unlisted
 

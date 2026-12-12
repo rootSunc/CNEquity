@@ -909,12 +909,12 @@ class LakeView:
                 command["op"] = "derive.run"
                 command["params"] = {"name": name}
             out.append(command)
-        elif spec.backfill_source or spec.fetch_semantics == "by_date":
+        elif spec.sources.backfill_source or spec.fetch_semantics == "by_date":
             why = (
                 _("dedicated history source: {backfill_source}").format(
-                    backfill_source=spec.backfill_source
+                    backfill_source=spec.sources.backfill_source
                 )
-                if spec.backfill_source
+                if spec.sources.backfill_source
                 else _("fill gaps by date")
             )
             command = {"cmd": f"cne backfill {name}", "why": why}

@@ -15,7 +15,7 @@ from datetime import date
 import pytest
 
 from cnequity.config import Config, load_config, validate_config
-from cnequity.domain.datasets import DATASETS, DatasetSpec
+from cnequity.domain.datasets import DATASETS, DatasetSpec, Sources
 from cnequity.steps.common import incremental_window
 
 # 2026-09-15 is a Tuesday; 2026-09-19 is the Saturday after it.
@@ -96,7 +96,7 @@ def test_a_shallow_window_must_be_shorter_than_the_full_one():
     with pytest.raises(ValueError, match="shorter than the full window"):
         DatasetSpec(
             "x",
-            primary_source="cninfo",
+            sources=Sources(primary_source="cninfo"),
             tier="L2",
             partition_col="announce_date",
             reconciliation_lookback_days=7,

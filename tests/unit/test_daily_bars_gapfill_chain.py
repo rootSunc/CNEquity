@@ -224,7 +224,11 @@ def test_the_chain_asks_the_same_sources_in_the_same_order(tmp_path, monkeypatch
 def test_every_chain_source_is_one_the_registry_declares():
     """A4: the spec's sources and the code's chain agree by test, not by comment."""
     spec = DATASETS["daily_bars"]
-    declared = {spec.primary_source, spec.backup_source, *spec.supplementary_sources}
+    declared = {
+        spec.sources.primary_source,
+        spec.sources.backup_source,
+        *spec.sources.supplementary_sources,
+    }
     used = {stage.source for stage in bars.MULTIDAY_GAPFILL_CHAIN}
     assert used <= declared, sorted(used - declared)
 

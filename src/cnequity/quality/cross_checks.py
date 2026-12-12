@@ -3203,15 +3203,15 @@ def undeclared_source_findings(
         declared = {
             value
             for value in (
-                spec.primary_source,
-                spec.backup_source,
-                spec.backfill_source,
-                getattr(spec, "keyed_backfill_source", None),
-                *getattr(spec, "supplementary_sources", ()),
+                spec.sources.primary_source,
+                spec.sources.backup_source,
+                spec.sources.backfill_source,
+                spec.sources.keyed_backfill_source,
+                *spec.sources.supplementary_sources,
                 # An operator-invoked repair is a declared writer too: its
                 # terms are in the matrix (`DatasetPolicy.repair`), it is just
                 # not part of any automatic route.
-                *getattr(spec, "repair_sources", ()),
+                *spec.sources.repair_sources,
             )
             if value
         }

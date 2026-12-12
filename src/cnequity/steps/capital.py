@@ -733,7 +733,7 @@ def _with_exchange_fallback(dataset: str, primary_fn, exchange_fn):
             return frame if frame is not None else fallback
         logger.warning(
             "%s %s: served by the exchanges, so Beijing names are absent from this session "
-            "(see DatasetSpec.backup_gaps)",
+            "(see Sources.backup_gaps)",
             dataset,
             day,
         )

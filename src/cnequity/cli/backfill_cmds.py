@@ -683,20 +683,20 @@ def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> 
 
     spec = get_dataset(dataset)
     registered = {
-        "primary": spec.primary_source,
-        "backup": spec.backup_source,
-        "backfill": spec.backfill_source,
-        "supplementary": list(spec.supplementary_sources),
-        "repair_only": list(spec.repair_sources),
+        "primary": spec.sources.primary_source,
+        "backup": spec.sources.backup_source,
+        "backfill": spec.sources.backfill_source,
+        "supplementary": list(spec.sources.supplementary_sources),
+        "repair_only": list(spec.sources.repair_sources),
     }
     names = {
         name
         for name in (
-            spec.primary_source,
-            spec.backup_source,
-            spec.backfill_source,
-            *spec.supplementary_sources,
-            *spec.repair_sources,
+            spec.sources.primary_source,
+            spec.sources.backup_source,
+            spec.sources.backfill_source,
+            *spec.sources.supplementary_sources,
+            *spec.sources.repair_sources,
         )
         if name
     }

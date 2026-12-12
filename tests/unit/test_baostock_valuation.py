@@ -296,7 +296,7 @@ def test_fetch_valuation_history_fails_loud_on_login_error():
 def test_valuation_metrics_declares_backfill_source():
     spec = get_dataset("valuation_metrics")
     assert spec.fetch_semantics == "snapshot"
-    assert spec.backfill_source == "baostock"
+    assert spec.sources.backfill_source == "baostock"
 
 
 def test_symbols_needing_backfill_includes_null_mv(tmp_path):

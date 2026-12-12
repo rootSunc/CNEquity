@@ -23,7 +23,7 @@ from cnequity.sources.tushare import SOURCE, TushareClient
 __all__ = ["MONEYFLOW_IND_DC_FLOOR", "SOURCE", "fetch_sector_fund_flow", "normalize"]
 
 #: First session ``moneyflow_ind_dc`` serves (2023-09-11 is empty).
-MONEYFLOW_IND_DC_FLOOR = get_dataset("sector_fund_flow").keyed_backfill_floor
+MONEYFLOW_IND_DC_FLOOR = get_dataset("sector_fund_flow").sources.keyed_backfill_floor
 
 _FIELDS = "trade_date,content_type,ts_code,name,pct_change,net_amount"
 _PAGE_SIZE = 3000

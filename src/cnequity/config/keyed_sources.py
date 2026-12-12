@@ -61,4 +61,6 @@ def tushare_daily_steps() -> list[str]:
     """Every Tushare-primary dataset; each is filled by the step of the same name."""
     from cnequity.domain.datasets import DATASETS
 
-    return sorted(name for name, spec in DATASETS.items() if spec.primary_source == "tushare")
+    return sorted(
+        name for name, spec in DATASETS.items() if spec.sources.primary_source == "tushare"
+    )

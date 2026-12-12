@@ -119,7 +119,7 @@ def test_an_operator_invoked_repair_is_declared_without_becoming_a_fallback():
     from cnequity.diagnostics.substitutes import _declared_sources
     from cnequity.domain.datasets import DATASETS
 
-    assert DATASETS["sector_bars"].repair_sources == ("ths_official",)
+    assert DATASETS["sector_bars"].sources.repair_sources == ("ths_official",)
 
     policy = policies_for_dataset("sector_bars")
     assert "ths_official" in {item.name for item in policy.all}
@@ -133,7 +133,7 @@ def test_corporate_action_notice_sources_are_repair_only():
     from cnequity.diagnostics.substitutes import _declared_sources
     from cnequity.domain.datasets import DATASETS
 
-    assert DATASETS["corporate_actions"].repair_sources == ("cninfo", "exchange")
+    assert DATASETS["corporate_actions"].sources.repair_sources == ("cninfo", "exchange")
     assert {item.name for item in policies_for_dataset("corporate_actions").repair} == {
         "cninfo",
         "exchange",

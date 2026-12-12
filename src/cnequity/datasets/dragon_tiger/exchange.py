@@ -9,7 +9,7 @@ the list itself carries only turnover.
 **Not equivalent cover.** Neither exchange publishes Beijing; the SSE's series
 starts 2017-01-01 (its own page says so); and `JYGKXX_ZL` carries no STAR
 board — across four sampled days it returned zero 688 securities while the lake
-held two to ten. `DatasetSpec.backup_gaps` records all three.
+held two to ten. `Sources.backup_gaps` records all three.
 
 **`reason` is written as the exchange words it**, which is not how EastMoney
 words it: for 000428.SZ on 2026-09-15 the vendor said "日跌幅偏离值达到7%的前5只

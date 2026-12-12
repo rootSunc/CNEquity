@@ -278,8 +278,8 @@ def evaluate_backup_coverage(
             )
             continue
         level = _level_for_dataset(spec, level_overrides)
-        primary = spec.primary_source or None
-        backup = spec.backup_source or None
+        primary = spec.sources.primary_source or None
+        backup = spec.sources.backup_source or None
         p_domains = source_failure_domains(primary, domain_overrides=domain_overrides)
         b_domains = source_failure_domains(backup, domain_overrides=domain_overrides)
         if not getattr(spec, "required", True):
@@ -431,9 +431,9 @@ def build_dependency_report(
         level = _level_for_dataset(spec, level_overrides)
         critical = name in frozenset(critical_datasets or CORE_DATASETS)
         roles = {
-            "primary": spec.primary_source or None,
-            "backup": spec.backup_source or None,
-            "backfill": spec.backfill_source or None,
+            "primary": spec.sources.primary_source or None,
+            "backup": spec.sources.backup_source or None,
+            "backfill": spec.sources.backfill_source or None,
         }
         role_records = {
             role: _source_role_record(source, domain_overrides=domain_overrides)
@@ -443,8 +443,8 @@ def build_dependency_report(
         # — a dataset whose tip is served by the exchange board files is down
         # when those are — so they belong in the blast radius even though they
         # hold none of the three roles the backup gate reasons about.
-        gaps = tuple(getattr(spec, "backup_gaps", ()) or ())
-        supplementary = tuple(getattr(spec, "supplementary_sources", ()) or ())
+        gaps = tuple(spec.sources.backup_gaps)
+        supplementary = tuple(spec.sources.supplementary_sources)
         supplementary_records = [
             _source_role_record(source, domain_overrides=domain_overrides)
             for source in supplementary

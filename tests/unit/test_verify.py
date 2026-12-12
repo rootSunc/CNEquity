@@ -321,7 +321,7 @@ def test_snapshot_only_dataset_is_never_told_to_backfill(tmp_path):
     """fund_flow is snapshot with no backfill_source — a missing day cannot be
     filled, and proposing it would be proposing forged rows."""
     spec = DATASETS["fund_flow"]
-    assert spec.fetch_semantics == "snapshot" and spec.backfill_source is None
+    assert spec.fetch_semantics == "snapshot" and spec.sources.backfill_source is None
 
     cfg = Config(data_root=tmp_path / "lake")
     cfg.curated_root.mkdir(parents=True, exist_ok=True)

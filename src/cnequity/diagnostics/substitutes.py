@@ -140,11 +140,11 @@ def _declared_sources(dataset: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     labels = [
-        ("primary", spec.primary_source),
-        ("backup", spec.backup_source),
-        ("backfill", spec.backfill_source),
+        ("primary", spec.sources.primary_source),
+        ("backup", spec.sources.backup_source),
+        ("backfill", spec.sources.backfill_source),
     ]
-    labels.extend(("supplementary", label) for label in (spec.supplementary_sources or ()))
+    labels.extend(("supplementary", label) for label in (spec.sources.supplementary_sources or ()))
     for role, label in labels:
         for component in source_components(label):
             if component in NOT_FETCHED:

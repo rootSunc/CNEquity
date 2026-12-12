@@ -246,7 +246,7 @@ def required_sources(datasets: Mapping[str, Any] | Iterable[Any] | None = None) 
     sources: set[str] = set()
     for spec in registry:
         for field_name in ("primary_source", "backup_source", "backfill_source"):
-            value = getattr(spec, field_name, None)
+            value = getattr(spec.sources, field_name, None)
             if value:
                 sources.add(str(value))
     return frozenset(sources)
@@ -460,19 +460,21 @@ def policies_for_dataset(
         raise KeyError(f"unknown dataset {dataset!r}") from None
     policy_map = policies if policies is not None else load_source_policies(datasets=registry)
     try:
-        primary = policy_for_source(spec.primary_source, policy_map)
-        backup = policy_for_source(spec.backup_source, policy_map) if spec.backup_source else None
+        primary = policy_for_source(spec.sources.primary_source, policy_map)
+        backup = (
+            policy_for_source(spec.sources.backup_source, policy_map)
+            if spec.sources.backup_source
+            else None
+        )
         backfill = (
-            policy_for_source(spec.backfill_source, policy_map) if spec.backfill_source else None
+            policy_for_source(spec.sources.backfill_source, policy_map)
+            if spec.sources.backfill_source
+            else None
         )
         supplementary = tuple(
-            policy_for_source(name, policy_map)
-            for name in (getattr(spec, "supplementary_sources", ()) or ())
+            policy_for_source(name, policy_map) for name in spec.sources.supplementary_sources
         )
-        repair = tuple(
-            policy_for_source(name, policy_map)
-            for name in (getattr(spec, "repair_sources", ()) or ())
-        )
+        repair = tuple(policy_for_source(name, policy_map) for name in spec.sources.repair_sources)
     except KeyError as exc:
         raise SourcePolicyError(f"dataset {dataset!r}: {exc}") from exc
     return DatasetPolicy(

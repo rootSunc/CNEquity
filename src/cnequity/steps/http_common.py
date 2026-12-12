@@ -116,11 +116,13 @@ def _validate_raw_archive_evidence(
             if str(value).strip()
         }
         # A dataset may derive weaker-labelled rows from the same exact capture
-        # (see ``DatasetSpec.reconstructed_sources``); those keep their label.
+        # (see ``Sources.reconstructed_sources``); those keep their label.
         spec = DATASETS.get(dataset)
         allowed_sources = {str(source)} | {
             label
-            for captured, scope_prefix, label in (spec.reconstructed_sources if spec else ())
+            for captured, scope_prefix, label in (
+                spec.sources.reconstructed_sources if spec else ()
+            )
             if captured == str(source) and evidence.request_scope.startswith(scope_prefix)
         }
         if observed_sources - allowed_sources:

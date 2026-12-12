@@ -202,7 +202,7 @@ def test_data_contract_fingerprint_follows_the_rows_not_how_they_are_fetched(mon
     spec = DATASETS["trading_status"]
     fetched_elsewhere = replace(
         spec,
-        primary_source="elsewhere",
+        sources=replace(spec.sources, primary_source="elsewhere"),
         max_staleness_days=spec.max_staleness_days + 3,
         backfill_chunk_days=7,
     )

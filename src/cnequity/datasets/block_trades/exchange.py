@@ -8,7 +8,7 @@ the availability route for `block_trades`, whose only other source is EastMoney
 **It is not equivalent cover.** Neither exchange publishes Beijing, and
 EastMoney does: measured 2026-09-15, the lake held SH 15 / SZ 17 / BJ 4 and the
 two exchanges together carried every one of the 32 SH/SZ names and none of the
-four BJ ones. `DatasetSpec.backup_gaps` states that so nothing reads a degraded
+four BJ ones. `Sources.backup_gaps` states that so nothing reads a degraded
 day as a whole one.
 
 **SZSE ignores ``PAGESIZE`` and paginates at 20.** Asking for 200 returns the

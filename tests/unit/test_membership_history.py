@@ -15,13 +15,13 @@ from cnequity.domain.schemas import validate_dataframe
 def test_industry_members_declares_sw_backfill_source():
     spec = get_dataset("industry_members")
     assert spec.fetch_semantics == "snapshot"
-    assert spec.backfill_source == "sw"
+    assert spec.sources.backfill_source == "sw"
 
 
 def test_index_constituents_declares_cni_backfill_source():
     spec = get_dataset("index_constituents")
     assert spec.fetch_semantics == "snapshot"
-    assert spec.backfill_source == "cni"
+    assert spec.sources.backfill_source == "cni"
 
 
 def test_index_as_of_reads_one_past_snapshot_and_never_future_members(tmp_path):
