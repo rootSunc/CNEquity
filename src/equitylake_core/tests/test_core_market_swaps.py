@@ -115,7 +115,7 @@ def test_a_dataset_moved_since_its_checkout_or_an_input_read_is_refused(lake, tm
     first = _row(lake)["revision_id"]
     with lake.write() as write:
         _swap(write, root, [_bars(root, [2.0])], base=None)
-        with pytest.raises(InputChanged, match="checked out"):
+        with pytest.raises(InputChanged, match="since checkout"):
             write.commit()
     with lake.write() as write:
         write.expect("holders", "some-other-revision")
@@ -157,11 +157,16 @@ def test_a_republished_revision_keeps_its_number_id_and_shape(lake, tmp_path):
         "revision_id": "r7",
         "run_id": "elsewhere",
         "content_digest": "d" * 64,
-        "schema_version": 2,
-        "contract_fingerprint": "e" * 64,
     }
     with lake.write() as write:
-        _swap(write, root, [_bars(root, [1.0])], identity=identity)
+        _swap(
+            write,
+            root,
+            [_bars(root, [1.0])],
+            identity=identity,
+            schema_version=2,
+            contract_fingerprint="e" * 64,
+        )
         write.commit()
     row = _row(lake)
     assert (row["revision"], row["revision_id"], row["run_id"]) == (7, "r7", "elsewhere")

@@ -124,7 +124,7 @@ class InputChanged(WriteRejected):
     """A dataset the write rests on moved since it was read; run the write again."""
 
     def __init__(self, dataset: str, since: str = "this one read it"):
-        super().__init__(f"{dataset} was published to since {since}; run this write again")
+        super().__init__(f"{dataset} was published by another write since {since}; run it again")
         self.dataset = dataset
 
 
@@ -156,6 +156,12 @@ class _MarketSwap:
     identity: Mapping[str, Any] | None
     unpartition: bool
     name: Callable[[Path], str]
+    schema_version: int
+    contract_fingerprint: str
+
+
+#: The expectation of a dataset two expectations disagree about: no revision has this id.
+_CONFLICTING = "\x00conflicting expectations"
 
 
 #: Past this many rows a whole-table key check does not fit in memory; it goes
@@ -622,7 +628,7 @@ class LakeWrite:
         self._rebuilt: list[str] = []
         self._types: dict[str, dict[str, str]] = {}
         self._swaps: dict[str, _MarketSwap] = {}
-        self._expected: dict[str, str | None] = {}
+        self._expected: dict[str, str | None] = {}  # or _CONFLICTING
         self._checks: list[tuple[str, Callable[[Catalog], str | None]]] = []
         self._on_commit: list[Callable[[Write], None]] = []
         # Files a rehearsal placed in this lake's data folder for a copy of its catalog.
@@ -650,7 +656,12 @@ class LakeWrite:
     # -- what the write rests on, and what it must pass --------------------------
 
     def expect(self, dataset: str, revision_id: str | None) -> None:
-        """Refuse the commit unless *dataset* is still at *revision_id* (an input it read)."""
+        """Refuse the commit unless *dataset* is still at *revision_id* (an input it read).
+
+        Two different expectations of one dataset cannot both hold: the commit is refused.
+        """
+        if dataset in self._expected and self._expected[dataset] != revision_id:
+            revision_id = _CONFLICTING
         self._expected[dataset] = revision_id
 
     def check(self, name: str, check: Callable[[Catalog], str | None]) -> None:
@@ -675,6 +686,8 @@ class LakeWrite:
         identity: Mapping[str, Any] | None = None,
         unpartition: bool = False,
         name: Callable[[Path], str] | None = None,
+        schema_version: int | None = None,
+        contract_fingerprint: str | None = None,
     ) -> None:
         """Replace *partitions* of *dataset* with data files the market wrote itself.
 
@@ -691,7 +704,18 @@ class LakeWrite:
         first takes the table out of the catalog's own partitioning (files it
         laid out itself are being replaced). *name* gives a file's name in the
         lake (default: :func:`lake_file_name`, never one the lake already has).
+        *schema_version* and *contract_fingerprint* record the shape the rows
+        were written with, when it is not the spec's (a revision restored from
+        elsewhere).
         """
+        spec = self.lake.registry[dataset]
+        schema_version = spec.schema_version if schema_version is None else schema_version
+        if isinstance(schema_version, bool) or schema_version < 1:
+            raise ValueError("schema_version must be a positive integer")
+        if contract_fingerprint is None:
+            contract_fingerprint = spec.contract_fingerprint
+        if not contract_fingerprint:
+            raise ValueError("contract_fingerprint must not be empty")
         if dataset in self._pending:
             raise ValueError(f"{dataset}: one write either takes rows or swaps partitions")
         self._swaps[dataset] = _MarketSwap(
@@ -703,6 +727,8 @@ class LakeWrite:
             identity,
             unpartition,
             name or lake_file_name,
+            int(schema_version),
+            contract_fingerprint,
         )
 
     # -- taking rows -------------------------------------------------------------
@@ -1050,7 +1076,7 @@ class LakeWrite:
 
         *into* rehearses the write instead: it commits into that lake (a copy
         of this one, borrowing its data files) and this lake is left as it is.
-        Expected inputs are not checked there.
+        Expected inputs are checked against the copy.
         """
         if into is not None and self._pending:
             raise ValueError("only swapped partitions can be rehearsed")
@@ -1083,7 +1109,7 @@ class LakeWrite:
             target = into or self.lake
             with target.catalog(read_only=False) as catalog:
                 _prepare_records(catalog)
-                prepared = self._prepare_swaps(catalog, swaps, advance=into is None)
+                prepared = self._prepare_swaps(catalog, swaps)
                 self._drop_rehearsed()
                 with Write(catalog) as write:
                     for dataset, (found, receipt) in prepared.items():
@@ -1193,24 +1219,19 @@ class LakeWrite:
     # -- committing partitions the market wrote ---------------------------------
 
     def _prepare_swaps(
-        self, catalog: Catalog, swaps: dict[str, _MarketSwap], *, advance: bool
+        self, catalog: Catalog, swaps: dict[str, _MarketSwap]
     ) -> dict[str, tuple[_MarketSwap, dict[str, Any]]]:
         """Check what the swaps rest on, and number their revisions; under the lake lock."""
         current = current_revision_ids(catalog)
         for dataset, found in swaps.items():
             if current.get(dataset) != found.base:
-                raise InputChanged(dataset, "it was checked out")
-        if advance:
-            for dataset, revision_id in self._expected.items():
-                if current.get(dataset) != revision_id:
-                    raise InputChanged(dataset)
+                raise InputChanged(dataset, "checkout")
+        for dataset, revision_id in self._expected.items():
+            if current.get(dataset) != revision_id:
+                raise InputChanged(dataset)
         prepared = {}
         for dataset, found in swaps.items():
-            spec = self.lake.registry[dataset]
-            # A republished revision keeps the shape it was written with.
-            source = found.identity or {}
-            schema_version = int(source.get("schema_version") or spec.schema_version)
-            fingerprint = str(source.get("contract_fingerprint") or spec.contract_fingerprint)
+            schema_version, fingerprint = found.schema_version, found.contract_fingerprint
             files = [
                 {
                     "path": f"{dataset}/{source.relative_to(found.files_root).as_posix()}",
@@ -1234,7 +1255,11 @@ class LakeWrite:
             if found.identity is not None:
                 revision = int(found.identity["revision"])
                 revision_id = str(found.identity["revision_id"])
-                if revision <= newest or _recorded(catalog, dataset, revision_id):
+                if (
+                    revision < 0
+                    or (newest and revision <= newest)
+                    or _recorded(catalog, dataset, revision_id)
+                ):
                     raise WriteRejected(
                         f"{dataset}: revision {revision} is not newer than this lake's {newest}"
                     )
@@ -1350,7 +1375,6 @@ class LakeWrite:
                 "rows_digest": digest.digest,
                 "digest_algorithm": digest.algorithm,
                 "digest_where": where,
-                "rejected": 0,
             }
             revisions[dataset] = {**recorded, "files": receipt["files"]}
             return recorded
