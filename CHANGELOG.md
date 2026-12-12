@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 变更：查询连接（`cne query --sql`、DuckDB 视图库、MCP、网页控制台）默认不再限制线程数，和 `load()` 一样用满全部核；原来固定 4 线程，读同样的 Parquet 比 `load()` 慢一倍。需要限制时在 `[duckdb]` 设 `threads`。
+- 性能：`daily_bars_qfq` 求前复权锚点只读窗口内的因子，不再读全部历史因子（约 2,000 万行）；全市场一个月从约 230 毫秒降到 35 毫秒，内存峰值不再贴近 2 GB 上限，结果逐行不变。
 - 新增：SQL 表宏 `daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return` 可加 `symbols := [...]`，只读这些标的的行情和因子。结果与不加时逐行一致；7 年窗口约快 2 倍，全历史前复权从约 3 秒降到 0.3 秒。
 - 修复：DuckDB 视图库只在 `query/views.py`、`datasets.py`、`schemas.py` 改动时重建，复权宏、PIT 取舍规则、行业视图在别的模块里，改了也不会重建，已有视图库会继续用旧 SQL。现在生成视图 SQL 的模块都纳入重建判断。
 - 新增：审计把最近 7 天公告索引（`announcement_index`）和两融（`margin_trading`）存档的原始响应离线重新解析，与已发布的行比对：每条已发布的行都要有存档响应支持，最新一次响应里的行都要已发布，对不上就报 `raw_replay_mismatch` 警告。真实湖上 8/8、5/5 天一致，约 9 秒，不发网络请求。

@@ -47,7 +47,7 @@ A full config without `extends` still works, with missing keys falling back to b
 | Section | Meaning |
 |---|---|
 | `[data]` | `root`: the lake root. Use different paths for different lakes (production, demo) |
-| `[duckdb]` | `path` (accepts the `{data.root}` placeholder), `memory_limit`, `threads`: resources for query connections |
+| `[duckdb]` | `path` (accepts the `{data.root}` placeholder), `memory_limit` (default 2GB), `threads`: resources for query connections. `threads` is unset by default, so queries use every core |
 | `[duckdb.<workload>]` | Optional overrides of `memory_limit`, `threads`, `temp_directory`, and `max_temp_directory_size` for `write`, `audit`, `export`, and `maintenance` connections. Built-in values: 4GB for write and export, 512MB and one thread for audit, 8GB for maintenance |
 | `[query]` | `scan_budget_rows` (default 4000000): the most rows dashboard browsing and MCP `query_dataset` may select before paging |
 | `[logging]` | `console_level` and `file_level` (default `INFO`); `heartbeat_seconds` (default 30; report progress after this long without output, 0 turns it off); `retention_days` (default 30; `cne run clean` removes older command logs, 0 keeps them) |

@@ -788,7 +788,8 @@ datasets = ["stock_news", "research_reports"]
 [duckdb]
 path = "{data.root}/duckdb/cnequity.duckdb"
 memory_limit = "2GB"
-threads = 4
+# threads: unset uses every core, as load() does; set a number to cap queries.
+# threads = 4
 # Optional overrides for write, audit, export and maintenance connections.
 # Each accepts memory_limit, threads, temp_directory and max_temp_directory_size.
 # [duckdb.write]

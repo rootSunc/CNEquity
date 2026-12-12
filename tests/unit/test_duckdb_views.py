@@ -680,3 +680,64 @@ def test_the_view_database_is_rebuilt_when_the_code_writing_its_sql_changes():
         "query/universe.py",
     ):
         assert module in names
+
+
+def test_sql_qfq_anchor_reaches_back_past_the_window_like_load(tmp_path):
+    """A window whose bars have no stored factor still anchors on the last one, however old."""
+    from cnequity.query.reader import load
+
+    data_root = tmp_path / "data"
+    (data_root / "curated" / "daily_bars").mkdir(parents=True)
+    (data_root / "derived" / "adj_factors").mkdir(parents=True)
+    old, days = date(2022, 3, 1), [date(2024, 6, 3), date(2024, 6, 4)]
+    stamp = {"source": ["test"] * 4, "data_version": ["v1"] * 4}
+    pl.DataFrame(
+        {
+            "symbol": ["600000.SH"] * 2 + ["600519.SH"] * 2,
+            "trade_date": [old, days[0], days[0], days[1]],
+            "open": [8.0, 9.0, 10.0, 11.0],
+            "high": [8.0, 9.0, 10.0, 11.0],
+            "low": [8.0, 9.0, 10.0, 11.0],
+            "close": [8.0, 9.0, 10.0, 11.0],
+            "volume": [100, 100, 100, 100],
+            "amount": [1.0] * 4,
+            **stamp,
+            "fetched_at": [datetime(2024, 7, 2, tzinfo=timezone.utc)] * 4,
+        }
+    ).write_parquet(data_root / "curated" / "daily_bars" / "part.parquet")
+    # 600000.SH's only factor is two years before the window, past the
+    # 400-day lookback; 600519.SH's are in the window.
+    pl.DataFrame(
+        {
+            "symbol": ["600000.SH", "600519.SH", "600519.SH"],
+            "trade_date": [old, days[0], days[1]],
+            "adjust_type": ["hfq"] * 3,
+            "factor": [3.0, 2.0, 4.0],
+            "source": ["test"] * 3,
+            "data_version": ["v1"] * 3,
+            "fetched_at": [datetime(2024, 7, 2, tzinfo=timezone.utc)] * 3,
+        }
+    ).write_parquet(data_root / "derived" / "adj_factors" / "part.parquet")
+    cfg = Config(data_root=data_root)
+    db = _views(cfg)
+
+    expected = load("daily_bars", start=days[0], end=days[1], adjust="qfq", config=cfg).sort(
+        "symbol", "trade_date"
+    )
+    with duckdb.connect(str(db), read_only=True) as con:
+        rows = con.execute(
+            "SELECT symbol, trade_date, adj_is_exact, qfq_close FROM daily_bars_qfq("
+            "DATE '2024-06-03', DATE '2024-06-04') ORDER BY symbol, trade_date"
+        ).fetchall()
+
+    assert [(r[0], r[1], bool(r[2]), round(r[3], 9)) for r in rows] == list(
+        zip(
+            expected["symbol"],
+            expected["trade_date"],
+            expected["adj_is_exact"],
+            expected["adj_close"].round(9),
+            strict=True,
+        )
+    )
+    # The far anchor is 600000.SH's 2022 factor: its unadjusted bar divided by 3/3.
+    assert rows[0][:3] == ("600000.SH", days[0], False)

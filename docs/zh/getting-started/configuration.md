@@ -47,7 +47,7 @@ enabled = false
 | 段 | 说明 |
 |---|---|
 | `[data]` | `root`：湖根目录。不同的湖（正式湖、演示湖）用不同路径 |
-| `[duckdb]` | `path`（支持 `{data.root}` 占位符）、`memory_limit`、`threads`：查询连接的资源 |
+| `[duckdb]` | `path`（支持 `{data.root}` 占位符）、`memory_limit`（默认 2GB）、`threads`：查询连接的资源。`threads` 默认不设上限，用满全部核 |
 | `[duckdb.<工作负载>]` | 可选，分别覆盖 `write`、`audit`、`export`、`maintenance` 连接的 `memory_limit`、`threads`、`temp_directory`、`max_temp_directory_size`。内置值：写入和导出 4GB，审计 512MB 单线程，维护 8GB |
 | `[query]` | `scan_budget_rows`（默认 4000000）：控制台数据浏览和 MCP `query_dataset` 在分页前可选中的行数上限 |
 | `[logging]` | `console_level`、`file_level`（默认 `INFO`）；`heartbeat_seconds`（默认 30，安静这么久后报告进度，0 关闭）；`retention_days`（默认 30，`cne run clean` 清理更早的命令日志，0 不清理） |

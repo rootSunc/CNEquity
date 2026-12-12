@@ -6,7 +6,9 @@ from pathlib import Path
 from cnequity.config.errors import ConfigError
 
 DEFAULT_READ_MEMORY = "2GB"
-DEFAULT_READ_THREADS = 4
+#: None: every core, as Polars reads. A 4-thread cap made the SQL macros read
+#: the same Parquet about twice as slowly as ``load()`` (measured 2026-12-12).
+DEFAULT_READ_THREADS: int | None = None
 DEFAULT_SCAN_BUDGET_ROWS = 4_000_000
 
 

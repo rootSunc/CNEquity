@@ -260,7 +260,7 @@ class Config:
     on_demand_datasets: list[str] = field(default_factory=list)
     duckdb_path: Path | None = None
     duckdb_memory_limit: str = DEFAULT_READ_MEMORY
-    duckdb_threads: int = DEFAULT_READ_THREADS
+    duckdb_threads: int | None = DEFAULT_READ_THREADS
     # Who owns `margin_trading` rows: "exchange" (SSE + SZSE, the bodies that
     # compile the balances) or "eastmoney". The exchange path matched EastMoney
     # exactly on every compared field and carries more securities, but SSE does

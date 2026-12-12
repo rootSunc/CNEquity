@@ -393,13 +393,18 @@ _DAILY_BARS_QFQ = f"""
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
                   AND {_chosen("symbols")}
             ),
-            {_hfq_ctes("bars", "start_date", symbols="symbols")},
+            {_hfq_ctes("bars", "start_date", "end_date", "symbols")},
             bar_anchors AS (
                 SELECT symbol, MAX(trade_date) AS anchor_date
                 FROM bars
                 GROUP BY symbol
             ),
             anchors AS (
+                -- Only the window's factors (from the lookback floor on): a
+                -- bar is adjusted only by a stored or carried factor, and both
+                -- lie in that range, so a symbol whose anchor would be older
+                -- has no adjusted bar to divide. Reading every factor ever
+                -- stored for the anchors cost 2e8 intermediate rows a month.
                 SELECT h.symbol, h.factor AS hfq_anchor
                 FROM hfq h
                 JOIN bar_anchors b
