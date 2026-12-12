@@ -194,12 +194,25 @@ def _with_carried_suspension_factors(
 
 
 def _chosen(symbols: str, column: str = "symbol") -> str:
-    """The SQL test that *column* is one of a macro's *symbols* (all when it is NULL)."""
-    return f"({symbols} IS NULL OR list_contains({symbols}, {column}))"
+    """The SQL test that *column* is one of a macro's *symbols* (all when it is NULL).
+
+    A semi join, not ``list_contains``: DuckDB pushes its keys down into the
+    scan, which halved an 8-symbol read of two weeks of trade ticks.
+    """
+    return f"({symbols} IS NULL OR {column} IN (SELECT unnest({symbols})))"
+
+
+_NO_PLACEHOLDERS = """
+                SELECT NULL::VARCHAR AS symbol, NULL::DATE AS trade_date WHERE FALSE"""
 
 
 def _hfq_ctes(
-    bars: str, since: str | None = None, until: str | None = None, symbols: str | None = None
+    bars: str,
+    since: str | None = None,
+    until: str | None = None,
+    symbols: str | None = None,
+    *,
+    carry: bool = True,
 ) -> str:
     """SQL CTEs ``hfq`` (stored positive hfq factors) and ``carried``.
 
@@ -219,6 +232,9 @@ def _hfq_ctes(
     With *symbols* (a macro's optional list parameter), only those symbols'
     factors are read: the windows and the ASOF join then sort a few rows, not
     the whole market's.
+
+    Without *carry* (intraday bars, as ``load`` treats them: a zero-volume
+    minute is not a suspended session) ``carried`` is empty.
     """
     floor = (
         ""
@@ -238,9 +254,12 @@ def _hfq_ctes(
                 WHERE adjust_type = '{STORED_ADJUST_TYPE}' AND factor > 0 AND isfinite(factor)
                 {window} {chosen}
             ),
-            placeholders AS (
+            placeholders AS ({
+        _NO_PLACEHOLDERS
+        if not carry
+        else f'''
                 -- A lake whose bars have no volume column has no placeholders.
-                SELECT b.symbol, b.trade_date
+                SELECT DISTINCT b.symbol, b.trade_date
                 FROM (
                     SELECT symbol, trade_date, volume
                     FROM (
@@ -250,7 +269,8 @@ def _hfq_ctes(
                     )
                 ) b
                 ANTI JOIN hfq s ON s.symbol = b.symbol AND s.trade_date = b.trade_date
-                WHERE b.volume = 0
+                WHERE b.volume = 0'''
+    }
             ),
             reachable AS (
                 -- Only the placeholders' symbols: an ASOF join sorts its right
@@ -303,9 +323,15 @@ class ExchangeAdjustment:
         return _with_distribution_multiplier(joined, start, end, read)
 
     def views(self, dataset: str) -> tuple[str, ...]:
-        if dataset != "daily_bars":
-            return ()
-        return (_DAILY_BARS_ADJ, _DAILY_BARS_HFQ, _DAILY_BARS_QFQ, _DAILY_BARS_TOTAL_RETURN)
+        if dataset == "daily_bars":
+            return (_DAILY_BARS_ADJ, _DAILY_BARS_HFQ, _DAILY_BARS_QFQ, _DAILY_BARS_TOTAL_RETURN)
+        from cnequity.domain.core_registry import core_spec
+        from cnequity.domain.schemas import DATASET_SCHEMAS
+
+        # Minute bars carry no factor across a zero-volume bar; trade ticks,
+        # like daily bars, do (``_with_carried_suspension_factors``).
+        carry = "bar_time" not in DATASET_SCHEMAS.get(dataset, {})
+        return _session_macros(dataset, core_spec(dataset).prices, carry=carry)
 
 
 # Adjusted bars: only hfq factors are stored.
@@ -512,3 +538,73 @@ _DAILY_BARS_TOTAL_RETURN = f"""
             FROM multiplied
         )
         """
+
+
+def _session_macros(dataset: str, prices, *, carry: bool) -> tuple[str, str]:
+    """``<dataset>_hfq`` and ``<dataset>_qfq``, the SQL twins of ``load(dataset, adjust=...)``.
+
+    Every row of a session takes that session's factor, joined on
+    ``(symbol, trade_date)`` as ``load`` joins it. Each adjusted price comes
+    as ``hfq_<price>`` (and ``qfq_<price>``) and as ``adj_<price>`` in the
+    macro's own mode, the column ``load`` returns.
+    """
+    factor = "COALESCE(h.factor, c.factor)"
+
+    def columns(*modes: str) -> str:
+        scaled = {
+            "hfq": lambda p: f"b.{p} * COALESCE({factor}, 1.0)",
+            "qfq": lambda p: f"b.{p} * COALESCE({factor} / a.hfq_anchor, 1.0)",
+        }
+        out = [f"{factor} IS NOT NULL AS adj_is_exact"]
+        for mode in modes:
+            out += [f"{scaled[mode](p)} AS {mode}_{p}" for p in prices]
+        out += [f"{scaled[modes[-1]](p)} AS adj_{p}" for p in prices]
+        return ",\n                ".join(out)
+
+    def macro(mode: str, ctes: str, anchors: str, joins: str, modes: tuple[str, ...]) -> str:
+        return f"""
+        CREATE OR REPLACE MACRO {dataset}_{mode}(start_date, end_date, symbols := NULL) AS TABLE (
+            WITH bars AS (
+                SELECT *
+                FROM {dataset}
+                WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
+                  AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+                  AND {_chosen("symbols")}
+            ),
+            {ctes}{anchors}
+            SELECT
+                b.*,
+                {columns(*modes)}
+            FROM bars b
+            LEFT JOIN hfq h
+              ON b.symbol = h.symbol AND b.trade_date = h.trade_date
+            LEFT JOIN carried c
+              ON b.symbol = c.symbol AND b.trade_date = c.trade_date{joins}
+        )
+        """
+
+    ctes = _hfq_ctes("bars", "start_date", "end_date", "symbols", carry=carry)
+    anchors = """,
+            bar_anchors AS (
+                SELECT symbol, MAX(trade_date) AS anchor_date
+                FROM bars
+                GROUP BY symbol
+            ),
+            anchors AS (
+                -- As daily_bars_qfq: the window's factors hold every anchor
+                -- an adjusted row can divide by.
+                SELECT h.symbol, h.factor AS hfq_anchor
+                FROM hfq h
+                JOIN bar_anchors b
+                  ON h.symbol = b.symbol AND h.trade_date <= b.anchor_date
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY h.symbol ORDER BY h.trade_date DESC
+                ) = 1
+            )"""
+    joins = """
+            LEFT JOIN anchors a
+              ON b.symbol = a.symbol"""
+    return (
+        macro("hfq", ctes, "", "", ("hfq",)),
+        macro("qfq", ctes, anchors, joins, ("hfq", "qfq")),
+    )

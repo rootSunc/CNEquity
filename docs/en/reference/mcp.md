@@ -75,7 +75,7 @@ The semantics are in the responses, not only in these docs:
 
 It accepts exactly one `SELECT`, as judged by DuckDB's own parser, so a second statement hidden behind a comment is still detected. The lake holds vendor text such as news, and SQL reaching this tool may be influenced by that content, so the connection is also restricted: it is read-only, it may read only the directories holding published data, external access and extension auto-install and auto-load are off, and the settings are locked. `read_csv`, `read_parquet`, and similar calls pointing outside the lake or at URLs fail. This is not an operating-system sandbox; use process or container isolation for untrusted agents.
 
-The `daily_bars_adj` view carries adjusted columns; over an explicit window, use `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`, `daily_bars_hfq(...)` or `daily_bars_total_return(...)`; each takes `symbols := ['600519.SH']` to read only those symbols.
+The `daily_bars_adj` view carries adjusted columns; over an explicit window, use `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`, `daily_bars_hfq(...)` or `daily_bars_total_return(...)`; each takes `symbols := ['600519.SH']` to read only those symbols. Minute bars (`minute_bars`, `minute_bars_5m` through `minute_bars_60m`) and `trade_ticks` have `<dataset>_hfq` and `<dataset>_qfq` macros of the same shape, such as `minute_bars_5m_qfq(...)`.
 
 ## --live {#live}
 

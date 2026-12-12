@@ -741,3 +741,79 @@ def test_sql_qfq_anchor_reaches_back_past_the_window_like_load(tmp_path):
     )
     # The far anchor is 600000.SH's 2022 factor: its unadjusted bar divided by 3/3.
     assert rows[0][:3] == ("600000.SH", days[0], False)
+
+
+@pytest.mark.parametrize(
+    ("dataset", "price", "carries"),
+    [("minute_bars", "close", False), ("trade_ticks", "price", True)],
+)
+def test_intraday_macros_match_load(tmp_path, dataset, price, carries):
+    """A zero-volume minute keeps no factor; a zero-volume tick carries the last one, as in load()."""
+    from cnequity.domain.schemas import DATASET_SCHEMAS
+    from cnequity.query.reader import load
+
+    data_root = tmp_path / "data"
+    (data_root / "curated" / dataset).mkdir(parents=True)
+    (data_root / "derived" / "adj_factors").mkdir(parents=True)
+    days = [date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28)]
+    stamp = datetime(2024, 7, 2, tzinfo=timezone.utc)
+    rows = []
+    for n, day in enumerate(days):
+        for k in range(2):
+            row = {
+                "symbol": "600519.SH",
+                "trade_date": day,
+                "volume": 0 if n == 1 else 100,
+                "source": "test",
+                "data_version": "v1",
+                "fetched_at": stamp,
+            }
+            if dataset == "trade_ticks":
+                row |= {
+                    "tick_seq": k,
+                    "trade_time": datetime(day.year, day.month, day.day, 9, 30),
+                    "price": 10.0 + n,
+                    "direction": "B",
+                }
+            else:
+                row |= {
+                    "bar_time": datetime(day.year, day.month, day.day, 9, 31 + k),
+                    "frequency": "1m",
+                    **{p: 10.0 + n for p in ("open", "high", "low", "close")},
+                    "amount": 1.0,
+                }
+            rows.append(row)
+    pl.DataFrame(rows, schema_overrides=DATASET_SCHEMAS[dataset]).write_parquet(
+        data_root / "curated" / dataset / "part.parquet"
+    )
+    # No factor on the zero-volume 06-27.
+    pl.DataFrame(
+        {
+            "symbol": ["600519.SH"] * 2,
+            "trade_date": [days[0], days[2]],
+            "adjust_type": ["hfq"] * 2,
+            "factor": [2.0, 4.0],
+            "source": ["test"] * 2,
+            "data_version": ["v1"] * 2,
+            "fetched_at": [stamp] * 2,
+        }
+    ).write_parquet(data_root / "derived" / "adj_factors" / "part.parquet")
+    cfg = Config(data_root=data_root)
+    db = _views(cfg)
+
+    for mode in ("hfq", "qfq"):
+        expected = load(dataset, start=days[1], end=days[2], adjust=mode, config=cfg)
+        with duckdb.connect(str(db), read_only=True) as con:
+            got = con.execute(
+                f"SELECT trade_date, adj_is_exact, adj_{price} FROM {dataset}_{mode}"
+                "(DATE '2024-06-27', DATE '2024-06-28', symbols := ['600519.SH']) "
+                "ORDER BY trade_date"
+            ).fetchall()
+        want = (
+            expected.sort("trade_date")
+            .select("trade_date", "adj_is_exact", pl.col(f"adj_{price}").round(9))
+            .rows()
+        )
+        assert [(d, bool(e), round(v, 9)) for d, e, v in got] == want
+        # 06-27 carries the 06-26 factor from before the window only for ticks.
+        assert got[0][1] is carries
