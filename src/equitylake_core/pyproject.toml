@@ -21,3 +21,10 @@ dependencies = ["click>=8.1", "duckdb>=2.0", "polars>=1.32", "pyarrow>=15.0"]
 [tool.setuptools]
 packages = ["equitylake_core", "equitylake_core.app"]
 package-dir = { equitylake_core = "." }
+
+# `pytest` from this directory runs the engine's tests with only the engine
+# (and pytest) installed; CNEquity's suite runs them too.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -p no:randomly"
+markers = ["real_backoff: keep the real retry backoffs (a marker CNEquity's suite honours)"]

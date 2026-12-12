@@ -29,7 +29,7 @@ echo "pre-push: fast unit tests, $workers workers ($("$py" -V 2>&1))" >&2
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 if ! CNE_SKIP_SLOW="${CNE_SKIP_SLOW:-1}" \
-  "$py" -m pytest tests/unit -q -x -n "$workers" -p no:cacheprovider >"$log" 2>&1; then
+  "$py" -m pytest tests/unit src/equitylake_core/tests -q -x -n "$workers" -p no:cacheprovider >"$log" 2>&1; then
   echo "pre-push: unit tests failed" >&2
   tail -n 40 "$log" >&2
   exit 1

@@ -196,6 +196,41 @@ jobs:
       - name: Test
         run: pytest -q -n auto --durations=25
 
+  # The engine is its own distribution: its tests must pass with only its wheel
+  # (and pytest) installed, so nothing in it quietly leans on cnequity.
+  test-core:
+    name: engine alone (3.11)
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && (github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","linux"]'), inputs.only))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install the engine wheel alone
+        run: |
+          set -euo pipefail
+          uv build --wheel src/equitylake_core --out-dir "$RUNNER_TEMP/core"
+          uv venv "$RUNNER_TEMP/venv"
+          uv pip install -p "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP"/core/*.whl pytest pytest-timeout
+          if "$RUNNER_TEMP/venv/bin/python" -c "import cnequity" 2>/dev/null; then
+            echo "cnequity must not be importable here" >&2; exit 1
+          fi
+
+      - name: Test
+        # Copied out of the checkout so the engine is imported from the wheel.
+        run: |
+          set -euo pipefail
+          cp -r src/equitylake_core/tests "$RUNNER_TEMP/core-tests"
+          cd "$RUNNER_TEMP"
+          printf '[pytest]\nmarkers =\n    real_backoff: real retry backoffs\n' > core-tests/pytest.ini
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q core-tests
+
   # pyproject declares `httpx>=0.25`. httpx 0.28 changed `params` from merging
   # into a URL's query to replacing it, so the floor is tested, not assumed:
   # every test that names httpx or em_auth, not the whole suite again.

@@ -6,7 +6,7 @@ without notice. ``core_public_api.txt`` pins the list, one ``module.name`` per
 line, so adding or removing a public name is a reviewed change to that file.
 Regenerate it after a deliberate change with::
 
-    python tests/unit/test_core_public_api.py > tests/unit/core_public_api.txt
+    python src/equitylake_core/tests/test_core_public_api.py > src/equitylake_core/tests/core_public_api.txt
 """
 
 from __future__ import annotations

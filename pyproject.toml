@@ -243,7 +243,8 @@ known-first-party = ["cnequity", "equitylake_core"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+# The engine's own tests live with it and also run with only the engine installed.
+testpaths = ["tests", "src/equitylake_core/tests"]
 # Network probes run only with `-m network`.
 # Random order is opt-in (`-p randomly`). The weekly workflow runs one shuffled
 # unit pass; pull requests stay in collection order so a failure stays readable.
@@ -271,7 +272,7 @@ filterwarnings = [
 # Ratchet: today's findings live in .basedpyright/baseline.json and only new
 # ones fail CI. Widen `include` one package at a time as each gets clean.
 include = ["src/equitylake_core", "src/cnequity/query", "src/cnequity/storage"]
-exclude = ["**/__pycache__", "**/_wire"]
+exclude = ["**/__pycache__", "**/_wire", "src/equitylake_core/tests"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 reportMissingModuleSource = false
