@@ -19,6 +19,12 @@ _CATALOG_FILE = "delisted_catalog.json"
 _IDENTITY_CLAIM = "delisted_security_identity"
 _IDENTITY_EVIDENCE_VERSION = 1
 LIVE_RECENCY_DAYS = 30
+#: ``instruments`` sources whose ``list_date`` is the exchange listing date.
+#: Sina's is not: delisting recovery writes the first recovered bar
+#: (``steps/delisted``), 2016-01-04 for 601313.SH, which listed in 2012.
+#: Checked 2026-12-12: TDX equals the first traded bar for 7,006 of 7,369
+#: names; the one later date (600018.SH) is its 2006 re-listing.
+_LISTING_DATE_SOURCES = ("tdx_protocol", "bse")
 
 
 def catalog_path(config: Config) -> Path:
@@ -176,6 +182,47 @@ def _known_listing_dates(config: Config) -> dict[str, date]:
         return {k: date.fromisoformat(v) for k, v in payload.get("listing_dates", {}).items()}
     except (OSError, ValueError, TypeError):
         return {}
+
+
+def _listing_dates(config: Config, instruments: pl.DataFrame | None) -> dict[str, date]:
+    """Exchange listing dates: the vendor identity observation, else the security master.
+
+    The identity observation names only the securities delisted before it was
+    taken, so a name delisted later had no listing date and a window years
+    before its IPO could not rule it out: 301139.SZ, listed 2022, left the
+    2008 window unverified.
+    """
+    dates: dict[str, date] = {}
+    if instruments is not None and {"symbol", "list_date", "source"} <= set(instruments.columns):
+        listed = instruments.filter(
+            pl.col("source").is_in(_LISTING_DATE_SOURCES) & pl.col("list_date").is_not_null()
+        )
+        dates = dict(zip(listed["symbol"].to_list(), listed["list_date"].to_list(), strict=True))
+    dates.update(_known_listing_dates(config))
+    return dates
+
+
+def _traded_before(
+    config: Config, symbols: list[str], start: date, read_context: ReadContext | None = None
+) -> dict[str, date]:
+    """Each symbol's last traded session before *start*."""
+    if not symbols or not has_dataset(config, "daily_bars", context=read_context):
+        return {}
+    frame = (
+        scan_dataset(
+            config,
+            "daily_bars",
+            context=read_context,
+            partition_col="trade_date",
+            end=start - timedelta(days=1),
+            symbols=symbols,
+            traded_only=True,
+        )
+        .group_by("symbol")
+        .agg(pl.col("trade_date").max().alias("last"))
+        .collect()
+    )
+    return dict(zip(frame["symbol"].to_list(), frame["last"].to_list(), strict=True))
 
 
 def _verified_suspended_windows(
@@ -385,12 +432,12 @@ def delisted_coverage_report(
     instrument_dates: dict[str, date | None] = {}
     instruments = load_curated_instruments(config, read_context)
     if instruments is not None:
-        instruments = instruments.select(["symbol", "delist_date"])
         instrument_dates = {
-            row["symbol"]: row["delist_date"] for row in instruments.iter_rows(named=True)
+            row["symbol"]: row["delist_date"]
+            for row in instruments.select(["symbol", "delist_date"]).iter_rows(named=True)
         }
 
-    listing_dates = _known_listing_dates(config)
+    listing_dates = _listing_dates(config, instruments)
     not_yet_listed: list[dict] = []
     verified_nontrading: list[dict] = []
     uncertain = [
@@ -401,6 +448,20 @@ def delisted_coverage_report(
     suspension_evidence = _verified_suspended_windows(
         config, uncertain, start, end, listing_dates, read_context
     )
+    # A name that traded before the window and again after it was listed all
+    # through it, whatever its status rows say: a suspension spanning the
+    # window, not an unknown overlap. 2026-12-12: 1,842 unknown overlaps in 233
+    # of 263 months, nearly all suspensions whose status rows were derived
+    # from the bar gap rather than served by Baostock.
+    for symbol, last in _traded_before(
+        config, [s for s in uncertain if s not in suspension_evidence], start, read_context
+    ).items():
+        suspension_evidence[symbol] = {
+            "symbol": symbol,
+            "source": "traded_before_and_after",
+            "last_traded_before": str(last),
+            "catalog_last_traded": candidates[symbol].isoformat(),
+        }
 
     missing_bars: list[dict] = []
     unknown_overlap: list[dict] = []

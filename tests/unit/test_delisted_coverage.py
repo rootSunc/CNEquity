@@ -273,3 +273,53 @@ def test_suspension_needs_every_day_and_independent_source(tmp_path):
         result = _verified_suspended_windows(cfg, ["600001.SH"], days[0], days[-1], {})
         assert bool(result) is expected
     assert not _verified_suspended_windows(cfg, ["600001.SH"], date(2020, 1, 1), days[-1], {})
+
+
+def _write_listed(cfg: Config, rows: list[tuple[str, date, date | None, str]]) -> None:
+    root = cfg.curated_root / "instruments"
+    root.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(
+        {
+            "symbol": [row[0] for row in rows],
+            "list_date": pl.Series([row[1] for row in rows], dtype=pl.Date),
+            "delist_date": pl.Series([row[2] for row in rows], dtype=pl.Date),
+            "source": [row[3] for row in rows],
+        }
+    ).write_parquet(root / "part-merged.parquet")
+
+
+def test_an_exchange_listing_date_rules_out_a_window_before_the_ipo(tmp_path, monkeypatch):
+    """The identity observation names only names delisted before it; the security master the rest."""
+    cfg = _cfg(tmp_path, {"600001.SH": "2025-01-03", "600002.SH": "2025-01-03"})
+    _write_bars(cfg, "600519.SH", date(2026, 7, 24))
+    _write_listed(
+        cfg,
+        [
+            ("600001.SH", date(2017, 1, 3), date(2025, 1, 6), "tdx_protocol"),
+            # A recovered name's list_date is its first recovered bar, not its IPO.
+            ("600002.SH", date(2017, 1, 3), date(2025, 1, 6), "sina"),
+        ],
+    )
+    monkeypatch.setattr(
+        "cnequity.quality.delisted_coverage.pending_codes", lambda cfg, read_context=None: []
+    )
+    report = delisted_coverage_report(cfg, date(2016, 1, 1), date(2016, 12, 31), sample=5)
+    assert report["counts"]["not_yet_listed"] == 1
+    assert [row["symbol"] for row in report["samples"]["unknown_overlap"]] == ["600002.SH"]
+
+
+def test_trading_before_and_after_a_window_proves_a_suspension_through_it(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, {"600001.SH": "2025-01-03", "600002.SH": "2025-01-03"})
+    _write_bars(cfg, "600001.SH", date(2015, 6, 17), date(2025, 1, 3))
+    _write_bars(cfg, "600001.SH", date(2016, 1, 4), volume=0)
+    # Only after the window: whether it had listed by then is still unknown.
+    _write_bars(cfg, "600002.SH", date(2018, 3, 1), date(2025, 1, 3))
+    _write_bars(cfg, "600519.SH", date(2026, 7, 24))
+    _write_instruments(cfg, [("600001.SH", date(2025, 1, 6)), ("600002.SH", date(2025, 1, 6))])
+    monkeypatch.setattr(
+        "cnequity.quality.delisted_coverage.pending_codes", lambda cfg, read_context=None: []
+    )
+    report = delisted_coverage_report(cfg, date(2016, 1, 1), date(2016, 1, 31), sample=5)
+    assert [row["symbol"] for row in report["samples"]["verified_nontrading"]] == ["600001.SH"]
+    assert report["samples"]["verified_nontrading"][0]["source"] == "traded_before_and_after"
+    assert [row["symbol"] for row in report["samples"]["unknown_overlap"]] == ["600002.SH"]
