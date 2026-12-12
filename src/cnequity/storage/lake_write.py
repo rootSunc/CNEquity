@@ -1078,7 +1078,7 @@ def publish_frames(config, frames: dict[str, pl.DataFrame], *, run_id: str, mess
     lakes and one-off moves that have no staging run: the demo and sample
     lakes, and the ``legacy-datasets`` migration.
     """
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.domain.datasets import granularity_for_dataset
     from cnequity.storage import revision_records
     from cnequity.storage.parquet import _partition_values
@@ -1089,7 +1089,7 @@ def publish_frames(config, frames: dict[str, pl.DataFrame], *, run_id: str, mess
             column = DATASETS[dataset].partition_col
             contract = dataset_contract(dataset)
             publishes[dataset] = DatasetPublish(
-                int(contract["schema_version"]), contract_fingerprint(contract)
+                int(contract["schema_version"]), data_contract_fingerprint(dataset)
             )
             checkout = write.checkout(dataset)
             if column is None:

@@ -1533,7 +1533,7 @@ def write_delisting_events(config: Config, run_id: str, events: list[dict]) -> i
     run did not classify keep theirs. Returns the rows the dataset holds.
     """
     from cnequity.domain.canonical import dedupe_by_primary_key
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.domain.schemas import DELISTING_EVENTS_SCHEMA, with_provenance
     from cnequity.storage.lake_write import DatasetPublish, LakeWrite
 
@@ -1563,7 +1563,7 @@ def write_delisting_events(config: Config, run_id: str, events: list[dict]) -> i
         write.publish(
             {
                 "delisting_events": DatasetPublish(
-                    int(contract["schema_version"]), contract_fingerprint(contract)
+                    int(contract["schema_version"]), data_contract_fingerprint("delisting_events")
                 )
             },
             message=f"delisting_events from run {run_id}",

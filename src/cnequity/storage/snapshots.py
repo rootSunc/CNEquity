@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.config import Config
-from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
 from cnequity.domain.datasets import DATASETS
 from cnequity.meta_layout import lake_dir
 from cnequity.progress import sweep_progress
@@ -1061,16 +1061,16 @@ class SnapshotStore:
                 "contracts": {
                     dataset: {
                         "schema_version": dataset_contract(dataset)["schema_version"],
-                        "fingerprint": contract_fingerprint(dataset),
+                        "fingerprint": data_contract_fingerprint(dataset),
                     }
                     for dataset in selected
                 },
                 # Keep both names: ``contract_fingerprint`` is convenient for
                 # a release gate, while the per-dataset map above remains the
                 # backwards-compatible detailed contract surface.
-                "contract_fingerprint": contract_fingerprint(),
+                "contract_fingerprint": data_contract_fingerprint(),
                 "contract_fingerprints": {
-                    dataset: contract_fingerprint(dataset) for dataset in selected
+                    dataset: data_contract_fingerprint(dataset) for dataset in selected
                 },
                 "lineage": runtime_lineage(self.config),
                 "runtime_state": plan.runtime_state,
@@ -1781,7 +1781,9 @@ class SnapshotStore:
                 schema_version = identity.get("schema_version")
                 if not schema_version or int(schema_version) < 1:
                     schema_version = dataset_contract(dataset)["schema_version"]
-                fingerprint = identity.get("contract_fingerprint") or contract_fingerprint(dataset)
+                fingerprint = identity.get("contract_fingerprint") or data_contract_fingerprint(
+                    dataset
+                )
                 publishes[dataset] = DatasetPublish(
                     schema_version=int(schema_version),
                     contract_fingerprint=str(fingerprint),

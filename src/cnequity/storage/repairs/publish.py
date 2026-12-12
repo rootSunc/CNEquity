@@ -124,12 +124,12 @@ class PartitionRewrite:
 
     def publish(self, metadata: dict, *, symbols: frozenset[str] = frozenset()) -> dict | None:
         """Gate and commit the replaced partitions; ``None`` when nothing was replaced."""
-        from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+        from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
         from cnequity.quality.publication import check_repair_publication
 
         contract = dataset_contract(self.dataset)
         schema_version = int(contract["schema_version"])
-        fingerprint = contract_fingerprint(contract)
+        fingerprint = data_contract_fingerprint(self.dataset)
         from cnequity.storage.lake_write import DatasetPublish
 
         found = self._checkout.changed()
@@ -230,7 +230,7 @@ def publish_staged(
     """
     from tempfile import TemporaryDirectory
 
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.quality.publication import check_repair_publication
     from cnequity.query import catalog_read
     from cnequity.storage.lake_record import require_writable_lake
@@ -241,7 +241,7 @@ def publish_staged(
     require_writable_lake(config)
     contract = dataset_contract(dataset)
     schema_version = int(contract["schema_version"])
-    fingerprint = contract_fingerprint(contract)
+    fingerprint = data_contract_fingerprint(dataset)
     layer = layer_root(config, dataset)
     changed: list[Path] = []
     with TemporaryDirectory(prefix=f"cne-repair-{dataset}-") as directory:

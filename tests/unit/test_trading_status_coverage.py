@@ -116,7 +116,7 @@ def test_receipt_integrity_uses_selected_status_generation(tmp_path):
 
 def _publish_trees(cfg: Config) -> None:
     """Publish each hand-written dataset tree into the lake's catalog, as a lake holds it now."""
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.domain.datasets import DATASETS
     from cnequity.query import catalog_read
 
@@ -132,7 +132,7 @@ def _publish_trees(cfg: Config) -> None:
                 run_id=f"seed-{dataset}",
                 changed_files=files,
                 schema_version=int(contract["schema_version"]),
-                contract_fingerprint=contract_fingerprint(contract),
+                contract_fingerprint=data_contract_fingerprint(dataset),
             )
     catalog_read.close_all()
 

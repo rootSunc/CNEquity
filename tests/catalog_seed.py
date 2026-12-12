@@ -20,7 +20,7 @@ def publish_rows(config, dataset: str, rows: pl.DataFrame, *, run_id: str = "see
     replaced, not merged: to add rows to one, pass its old rows too. ``None``
     when nothing changed.
     """
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.domain.datasets import DATASETS, granularity_for_dataset
     from cnequity.query import catalog_read
     from cnequity.storage.lake_record import start_on_catalog
@@ -31,7 +31,7 @@ def publish_rows(config, dataset: str, rows: pl.DataFrame, *, run_id: str = "see
     start_on_catalog(config)
     column = DATASETS[dataset].partition_col
     contract = dataset_contract(dataset)
-    publish = DatasetPublish(int(contract["schema_version"]), contract_fingerprint(contract))
+    publish = DatasetPublish(int(contract["schema_version"]), data_contract_fingerprint(dataset))
     # A reader of this process may hold the catalog open.
     catalog_read.close(config)
     with LakeWrite(config, run_id) as write:
@@ -201,7 +201,7 @@ def compact_into_lake(config, dataset: str, run_id: str, **kwargs) -> int:
     """
     from datetime import date
 
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.query import catalog_read
     from cnequity.storage.lake_record import start_on_catalog
     from cnequity.storage.lake_write import DatasetPublish, LakeWrite
@@ -245,7 +245,7 @@ def compact_into_lake(config, dataset: str, run_id: str, **kwargs) -> int:
             write.publish(
                 {
                     dataset: DatasetPublish(
-                        int(contract["schema_version"]), contract_fingerprint(contract)
+                        int(contract["schema_version"]), data_contract_fingerprint(dataset)
                     )
                 },
                 message=f"{dataset} compacted by {run_id}",
@@ -261,7 +261,7 @@ def derive_into_lake(config, dataset: str, derive, *args, run_id: str = "test-de
     and the finalize steps give it, and the checkout is published when it
     changed anything. Returns what *derive* returned.
     """
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.query import catalog_read
     from cnequity.storage.derived_output import DerivedOutput
     from cnequity.storage.lake_record import start_on_catalog
@@ -277,7 +277,7 @@ def derive_into_lake(config, dataset: str, derive, *args, run_id: str = "test-de
             output.lake_write.publish(
                 {
                     dataset: DatasetPublish(
-                        int(contract["schema_version"]), contract_fingerprint(contract)
+                        int(contract["schema_version"]), data_contract_fingerprint(dataset)
                     )
                 },
                 message=f"{dataset} derived by {run_id}",

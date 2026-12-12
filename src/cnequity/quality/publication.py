@@ -101,7 +101,7 @@ def _catalog_datasets(config: Config) -> set[str]:
 
 def _rehearse(lake_write, view: Config, names) -> None:
     """Publish the checkouts of *names* into *view*'s lake, as the run would into the real one."""
-    from cnequity.domain.contracts import contract_fingerprint, dataset_contract
+    from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.query import catalog_read
     from cnequity.storage.lake_write import DatasetPublish
 
@@ -111,7 +111,7 @@ def _rehearse(lake_write, view: Config, names) -> None:
         {
             name: DatasetPublish(
                 schema_version=int(dataset_contract(name)["schema_version"]),
-                contract_fingerprint=contract_fingerprint(dataset_contract(name)),
+                contract_fingerprint=data_contract_fingerprint(name),
             )
             for name in names
         },
