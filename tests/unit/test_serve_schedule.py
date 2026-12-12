@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -27,6 +28,10 @@ class FakeBackend:
         self.enabled = False
         self.calls = []
         self.failure = False
+        self.argv = [os.path.abspath(sys.executable), "-m", "cnequity.serve.ops.scheduled"]
+
+    def use_python(self, python):
+        self.argv = [python, *self.argv[1:]]
 
     def observe(self):
         return {
@@ -39,7 +44,7 @@ class FakeBackend:
         }
 
     def render(self):
-        return "ISOLATED TIMER"
+        return "ISOLATED TIMER " + self.argv[0]
 
     def apply(self, enabled, artifact):
         self.calls.append((enabled, artifact))
@@ -76,6 +81,23 @@ def test_enable_pause_and_preserve_config(scheduler):
     result = scheduler.apply(plan["token"], acknowledged=True, requested_by="test")
     assert not result["enabled"] and not result["daily"]
     assert scheduler.backend.calls[-1] == (False, "")
+
+
+@pytest.mark.usefixtures("chinese_output")
+def test_enabling_from_a_checkout_replaces_the_timer_with_a_pinned_python(scheduler, monkeypatch):
+    scheduler.apply(preview(scheduler)["token"], acknowledged=True, requested_by="test")
+    here = scheduler.backend.argv[0]
+    assert scheduler.backend.calls == [(True, "ISOLATED TIMER " + here)]
+    monkeypatch.setattr(
+        "cnequity.ops.scheduler_backend.scheduled_python", lambda: "/pins/abc/bin/python"
+    )
+    scheduler.apply(preview(scheduler)["token"], acknowledged=True, requested_by="test")
+    # The old command is taken away before the pinned one goes in.
+    assert scheduler.backend.calls[1:] == [
+        (False, ""),
+        (True, "ISOLATED TIMER /pins/abc/bin/python"),
+    ]
+    assert scheduler.backend.argv[0] == "/pins/abc/bin/python"
 
 
 @pytest.mark.usefixtures("chinese_output")

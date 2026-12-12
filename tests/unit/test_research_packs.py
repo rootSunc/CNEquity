@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from datetime import date
 
 import click
@@ -219,6 +221,7 @@ class _Timer:
     def __init__(self, *_args, **kwargs):
         self.working_directory = kwargs.get("working_directory") or "."
         self.enabled = False
+        self.argv = [os.path.abspath(sys.executable)]
 
     def observe(self):
         return {

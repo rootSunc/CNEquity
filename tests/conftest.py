@@ -306,6 +306,18 @@ def _private_user_config_home(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_timer_pin(monkeypatch):
+    """Scheduling from this checkout would `uv tool install` its commit; tests keep this python."""
+    import os
+    import sys
+
+    monkeypatch.setattr(
+        "cnequity.ops.scheduler_backend.scheduled_python",
+        lambda: os.path.abspath(sys.executable),
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_leaked_heartbeat():
     """Stop any heartbeat thread a test started before the next test runs.
 

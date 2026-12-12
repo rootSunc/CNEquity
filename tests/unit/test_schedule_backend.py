@@ -215,3 +215,28 @@ def test_native_plist_validates_without_loading_any_agent(tmp_path):
     path = tmp_path / "job.plist"
     path.write_text(backend.render(), encoding="utf-8")
     assert b"OK" in backend.run(["plutil", "-lint", str(path)])
+
+
+def test_an_entry_running_a_pinned_python_with_this_command_is_ours(backend, monkeypatch):
+    backend.platform = "darwin"
+    monkeypatch.setattr(
+        "equitylake_core.app.schedule.subprocess.run",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0),
+    )
+    here = backend.argv[0]
+    backend.plist.parent.mkdir()
+    pinned = ["/pins/abc/bin/python", *backend.argv[1:]]
+    backend.plist.write_bytes(
+        plistlib.dumps({**plistlib.loads(backend.render().encode()), "ProgramArguments": pinned})
+    )
+    seen = backend.observe()
+    assert seen["owned"] and seen["matches"]
+    assert backend.argv == pinned
+    # Another command under the same name is not ours, and this python stays.
+    backend.use_python(here)
+    other = [*pinned[:-1], "/elsewhere/locks"]
+    backend.plist.write_bytes(
+        plistlib.dumps({**plistlib.loads(backend.render().encode()), "ProgramArguments": other})
+    )
+    assert not backend.observe()["owned"]
+    assert backend.argv[0] == here

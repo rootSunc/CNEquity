@@ -426,12 +426,20 @@ def _legacy_jobs() -> list[str]:
 def schedule_status(config_path: str, as_json: bool):
     """Show whether the timer is installed and active, what it runs, and when it last checked."""
     from cnequity.ops.catalog import OpsError
+    from equitylake_core.app.install import installed_from
 
     try:
-        home = _service(config_path).home()
+        service = _service(config_path)
+        home = service.home()
     except OpsError as exc:
         raise click.ClickException(str(exc)) from None
     legacy = _legacy_jobs()
+    # The code the installed timer runs: a pinned commit, or this install.
+    code = (
+        installed_from(service.backend.argv[0], "cnequity")
+        if (home.get("native") or {}).get("installed")
+        else None
+    )
     if as_json:
         keys = ("backend", "enabled", "daily", "stale", "daily_run_at", "stale_run_at")
         payload = {key: home.get(key) for key in keys}
@@ -443,6 +451,7 @@ def schedule_status(config_path: str, as_json: bool):
             timer_health=home.get("timer_health"),
             last_tick=home.get("last_tick"),
             native=home.get("native"),
+            code=code,
             legacy_jobs=legacy,
         )
         click.echo(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
@@ -458,6 +467,8 @@ def schedule_status(config_path: str, as_json: bool):
     click.echo(
         _("Scheduled update: {state} ({backend})").format(state=state, backend=home.get("backend"))
     )
+    if code:
+        click.echo(_("  Runs cnequity {code}").format(code=code))
     if home.get("daily"):
         click.echo(
             _("  Daily update after {at} Beijing time, then maintenance").format(

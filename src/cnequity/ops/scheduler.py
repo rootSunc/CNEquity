@@ -15,6 +15,7 @@ from cnequity.config import load_config
 from cnequity.config.upgrade import _table_span, tomllib
 from cnequity.i18n import _, current_language, normalize_language
 from cnequity.meta_layout import SCHEDULER_SETTINGS, WEB_SCHEDULER
+from cnequity.ops import scheduler_backend
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
@@ -432,7 +433,16 @@ class ScheduleService:
                             handle.write(plan["raw"])
                     replace_config(self.path, plan["text"])
                 try:
-                    self.backend.apply(plan["enabled"], plan["artifact"])
+                    artifact = plan["artifact"]
+                    if plan["enabled"]:
+                        python = scheduler_backend.scheduled_python()
+                        if python != self.backend.argv[0]:
+                            # A new pin is a new command: take the old entry away first.
+                            if self.backend.observe()["installed"]:
+                                self.backend.apply(False, "")
+                            self.backend.use_python(python)
+                            artifact = self.backend.render()
+                    self.backend.apply(plan["enabled"], artifact)
                     native = self.backend.observe()
                     if plan["enabled"] and not (native["active"] and native["matches"]):
                         raise OpsError(

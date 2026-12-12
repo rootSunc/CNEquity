@@ -561,6 +561,11 @@ msgstr "  研究包：{packs}"
 msgid "  Research readiness is not assessed for a {profile} lake"
 msgstr "  {profile} 湖不评估研究就绪度"
 
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "  Runs cnequity {code}"
+msgstr "  运行的代码：cnequity {code}"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "  STALE datasets: {value}"
@@ -1756,6 +1761,11 @@ msgstr "不能删除 {oid}：保护条件已变化。"
 #: cnequity/ops/scheduler_backend.py
 msgid "Cannot determine the current Windows user."
 msgstr "无法确认当前 Windows 用户。"
+
+#: cnequity/ops/scheduler_backend.py
+#, python-brace-format
+msgid "Cannot install a fixed copy of this checkout for the timer: {exc}"
+msgstr "无法为定时任务安装这个工作树的固定副本：{exc}"
 
 #: cnequity/cli/demo.py
 #, python-brace-format

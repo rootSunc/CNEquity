@@ -9,9 +9,31 @@ from pathlib import Path
 from cnequity.i18n import N_, _
 from cnequity.meta_layout import WEB_SCHEDULER
 from cnequity.ops.catalog import OpsError
+from equitylake_core.app.install import InstallError, editable, pin
 from equitylake_core.app.schedule import NS, ScheduleError, Timer, timer_name
 
-__all__ = ["NS", "SchedulerBackend"]
+__all__ = ["NS", "SchedulerBackend", "scheduled_python"]
+
+
+def scheduled_python() -> str:
+    """The python the timer runs: this one, or from a checkout a fixed install of its commit.
+
+    A timer that ran the checkout's own venv ran whatever the checkout held at
+    that minute; half-made edits made it fail to import (16 times in three
+    weeks). An installed copy (pip, uv tool) is already fixed and runs as is.
+    """
+    if editable("cnequity") is None:
+        # Keep the venv executable path: resolving its symlink loses the venv.
+        return os.path.abspath(sys.executable)
+    try:
+        pinned = pin("cnequity", "cne", unpinned=("equitylake-core",))
+    except InstallError as exc:
+        raise OpsError(
+            _("Cannot install a fixed copy of this checkout for the timer: {exc}").format(exc=exc)
+        ) from exc
+    # The python beside the pinned command, not resolved (that loses the venv).
+    return str(Path(pinned.executable).with_name(Path(sys.executable).name))
+
 
 _MESSAGES = {
     "call_failed": N_("Cannot call the system scheduler ({name})."),
@@ -42,7 +64,7 @@ class SchedulerBackend(Timer):
         scheduler_lock_dir: str | None = None,
     ):
         name = timer_name("com.cnequity.web", meta_root)
-        # Keep the venv executable path: resolving its symlink loses the venv.
+        # This process's python until apply() pins one; observe() adopts the installed one.
         argv = [
             os.path.abspath(sys.executable),
             "-X",
@@ -65,6 +87,26 @@ class SchedulerBackend(Timer):
         self.config_path = config_path
         self.meta_root = meta_root
         self.key = name.rsplit(".", 1)[1]
+        self._arguments = argv[1:]
+
+    def use_python(self, python: str) -> None:
+        self.argv = [python, *self._arguments]
+
+    def observe(self) -> dict:
+        """As the core's, with the installed entry's own python when it runs this command.
+
+        A pinned timer runs a python other than this process's; it is still ours
+        when everything after the python matches.
+        """
+        found = self.installed_argv()
+        if found and found[0] != self.argv[0]:
+            mine = self.argv
+            self.use_python(found[0])
+            seen = super().observe()
+            if seen.get("owned"):
+                return seen
+            self.argv = mine
+        return super().observe()
 
     def message(self, reason: str, **fields: object) -> str:
         return _(_MESSAGES[reason]).format(**fields)
