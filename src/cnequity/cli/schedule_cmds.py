@@ -243,7 +243,8 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     \b
     Checks daily group results, retries outstanding keys, runs the audit and freshness
     gate, probes sources, and checks run evidence. If a catalog exists, maintenance
-    applies retention and can delete expired snapshots and files. It also writes
+    merges small files of settled partitions, then applies retention and can delete
+    expired snapshots and files. It also writes
     and rotates metadata backups, packs raw-archive days older than
     [raw_archive].pack_after_days, previews routine cleanup, and fails when free
     disk space is below [storage.free_space].warn_gb.
@@ -295,6 +296,13 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     from equitylake_core.catalog import CATALOG_FILE
 
     if (lake_root(cfg) / CATALOG_FILE).exists():
+        # Before retention: the files a merge replaces then go when their
+        # revision ages out, like any other.
+        if _maintenance_check(
+            N_("Merging small files"),
+            _cne("storage", "compact", "--apply", "--config", path),
+        ):
+            notes.append(_("Merging small files"))
         if _maintenance_check(
             N_("Lake catalog retention"),
             _cne("storage", "catalog-retention", "--apply", "--config", path),

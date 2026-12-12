@@ -158,6 +158,7 @@ class _MarketSwap:
     name: Callable[[Path], str]
     schema_version: int
     contract_fingerprint: str
+    rows_unchanged: bool = False
 
 
 #: The expectation of a dataset two expectations disagree about: no revision has this id.
@@ -688,6 +689,7 @@ class LakeWrite:
         name: Callable[[Path], str] | None = None,
         schema_version: int | None = None,
         contract_fingerprint: str | None = None,
+        rows_unchanged: bool = False,
     ) -> None:
         """Replace *partitions* of *dataset* with data files the market wrote itself.
 
@@ -706,7 +708,10 @@ class LakeWrite:
         lake (default: :func:`lake_file_name`, never one the lake already has).
         *schema_version* and *contract_fingerprint* record the shape the rows
         were written with, when it is not the spec's (a revision restored from
-        elsewhere).
+        elsewhere). *rows_unchanged* declares that the new files hold exactly
+        the rows of the files they replace, only laid out differently (small
+        files merged): the commit is refused unless the two sets of files give
+        the same row digest, and the revision records no changed partition.
         """
         spec = self.lake.registry[dataset]
         schema_version = spec.schema_version if schema_version is None else schema_version
@@ -729,6 +734,7 @@ class LakeWrite:
             name or lake_file_name,
             int(schema_version),
             contract_fingerprint,
+            rows_unchanged,
         )
 
     # -- taking rows -------------------------------------------------------------
@@ -1333,12 +1339,23 @@ class LakeWrite:
                 (theirs / Path(path).relative_to(ours)).as_posix() for path in part.remove
             )
             holding.extend((theirs / Path(path).relative_to(ours)).as_posix() for path in part.keep)
+        moved = files_digest(catalog, dataset, remove) if found.rows_unchanged else None
         write.swap(dataset, add=add, remove=remove, columns=spec.columns)
         where = " OR ".join(f"({part.where})" for part in found.partitions if part.where)
         column = found.partition_column
 
-        def sync(catalog: Catalog) -> None:
+        def sync(catalog: Catalog) -> str | None:
             # Which revision the table now holds, and whether its keys are unique.
+            if moved is not None:
+                placed = files_digest(catalog, dataset, add)
+                if placed.digest != moved.digest:
+                    return (
+                        f"{dataset}: the merged files hold {placed.rows} row(s) "
+                        f"({placed.digest}), not the {moved.rows} they replace ({moved.digest})"
+                    )
+                # The same rows: whether their keys are unique has not changed.
+                set_current(catalog, dataset, receipt["revision_id"], keys_unique(catalog, dataset))
+                return None
             if not spec.unique:
                 unique = False
             elif keys_unique(catalog, dataset) and (
@@ -1366,7 +1383,9 @@ class LakeWrite:
                 "contract_fingerprint": receipt["contract_fingerprint"],
                 "content_digest": receipt["content_digest"],
                 "changed_partitions": json.dumps(
-                    changed_partitions(dataset, [part.label for part in found.partitions])
+                    []
+                    if found.rows_unchanged
+                    else changed_partitions(dataset, [part.label for part in found.partitions])
                 ),
                 "metadata": json.dumps(receipt["metadata"], sort_keys=True, default=str),
                 # Set by the sync check earlier in the same transaction.

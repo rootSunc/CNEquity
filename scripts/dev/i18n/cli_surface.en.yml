@@ -75,6 +75,7 @@ storage release: ["none", "Drops manual holds on the named versions (case depend
 storage raw-pack: ["none", "Packs raw-archive days older than [raw_archive].pack_after_days into Parquet and deletes their loose files once checked; previews without --apply"]
 storage raw-external: ["none", "Registers external payload storage; retains local source sidecars and does not move or delete files"]
 storage catalog-retention: ["none", "Read-only preview; --apply expires old lake catalog snapshots and deletes files past the grace period"]
+storage compact: ["none", "Read-only preview; --apply merges small files of settled partitions into files of about 64 MB and publishes them as a new revision with the same rows"]
 storage export: ["none", "Reads the lake only; exports published datasets from the lake catalog to plain Parquet and writes only under --out"]
 storage verify-catalog: ["none", "Read-only; checks that each revision published into the lake catalog still holds, at its snapshot, the rows whose digest was recorded at publish"]
 ths-official backfill: ["when run", "Calls the credentialed source and fills gaps"]

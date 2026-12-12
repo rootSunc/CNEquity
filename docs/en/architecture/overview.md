@@ -90,6 +90,8 @@ Every publication of a dataset creates a revision (a revision number and a revis
 
 At the end of `cne backfill` and `cne run daily`, each dataset keeps those of its latest `keep_generations` revisions (default 5) that were current within `keep_days` days (default 7), and revisions registered with `cne storage hold` are kept while held (`--until` sets the last day; without it, until released), as are a case's dependencies; mentioning a revision id in a note or report does not keep it. Catalog snapshots are lake-wide: any snapshot from a revision's publish until its table next changes can serve it, so retention keeps as few, and as recent, snapshots as serve every kept revision. A removed revision keeps its record, but reading it fails explicitly instead of reading a newer one. Retention avoids the files that running long queries, exports, and snapshot creation are reading; protect a Python lazy scan with `read_scope()`.
 
+Writers write a file per partition, so a table accumulates thousands of files of a few hundred KB. Maintenance runs `cne storage compact`, which merges the small files of partitions that ended more than 35 days ago into files of about 64 MB and publishes them as a new revision: the commit checks that the rows' digest is unchanged, and the revision records no changed partition. A later write to one of those partitions splits its merged file back into per-partition files. The replaced small files go with the old revision under the retention policy.
+
 For long-term reproduction, keep a research snapshot (`cne snapshot create --research`) together with the query parameters, configuration, and software version. Snapshots contain no credentials.
 
 ## Concurrency and locks {#locks}
@@ -108,7 +110,7 @@ The operating system holds the locks and releases them when the process exits. A
 
 Runs, batches, steps, and dataset results share one set of statuses: `running`, `success`, `degraded`, `failed`, `skipped`, `blocked`, `interrupted`, `superseded` (batches also use `queued` and `stale`). `degraded` means the result is usable but did not cover the whole requested range. The reason for a skip is in `reason_code` (such as `non_trading_day`, `not_scheduled`, `locked`, `disabled`). `success`, `degraded`, and these skips all exit with 0.
 
-The daily update runs schedule groups in dependency order, then the event streams (announcements and news), which ignore the trading calendar. `cne schedule install` installs a system timer that runs maintenance (audit, metadata backup, retention) after each session's daily update. See [Daily updates](../operations/runbook.md).
+The daily update runs schedule groups in dependency order, then the event streams (announcements and news), which ignore the trading calendar. `cne schedule install` installs a system timer that runs maintenance (audit, metadata backup, merging small files, retention) after each session's daily update. See [Daily updates](../operations/runbook.md).
 
 ## Query semantics {#query}
 

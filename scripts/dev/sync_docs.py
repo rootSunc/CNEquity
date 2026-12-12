@@ -390,6 +390,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
         "无",
         "预演只读；--apply 让湖目录过期旧快照，并删除超过宽限期的文件",
     ),
+    "storage compact": (
+        "无",
+        "预演只读；--apply 把已稳定分区的小文件合并成约 64 MB 的文件并发布为新版本，行不变",
+    ),
     "storage export": (
         "无",
         "只读湖；把湖目录里已发布的数据集导出成普通 Parquet，只写 --out 指定的目录",

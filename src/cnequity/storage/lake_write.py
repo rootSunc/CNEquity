@@ -35,6 +35,7 @@ import shutil
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -219,6 +220,11 @@ class Checkout:
         self._types: dict[str, str] | None = None
         # False: not looked at yet.
         self._folders: dict[str, list[str]] | None | bool = False
+        # The files of each partition folder, and the files merged by
+        # compaction with the range of the partition column in each.
+        self._merged: tuple[dict[str, list[str]], list[tuple[str, date, date]]] | None | bool = (
+            False
+        )
         self.base_revision = _catalog_revision(write.catalog, dataset)
 
     def _target(self, label: str) -> Path:
@@ -282,6 +288,9 @@ class Checkout:
         folders = self._by_folder()
         if folders is not None:
             return sorted(folders.get(label.partition("=")[2] if label else "", []))
+        found = self._merged_layout(label)
+        if found is not None:
+            return found
         where = self.where(label)
         scope = f" WHERE {where}" if where else ""
         return sorted(
@@ -290,6 +299,57 @@ class Checkout:
                 f"SELECT DISTINCT {FILENAME} FROM {quote_identifier(self.dataset)}{scope}"
             ).fetchall()
         )
+
+    def _merged_layout(self, label: str) -> list[str] | None:
+        """*label*'s files when the only files outside a partition folder are merged ones.
+
+        The folder's files, and each merged file whose range of the partition
+        column reaches into the partition's period: a merged file holds whole
+        partitions, so this needs the catalog's file list, not its rows.
+        ``None`` for any other layout.
+        """
+        from cnequity.domain.datasets import granularity_for_dataset
+        from cnequity.storage.compaction import MERGED_FOLDER, MERGED_PREFIX
+        from cnequity.storage.published import _as_date
+        from equitylake_core.partitions import parse_partition, partition_value
+
+        granularity = granularity_for_dataset(self.dataset)
+        folder = label.partition("=")[2]
+        period = parse_partition(folder) if folder else None
+        if period is None:
+            return None
+        if self._merged is False:
+            self._merged = None
+            catalog = self._write.catalog
+            table = catalog.table_dir(self.dataset)
+            column = self.spec.partition_col
+            folders: dict[str, list[str]] = {}
+            merged: list[tuple[str, date, date]] = []
+            for item in catalog.file_stats(self.dataset, column) or []:
+                path = Path(item.path)
+                if path.parent == table / MERGED_FOLDER and path.name.startswith(MERGED_PREFIX):
+                    low = _as_date(item.low, upper=False)
+                    high = _as_date(item.high, upper=True)
+                    if low is None or high is None:
+                        break
+                    merged.append((item.path, low, high))
+                    continue
+                # A folder of another granularity (a dataset being repartitioned) is not laid out.
+                found = parse_partition(path.parent.name)
+                if (
+                    found is None
+                    or partition_value(found.start, granularity) != path.parent.name
+                    or not self._laid_out(item.path, f"{column}={path.parent.name}")
+                ):
+                    break
+                folders.setdefault(path.parent.name, []).append(item.path)
+            else:
+                self._merged = (folders, merged)
+        if not isinstance(self._merged, tuple):
+            return None
+        folders, merged = self._merged
+        held = [path for path, low, high in merged if low <= period.end and high >= period.start]
+        return sorted(held + folders.get(folder, []))
 
     def _touch(self, label: str) -> list[str]:
         if label not in self._files:
@@ -850,24 +910,85 @@ class _Reader:
         self.root = root
 
 
-def published_layout(data_root: Path, dataset: str) -> dict[str, list[tuple[Path, str]]] | None:
-    """Each published partition of *dataset*: its lake files and the names its writers give them.
+def snapshot_layout(
+    data_root: Path, dataset: str, scratch: Path
+) -> dict[str, list[tuple[Path, str]]]:
+    """Each published partition of *dataset* as files a snapshot copies, under writers' names.
 
-    Lake files are never changed in place, so the list stays true until
-    retention removes a file. ``None`` when some file does not sit in its
-    partition's folder (written by the catalog itself), so the partition has
-    to be read by its rows instead; see :func:`export_tree`.
+    A partition laid out in its own folder is its lake files: they are never
+    changed in place, so the list stays true until retention removes one. The
+    rows of a merged file
+    (:mod:`cnequity.storage.compaction`), which holds whole partitions, are
+    written out under *scratch*, one read of the file for all its partitions.
+    Any other layout is exported partition by partition (:func:`export_tree`).
     """
+    from cnequity.domain.datasets import granularity_for_dataset
+    from cnequity.storage.compaction import MERGED_FOLDER, MERGED_PREFIX
+    from cnequity.storage.parquet import _partition_values
+
     with Catalog(Path(data_root) / LAKE_DIR, read_only=True) as catalog:
         checkout = Checkout(
             _Reader(catalog, Path(data_root)), dataset, root=Path(data_root) / dataset, link=False
         )
+        column = checkout.spec.partition_col
+        folders = checkout._by_folder()
         layout: dict[str, list[tuple[Path, str]]] = {}
-        for label in checkout.labels():
-            files = checkout._touch(label)
-            if not files or not all(checkout._laid_out(path, label) for path in files):
-                return None
-            layout[label] = [(Path(path), logical_name(path)) for path in files]
+        merged: list[str] = []
+        if folders is None and column and catalog.has_table(dataset):
+            table = catalog.table_dir(dataset)
+            folders = {}
+            for (path,) in catalog.execute(
+                f"SELECT data_file FROM ducklake_list_files('{ALIAS}', ?)", [dataset]
+            ).fetchall():
+                found = Path(path)
+                if found.parent == table / MERGED_FOLDER and found.name.startswith(MERGED_PREFIX):
+                    merged.append(path)
+                elif checkout._laid_out(path, f"{column}={found.parent.name}"):
+                    folders.setdefault(found.parent.name, []).append(path)
+                else:
+                    folders = None
+                    break
+        if folders is None:
+            export_tree(data_root, dataset, scratch)
+            for path in sorted(scratch.rglob("*.parquet")):
+                label = path.parent.relative_to(scratch).as_posix()
+                layout.setdefault("" if label == "." else label, []).append((path, path.name))
+            return layout
+        for folder, paths in folders.items():
+            label = f"{column}={folder}" if folder else ""
+            layout[label] = [(Path(path), logical_name(path)) for path in sorted(paths)]
+        if merged:
+            assert column  # merged files are found only in a partitioned dataset
+            schema = (
+                catalog.relation(f"SELECT * FROM {quote_identifier(dataset)} LIMIT 0").pl().schema
+            )
+            granularity = granularity_for_dataset(dataset)
+            for path in sorted(merged):
+                rows = pl.scan_parquet(
+                    path,
+                    schema=schema,
+                    hive_partitioning=False,
+                    missing_columns="insert",
+                    extra_columns="ignore",
+                ).collect()
+                values = _partition_values(rows, column, granularity)
+                for (value,), part in rows.with_columns(values.alias("_label")).group_by(
+                    "_label", maintain_order=True
+                ):
+                    label = f"{column}={value}"
+                    if label in layout:
+                        raise WriteRejected(f"{dataset}: {label} is in more than one merged file")
+                    target = scratch / label
+                    target.mkdir(parents=True)
+                    emit_partition(
+                        part.drop("_label"),
+                        dataset,
+                        affected=[],
+                        existing=[],
+                        read_dir=None,
+                        out_dir=target,
+                    )
+                    layout[label] = [(file, file.name) for file in sorted(target.glob("*.parquet"))]
         return layout
 
 

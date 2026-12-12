@@ -72,6 +72,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne stats show` | none | Reads local stats; recomputes automatically when stale or when a detail view needs it |
 | `cne status` | none | Reads run state and dataset coverage |
 | `cne storage catalog-retention` | none | Read-only preview; --apply expires old lake catalog snapshots and deletes files past the grace period |
+| `cne storage compact` | none | Read-only preview; --apply merges small files of settled partitions into files of about 64 MB and publishes them as a new revision with the same rows |
 | `cne storage explain` | none | Reads the retention reasons for versions |
 | `cne storage export` | none | Reads the lake only; exports published datasets from the lake catalog to plain Parquet and writes only under --out |
 | `cne storage hold` | none | Adds object protection, with --until for its last day; automatic retention does not delete it while held |

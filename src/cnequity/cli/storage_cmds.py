@@ -157,6 +157,52 @@ def catalog_retention_cmd(config_path: str, apply: bool):
     _emit(result)
 
 
+@storage.command("compact")
+@config_option
+@click.option(
+    "--apply",
+    is_flag=True,
+    help=N_("Publish the merged files; without it, only report what would be merged."),
+)
+@click.option(
+    "--dataset",
+    "datasets",
+    multiple=True,
+    help=N_("Only this dataset (repeatable). Default: every partitioned dataset."),
+)
+def compact_cmd(config_path: str, apply: bool, datasets: tuple[str, ...]):
+    """Merge small files of settled partitions into files of about 64 MB; rows stay the same."""
+    from cnequity.domain.datasets import DATASETS
+    from cnequity.storage.compaction import compact_dataset, compactable_datasets
+    from equitylake_core.lake import InputChanged
+
+    config = _cfg(config_path)
+    attach_log_file(config, "storage-compact")
+    unknown = sorted(set(datasets) - set(DATASETS))
+    if unknown:
+        raise click.ClickException(_("Unknown dataset: {names}").format(names=", ".join(unknown)))
+    if apply:
+        from cnequity.storage.free_space import require_free_space
+
+        require_free_space(config)
+    reports = []
+    for dataset in datasets or compactable_datasets():
+        try:
+            report = compact_dataset(config, dataset, apply=apply)
+        except InputChanged as exc:
+            # A run published to it meanwhile: the next maintenance merges it.
+            report = {"dataset": dataset, "groups": 0, "skipped": str(exc)}
+        if report.get("groups"):
+            reports.append(report)
+    _emit(
+        {
+            "applied": apply,
+            "datasets": reports,
+            "files_merged": sum(report["files_merged"] for report in reports),
+        }
+    )
+
+
 #: Parts under this size share one line of the table; ``--json`` lists every part.
 _SMALL_PART = 10_000_000
 

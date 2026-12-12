@@ -410,6 +410,10 @@ cne storage
 cne storage catalog-retention
 cne storage catalog-retention --apply
 cne storage catalog-retention --config
+cne storage compact
+cne storage compact --apply
+cne storage compact --config
+cne storage compact --dataset
 cne storage explain
 cne storage explain --config
 cne storage explain <object_id>

@@ -211,3 +211,55 @@ def test_on_commit_adds_records_in_the_same_transaction(lake, tmp_path):
         write.commit()
     with Catalog(lake.root, read_only=True) as catalog:
         assert catalog.execute("SELECT note FROM _notes").fetchall() == [("hello",)]
+
+
+def _lake_files(lake) -> list[str]:
+    with Catalog(lake.root, read_only=True) as catalog:
+        return [
+            row[0]
+            for row in catalog.execute(
+                "SELECT data_file FROM ducklake_list_files('lake', 'bars')"
+            ).fetchall()
+        ]
+
+
+def test_a_merge_that_moves_rows_records_no_change_and_refuses_other_rows(lake, tmp_path):
+    root = tmp_path / "checkout"
+    with lake.write() as write:
+        _swap(write, root, [_bars(root, [1.0, 2.0], days=(date(2024, 1, 2), date(2024, 1, 3)))])
+        write.commit()
+    held, base = _lake_files(lake), _row(lake)["revision_id"]
+    merged = tmp_path / "merged" / "rows.parquet"
+    merged.parent.mkdir()
+    pl.DataFrame(
+        {"day": [date(2024, 1, 2), date(2024, 1, 3)], "code": ["A", "A"], "close": [1.0, 3.0]}
+    ).write_parquet(merged)
+    with lake.write() as write:
+        write.swap_partitions(
+            "bars",
+            [PartitionFiles("day=2024-01", MONTH, "merged", (merged,), tuple(held))],
+            base=base,
+            files_root=tmp_path / "merged",
+            rows_unchanged=True,
+        )
+        with pytest.raises(WriteRejected, match="not the 2 they replace"):
+            write.commit()
+    assert lake.load("bars")["close"].to_list() == [1.0, 2.0]
+
+    merged.unlink()
+    pl.DataFrame(
+        {"day": [date(2024, 1, 2), date(2024, 1, 3)], "code": ["A", "A"], "close": [1.0, 2.0]}
+    ).write_parquet(merged)
+    with lake.write("merge") as write:
+        write.swap_partitions(
+            "bars",
+            [PartitionFiles("day=2024-01", MONTH, "merged", (merged,), tuple(held))],
+            base=base,
+            files_root=tmp_path / "merged",
+            rows_unchanged=True,
+        )
+        write.commit()
+    row = _row(lake)
+    assert json.loads(row["changed_partitions"]) == [] and row["unique_keys"] is True
+    assert [Path(path).parent.name for path in _lake_files(lake)] == ["merged"]
+    assert sorted(lake.load("bars")["close"].to_list()) == [1.0, 2.0]

@@ -72,6 +72,7 @@
 | `cne stats show` | 无 | 读取本地统计；过期或明细视图需要时自动重算 |
 | `cne status` | 无 | 读取运行状态与数据集覆盖 |
 | `cne storage catalog-retention` | 无 | 预演只读；--apply 让湖目录过期旧快照，并删除超过宽限期的文件 |
+| `cne storage compact` | 无 | 预演只读；--apply 把已稳定分区的小文件合并成约 64 MB 的文件并发布为新版本，行不变 |
 | `cne storage explain` | 无 | 读取版本保留依据 |
 | `cne storage export` | 无 | 只读湖；把湖目录里已发布的数据集导出成普通 Parquet，只写 --out 指定的目录 |
 | `cne storage hold` | 无 | 增加对象保护，可用 --until 指定最后一天；保护期间自动清理不删除它 |

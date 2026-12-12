@@ -906,7 +906,7 @@ class SnapshotStore:
             # snapshot carries; its state is the revision it holds.
             self._capture_catalog_ledger(temp, selected, records)
             dataset_states = {dataset: {} for dataset in selected}
-            from cnequity.storage.lake_write import export_tree, published_layout
+            from cnequity.storage.lake_write import snapshot_layout
 
             revisions = self._current_revisions(selected)
             for dataset in selected:
@@ -916,18 +916,9 @@ class SnapshotStore:
                 )
             for dataset in selected:
                 layer = str(DATASETS[dataset].layer)
-                layout = published_layout(self.config.data_root, dataset)
-                if layout is None:
-                    # Rows the catalog wrote itself, possibly several
-                    # partitions to a file: write each partition out now.
-                    source = temp / ".export" / layer / dataset
-                    export_tree(self.config.data_root, dataset, source)
-                    layout = {}
-                    for path in sorted(source.rglob("*.parquet")):
-                        label = path.parent.relative_to(source).as_posix()
-                        layout.setdefault("" if label == "." else label, []).append(
-                            (path, path.name)
-                        )
+                layout = snapshot_layout(
+                    self.config.data_root, dataset, temp / ".export" / layer / dataset
+                )
                 if not any(layout.values()):
                     raise FileNotFoundError(f"dataset has no parquet files: {dataset}")
                 for label, files in sorted(layout.items()):
