@@ -119,4 +119,4 @@ p = load_profile(
 
 ## SQL {#sql}
 
-`cne query --sql` 和 DuckDB 视图库读的是已发布数据，每个数据集一个同名视图。`daily_bars_adj` 带复权列，其前复权以每个标的在湖内的最新一根为锚；有明确窗口的前复权聚合用 `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`。SQL 不会替普通表执行 `load()` 的严格 PIT、股票池或缺因子校验。
+`cne query --sql` 和 DuckDB 视图库读的是已发布数据，每个数据集一个同名视图。`daily_bars_adj` 带复权列，其前复权以每个标的在湖内的最新一根为锚；有明确窗口时用表宏 `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`（以窗口内为锚）、`daily_bars_hfq(...)` 和 `daily_bars_total_return(...)`，结果与 `load()` 一致，只读窗口内的数据。SQL 不会替普通表执行 `load()` 的严格 PIT、股票池或缺因子校验。

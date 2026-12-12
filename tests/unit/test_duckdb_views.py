@@ -636,8 +636,14 @@ def test_sql_adjustment_carries_the_factor_onto_suspended_bars_like_load(tmp_pat
             "SELECT adj_is_exact, qfq_close FROM daily_bars_qfq(DATE '2024-06-27', "
             "DATE '2024-06-27') ORDER BY trade_date"
         )
+        hfq_inside = sql(
+            "SELECT adj_is_exact, adj_close FROM daily_bars_hfq(DATE '2024-06-27', "
+            "DATE '2024-07-01') ORDER BY trade_date"
+        )
 
     assert view == [(True, 20.0), (True, 20.0), (True, 44.0), (False, 12.0)]
     assert view == python("hfq", None, None)
     assert window == python("qfq", "2024-06-26", "2024-06-28")
     assert inside == python("qfq", "2024-06-27", "2024-06-27") == [(True, 10.0)]
+    # The suspended 06-27 carries the 06-26 factor from before the window.
+    assert hfq_inside == python("hfq", "2024-06-27", "2024-07-01") == view[1:]

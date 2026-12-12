@@ -119,4 +119,4 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 
 ## SQL {#sql}
 
-`cne query --sql` and the DuckDB view database read published data, with one view per dataset under its own name. `daily_bars_adj` adds adjusted columns, anchoring forward adjustment at each symbol's latest bar in the lake; for forward-adjusted aggregates over an explicit window, use `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`. SQL does not apply the strict PIT, universe, or missing-factor checks that `load()` applies to ordinary tables.
+`cne query --sql` and the DuckDB view database read published data, with one view per dataset under its own name. `daily_bars_adj` adds adjusted columns, anchoring forward adjustment at each symbol's latest bar in the lake; for an explicit window, use the table macros `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')` (anchored in that window), `daily_bars_hfq(...)` and `daily_bars_total_return(...)`, which match `load()` and read only the window. SQL does not apply the strict PIT, universe, or missing-factor checks that `load()` applies to ordinary tables.

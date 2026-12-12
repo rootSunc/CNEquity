@@ -193,7 +193,7 @@ def _with_carried_suspension_factors(
     )
 
 
-def _hfq_ctes(bars: str, since: str | None = None) -> str:
+def _hfq_ctes(bars: str, since: str | None = None, until: str | None = None) -> str:
     """SQL CTEs ``hfq`` (stored positive hfq factors) and ``carried``.
 
     The SQL twin of :func:`_with_carried_suspension_factors`: a zero-volume
@@ -203,6 +203,11 @@ def _hfq_ctes(bars: str, since: str | None = None) -> str:
     ``load`` reads it; without it the whole history is in reach. Callers join
     ``carried`` beside ``hfq`` and take whichever is set: it holds a handful of
     rows, where a union with ``hfq`` doubled the cost of a full scan.
+
+    With *until* as well (a macro whose factors are only joined to its window's
+    bars, not used as an anchor), ``hfq`` itself holds only the factors from
+    the lookback floor to *until*: no other factor can be joined or carried,
+    and the table is scanned once per reference.
     """
     floor = (
         ""
@@ -210,10 +215,16 @@ def _hfq_ctes(bars: str, since: str | None = None) -> str:
         else f"AND ({since} IS NULL OR trade_date >= CAST({since} AS DATE) - "
         f"INTERVAL {_SUSPENDED_FACTOR_LOOKBACK_DAYS} DAY)"
     )
+    window = (
+        ""
+        if until is None
+        else f"{floor} AND ({until} IS NULL OR trade_date <= CAST({until} AS DATE))"
+    )
     return f"""hfq AS (
                 SELECT symbol, trade_date, factor
                 FROM adj_factors
                 WHERE adjust_type = '{STORED_ADJUST_TYPE}' AND factor > 0 AND isfinite(factor)
+                {window}
             ),
             placeholders AS (
                 -- A lake whose bars have no volume column has no placeholders.
@@ -282,7 +293,7 @@ class ExchangeAdjustment:
     def views(self, dataset: str) -> tuple[str, ...]:
         if dataset != "daily_bars":
             return ()
-        return (_DAILY_BARS_ADJ, _DAILY_BARS_QFQ, _DAILY_BARS_TOTAL_RETURN)
+        return (_DAILY_BARS_ADJ, _DAILY_BARS_HFQ, _DAILY_BARS_QFQ, _DAILY_BARS_TOTAL_RETURN)
 
 
 # Adjusted bars: only hfq factors are stored.
@@ -326,6 +337,35 @@ _DAILY_BARS_ADJ = f"""
           ON b.symbol = c.symbol AND b.trade_date = c.trade_date
         LEFT JOIN anchors a
           ON b.symbol = a.symbol
+        """
+
+# SQL twin of load(..., adjust='hfq', start=..., end=...). The hfq columns of
+# daily_bars_adj are the same numbers, but the view carries suspension factors
+# over the whole lake before any outer WHERE applies (about 2 s); this reads
+# the window, and reaches back for a carried factor as far as load() does.
+_DAILY_BARS_HFQ = f"""
+        CREATE OR REPLACE MACRO daily_bars_hfq(start_date, end_date) AS TABLE (
+            WITH bars AS (
+                SELECT *
+                FROM daily_bars
+                WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
+                  AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+            ),
+            {_hfq_ctes("bars", "start_date", "end_date")}
+            SELECT
+                b.*,
+                COALESCE(h.factor, c.factor) IS NOT NULL AS adj_is_exact,
+                b.open  * COALESCE(h.factor, c.factor, 1.0) AS hfq_open,
+                b.high  * COALESCE(h.factor, c.factor, 1.0) AS hfq_high,
+                b.low   * COALESCE(h.factor, c.factor, 1.0) AS hfq_low,
+                b.close * COALESCE(h.factor, c.factor, 1.0) AS hfq_close,
+                b.close * COALESCE(h.factor, c.factor, 1.0) AS adj_close
+            FROM bars b
+            LEFT JOIN hfq h
+              ON b.symbol = h.symbol AND b.trade_date = h.trade_date
+            LEFT JOIN carried c
+              ON b.symbol = c.symbol AND b.trade_date = c.trade_date
+        )
         """
 
 # DuckDB views cannot see the outer query's WHERE clause, so a static
@@ -388,7 +428,7 @@ _DAILY_BARS_TOTAL_RETURN = f"""
                 WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
                   AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
             ),
-            {_hfq_ctes("bars", "start_date")},
+            {_hfq_ctes("bars", "start_date", "end_date")},
             funds AS (
                 SELECT DISTINCT symbol FROM instruments WHERE asset_type = 'etf'
             ),
