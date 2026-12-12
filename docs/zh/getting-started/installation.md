@@ -7,7 +7,7 @@ python -m pip install cnequity
 cne --version
 ```
 
-修改代码时可从[源码仓库](https://github.com/rootSunc/CNEquity)安装 `python -m pip install -e .`。发布包已包含控制台资源。
+修改代码时可从[源码仓库](https://github.com/rootSunc/CNEquity)安装 `python -m pip install -e ./src/equitylake_core -e .`（湖引擎 `equitylake-core` 是同一仓库里的独立发行包），或直接 `uv sync`。发布包已包含控制台资源。
 
 ## 选择升级说明 {#升级与兼容性}
 

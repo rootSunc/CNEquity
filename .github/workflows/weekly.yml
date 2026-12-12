@@ -42,11 +42,13 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip build
           python -m build --wheel
+          python -m build --wheel src/equitylake_core --outdir dist
           python -m venv "$RUNTIME_ROOT"
           "$RUNTIME_ROOT/bin/python" -m pip install --upgrade pip
-          wheel=$(find dist -maxdepth 1 -name '*.whl' -print -quit)
-          test -n "$wheel"
-          "$RUNTIME_ROOT/bin/pip" install "$wheel"
+          core=$(find dist -maxdepth 1 -name 'equitylake_core-*.whl' -print -quit)
+          wheel=$(find dist -maxdepth 1 -name 'cnequity-*.whl' -print -quit)
+          test -n "$core" && test -n "$wheel"
+          "$RUNTIME_ROOT/bin/pip" install "$core" "$wheel"
           python -m venv "$SCANNER_ROOT"
           "$SCANNER_ROOT/bin/python" -m pip install --upgrade pip pip-audit
           runtime_site=$(
@@ -69,7 +71,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . --group dev
+          pip install -e ./src/equitylake_core -e . --group dev
 
       - name: Unit tests in random order
         run: pytest tests/unit -q -n auto -p randomly

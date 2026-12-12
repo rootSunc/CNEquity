@@ -2,7 +2,7 @@
 #
 # Test jobs install from uv.lock, so a dependency release cannot turn main red
 # between two identical commits; the weekly workflow runs on the newest
-# releases instead and only warns. The install jobs keep a plain `pip install .`
+# releases instead and only warns. The install jobs keep a plain pip install
 # because that is what a user gets.
 #
 # The offline suite takes long enough that running it on every claimed
@@ -150,6 +150,7 @@ jobs:
       - name: Public package boundary
         run: |
           uv build --sdist --wheel
+          uv build --sdist --wheel src/equitylake_core --out-dir dist
           python scripts/dev/check_public_package.py dist/*.whl dist/*.tar.gz
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -247,7 +248,8 @@ jobs:
       - name: Install the package a user would install
         run: |
           python -m pip install --upgrade pip
-          pip install .
+          # The engine is its own distribution, built from the same checkout.
+          pip install ./src/equitylake_core .
           cne --version
           python -c "import cnequity, duckdb, polars, pyarrow, curl_cffi"
 

@@ -42,7 +42,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . build twine
+          pip install -e ./src/equitylake_core -e . build twine
 
       - name: Verify tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -108,7 +108,15 @@ jobs:
         run: python scripts/dev/fresh_lake_e2e.py --skip-wheel-smoke
 
       - name: Build distributions
-        run: python -m build
+        # Two distributions: the engine (equitylake-core) and the market (cnequity).
+        run: |
+          python -m build
+          python -m build src/equitylake_core --outdir dist
+
+      - name: Check the engine's version
+        # cnequity pins equitylake-core exactly. A version already on PyPI must
+        # be the same code, or the release would ship a pin to different files.
+        run: python scripts/dev/check_core_release.py dist
 
       - name: Validate distributions
         run: |
@@ -121,8 +129,8 @@ jobs:
               print(tomllib.load(fh)["project"]["version"])
           PY
           )
-          sdist=$(find dist -maxdepth 1 -name "*.tar.gz" -print -quit)
-          wheel=$(find dist -maxdepth 1 -name "*.whl" -print -quit)
+          sdist=$(find dist -maxdepth 1 -name "cnequity-*.tar.gz" -print -quit)
+          wheel=$(find dist -maxdepth 1 -name "cnequity-*.whl" -print -quit)
           test -n "$sdist" && test -n "$wheel"
           tar -tzf "$sdist" | grep -Fx "cnequity-${package_version}/contracts/v${package_version}.json"
           unzip -Z1 "$wheel" | grep -F "/share/cnequity/contracts/v${package_version}.json"
@@ -134,9 +142,10 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNTIME_ROOT"
           "$RUNTIME_ROOT/bin/python" -m pip install --upgrade pip
-          wheel=$(find dist -maxdepth 1 -name '*.whl' -print -quit)
-          test -n "$wheel"
-          "$RUNTIME_ROOT/bin/pip" install "$wheel"
+          core=$(find dist -maxdepth 1 -name 'equitylake_core-*.whl' -print -quit)
+          wheel=$(find dist -maxdepth 1 -name 'cnequity-*.whl' -print -quit)
+          test -n "$core" && test -n "$wheel"
+          "$RUNTIME_ROOT/bin/pip" install "$core" "$wheel"
 
       - name: Audit installed dependencies
         env:
@@ -208,6 +217,17 @@ jobs:
         with:
           name: release-dist
           path: dist
+      - name: Separate the engine
+        run: |
+          mkdir dist-core
+          mv dist/equitylake_core-* dist-core/
+      - name: Publish the engine
+        # Uploaded with every release; a version already on PyPI (verify
+        # checked it is the same code) is skipped.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist-core
+          skip-existing: true
       - name: Publish to PyPI with Trusted Publishing
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:

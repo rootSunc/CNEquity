@@ -41,3 +41,16 @@ def test_release_members_allow_public_contracts_and_tests():
 def test_release_members_require_runtime_assets(missing):
     members = [name for name in checker.REQUIRED_FILES if name != missing]
     assert checker.check_members(members) == [f"missing {missing}"]
+
+
+def test_each_distribution_carries_none_of_the_others_package():
+    core = "equitylake_core/raw.py"
+    market = "cnequity/cli/main.py"
+    required = list(checker.REQUIRED_FILES)
+    assert checker.check_members([*required, core], "cnequity") == [core]
+    assert checker.check_members([core], "equitylake_core") == []
+    assert checker.check_members([core, market], "equitylake_core") == [market]
+    assert checker.distribution_of("dist/equitylake_core-0.1.0-py3-none-any.whl") == (
+        "equitylake_core"
+    )
+    assert checker.distribution_of("dist/cnequity-0.28.0.tar.gz") == "cnequity"

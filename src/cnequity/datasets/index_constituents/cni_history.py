@@ -96,7 +96,7 @@ def fetch_cni_index_adjustments(
         raise RuntimeError(
             "pandas is required to parse CNI adjustment XLSX; "
             "reinstall with `pip install --force-reinstall cnequity` "
-            "(or `pip install -e .` from a source checkout)."
+            "(or `uv sync` from a source checkout)."
         ) from exc
 
     def download() -> bytes:

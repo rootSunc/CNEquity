@@ -18,8 +18,22 @@ TEMPLATE = "cnequity/config/templates/cnequity.example.toml"
 REQUIRED_FILES = (TEMPLATE, "cnequity/domain/seeds/bse_code_mapping.json")
 
 
-def check_members(names: list[str]) -> list[str]:
+#: The two distributions built from this repository, by the name their archives start with.
+#: Each must carry none of the other's package.
+FOREIGN = {"cnequity": "equitylake_core", "equitylake_core": "cnequity"}
+
+
+def distribution_of(archive: str) -> str:
+    name = PurePosixPath(archive).name
+    for dist in FOREIGN:
+        if name.startswith(f"{dist}-"):
+            return dist
+    raise ValueError(f"{archive}: neither a cnequity nor an equitylake_core archive")
+
+
+def check_members(names: list[str], dist: str = "cnequity") -> list[str]:
     bad = []
+    foreign = FOREIGN[dist]
     for name in names:
         path = PurePosixPath(name)
         if (
@@ -31,6 +45,10 @@ def check_members(names: list[str]) -> list[str]:
             or path.name in RETIRED | LOCAL_CONFIGS
         ):
             bad.append(name)
+        elif foreign in path.parts:
+            bad.append(name)
+    if dist != "cnequity":
+        return bad
     for required in REQUIRED_FILES:
         if not any(name.endswith(required) for name in names):
             bad.append(f"missing {required}")
@@ -50,7 +68,7 @@ def main() -> int:
                 names = handle.getnames()
         else:
             parser.error(f"unsupported archive: {archive}")
-        if bad := check_members(names):
+        if bad := check_members(names, distribution_of(archive)):
             print(f"{archive}: unexpected or missing package members: {bad}")
             return 1
         print(f"{archive}: {len(names)} members checked")

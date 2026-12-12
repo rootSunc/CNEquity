@@ -100,7 +100,7 @@ def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=No
         raise RuntimeError(
             "pandas is required to parse Shenwan industry XLS; "
             "reinstall with `pip install --force-reinstall cnequity` "
-            "(or `pip install -e .` from a source checkout)."
+            "(or `uv sync` from a source checkout)."
         ) from exc
 
     def parse(content: bytes) -> pl.DataFrame:

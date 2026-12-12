@@ -159,7 +159,7 @@ def import_baostock():
         raise RuntimeError(
             "baostock is not installed; historical backfill requires it. "
             "Reinstall with `pip install --force-reinstall cnequity` "
-            "(or `pip install -e .` from a source checkout)."
+            "(or `uv sync` from a source checkout)."
         ) from exc
     return bs
 

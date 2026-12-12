@@ -201,18 +201,33 @@ def _run_wheel_smoke(work: Path) -> dict[str, Any]:
     else:
         build_cmd = [sys.executable, "-m", "build", "--wheel", "--outdir", str(wheel_dir)]
     subprocess.run(build_cmd, cwd=ROOT, check=True, capture_output=True)
+    # The engine is its own distribution; the child gets its wheel too, since the
+    # development environment holds it only as an editable workspace member.
+    subprocess.run(
+        [*build_cmd, str(SRC / "equitylake_core")], cwd=ROOT, check=True, capture_output=True
+    )
     wheels = sorted(wheel_dir.glob("cnequity-*.whl"))
     _assert(len(wheels) == 1, f"expected one current wheel, found {wheels}")
+    core_wheels = sorted(wheel_dir.glob("equitylake_core-*.whl"))
+    _assert(len(core_wheels) == 1, f"expected one core wheel, found {core_wheels}")
 
     venv = work / "wheel-venv"
     if shutil.which("uv"):
         subprocess.run(["uv", "venv", str(venv), "--python", sys.executable], check=True)
         uv_install = ["uv", "pip", "install", "--python", str(_venv_python(venv)), "--no-deps"]
-        subprocess.run([*uv_install, str(wheels[0])], check=True)
+        subprocess.run([*uv_install, str(core_wheels[0]), str(wheels[0])], check=True)
     else:
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
         subprocess.run(
-            [str(_venv_python(venv)), "-m", "pip", "install", "--no-deps", str(wheels[0])],
+            [
+                str(_venv_python(venv)),
+                "-m",
+                "pip",
+                "install",
+                "--no-deps",
+                str(core_wheels[0]),
+                str(wheels[0]),
+            ],
             check=True,
         )
 

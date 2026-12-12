@@ -14,6 +14,8 @@
 
 - 修复：原文存档（`meta/raw`）的脱敏改用与取数内核同一条规则。原先名为 `key`、`auth`、`private_key` 的请求参数会原样写进存档，现在一律记为 `<redacted>`；`page_token`、`NextToken` 这类分页游标反而被遮掉，导致重放时没法重新发出同一个请求，现在改为保留。复用存档答复时用的请求键改记在存档元数据的 `request_key` 字段，不再混进请求参数；已有存档照常能找到。
 
+- 变更：湖引擎 `equitylake_core` 改为单独发行的包 `equitylake-core`，`cnequity` 按确切版本依赖它，`pip install -U cnequity` 会一并装上，用法不变。原先它放在 `cnequity` 的安装包里，与另一个使用同一引擎的市场包同时安装时会互相覆盖文件。从源码安装改为 `uv sync`，或 `pip install -e ./src/equitylake_core -e .`。
+
 ## [0.28.0] — 2026-12-10 · 快讯换源、通达信恢复、升级与新湖验收修复
 
 - 改进：在 quick 档新建的湖上，init 不再打出 `trading_calendar only covers … in 1999-05-13..` 的 WARNING。它来自 `instruments` 推算早年退市股票的最后交易日，湖里只发布了近几年的日历，其余日期由内置日历补齐，这是预期行为；结果不变。

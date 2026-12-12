@@ -27,7 +27,9 @@ ALLOWED_DIRECT_REPLACES = {
 
 def _direct_replace_counts() -> Counter[str]:
     counts: Counter[str] = Counter()
-    for path in sorted(p for pkg in PACKAGES for p in (SRC_ROOT / pkg).rglob("*.py")):
+    # A wheel build of the engine leaves copies under src/equitylake_core/build.
+    sources = (p for pkg in PACKAGES for p in (SRC_ROOT / pkg).rglob("*.py"))
+    for path in sorted(p for p in sources if "build" not in p.relative_to(SRC_ROOT).parts):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             func = getattr(node, "func", None)

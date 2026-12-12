@@ -56,6 +56,9 @@ classifiers = [
 # bring back the failure mode that motivated folding them in — a source enabled
 # in config with no package behind it, degrading silently on a scheduled run.
 dependencies = [
+  # The lake engine, its own distribution built from src/equitylake_core (a
+  # workspace member, see [tool.uv.workspace]). Pinned exactly: the two move together.
+  "equitylake-core==0.1.0",
   "click>=8.1",
   "duckdb>=2.0",
   # The 0.25 floor existed only so mootdx (httpx>=0.25,<0.26) could co-resolve.
@@ -149,6 +152,8 @@ cnequity = "cnequity.cli.main:cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+# equitylake_core ships as its own distribution (`equitylake-core`).
+include = ["cnequity*"]
 
 [tool.setuptools.data-files]
 "share/cnequity" = ["sources/SOURCES.yml"]
@@ -270,3 +275,12 @@ exclude = ["**/__pycache__", "**/_wire"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 reportMissingModuleSource = false
+
+# The lake engine lives here as a workspace member: `uv sync` installs it
+# editable from src/equitylake_core, while the `cnequity` wheel names it as an
+# ordinary dependency (`equitylake-core==…`) resolved from PyPI.
+[tool.uv.workspace]
+members = ["src/equitylake_core"]
+
+[tool.uv.sources]
+equitylake-core = { workspace = true }

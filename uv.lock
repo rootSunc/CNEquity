@@ -13,6 +13,12 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "cnequity",
+    "equitylake-core",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -211,6 +217,7 @@ dependencies = [
     { name = "click" },
     { name = "curl-cffi" },
     { name = "duckdb" },
+    { name = "equitylake-core" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -244,6 +251,7 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "curl-cffi", specifier = ">=0.7" },
     { name = "duckdb", specifier = ">=2.0" },
+    { name = "equitylake-core", editable = "src/equitylake_core" },
     { name = "fastapi", specifier = ">=0.110" },
     { name = "httpx", specifier = ">=0.25" },
     { name = "numpy", specifier = ">=1.26" },
@@ -419,6 +427,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/0d/3e/da0560077b09e964a42c9e4ec735610aaf24e8f010aa46d33c3ef62760e1/duckdb-2.0.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:39ffeb136abed770a496e5592a464f18a07b1543e7ddb1ff6453215e179f1647", size = 24944619, upload-time = "2026-11-20T13:35:45.136Z" },
     { url = "https://files.pythonhosted.org/packages/64/24/ef16dd65e70af5d8f8ea23a948f69354a86a13f47b8727a9c1d084e1fd67/duckdb-2.0.1-cp312-abi3-win_amd64.whl", hash = "sha256:67a7dab509897ec1f1d46283783edb8fdc005f02fde6e263fb77a8a3bf7f1b85", size = 16139439, upload-time = "2026-11-20T13:35:47.651Z" },
     { url = "https://files.pythonhosted.org/packages/e4/3c/91080f5428794a647be62f18eb74e8592c08a23c566ec5eb3f7f7daafcc7/duckdb-2.0.1-cp312-abi3-win_arm64.whl", hash = "sha256:c73e8f28853c66d0590ec1bd35ee6ef837ccd50fa4b429149f79ec57e0f0556a", size = 15783028, upload-time = "2026-11-20T13:35:49.872Z" },
+]
+
+[[package]]
+name = "equitylake-core"
+version = "0.1.0"
+source = { editable = "src/equitylake_core" }
+dependencies = [
+    { name = "click" },
+    { name = "duckdb" },
+    { name = "polars" },
+    { name = "pyarrow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "duckdb", specifier = ">=2.0" },
+    { name = "polars", specifier = ">=1.32" },
+    { name = "pyarrow", specifier = ">=15.0" },
 ]
 
 [[package]]
