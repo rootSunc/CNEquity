@@ -124,8 +124,11 @@ equitylake_core.intervals.Identity
 equitylake_core.intervals.Interval
 equitylake_core.lake.Commit
 equitylake_core.lake.DatasetSummary
+equitylake_core.lake.InputChanged
 equitylake_core.lake.Lake
 equitylake_core.lake.LakeWrite
+equitylake_core.lake.PartitionFiles
+equitylake_core.lake.lake_file_name
 equitylake_core.lock.DEFAULT_LOCK_WAIT_SECONDS
 equitylake_core.lock.IS_WINDOWS
 equitylake_core.lock.LAKE_LOCK_TIMEOUT

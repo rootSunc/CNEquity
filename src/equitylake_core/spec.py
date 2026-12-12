@@ -147,6 +147,10 @@ class DatasetSpec:
     fact: tuple[str, ...] = ()
     prices: tuple[str, ...] = ()
     interval: Interval | None = None
+    #: The key names one row. False for a dataset that keeps a row per fetch
+    #: of the same fact (its revisions then never claim unique keys, and no
+    #: write scans for duplicates).
+    unique: bool = True
     #: Raised by the market when the stored rows change shape or meaning.
     schema_version: int = 1
     #: The market's fingerprint of the rows' shape and meaning; empty for

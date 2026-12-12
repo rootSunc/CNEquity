@@ -132,6 +132,8 @@ def _build_core_spec(
         available=available,
         fact=fact,
         prices=tuple(c for c in _PRICES if c in sql_columns) if spec.read.adjustable else (),
+        # A point-in-time dataset keeps a row per fetch of one fact.
+        unique=not spec.pit,
         schema_version=spec.schema_version,
         fingerprint=_fingerprint(dataset),
     )
