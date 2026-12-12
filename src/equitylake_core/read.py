@@ -224,6 +224,16 @@ def scan(
     schema = empty(catalog, spec)
     if not catalog.has_table(name):
         return schema.lazy()
+    if snapshot is not None:
+        # A file's columns are read by name: a key column the table did not
+        # have then (renamed since, say) would read as all NULL.
+        stored = catalog.column_types(name, snapshot)
+        lacking = [column for column in spec.key if column not in stored]
+        if lacking:
+            raise ValueError(
+                f"{name} at snapshot {snapshot} has no {', '.join(lacking)}: "
+                "it predates the dataset's current columns"
+            )
     files = catalog.data_files(name, snapshot)
     if files is None:
         frame = _through_catalog(catalog, spec, name, snapshot)

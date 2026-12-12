@@ -571,11 +571,11 @@ class Catalog:
         assert row is not None
         return str(row[0])
 
-    def column_types(self, table: str) -> dict[str, str]:
-        return {
-            row[0]: row[1]
-            for row in self.con.execute(f"DESCRIBE {ALIAS}.{quote_identifier(table)}").fetchall()
-        }
+    def column_types(self, table: str, snapshot: int | None = None) -> dict[str, str]:
+        """*table*'s columns and their types, at the latest snapshot or at *snapshot*."""
+        at = "" if snapshot is None else f" AT (VERSION => {int(snapshot)})"
+        query = f"DESCRIBE SELECT * FROM {ALIAS}.{quote_identifier(table)}{at}"
+        return {row[0]: row[1] for row in self.con.execute(query).fetchall()}
 
     def file_types(self, paths: Sequence[str | Path]) -> dict[str, str]:
         """The column types a table made from the Parquet files *paths* has, read by name."""

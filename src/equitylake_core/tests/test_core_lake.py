@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -271,6 +272,33 @@ def test_a_row_that_breaks_a_hard_rule_is_left_out_and_counted(lake):
         ("rule:high_not_below_low", 1),
     ]
     assert '"code":"B"' in rejects[3][2].replace(" ", "")
+
+
+def test_a_snapshot_from_before_a_key_column_was_renamed_is_refused_not_read_as_null(tmp_path):
+    old = DatasetSpec(name="events", columns={"date": "DATE", "note": "VARCHAR"}, key=("date",))
+    lake = Lake.init(tmp_path / "lake", Registry([old]))
+    with lake.write() as write:
+        write.put("events", pl.DataFrame({"date": [date(2024, 1, 2)], "note": ["a"]}))
+        before = write.commit()
+    assert before is not None
+    new = DatasetSpec(
+        name="events",
+        columns={"event_date": "DATE", "note": "VARCHAR", "added": "VARCHAR"},
+        key=("event_date",),
+    )
+    renamed = Lake(tmp_path / "lake", Registry([new]))
+    with renamed.write() as write:
+        write.rebuild("events")
+        write.replace("events", pl.DataFrame({"event_date": [date(2024, 1, 2)], "note": ["a"]}))
+        write.commit()
+    assert renamed.load("events").rows() == [(date(2024, 1, 2), "a", None)]
+    with pytest.raises(ValueError, match="events at snapshot .* has no event_date"):
+        renamed.load("events", snapshot=before.snapshot)
+    # A column added since is simply empty in an earlier snapshot.
+    added = Lake(
+        tmp_path / "lake", Registry([replace(old, columns={**old.columns, "added": "VARCHAR"})])
+    )
+    assert added.load("events", snapshot=before.snapshot).rows() == [(date(2024, 1, 2), "a", None)]
 
 
 def test_a_fractional_value_for_an_integer_column_is_refused_not_rounded(tmp_path):
