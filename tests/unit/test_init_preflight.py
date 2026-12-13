@@ -173,3 +173,21 @@ def test_init_goes_on_when_only_informational_sources_fail(tmp_path, monkeypatch
     assert result.exit_code == 0, result.output
     assert "网络预检" in result.output
     assert "不挡住建湖" in result.output
+
+
+def test_a_slow_informational_probe_is_not_waited_on_as_long_as_tdx(tmp_path):
+    """TDX gets the long budget; a slow exchange list is cut at the short one."""
+    cfg = Config(data_root=tmp_path / "data")
+    started = time.monotonic()
+    outcome = preflight.run_init_preflight(
+        cfg, budget=5.0, informational_budget=0.1, probe_runner=_runner({}, slow="exchange_sse")
+    )
+
+    assert time.monotonic() - started < 0.9
+    by_key = {r.key: r for r in outcome.results}
+    assert by_key["exchange_sse"].status == ProbeStatus.DOWN.value
+    assert outcome.ok, "an informational probe never stops the init"
+
+
+def test_tdx_slower_than_the_old_eight_seconds_still_passes(tmp_path):
+    assert preflight.PREFLIGHT_BUDGET_SECONDS > 9.1, "TDX was measured at 9.1s on a fresh lake"

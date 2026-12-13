@@ -33,11 +33,15 @@ from cnequity.i18n import N_, Message
 REQUIRED_PROBES = ("tdx_protocol",)
 INFORMATIONAL_PROBES = ("exchange_sse", "exchange_szse", "eastmoney_datacenter")
 
-#: Wall-clock budget for the whole check. The probes run side by side because
-#: each hits a different host. A healthy mainland connection measured 3–5s for
-#: TDX (host discovery, handshake, one page of bars); the margin keeps a slow
-#: moment from stopping an init that would have run fine.
-PREFLIGHT_BUDGET_SECONDS = 8.0
+#: How long the check waits for TDX. The probes run side by side because each
+#: hits a different host, and the check returns as soon as they are done, so
+#: this only matters when TDX is slow or gone. On a new lake TDX took 2.5–6.3s
+#: in ten runs (host discovery, handshake, one page of bars) and 9s once; the
+#: old 8s budget stopped an init that would have run fine.
+PREFLIGHT_BUDGET_SECONDS = 20.0
+#: How long it waits for the informational probes. Their result never stops
+#: the init, so a slow one is not worth holding a new user for.
+INFORMATIONAL_BUDGET_SECONDS = 8.0
 
 #: Set to any non-empty value to skip the check (offline machines, CI).
 SKIP_ENV = "CNE_SKIP_PREFLIGHT"
@@ -93,12 +97,14 @@ def run_init_preflight(
     config: Config,
     *,
     budget: float = PREFLIGHT_BUDGET_SECONDS,
+    informational_budget: float = INFORMATIONAL_BUDGET_SECONDS,
     probe_runner: Callable[[SourceProbe, Config], ProbeResult] = run_probe,
 ) -> PreflightResult:
-    """Probe what the init needs, all at once, for at most *budget* seconds.
+    """Probe what the init needs, all at once: TDX for at most *budget* seconds.
 
-    A probe still running at the deadline is reported as down and left to
-    finish on a daemon thread; nothing waits for it.
+    The informational probes get at most *informational_budget*. A probe
+    still running at its deadline is reported as down and left to finish on a
+    daemon thread; nothing waits for it.
     """
     probes = [PROBES_BY_KEY[key] for key in (*REQUIRED_PROBES, *INFORMATIONAL_PROBES)]
     finished: dict[str, ProbeResult] = {}
@@ -110,12 +116,21 @@ def run_init_preflight(
         threading.Thread(target=measure, args=(probe,), name=f"preflight-{probe.key}", daemon=True)
         for probe in probes
     ]
-    deadline = time.monotonic() + budget
+    started = time.monotonic()
+    budgets = {
+        probe.key: budget if probe.key in REQUIRED_PROBES else min(budget, informational_budget)
+        for probe in probes
+    }
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join(max(0.0, deadline - time.monotonic()))
+    # Shortest deadline first, so a slow TDX is not waited on twice.
+    for probe, thread in sorted(
+        zip(probes, threads, strict=True), key=lambda pair: budgets[pair[0].key]
+    ):
+        thread.join(max(0.0, started + budgets[probe.key] - time.monotonic()))
     return PreflightResult(
-        results=[finished.get(probe.key) or _timed_out(probe, budget) for probe in probes],
+        results=[
+            finished.get(probe.key) or _timed_out(probe, budgets[probe.key]) for probe in probes
+        ],
         required=REQUIRED_PROBES,
     )

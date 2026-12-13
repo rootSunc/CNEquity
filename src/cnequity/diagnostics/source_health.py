@@ -206,7 +206,7 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
 
 #: Seconds TDX discovery waits for a host with bars once hosts have connected
 #: without any. Healthy hosts answer in 1–2s; past this, an empty scan is the
-#: answer, found well inside the init preflight's 8 seconds (#76).
+#: answer, found well inside the init preflight's TDX budget (#76).
 TDX_SETTLE_SECONDS = 3.0
 
 
