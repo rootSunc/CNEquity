@@ -71,7 +71,7 @@ bars = load("daily_bars", symbols=["600519.SH"])
 print(bars.tail())
 ```
 
-之后每天运行一次 `cne run daily` 保持更新。想要更长的历史（`cne init --profile full`），或了解 `init` 的范围与续跑方式，见[快速开始](https://rootsunc.github.io/CNEquity/getting-started/quickstart/#init-scope)。
+之后每天运行一次 `cne sync` 保持更新。想要更长的历史（`cne init --profile full`），或了解 `init` 的范围与续跑方式，见[快速开始](https://rootsunc.github.io/CNEquity/getting-started/quickstart/#init-scope)。
 
 ## 能用它研究什么
 
@@ -118,7 +118,7 @@ print(bars.tail())
 
 ```bash
 cne schedule install   # 为当前用户安装每日定时任务（macOS / Linux / Windows）
-cne run daily          # 或者自己每天运行一次
+cne sync               # 或者自己每天运行一次
 cne check              # 验收；有缺口或质量 error 时返回非零
 ```
 
