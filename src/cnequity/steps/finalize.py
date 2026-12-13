@@ -930,7 +930,7 @@ def _fill_traded_status(config: Config, trade_date: date) -> dict | None:
 
     Some funds print on a day no board the status step reads lists them
     (158036.SZ on 2026-10-23), and that key went without a row until a manual
-    `cne repair status-traded`. A positive-volume bar is first-hand proof of
+    repair (now part of daily maintenance). A positive-volume bar is first-hand proof of
     trading; this runs here, after compact, because the status step runs
     before the day's bars exist. It only adds missing keys, and a zero-volume
     bar proves nothing, so a fund that did not trade stays without a row.

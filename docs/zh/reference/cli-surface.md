@@ -33,17 +33,13 @@
 | `cne repair bar-amounts` | 仅 --apply 时 | 默认只读预览；--apply 请求通达信核对新浪补的日线，只补成交额，不改价格与成交量 |
 | `cne repair bar-turnover` | 仅 --apply 时 | 默认只读预览；--apply 请求 Baostock（--peer-review 另请求交易所历史、通达信与东财）整行替换成交额异常的沪深股票日线 |
 | `cne repair bse-tip-turnover` | 仅 --apply 时 | 默认只读预览；--apply 请求北交所行情板，只补最近一个交易日的成交额 |
-| `cne repair corporate-action-gaps` | --apply 时 | 默认离线预览；--apply 按缺口查询 Baostock 与巨潮资讯，核验后发布新版本并保留旧版本 |
 | `cne repair delisted-actions` | 仅 --apply 时 | 默认只读预览；--apply 从 Baostock（沪深）或同花顺（北交所）补已退市证券的历史分红除权并写湖 |
 | `cne repair ex-dates` | 仅 --apply 时 | 默认只读预览；--apply 按给定除权日逐日向东财请求历史除权行并写湖 |
 | `cne repair financial-originals` | 仅 --refresh-sources 联网 | 默认离线回放原始定期报告；--apply 追加能明确识别的合并报表当期数，经修复门禁发布并保留已有版本和真实采集时间 |
 | `cne repair fund-no-print` | 仅 --refresh-sources 联网 | 默认离线预览；联网采证会归档报表并更新缓存；--apply 保存基金竞价日线覆盖证明、结清对应欠账并刷新水位，不生成日线或停牌行 |
-| `cne repair fund-volume` | 仅 --refresh-sources 联网 | 默认离线预览；联网归档上交所行情服务的历史 K 线，金额冲突时复用或采集东财证据；--apply 核验后修复沪深场内基金成交量，经修复门禁发布并保留旧版 |
 | `cne repair index-history` | 仅 --refresh-sources 联网 | 默认离线回放所选深证成指或科创50的已核验官方附件目录；--apply 按生效日替换完整历史名单，保留官方实际日期权重及旧版本；未知历史权重为空 |
 | `cne repair index-snapshots` | 仅 --refresh-sources 联网 | 默认离线回放官方文件；--apply 按实际日期替换完整指数成分快照及真实权重，经修复门禁发布并保留旧版本 |
 | `cne repair payment-dates` | 仅 --apply 时 | 默认只读预览；--apply 用已审发行人公告（巨潮、北交所）与 Baostock 修复现金到账日，经回填门禁发布 |
-| `cne repair status-traded` | 无 | 默认只读预览；--apply 用已提交成交日线补缺失状态键，ST 保持未知，发布新版本并保留旧版本 |
-| `cne repair stock-listing-dates` | 仅 --refresh-sources 联网 | 默认离线回放 IPO 日历；--apply 补官方上市事件证实的股票上市日期，经修复门禁发布并保留旧版本 |
 | `cne repair ths-bars` | 仅 --apply 时 | 默认只读预览；--apply 对与当天新浪行情对不上的同花顺日线重新请求同花顺，新取的与新浪一致才整行替换 |
 | `cne repair valuation-outage` | 仅 --apply 时 | 默认只读预览；--apply 请求东财数据中心估值报表补断档窗口，取到全市场才写入 |
 | `cne run clean` | 无 | 先预览过期文件；交互终端分两次确认历史版本和已合并且不在使用中的 staging；正在使用的数据和 staging 不自动删除；定时和非交互只预览；显式 --reconcile-runs 可修改运行状态 |

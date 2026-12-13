@@ -180,9 +180,6 @@ cne repair bse-tip-turnover --apply
 cne repair bse-tip-turnover --config
 cne repair bse-tip-turnover --date
 cne repair bse-tip-turnover --symbols
-cne repair corporate-action-gaps
-cne repair corporate-action-gaps --apply
-cne repair corporate-action-gaps --config
 cne repair delisted-actions
 cne repair delisted-actions --apply
 cne repair delisted-actions --config
@@ -212,11 +209,6 @@ cne repair fund-no-print --apply
 cne repair fund-no-print --config
 cne repair fund-no-print --max-sessions
 cne repair fund-no-print --refresh-sources
-cne repair fund-volume
-cne repair fund-volume --apply
-cne repair fund-volume --config
-cne repair fund-volume --max-symbols
-cne repair fund-volume --refresh-sources
 cne repair index-history
 cne repair index-history --apply
 cne repair index-history --config
@@ -234,17 +226,6 @@ cne repair payment-dates --end
 cne repair payment-dates --issuer-notices-only
 cne repair payment-dates --start
 cne repair payment-dates --symbols
-cne repair status-traded
-cne repair status-traded --apply
-cne repair status-traded --config
-cne repair status-traded --end
-cne repair status-traded --start
-cne repair stock-listing-dates
-cne repair stock-listing-dates --apply
-cne repair stock-listing-dates --config
-cne repair stock-listing-dates --event-date
-cne repair stock-listing-dates --max-sessions
-cne repair stock-listing-dates --refresh-sources
 cne repair ths-bars
 cne repair ths-bars --apply
 cne repair ths-bars --config

@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 变更：`cne repair` 的 `status-traded`、`stock-listing-dates`、`fund-volume`、`corporate-action-gaps` 四个子命令删除，改为每日维护（`cne run maintain`）的「例行修复」。这四项都先离线判断有没有要修的，有才写入，各自的核对规则不变；其中 `corporate-action-gaps` 只有判断出缺口时才向 Baostock 取数，没跑过 `cne derive adj_factor_source` 的湖跳过。其余 13 个修复子命令保留，在 `cne --help` 里移到「高级恢复」分组。真实湖上这四项当前都没有可修的。
 - 新增：`cne sync`，日更、补到最新、回补共用一个命令。不带参数是当天的更新，有没跑完、进程已退出的 init 时先续跑；`--datasets a,b` 把这些数据集补到最近一个交易日；再加 `--start/--end`、`--outstanding`、`--refetch`、`--redo` 或 `--plan` 时，逐个回补该窗口（遇到第一个失败即停）。定时任务和控制台的日更操作改为调用 `cne sync`。`cne run daily`、`cne backfill`、`cne run retry`、`cne init --resume` 仍然可用，直接运行时会提示对应的 `sync` 写法。
 - 变更：「湖能不能用」的判定（新鲜度、收盘横截面、衍生品场次、期权 Greeks、init 是否完成）抽成一个服务，`cne status --gate` 和 `cne check` 都调它；`check` 不再靠截获 `status` 的退出码。真实湖上 `status --gate` 输出与改前逐字相同。
 - 新增：每次判定结果保存在 `meta/quality/readiness-latest.json`；`cne status --datasets --json` 多一个 `gate` 字段，MCP `describe_lake` 多一个 `readiness` 字段；控制台概览在上次判定未通过或无法证明时显示提示，未通过时整体状态为异常。之前控制台看不到横截面缺口，可能显示正常而 `cne check` 返回 1。

@@ -255,14 +255,6 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "profile list": ("无", "列出内置范围"),
     "profile show": ("无", "显示内置范围"),
     "query": ("条件", "SQL 读湖；按需数据缓存未命中或刷新时取数"),
-    "repair corporate-action-gaps": (
-        "--apply 时",
-        "默认离线预览；--apply 按缺口查询 Baostock 与巨潮资讯，核验后发布新版本并保留旧版本",
-    ),
-    "repair status-traded": (
-        "无",
-        "默认只读预览；--apply 用已提交成交日线补缺失状态键，ST 保持未知，发布新版本并保留旧版本",
-    ),
     "import shfe-archive": (
         "无",
         "默认只读预览；--apply 校验本地上期所年度包后写入缺字段的日线行，不覆盖已有主键，保存原包证据",
@@ -311,10 +303,6 @@ EFFECTS: dict[str, tuple[str, str]] = {
         "仅 --refresh-sources 联网",
         "默认离线预览并保存计划；--apply 发布有证据支持的修正、保留旧版本和未解决提示，分批保存历史进度",
     ),
-    "repair stock-listing-dates": (
-        "仅 --refresh-sources 联网",
-        "默认离线回放 IPO 日历；--apply 补官方上市事件证实的股票上市日期，经修复门禁发布并保留旧版本",
-    ),
     "repair index-snapshots": (
         "仅 --refresh-sources 联网",
         "默认离线回放官方文件；--apply 按实际日期替换完整指数成分快照及真实权重，经修复门禁发布并保留旧版本",
@@ -330,10 +318,6 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "repair fund-no-print": (
         "仅 --refresh-sources 联网",
         "默认离线预览；联网采证会归档报表并更新缓存；--apply 保存基金竞价日线覆盖证明、结清对应欠账并刷新水位，不生成日线或停牌行",
-    ),
-    "repair fund-volume": (
-        "仅 --refresh-sources 联网",
-        "默认离线预览；联网归档上交所行情服务的历史 K 线，金额冲突时复用或采集东财证据；--apply 核验后修复沪深场内基金成交量，经修复门禁发布并保留旧版",
     ),
     "run clean": (
         "无",

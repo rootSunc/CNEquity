@@ -1,0 +1,88 @@
+"""The repairs whose need is provable offline, run by daily maintenance.
+
+Each one plans from what the lake already holds, so on a lake that needs
+nothing it reads and returns. When its plan finds rows, it applies them under
+the same lock and re-check its command once did:
+
+* ``stock_listing_dates``: a stock's listing date from the official calendar
+  its archived evidence names (first, because the status repair reads it);
+* ``status_traded``: status keys for sessions a security actually traded;
+* ``fund_volume``: fund bars with zero volume but positive turnover, from
+  archived exchange quantities;
+* ``corporate_action_gaps``: ex-rights events both factor sources step on and
+  the lake lacks. Only this one asks a source (Baostock), and only when its
+  offline plan found a gap.
+
+None of them invents a value: what its evidence cannot prove stays a gap.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+
+logger = logging.getLogger(__name__)
+
+#: The first session of the Shanghai exchange: the status repair's whole range.
+_FIRST_SESSION = date(1990, 12, 19)
+
+
+def _status_traded(config, today: date) -> dict:
+    from cnequity.storage.repairs.status_traded import repair_status_traded
+
+    return repair_status_traded(config, start=_FIRST_SESSION, end=today, apply=True)
+
+
+def _listing_dates(config, today: date) -> dict:
+    from cnequity.storage.repairs.stock_listing_dates import repair_stock_listing_dates
+
+    return repair_stock_listing_dates(config, apply=True)
+
+
+def _fund_volume(config, today: date) -> dict:
+    from cnequity.storage.repairs.fund_volume import repair_fund_volume
+
+    return repair_fund_volume(config, apply=True)
+
+
+def _corporate_action_gaps(config, today: date) -> dict:
+    from cnequity.storage.repairs.corporate_action_gaps import repair_corporate_action_gaps
+
+    # It plans from the factor arbitration `cne derive adj_factor_source`
+    # writes; a lake that never ran it has nothing to plan from, not a failure.
+    if not any((config.meta_root / "quality" / "evidence").glob("adj_factor_source_arbitration-*")):
+        return {"applied": False, "rows": 0}
+    return repair_corporate_action_gaps(config, apply=True)
+
+
+ROUTINE = (
+    ("stock_listing_dates", _listing_dates),
+    ("status_traded", _status_traded),
+    ("fund_volume", _fund_volume),
+    ("corporate_action_gaps", _corporate_action_gaps),
+)
+
+
+def run_routine_repairs(config, today: date) -> list[dict]:
+    """Each routine repair's outcome: ``applied``, rows, or the error that stopped it.
+
+    One failing does not stop the rest; maintenance reports it without failing.
+    """
+    outcomes = []
+    for name, repair in ROUTINE:
+        try:
+            report = repair(config, today) or {}
+        except Exception as exc:  # noqa: BLE001 — one repair cannot stop maintenance
+            logger.warning("routine repair %s failed: %s", name, exc)
+            outcomes.append({"repair": name, "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        rows = report.get("rows", report.get("missing", 0))
+        outcomes.append(
+            {
+                "repair": name,
+                "applied": bool(report.get("applied")),
+                "rows": rows if isinstance(rows, int) else len(rows),
+                "revision": report.get("revision"),
+            }
+        )
+    return outcomes

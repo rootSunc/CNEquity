@@ -267,37 +267,6 @@ def test_conflicting_official_listing_days_do_not_pick_a_winner(tmp_path):
         repair_stock_listing_dates(cfg, event_dates=days, max_sessions=1)
 
 
-def test_cli_explicit_event_dates_are_typed_and_repeatable(monkeypatch):
-    from click.testing import CliRunner
-
-    from cnequity.cli import repair_cmds
-    from cnequity.cli.main import cli
-    from cnequity.storage.repairs import stock_listing_dates as module
-
-    captured = {}
-    monkeypatch.setattr(repair_cmds, "_cfg", lambda path: "isolated-config")
-
-    def repair(config, **kwargs):
-        assert config == "isolated-config"
-        captured.update(kwargs)
-        return {"rows": 0}
-
-    monkeypatch.setattr(module, "repair_stock_listing_dates", repair)
-    result = CliRunner().invoke(
-        cli,
-        [
-            "repair",
-            "stock-listing-dates",
-            "--event-date",
-            "2026-09-23",
-            "--event-date",
-            "2026-09-24",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert captured["event_dates"] == (date(2026, 9, 23), date(2026, 9, 24))
-
-
 @pytest.mark.parametrize(
     "delisted,expected", [(date(2026, 9, 1), None), (date(2026, 9, 30), date(2026, 9, 30))]
 )

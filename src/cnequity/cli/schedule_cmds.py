@@ -241,7 +241,9 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     """Check the daily update, apply catalog retention, and back up metadata.
 
     \b
-    Checks daily group results, retries outstanding keys, runs the audit and freshness
+    Checks daily group results, retries outstanding keys, applies the repairs the lake
+    itself proves are needed (listing dates, traded status keys, fund volumes,
+    corporate action gaps), runs the audit and freshness
     gate, probes sources, and checks run evidence. If a catalog exists, maintenance
     merges small files of settled partitions, then applies retention and can delete
     expired snapshots and files. It also writes
@@ -283,6 +285,23 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
         argv = _cne("sync", "--datasets", dataset, "--outstanding", "--config", path)
         if _maintenance_check(_("Outstanding keys: {dataset}").format(dataset=dataset), argv):
             notes.append(_("Outstanding keys: {dataset}").format(dataset=dataset))
+    # Repairs whose need the lake itself proves; the audit below sees their rows.
+    from cnequity.storage.repairs.routine import run_routine_repairs
+
+    click.echo("--- " + _("Routine repairs") + " ---", err=True)
+    for outcome in run_routine_repairs(cfg, today):
+        if outcome.get("error"):
+            line = _("{repair}: failed ({error})").format(
+                repair=outcome["repair"], error=outcome["error"]
+            )
+            notes.append(line)
+        elif outcome["applied"]:
+            line = _("{repair}: {rows} rows published").format(
+                repair=outcome["repair"], rows=outcome["rows"]
+            )
+        else:
+            line = _("{repair}: nothing to repair").format(repair=outcome["repair"])
+        click.echo(f"  {line}", err=True)
     for label, args, gating in (audit, *_CHECKS):
         argv = list(args)
         if args[0] == "status" and gate_groups:

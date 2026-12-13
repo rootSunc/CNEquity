@@ -1029,10 +1029,6 @@ msgstr "--dry-run 不能与 --reconcile-runs 同用：对账会修改运行状�
 msgid "--eastmoney-date-repair needs --ex-dates"
 msgstr "--eastmoney-date-repair 需要 --ex-dates"
 
-#: cnequity/cli/repair_cmds.py
-msgid "--end must be on or after --start"
-msgstr "--end 必须晚于或等于 --start"
-
 #: cnequity/orchestrator/backfill_request.py
 msgid "--exchange / --refresh only apply to derivatives datasets"
 msgstr "--exchange / --refresh 只适用于衍生品采集数据集"
@@ -1388,25 +1384,13 @@ msgstr "补调度组：[{table}]"
 msgid "Add steps: {label} += {value}"
 msgstr "补 step：{label} += {value}"
 
-#: cnequity/cli/repair_cmds.py
-msgid ""
-"Add the ex-rights events where both the Sina and Baostock factors step but the lake has no record.\n"
-"\n"
-"\n"
-"Based on the evidence of the latest `cne derive adj_factor_source`. A record within 10 days whose date is off, and whose\n"
-"terms explain the step, moves to the step date; the rest fetch dividends from Baostock by security and year,\n"
-"accepting only rows whose ex-date is exactly the step date and whose terms explain the step. What cannot be explained stays a gap and is never invented."
-msgstr ""
-"补上新浪与 Baostock 因子都有台阶、湖里却没有记录的除权事件。\n"
-"\n"
-"\n"
-"依据最近一次 `cne derive adj_factor_source` 的证据。附近 10 天内已有、但日期错开的\n"
-"记录，若其条款能解释该台阶，就移到台阶日；其余按证券和年份向 Baostock 取分红，\n"
-"只收除权日正是台阶日、且条款能解释台阶的行。解释不了的保持缺口，不会凭空补。"
-
 #: cnequity/cli/setup_cmds.py
 msgid "Add the schedule steps and groups this version brings, backing the config up first."
 msgstr "把这个版本新增的调度步骤和调度组加进配置，先备份原文件。"
+
+#: cnequity/cli/_root.py
+msgid "Advanced recovery"
+msgstr "高级恢复"
 
 #: cnequity/diagnostics/health_page.py
 msgid "Affected datasets"
@@ -1530,10 +1514,6 @@ msgstr "归档编码；auto 优先 tar.zst，不行则退回 tar.gz。"
 #: cnequity/cli/repair_cmds.py
 msgid "Archive missing official historical attachments from the catalog; replay offline by default."
 msgstr "补采目录中未归档的官方历史附件；默认离线回放。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Archive official historical K-lines and any required independent turnover evidence; replay archives offline by default."
-msgstr "归档官方历史 K 线及必要的独立金额证据；默认离线回放。"
 
 #: cnequity/cli/run_cmds.py
 msgid "As-of calendar date YYYY-MM-DD (default today), including weekends and holidays."
@@ -1878,7 +1858,9 @@ msgid ""
 "Check the daily update, apply catalog retention, and back up metadata.\n"
 "\n"
 "\n"
-"Checks daily group results, retries outstanding keys, runs the audit and freshness\n"
+"Checks daily group results, retries outstanding keys, applies the repairs the lake\n"
+"itself proves are needed (listing dates, traded status keys, fund volumes,\n"
+"corporate action gaps), runs the audit and freshness\n"
 "gate, probes sources, and checks run evidence. If a catalog exists, maintenance\n"
 "merges small files of settled partitions, then applies retention and can delete\n"
 "expired snapshots and files. It also writes\n"
@@ -1892,7 +1874,7 @@ msgstr ""
 "检查日更、执行湖目录保留策略并备份元数据。\n"
 "\n"
 "\n"
-"检查分组结果、重试覆盖欠账、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
+"检查分组结果、重试覆盖欠账、应用湖本身就能证明需要的修复（上市日期、有成交的状态键、基金成交量、公司行为缺口）、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
 "有湖目录时，维护会先合并已稳定分区的小文件，再应用保留策略，可能清理到期快照与文件。\n"
 "维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
@@ -2531,10 +2513,6 @@ msgstr "待修事件终点（YYYY-MM-DD）；累计影响延续到其后。"
 msgid "End of the research window (defaults to the latest daily_bars; requires --research-start)."
 msgstr "研究窗口终点（默认取最新的 daily_bars；需要 --research-start）。"
 
-#: cnequity/cli/repair_cmds.py
-msgid "End of the traded-status repair window (YYYY-MM-DD)."
-msgstr "成交状态补缺终点（YYYY-MM-DD）。"
-
 #: cnequity/cli/ths_official_cmds.py
 msgid "End report period."
 msgstr "结束报告期。"
@@ -2669,20 +2647,12 @@ msgid "Failed."
 msgstr "执行失败。"
 
 #: cnequity/cli/repair_cmds.py
-msgid "Fetch CNINFO IPO calendars; replay archived sources by default."
-msgstr "联网取巨潮 IPO 日历；默认回放已归档来源。"
-
-#: cnequity/cli/repair_cmds.py
 msgid "Fetch complete CNINFO announcement queries and original periodic reports; replay archived sources by default."
 msgstr "从巨潮取完整公告查询和原始定期报告；默认回放已归档来源。"
 
 #: cnequity/cli/consume_cmds.py
 msgid "Fetch data missing from the lake on demand from the source, without writing it to disk. Supports only symbol lookup and unadjusted daily bars; other tools refuse rather than answer without price adjustment, universe and PIT."
 msgstr "湖里没有的数据就按需向源头取，并且不落盘。只支持标的查找和未复权日线；其它工具宁可拒绝，也不会在没有复权、universe 和 PIT 的情况下作答。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Fetch from Baostock and publish a new version; by default only prints the plan offline."
-msgstr "向 Baostock 补取并发布新版本；默认只离线输出计划。"
 
 #: cnequity/ops/settings.py
 msgid "Fetch fund quotes from the security master independently of research eligibility; unknown listing dates are reported separately. Off by default."
@@ -2745,28 +2715,6 @@ msgstr "从 Baostock 或同花顺补已退市证券的历史分红除权。"
 #, python-brace-format
 msgid "Fill in {value}."
 msgstr "请填写{value}。"
-
-#: cnequity/cli/repair_cmds.py
-msgid ""
-"Fill missing status keys from actual trading bars, leaving stock ST unknown.\n"
-"\n"
-"\n"
-"Only fills stock/ETF keys within known listing periods that have volume above zero and no status row, with source derived_traded.\n"
-"ETF/fund rows are written not-ST, since ST does not apply to funds; earlier fund rows written as unknown are corrected.\n"
-"Does not overwrite other status rows, does not read days without trades as suspensions, and does not create ST coverage evidence.\n"
-"The default preview writes nothing; --apply re-checks the current version, then publishes, keeping the old version."
-msgstr ""
-"用实际成交日线补缺失状态键，股票的 ST 保持未知。\n"
-"\n"
-"\n"
-"只补已知上市期间、成交量大于零且没有状态行的股票/ETF 键，来源为 derived_traded。\n"
-"ETF/基金行写为非 ST（ST 制度不适用于基金）；此前写成未知的基金行一并改正。\n"
-"不覆盖其他状态行，不把无成交日期解释为停牌，不生成 ST 覆盖凭证。\n"
-"默认预览不写湖；--apply 重新核对当前版本后发布，保留旧版本。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Fill stock listing dates confirmed by the official calendar; the first daily bar or an explicit date only locates the request."
-msgstr "补官方日历证实的股票上市日期；首根日线或显式日期只定位请求。"
 
 #: cnequity/cli/ths_official_cmds.py
 msgid ""
@@ -4336,10 +4284,6 @@ msgstr "正在探测数据源 %s"
 msgid "Problems: {names}"
 msgstr "问题：{names}"
 
-#: cnequity/cli/repair_cmds.py
-msgid "Publish a new version after verification; by default only prints the plan."
-msgstr "核验后发布新版本；默认只输出计划。"
-
 #: cnequity/cli/maintain_cmds.py
 msgid "Publish only this run; by default handles all runs pending publication."
 msgstr "只发布这一次 run；默认处理所有待发布的 run。"
@@ -4347,10 +4291,6 @@ msgstr "只发布这一次 run；默认处理所有待发布的 run。"
 #: cnequity/ops/catalog.py
 msgid "Publish staging"
 msgstr "发布 staging"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Publish stock listing dates confirmed by the official IPO calendar; retain old revisions."
-msgstr "发布官方 IPO 日历证实的股票上市日期；保留旧版本。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Publish supported factor corrections and retain old revisions; unresolved events remain advisory."
@@ -4604,10 +4544,6 @@ msgid "Rename [{table}] {key} → [{new_table}] {new_key}"
 msgstr "改名 [{table}] {key} → [{new_table}] {new_key}"
 
 #: cnequity/cli/repair_cmds.py
-msgid "Repair Shanghai/Shenzhen exchange-traded funds with zero volume but positive turnover; must agree with official daily prices and amounts."
-msgstr "修复零成交量、正成交额的沪深场内基金；须与官方日线价格及金额一致。"
-
-#: cnequity/cli/repair_cmds.py
 msgid ""
 "Repair corporate_actions payment dates: reviewed issuer announcements first, then Baostock.\n"
 "\n"
@@ -4668,16 +4604,8 @@ msgstr ""
 "只有新取到的收盘价和成交量与新浪一致时才替换。"
 
 #: cnequity/cli/repair_cmds.py
-msgid "Replace verified whole rows and publish a retained revision."
-msgstr "核验后替换整行并发布新版本，保留旧版。"
-
-#: cnequity/cli/repair_cmds.py
 msgid "Replace whole membership history within the reviewed range; retain official dated weights and old revisions."
 msgstr "替换已核验区间的完整成分历史，保留官方带日期权重及旧版本。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Replay official listing events for an additional date; repeatable and usable before a stock has daily bars."
-msgstr "额外回放指定日的官方上市事件，可重复；不要求证券已有日线。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Replay the verified historical announcements of the SZSE Component Index or STAR 50; each effective date stores the full list, with unknown historical weights left empty."
@@ -4890,6 +4818,10 @@ msgstr "把 trading_status 从每月一个文件重写为每年一个文件"
 #: cnequity/domain/datasets.py
 msgid "Risk and compliance"
 msgstr "风险合规"
+
+#: cnequity/cli/schedule_cmds.py
+msgid "Routine repairs"
+msgstr "例行修复"
 
 #: cnequity/orchestrator/engine.py
 #, python-format
@@ -5423,10 +5355,6 @@ msgstr "待修事件起点（YYYY-MM-DD）；累计影响延续到其后。"
 #: cnequity/cli/delisted_cmds.py
 msgid "Start of the lake window."
 msgstr "湖窗口起点。"
-
-#: cnequity/cli/repair_cmds.py
-msgid "Start of the traded-status repair window (YYYY-MM-DD)."
-msgstr "成交状态补缺起点（YYYY-MM-DD）。"
 
 #: cnequity/cli/ths_official_cmds.py
 msgid "Start report period."
@@ -7679,6 +7607,21 @@ msgstr "{path} 与打包的示例配置一致。"
 #, python-brace-format
 msgid "{pending} sessions of input have not been recomputed yet"
 msgstr "输入有 {pending} 个交易日尚未重算"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{repair}: failed ({error})"
+msgstr "{repair}：失败（{error}）"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{repair}: nothing to repair"
+msgstr "{repair}：无需修复"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{repair}: {rows} rows published"
+msgstr "{repair}：已发布 {rows} 行"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

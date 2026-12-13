@@ -2872,20 +2872,6 @@ def test_backfill_of_a_retired_dataset_fails_cleanly(tmp_path, dataset):
     assert result.exception is None or isinstance(result.exception, SystemExit)
 
 
-def test_corporate_action_gaps_without_evidence_names_the_command_to_run(tmp_path):
-    from cnequity.config import load_config
-    from cnequity.storage.layout import init_data_layout
-
-    cfg_path = _demo_config(tmp_path)
-    init_data_layout(load_config(cfg_path))
-
-    result = CliRunner().invoke(cli, ["repair", "corporate-action-gaps", "--config", cfg_path])
-
-    assert result.exit_code == 1
-    assert "cne derive adj_factor_source" in result.output
-    assert isinstance(result.exception, SystemExit)
-
-
 def test_retry_of_a_succeeded_run_says_there_is_nothing_to_retry(cfg_path, monkeypatch):
     class FakeManifest:
         def get_run(self, run_id):

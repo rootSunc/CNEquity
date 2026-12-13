@@ -119,10 +119,9 @@ each security's first status. Missing status, derived prints, unknown ST, and
 exclusion reasons are counted separately. This report covers printed keys only;
 it does not prove complete suspension history or historical ST coverage.
 
-Preview offline with `cne repair status-traded --start YYYY-MM-DD --end YYYY-MM-DD`,
-then add `--apply` after reviewing the plan. Apply recomputes against current committed
-inputs, publishes a new version and preserves the old one. Use annual or monthly
-windows. Strict historical universe reads still require independent ST evidence.
+Daily maintenance (`cne run maintain`) finds these missing keys offline and fills them:
+it recomputes against the current committed inputs, publishes a new version and
+preserves the old one. Strict historical universe reads still require independent ST evidence.
 
 **Reading an old lake does not fail.** Old rows encode ST as `status="st"`, and `validate_dataframe` upgrades them
 automatically on read (see `cnequity/domain/trading_status.py`); the physical files need no rewrite.

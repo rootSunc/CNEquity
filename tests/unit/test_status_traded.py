@@ -144,25 +144,6 @@ def test_preview_of_an_empty_lake_creates_nothing(tmp_path):
     assert not cfg.data_root.exists()
 
 
-def test_cli_previews_and_rejects_a_reversed_window(lake, monkeypatch):
-    import json
-
-    from click.testing import CliRunner
-
-    from cnequity.cli.main import cli
-
-    monkeypatch.setattr("cnequity.cli.repair_cmds._cfg", lambda _: lake)
-    result = CliRunner().invoke(
-        cli, ["repair", "status-traded", "--start", str(D1), "--end", str(D2)]
-    )
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["rows"] == 4
-    result = CliRunner().invoke(
-        cli, ["repair", "status-traded", "--start", str(D2), "--end", str(D1)]
-    )
-    assert result.exit_code != 0
-
-
 def test_apply_publishes_missing_month_keys_preserves_conflicts_and_old_revision(lake, settle):
     settle(lake)
     store = RevisionStore(lake.meta_root, lake.curated_root, lake.derived_root)
