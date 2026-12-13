@@ -97,7 +97,7 @@ def _path(root: Path, name: str) -> Path:
 
 
 def _drop_legacy(root: Path, name: str) -> None:
-    """Remove the directory lock of 0.29 and earlier, which nothing reads now."""
+    """Remove the directory lock of 0.28 and earlier, which nothing reads now."""
     shutil.rmtree(Path(root) / f"{name}.lock", ignore_errors=True)
 
 
