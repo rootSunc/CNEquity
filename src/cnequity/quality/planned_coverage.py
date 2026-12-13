@@ -357,14 +357,18 @@ def _refresh_seeds(
     written = last_written(catalog)
     found: list[Seed] = []
     for name, at in sorted(asked.items()):
-        if name in published_set or name not in DATASETS or not refreshed(name):
+        if name not in DATASETS or not refreshed(name):
             continue
         coverage = coverage_of(DATASETS[name], at.date(), config)
         known = [written.get(name), *cov.attempted(catalog, name)["at"].to_list()]
         latest = max((moment for moment in known if moment is not None), default=None)
         if latest is None or at > latest:
             day = at.astimezone(MARKET_ZONE).date()
-            found.append(Seed(name, "refresh", (cov.label(coverage.grain, day),), at))
+            # A refresh that published answered with every row; one that found
+            # nothing new answered empty. Both are the day the source was last
+            # asked, which is what freshness reads (``last_answered``).
+            outcome = "complete" if name in published_set else "empty"
+            found.append(Seed(name, "refresh", (cov.label(coverage.grain, day),), at, outcome))
     return found
 
 

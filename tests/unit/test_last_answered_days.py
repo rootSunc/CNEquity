@@ -49,3 +49,25 @@ def test_each_dataset_keeps_its_latest_clean_day(tmp_path):
 
 def test_a_lake_without_a_ledger_answered_nothing(tmp_path):
     assert last_answered_days(Config(data_root=tmp_path / "data")) == {}
+
+
+def test_a_refresh_that_published_is_an_answer_too(tmp_path, monkeypatch):
+    """A whole-dataset refresh is the day its source was asked, published or not.
+
+    Skipping the ones that published left ``instruments``, which changes every
+    day, looking stale from the first day it did.
+    """
+    from cnequity.quality import planned_coverage as pc
+
+    cfg = Config(data_root=tmp_path / "data")
+    at = _at(11, 2)
+    monkeypatch.setattr(
+        pc, "refreshes", lambda path, run_id=None: {"instruments": at, "share_structure": at}
+    )
+    with Catalog(lake_root(cfg), create=True) as catalog:
+        seeds = pc._refresh_seeds(catalog, cfg, "r1", published={"instruments"})
+
+    assert {(s.dataset, s.outcome, s.periods) for s in seeds} == {
+        ("instruments", "complete", ("2026-12-11",)),
+        ("share_structure", "empty", ("2026-12-11",)),
+    }
