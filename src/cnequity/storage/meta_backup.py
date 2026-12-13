@@ -1,11 +1,11 @@
 """Daily copy of the metadata the curated lake cannot rebuild.
 
-The manifest DB, the lake catalog's database (which records every revision
-published into it), incremental state, revision and source receipts, quality
-findings and the operational acceptance evidence. Curated Parquet, revision
-generations (``meta/revisions/data``), caches and runtime locks stay out: they
-are large or reproducible, and portable snapshots (`cne snapshot`) cover
-curated data.
+Everything under ``meta/`` except what :data:`~cnequity.meta_layout.BACKUP_EXCLUDED`
+names, with its reason: caches, runtime state, revision generations, and a few
+large stores their sources serve again. The manifest DB and the lake catalog's
+database (which records every revision published into it) are copied through
+SQLite's backup API. Curated Parquet stays out; portable snapshots
+(`cne snapshot`) cover it.
 
 `cne run maintain` runs it. The standard library's SQLite backup API gives a
 consistent copy of both databases even under a concurrent write. The catalog
@@ -28,13 +28,15 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from cnequity.meta_layout import LAKE_DIR, MANIFEST_FILE, METADATA_BACKUP_PATHS, REVISION_DATA
+from cnequity.meta_layout import BACKUP_EXCLUDED, LAKE_DIR, MANIFEST_FILE
 from equitylake_core.catalog import CATALOG_FILE, backup_sqlite
 from equitylake_core.files import replace_with_retry
 
 #: Where the lake catalog's database goes in the archive.
 CATALOG_ARCNAME = (Path(LAKE_DIR) / CATALOG_FILE).as_posix()
 PREFIX = "meta-"
+#: Files left out wherever they are: locks and process logs.
+RUNTIME_SUFFIXES = frozenset({".lock", ".log"})
 SUFFIX = ".tar.gz"
 
 
@@ -60,7 +62,12 @@ def _add_database(tar: tarfile.TarFile, source: Path, arcname: str, scratch: Pat
 
 
 def _excluded(name: str) -> bool:
-    return Path(name).is_relative_to(REVISION_DATA)
+    """Whether the archive member *name* (a path under ``meta/``) is left out."""
+    path = Path(name)
+    # Locks and process logs are runtime files wherever they sit.
+    if path.suffix in RUNTIME_SUFFIXES:
+        return True
+    return any(path == skip or path.is_relative_to(skip) for skip in BACKUP_EXCLUDED)
 
 
 def _archive_path(backup_dir: Path, now: datetime) -> Path:
@@ -119,7 +126,11 @@ def backup_meta(
     backup_dir = Path(backup_dir)
     backup_dir.mkdir(parents=True, exist_ok=True)
     manifest = meta_root / MANIFEST_FILE
-    members = [sub for sub in METADATA_BACKUP_PATHS if (meta_root / sub).exists()]
+    members = sorted(
+        Path(entry.name)
+        for entry in meta_root.iterdir()
+        if not _excluded(entry.name) and not entry.is_symlink()
+    )
     catalog_path = Path(catalog) if catalog is not None else None
     has_catalog = catalog_path is not None and catalog_path.is_file()
     if not manifest.is_file() and not members and not has_catalog:

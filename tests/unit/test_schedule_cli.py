@@ -90,7 +90,6 @@ def test_backup_includes_migrated_records_without_scheduler_runtime_files(tmp_pa
         "scheduler/web/events_schedules_last.json",
     }
     runtime = {
-        "source_cache/delisted_catalog.json",
         "scheduler/web/tick.lock",
         "scheduler/web/timer.out.log",
     }

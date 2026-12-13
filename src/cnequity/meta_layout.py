@@ -47,27 +47,33 @@ LEGACY_STATE = Path("state")
 #: original answer, which snapshots carry (``snapshot_meta_dirs``).
 CACHES = (Path("stats"), Path("adj_factor_arbitration_cache"))
 
-#: Metadata kept in the daily archive. Caches, generations and locks are
-#: reproducible or have their own lifecycle.
 REVISION_RECORDS = Path("revisions")
 REVISION_DATA = REVISION_RECORDS / "data"
-METADATA_BACKUP_PATHS = (
-    LAKE_RECORD,
-    STORAGE_RECORD,
-    LEGACY_STATE,
-    SCHEDULER_MARKERS,
-    SOFT_STREAK,
-    SCHEDULER_SETTINGS,
-    SCHEDULER_EVENTS_LAST,
-    SCHEDULER_EVENT_ATTEMPTS,
-    CHECKPOINTS,
-    DECISIONS,
-    Path("quality"),
-    REVISION_RECORDS,
-    Path("source_snapshots"),
-    Path("source_health"),
-    Path("stability"),
-)
+
+#: What the daily metadata archive leaves out of ``meta/``, and why. Everything
+#: else is archived, so a new kind of record is backed up from the day it
+#: appears: an allow-list missed the lifecycle holds, repair proofs, reviewed
+#: cash entitlements and the PDF store's location for months. Leave a path out
+#: only when it is a cache, runtime state, archived another way, or large and
+#: served again by its source.
+BACKUP_EXCLUDED: dict[Path, str] = {
+    MANIFEST_FILE: "copied through SQLite's backup API",
+    Path("manifest.db-wal"): "part of the manifest copy",
+    Path("manifest.db-shm"): "part of the manifest copy",
+    REVISION_DATA: "revision generations; large, and the catalog records every revision",
+    Path("raw"): "each finished capture day is copied once by backup_raw",
+    **{cache: "cache" for cache in CACHES},
+    Path("locks"): "runtime locks",
+    Path("rate_limits"): "runtime pacing state",
+    Path("serve_jobs"): "console job logs",
+    SOURCE_CACHE / "baostock": "~330 MB of Baostock answers; Baostock serves the history again",
+    SOURCE_CACHE / "financial_originals": "~310 MB of CNINFO filings, which stay published",
+    Path("derivatives") / "http_cache": "cache of exchange responses",
+    Path("derivatives") / "annual_archives": "~110 MB of exchange annual files, served again",
+    Path("derivatives") / "futures_bars": "~60 MB of receipts; revalidating a session rebuilds one",
+    Path("derivatives") / "option_bars": "~180 MB of receipts; revalidating a session rebuilds one",
+    Path("derivatives") / "greeks_dependencies": "recomputed with option_greeks",
+}
 
 #: Each entry under ``meta/state/`` and where it lives now, relative to ``meta/``.
 #: A dataset's own ``<dataset>.json`` held its coverage ledger, which is gone;

@@ -13,7 +13,7 @@ from tests.unit.test_lake_write import _bars
 from cnequity.config import Config
 from cnequity.derive.factor_arbitration import _baostock_factors
 from cnequity.domain.datasets import DATASETS
-from cnequity.meta_layout import CACHES, METADATA_BACKUP_PATHS
+from cnequity.meta_layout import CACHES
 from cnequity.quality.verify import _scanned_covered_days
 from cnequity.storage.published import day_digests
 from cnequity.storage.stats import (
@@ -84,8 +84,9 @@ def test_answers_read_through_a_warm_cache_match_a_cold_one(cfg):
 
 
 def test_a_cache_is_neither_archived_nor_carried_as_source_state():
-    archived = {str(path) for path in METADATA_BACKUP_PATHS}
+    from cnequity.storage.meta_backup import _excluded
+
     carried = {name for spec in DATASETS.values() for name in spec.snapshot_meta_dirs}
     for cache in CACHES:
-        assert str(cache) not in archived
+        assert _excluded(str(cache))
         assert str(cache) not in carried
