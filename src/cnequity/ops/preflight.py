@@ -135,11 +135,13 @@ def scheduler_blockers(config, lock_class: str) -> list[str]:
     if config is None:
         return []
     root = lock_directory(config)
-    return [
-        _(SCHEDULER_TEXT[name])
-        for name in scheduler_names(lock_class)
-        if scheduler_lock_holder(root, name)
-    ]
+    found = []
+    for name in scheduler_names(lock_class):
+        holder = scheduler_lock_holder(root, name)
+        if holder:
+            text = _(SCHEDULER_TEXT[name])
+            found.append(text if holder == "held" else f"{text} ({holder})")
+    return found
 
 
 def blockers(config, spec: OpSpec, *, storage_busy: bool, lock_class: str) -> list[str]:

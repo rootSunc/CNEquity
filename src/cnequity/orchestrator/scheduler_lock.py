@@ -1,9 +1,13 @@
-"""The scheduler's mkdir lock, as a Python context manager.
+"""The lock a scheduled or panel job holds on its schedule group.
 
-macOS does not ship ``flock``, so a scheduled run holds a directory with an
-owner marker. The marker records host, PID, process start and a release
-token. The dashboard's daily and events jobs take the same directory. Two different lock files would
-let a panel run and a launchd run both believe they own the session.
+The daily and events jobs started from the operations page or its timer hold
+``{name}.scheduler.lock`` for their whole run, so two of them never work one
+session. It is an operating-system file lock: the kernel lets go of it however
+its process ends, so nothing has to judge later whether a recorded owner is
+still alive. The directory-and-marker lock it replaces had to, by host name,
+MAC address, PID and process start time; when a Linux machine's MAC address
+changed, a dead owner read as a live one on another host and held the lock
+until someone deleted it by hand (#78).
 
 ``CNE_SCHEDULER_LOCK_DIR`` and the older ``CNE_LOCK_DIR`` still win. Otherwise
 the directory is ``{data.root}/locks``, which is where a ``cne serve`` process
@@ -12,28 +16,21 @@ can see it.
 
 from __future__ import annotations
 
-import functools
-import json
 import os
-import re
-import socket
-import subprocess
+import shutil
 import sys
-import time
-import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from cnequity.config import Config
-from equitylake_core.files import write_json_atomic
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockUnavailable, describe_holder, exclusive_lock, is_locked
 
 IS_WINDOWS = sys.platform == "win32"
 
 
 class SchedulerLockError(RuntimeError):
-    """``code`` matches the shell helper: 1 is busy, 2 is an I/O failure."""
+    """``code`` 1: another job holds the lock; 2: it could not be taken."""
 
     def __init__(self, message: str, *, code: int):
         super().__init__(message)
@@ -41,7 +38,7 @@ class SchedulerLockError(RuntimeError):
 
 
 def lock_directory(config: Config) -> Path:
-    """Where both the shell and the panel look for ``daily.lock`` / ``events.lock``."""
+    """Where scheduled and panel jobs keep their schedule-group locks."""
     override = os.environ.get("CNE_SCHEDULER_LOCK_DIR") or os.environ.get("CNE_LOCK_DIR")
     if override:
         return Path(override).expanduser().resolve()
@@ -93,198 +90,36 @@ def pid_alive(pid: int) -> bool:
     return not _zombie(pid)
 
 
-@functools.cache
-def _platform_uuid() -> str | None:
-    """The Mac's hardware UUID, which survives network and hostname changes."""
-    try:
-        result = subprocess.run(
-            ["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    found = re.search(r'"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{36})"', result.stdout)
-    return found.group(1).upper() if found else None
-
-
-def host_identity() -> str:
-    # macOS rewrites the hostname when a laptop joins another network. A marker
-    # written under the old name would then read as a remote owner and hold
-    # the lock until a maintainer removed it.
-    if sys.platform == "darwin":
-        hardware = _platform_uuid()
-        if hardware:
-            return f"mac:{hardware}"
-    node = uuid.getnode()
-    # With no readable hardware address, getnode() makes up a random node in
-    # every process (the multicast bit marks it). A lock written by one
-    # process would then read as a remote owner's in the next, forever.
-    if node & (1 << 40):
-        machine = _machine_id()
-        if machine:
-            return f"{socket.gethostname()}:machine:{machine}"
-        return socket.gethostname()
-    return f"{socket.gethostname()}:{node:012x}"
-
-
-@functools.cache
-def _machine_id() -> str | None:
-    """The Linux machine ID, fixed for the installation."""
-    for candidate in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
-        try:
-            value = Path(candidate).read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        if value:
-            return value
-    return None
-
-
-def process_start(pid: int) -> str | None:
-    if IS_WINDOWS:
-        from equitylake_core.windows_process import creation_time
-
-        return creation_time(pid)
-    try:
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-        fields = text[text.rfind(")") + 1 :].split()
-        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        return f"{boot}:{fields[19]}"
-    except (OSError, IndexError):
-        pass
-    try:
-        result = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "lstart="],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            env={**os.environ, "LC_ALL": "C"},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return result.stdout.strip() or None
-
-
-def _read_owner(path: Path) -> dict | None:
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-        if text.isdigit():
-            return {"pid": int(text)}  # Legacy marker: host identity is unknown.
-        value = json.loads(text)
-        if isinstance(value, dict) and type(value.get("pid")) is int and value["pid"] > 0:
-            return value
-    except (OSError, ValueError):
-        pass
-    return None
-
-
-#: An ownerless lock directory older than this is a writer that died between
-#: ``mkdir`` and its marker; every current writer does both under the guard.
-OWNERLESS_GRACE_SECONDS = 60
-
-
-def _local_hosts() -> set[str]:
-    # The second spelling is what development builds before the hardware UUID
-    # wrote on a Mac; a marker it left must still be recognised as local.
-    return {host_identity(), f"{socket.gethostname()}:{uuid.getnode():012x}"}
-
-
-def _owner_active(owner: dict) -> bool:
-    host = owner.get("host")
-    if host is None:
-        # A pid-only marker from 0.16 and earlier. Those scripts only ever ran
-        # against a local lock directory, so a dead PID means a dead owner.
-        return pid_alive(owner["pid"])
-    # A remote owner's PID is not meaningful on this host.
-    if host not in _local_hosts():
-        return True
-    if not pid_alive(owner["pid"]):
-        return False
-    start = process_start(owner["pid"])
-    return not start or not owner.get("start") or start == owner["start"]
-
-
-def _ownerless_is_young(directory: Path) -> bool:
-    try:
-        age = time.time() - directory.stat().st_mtime
-    except OSError:
-        return False
-    return age < OWNERLESS_GRACE_SECONDS
-
-
-def _paths(root: Path, name: str) -> tuple[Path, Path]:
-    if name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+def _path(root: Path, name: str) -> Path:
+    if name not in {"daily", "events"}:
         raise ValueError("invalid scheduler lock name")
-    directory = root / f"{name}.lock"
-    return directory, directory / "pid"
+    return Path(root) / f"{name}.scheduler.lock"
 
 
-def scheduler_lock_holder(root: Path, name: str) -> int | None:
-    """PID marker for a live or unverified owner, including remote owners."""
-    directory, marker = _paths(Path(root), name)
-    owner = _read_owner(marker)
-    if owner and _owner_active(owner):
-        return owner["pid"]
-    # An ownerless directory can be a process between mkdir and marker write.
-    if owner is None and directory.exists() and _ownerless_is_young(directory):
-        return -1
-    return None
+def _drop_legacy(root: Path, name: str) -> None:
+    """Remove the directory lock of 0.29 and earlier, which nothing reads now."""
+    shutil.rmtree(Path(root) / f"{name}.lock", ignore_errors=True)
 
 
-def acquire_scheduler_lock(root: Path, name: str, *, pid: int) -> dict:
-    root = Path(root)
-    directory, marker = _paths(root, name)
-    owner = {
-        "pid": pid,
-        "host": host_identity(),
-        "start": process_start(pid),
-        "token": uuid.uuid4().hex,
-    }
-    if not pid_alive(pid):
-        raise SchedulerLockError("scheduler owner process is not alive", code=2)
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        # All new shell/panel writers serialize the short marker transition.
-        # Keep the guard inode: unlinking it would split waiting acquirers.
-        with exclusive_lock(root / f".{name}.guard", blocking=False):
-            if directory.exists():
-                previous = _read_owner(marker)
-                if _ownerless_is_young(directory) if previous is None else _owner_active(previous):
-                    raise SchedulerLockError(
-                        f"调度锁 {name} 正被占用或其主机身份尚未核验。", code=1
-                    )
-                marker.unlink(missing_ok=True)
-                # A marker write interrupted by a crash leaves its temp file.
-                for leftover in directory.glob(".pid.*.tmp"):
-                    leftover.unlink()
-                directory.rmdir()  # Never recursively remove an unexpected file.
-            directory.mkdir()
-            try:
-                write_json_atomic(marker, owner)
-            except OSError:
-                directory.rmdir()
-                raise
-        return owner
-    except LockUnavailable as exc:
-        raise SchedulerLockError(f"调度锁 {name} 正被占用。", code=1) from exc
-    except OSError as exc:
-        raise SchedulerLockError(f"无法取得调度锁 {name}（{exc}）", code=2) from exc
-
-
-def release_scheduler_lock(root: Path, name: str, owner: dict) -> None:
-    directory, marker = _paths(Path(root), name)
-    with exclusive_lock(Path(root) / f".{name}.guard", blocking=True, timeout=5):
-        if _read_owner(marker) == owner:
-            marker.unlink()
-            directory.rmdir()
+def scheduler_lock_holder(root: Path, name: str) -> str | None:
+    """Who holds the *name* lock (``"held"`` when that is unknown), or ``None``."""
+    path = _path(root, name)
+    if not is_locked(path):
+        return None
+    return describe_holder(path) or "held"
 
 
 @contextmanager
 def scheduler_lock(root: Path, name: str) -> Iterator[None]:
-    owner = acquire_scheduler_lock(root, name, pid=os.getpid())
-    try:
+    path = _path(root, name)
+    with ExitStack() as stack:
+        # Only taking the lock is translated: an error from the job itself
+        # passes through untouched.
+        try:
+            stack.enter_context(exclusive_lock(path, blocking=False, record_holder=True))
+        except LockUnavailable as exc:
+            raise SchedulerLockError(f"调度锁 {name} 正被占用。", code=1) from exc
+        except OSError as exc:
+            raise SchedulerLockError(f"无法取得调度锁 {name}（{exc}）", code=2) from exc
+        _drop_legacy(root, name)
         yield
-    finally:
-        release_scheduler_lock(root, name, owner)

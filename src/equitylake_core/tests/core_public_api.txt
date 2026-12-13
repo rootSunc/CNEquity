@@ -136,6 +136,7 @@ equitylake_core.lock.LockBusy
 equitylake_core.lock.LockIOError
 equitylake_core.lock.LockTimeout
 equitylake_core.lock.LockUnavailable
+equitylake_core.lock.describe_holder
 equitylake_core.lock.exclusive_lock
 equitylake_core.lock.file_lock
 equitylake_core.lock.holder_path

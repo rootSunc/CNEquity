@@ -1,4 +1,4 @@
-"""The mkdir lock shared by the shell pipelines and the operations page."""
+"""The lock scheduled and panel jobs hold on their schedule group."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from cnequity.config import Config
 from cnequity.orchestrator.scheduler_lock import (
     SchedulerLockError,
     _proc_state,
-    host_identity,
     lock_directory,
     pid_alive,
     scheduler_lock,
@@ -45,82 +44,7 @@ def test_lock_directory_follows_the_data_root_unless_overridden(tmp_path, monkey
     assert lock_directory(config) == (tmp_path / "custom").resolve()
 
 
-def test_a_dead_owner_is_reclaimed_and_a_live_one_blocks(tmp_path):
-    root = tmp_path / "locks"
-    stale = root / "daily.lock"
-    stale.mkdir(parents=True)
-    (stale / "pid").write_text(
-        json.dumps({"pid": 2**31 - 1, "host": host_identity(), "start": "old"}), encoding="utf-8"
-    )
-    with scheduler_lock(root, "daily"):
-        assert scheduler_lock_holder(root, "daily") == os.getpid()
-    assert scheduler_lock_holder(root, "daily") is None
-
-
-def test_a_remote_owner_is_not_reclaimed(tmp_path):
-    marker = '{"pid":99999999,"host":"other-host","start":"old"}'
-    directory = tmp_path / "daily.lock"
-    directory.mkdir()
-    (directory / "pid").write_text(marker)
-    assert scheduler_lock_holder(tmp_path, "daily") == 99999999
-    with pytest.raises(SchedulerLockError) as caught:
-        with scheduler_lock(tmp_path, "daily"):
-            pass
-    assert caught.value.code == 1
-    assert (directory / "pid").read_text() == marker
-
-
-def test_a_legacy_pid_marker_is_reclaimed_once_its_process_is_gone(tmp_path):
-    directory = tmp_path / "daily.lock"
-    directory.mkdir()
-    (directory / "pid").write_text("99999999\n")
-    assert scheduler_lock_holder(tmp_path, "daily") is None
-    with scheduler_lock(tmp_path, "daily"):
-        assert scheduler_lock_holder(tmp_path, "daily") == os.getpid()
-    assert not directory.exists()
-
-
-def test_a_legacy_pid_marker_of_a_live_process_blocks(tmp_path):
-    directory = tmp_path / "daily.lock"
-    directory.mkdir()
-    (directory / "pid").write_text(f"{os.getpid()}\n")
-    assert scheduler_lock_holder(tmp_path, "daily") == os.getpid()
-    with pytest.raises(SchedulerLockError):
-        with scheduler_lock(tmp_path, "daily"):
-            pass
-    assert directory.exists()
-
-
-def test_an_ownerless_directory_is_reclaimed_only_after_the_grace(tmp_path):
-    directory = tmp_path / "daily.lock"
-    directory.mkdir()
-    (directory / ".pid.abc.tmp").write_text("{")
-    assert scheduler_lock_holder(tmp_path, "daily") == -1
-    with pytest.raises(SchedulerLockError):
-        with scheduler_lock(tmp_path, "daily"):
-            pass
-    old = directory.stat().st_mtime - 3600
-    os.utime(directory, (old, old))
-    assert scheduler_lock_holder(tmp_path, "daily") is None
-    with scheduler_lock(tmp_path, "daily"):
-        assert sorted(p.name for p in directory.iterdir()) == ["pid"]
-    assert not directory.exists()
-
-
-def test_reused_local_pid_does_not_keep_a_dead_owners_lock(tmp_path, monkeypatch):
-    directory = tmp_path / "daily.lock"
-    directory.mkdir()
-    (directory / "pid").write_text(
-        json.dumps({"pid": os.getpid(), "host": host_identity(), "start": "old"})
-    )
-    monkeypatch.setattr("cnequity.orchestrator.scheduler_lock.process_start", lambda pid: "new")
-    with scheduler_lock(tmp_path, "daily"):
-        assert json.loads((directory / "pid").read_text())["start"] == "new"
-    assert not directory.exists()
-
-
-def test_another_process_blocks_until_it_exits(tmp_path):
-    root = tmp_path / "locks"
+def _hold_in_child(root: Path, name: str) -> subprocess.Popen:
     child = subprocess.Popen(
         [
             sys.executable,
@@ -128,51 +52,68 @@ def test_another_process_blocks_until_it_exits(tmp_path):
             "import sys, time\n"
             "from pathlib import Path\n"
             "from cnequity.orchestrator.scheduler_lock import scheduler_lock\n"
-            "with scheduler_lock(Path(sys.argv[1]), 'events'):\n"
+            "with scheduler_lock(Path(sys.argv[1]), sys.argv[2]):\n"
             "    print('held', flush=True)\n"
-            "    time.sleep(30)\n",
+            "    time.sleep(60)\n",
             str(root),
+            name,
         ],
         stdout=subprocess.PIPE,
         text=True,
     )
     assert child.stdout.readline().strip() == "held"
+    return child
+
+
+def test_another_process_blocks_until_it_exits(tmp_path):
+    root = tmp_path / "locks"
+    child = _hold_in_child(root, "events")
+    holder = scheduler_lock_holder(root, "events")
+    assert holder and f"pid {child.pid}" in holder
     with pytest.raises(SchedulerLockError) as caught:
         with scheduler_lock(root, "events"):
             pass
     assert caught.value.code == 1
-    child.kill()
+    child.kill()  # no chance to clean up: the kernel releases the lock
     child.wait(timeout=5)
+    assert scheduler_lock_holder(root, "events") is None
     with scheduler_lock(root, "events"):
-        assert scheduler_lock_holder(root, "events") == os.getpid()
+        assert scheduler_lock_holder(root, "events")
+    assert scheduler_lock_holder(root, "events") is None
 
 
-def test_a_mac_keeps_its_identity_when_the_hostname_changes(monkeypatch):
-    from cnequity.orchestrator import scheduler_lock as module
-
-    monkeypatch.setattr(module.sys, "platform", "darwin")
-    monkeypatch.setattr(module, "_platform_uuid", lambda: "1228759C-BF6E-562C-9599-26651563D05C")
-    monkeypatch.setattr(module.socket, "gethostname", lambda: "laptop.home")
-    before = host_identity()
-    monkeypatch.setattr(module.socket, "gethostname", lambda: "laptop.office")
-    assert host_identity() == before == "mac:1228759C-BF6E-562C-9599-26651563D05C"
-
-
-def test_a_made_up_hardware_address_does_not_change_the_identity(monkeypatch):
-    from cnequity.orchestrator import scheduler_lock as module
-
-    monkeypatch.setattr(module.sys, "platform", "linux")
-    monkeypatch.setattr(module.socket, "gethostname", lambda: "runner")
-    monkeypatch.setattr(module, "_machine_id", lambda: "0123abcd")
-    nodes = iter([0x01_0000_0000_01 | (1 << 40), 0x02_0000_0000_02 | (1 << 40)])
-    monkeypatch.setattr(module.uuid, "getnode", lambda: next(nodes))
-    assert host_identity() == host_identity() == "runner:machine:0123abcd"
+def test_a_left_over_directory_lock_from_another_host_blocks_nothing(tmp_path):
+    """#78: a dead owner whose host identity no longer matched held it forever."""
+    legacy = tmp_path / "daily.lock"
+    legacy.mkdir()
+    (legacy / "pid").write_text(
+        json.dumps({"pid": 999999, "host": "box:0242ac110002", "start": "x", "token": "t"})
+    )
+    assert scheduler_lock_holder(tmp_path, "daily") is None
+    with scheduler_lock(tmp_path, "daily"):
+        pass
+    assert not legacy.exists()
 
 
-def test_a_real_hardware_address_keeps_the_existing_identity(monkeypatch):
-    from cnequity.orchestrator import scheduler_lock as module
+def test_an_error_inside_the_job_is_not_reported_as_a_busy_lock(tmp_path):
+    with pytest.raises(OSError, match="disk full"):
+        with scheduler_lock(tmp_path, "daily"):
+            raise OSError("disk full")
+    assert scheduler_lock_holder(tmp_path, "daily") is None
 
-    monkeypatch.setattr(module.sys, "platform", "linux")
-    monkeypatch.setattr(module.socket, "gethostname", lambda: "server")
-    monkeypatch.setattr(module.uuid, "getnode", lambda: 0x0242AC110002)
-    assert host_identity() == "server:0242ac110002"
+
+def test_the_panel_names_the_job_holding_the_lock(tmp_path, monkeypatch):
+    from cnequity.ops.preflight import scheduler_blockers
+
+    monkeypatch.setenv("CNE_SCHEDULER_LOCK_DIR", str(tmp_path / "locks"))
+    config = Config(data_root=tmp_path / "lake")
+    assert scheduler_blockers(config, "ingest-daily") == []
+    child = _hold_in_child(tmp_path / "locks", "daily")
+    try:
+        (message,) = scheduler_blockers(config, "ingest-daily")
+        assert f"pid {child.pid}" in message
+        assert scheduler_blockers(config, "ingest-events") == []
+    finally:
+        child.kill()
+        child.wait(timeout=5)
+    assert scheduler_blockers(config, "ingest-daily") == []

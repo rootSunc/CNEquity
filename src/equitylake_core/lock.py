@@ -31,6 +31,7 @@ from equitylake_core import hooks
 
 __all__ = [
     "DEFAULT_LOCK_WAIT_SECONDS",
+    "describe_holder",
     "exclusive_lock",
     "file_lock",
     "holder_path",
