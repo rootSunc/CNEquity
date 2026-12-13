@@ -33,12 +33,16 @@ from cnequity.i18n import N_, Message
 REQUIRED_PROBES = ("tdx_protocol",)
 INFORMATIONAL_PROBES = ("exchange_sse", "exchange_szse", "eastmoney_datacenter")
 
-#: How long the check waits for TDX. The probes run side by side because each
-#: hits a different host, and the check returns as soon as they are done, so
-#: this only matters when TDX is slow or gone. On a new lake TDX took 2.5–6.3s
-#: in ten runs (host discovery, handshake, one page of bars) and 9s once; the
-#: old 8s budget stopped an init that would have run fine.
-PREFLIGHT_BUDGET_SECONDS = 20.0
+#: TDX stops the init only on evidence: every host failed to connect, or the
+#: hosts connected and refused data. Slowness is not evidence. On a new lake
+#: TDX answered in 2.5–6.3s in ten runs and 9s once, so any fixed deadline
+#: stopped some init that would have run fine on a slow network. The probe's
+#: own timeouts bound it (16 hosts, 8 at a time, 10s connect), and failing
+#: hosts answer within about 20s. Past this ceiling the check stops waiting
+#: and lets the init start, saying TDX gave no answer yet.
+TDX_VERDICT_CEILING_SECONDS = 60.0
+#: After this long the check says it is still waiting for TDX.
+TDX_WAIT_NOTICE_SECONDS = 8.0
 #: How long it waits for the informational probes. Their result never stops
 #: the init, so a slow one is not worth holding a new user for.
 INFORMATIONAL_BUDGET_SECONDS = 8.0
@@ -54,12 +58,18 @@ _TEST_GUARD_ENV = "CNE_TEST_NO_NETWORK"
 class PreflightResult:
     results: list[ProbeResult]
     required: tuple[str, ...]
+    #: Required probes that gave no answer by the ceiling: no evidence either way.
+    undecided: tuple[str, ...] = ()
 
     @property
     def failed_required(self) -> list[ProbeResult]:
         # Skipped means the config turned the source off, which is a choice.
         passing = {ProbeStatus.OK.value, ProbeStatus.SKIPPED.value}
-        return [r for r in self.results if r.key in self.required and r.status not in passing]
+        return [
+            r
+            for r in self.results
+            if r.key in self.required and r.key not in self.undecided and r.status not in passing
+        ]
 
     @property
     def ok(self) -> bool:
@@ -96,15 +106,18 @@ def _timed_out(probe: SourceProbe, budget: float) -> ProbeResult:
 def run_init_preflight(
     config: Config,
     *,
-    budget: float = PREFLIGHT_BUDGET_SECONDS,
+    ceiling: float = TDX_VERDICT_CEILING_SECONDS,
     informational_budget: float = INFORMATIONAL_BUDGET_SECONDS,
+    notice_after: float = TDX_WAIT_NOTICE_SECONDS,
+    on_wait: Callable[[], None] | None = None,
     probe_runner: Callable[[SourceProbe, Config], ProbeResult] = run_probe,
 ) -> PreflightResult:
-    """Probe what the init needs, all at once: TDX for at most *budget* seconds.
+    """Probe what the init needs, all at once, and wait for TDX's verdict.
 
-    The informational probes get at most *informational_budget*. A probe
-    still running at its deadline is reported as down and left to finish on a
-    daemon thread; nothing waits for it.
+    The informational probes get at most *informational_budget*; one still
+    running then is reported as down. TDX is waited on until it answers, up to
+    *ceiling*; *on_wait* is called once if that takes longer than
+    *notice_after*. A probe still running is left to finish on a daemon thread.
     """
     probes = [PROBES_BY_KEY[key] for key in (*REQUIRED_PROBES, *INFORMATIONAL_PROBES)]
     finished: dict[str, ProbeResult] = {}
@@ -112,25 +125,33 @@ def run_init_preflight(
     def measure(probe: SourceProbe) -> None:
         finished[probe.key] = probe_runner(probe, config)
 
-    threads = [
-        threading.Thread(target=measure, args=(probe,), name=f"preflight-{probe.key}", daemon=True)
-        for probe in probes
-    ]
-    started = time.monotonic()
-    budgets = {
-        probe.key: budget if probe.key in REQUIRED_PROBES else min(budget, informational_budget)
+    threads = {
+        probe.key: threading.Thread(
+            target=measure, args=(probe,), name=f"preflight-{probe.key}", daemon=True
+        )
         for probe in probes
     }
-    for thread in threads:
+    started = time.monotonic()
+    for thread in threads.values():
         thread.start()
-    # Shortest deadline first, so a slow TDX is not waited on twice.
-    for probe, thread in sorted(
-        zip(probes, threads, strict=True), key=lambda pair: budgets[pair[0].key]
-    ):
-        thread.join(max(0.0, started + budgets[probe.key] - time.monotonic()))
+
+    def wait(keys, until: float) -> None:
+        for key in keys:
+            threads[key].join(max(0.0, started + until - time.monotonic()))
+
+    wait(INFORMATIONAL_PROBES, min(informational_budget, ceiling))
+    wait(REQUIRED_PROBES, min(notice_after, ceiling))
+    if on_wait is not None and any(threads[key].is_alive() for key in REQUIRED_PROBES):
+        on_wait()
+    wait(REQUIRED_PROBES, ceiling)
+    undecided = tuple(key for key in REQUIRED_PROBES if key not in finished)
+    budgets = {key: ceiling for key in REQUIRED_PROBES}
     return PreflightResult(
         results=[
-            finished.get(probe.key) or _timed_out(probe, budgets[probe.key]) for probe in probes
+            finished.get(probe.key)
+            or _timed_out(probe, budgets.get(probe.key, min(informational_budget, ceiling)))
+            for probe in probes
         ],
         required=REQUIRED_PROBES,
+        undecided=undecided,
     )

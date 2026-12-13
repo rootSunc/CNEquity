@@ -601,6 +601,10 @@ msgstr "  统计表过期或尚未生成，正在重算…"
 msgid "  Still missing: "
 msgstr "  还差："
 
+#: cnequity/cli/setup_cmds.py
+msgid "  Still waiting for the TDX hosts to answer…"
+msgstr "  仍在等通达信行情主机应答…"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "  The timer has not checked in for over 20 minutes; is the machine asleep or the user logged out?"
 msgstr "  定时任务已超过 20 分钟没有检查；机器是否休眠或用户已登出？"
@@ -676,6 +680,11 @@ msgstr "  无需处理；已记录"
 #, python-brace-format
 msgid "  would change {count} row(s)"
 msgstr "  将改动 {count} 行"
+
+#: cnequity/cli/setup_cmds.py
+#, python-brace-format
+msgid "  {label}: no answer yet, so no sign it is unreachable; starting the init. If its first step stalls, run cne sources probe{config_arg}"
+msgstr "  {label}：暂时没有应答，但也没有连不上的迹象，继续 init。如果第一步卡住，运行 cne sources probe{config_arg}"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -3583,9 +3592,8 @@ msgid "Needs published trading_calendar data"
 msgstr "需要已发布的 trading_calendar 数据"
 
 #: cnequity/cli/setup_cmds.py
-#, python-brace-format
-msgid "Network preflight (at most {PREFLIGHT_BUDGET_SECONDS:g} seconds):"
-msgstr "网络预检（最多 {PREFLIGHT_BUDGET_SECONDS:g} 秒）："
+msgid "Network preflight:"
+msgstr "网络预检："
 
 #: cnequity/ops/catalog.py
 msgid "New backup name"
@@ -7551,12 +7559,12 @@ msgid ""
 "{label} is unreachable ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n"
 "  Check the network or proxy first; networks outside mainland China usually cannot reach TDX.\n"
 "  See every data source: cne sources probe{config_arg}\n"
-"  If the network is fine and only this probe was slow, add --no-preflight to skip the preflight."
+"  If TDX does work from this machine, add --no-preflight to skip the check."
 msgstr ""
 "{label}连不上（{detail}）。全市场 init 的证券列表和日线都从它取，现在开跑只会在几分钟后失败。\n"
 "  先检查网络或代理；境外网络通常连不上通达信。\n"
 "  查看各数据源：cne sources probe{config_arg}\n"
-"  确认网络没问题、只是这次探测慢：加 --no-preflight 跳过预检。"
+"  确认这台机器能连上通达信：加 --no-preflight 跳过预检。"
 
 #: cnequity/ops/catalog.py
 #, python-brace-format

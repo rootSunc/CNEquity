@@ -546,23 +546,24 @@ def init(
 
 def _init_preflight(cfg, *, skip: bool, config_arg: str) -> None:
     """Fail in seconds when TDX is unreachable, rather than minutes into a step."""
-    from cnequity.diagnostics.preflight import (
-        PREFLIGHT_BUDGET_SECONDS,
-        preflight_skip_reason,
-        run_init_preflight,
-    )
+    from cnequity.diagnostics.preflight import preflight_skip_reason, run_init_preflight
     from cnequity.diagnostics.source_health import STATUS_LABELS, ProbeStatus
 
     if preflight_skip_reason(cfg, requested_skip=skip):
         return
-    click.echo(
-        _("Network preflight (at most {PREFLIGHT_BUDGET_SECONDS:g} seconds):").format(
-            PREFLIGHT_BUDGET_SECONDS=PREFLIGHT_BUDGET_SECONDS
-        ),
-        err=True,
+    click.echo(_("Network preflight:"), err=True)
+    outcome = run_init_preflight(
+        cfg, on_wait=lambda: click.echo(_("  Still waiting for the TDX hosts to answer…"), err=True)
     )
-    outcome = run_init_preflight(cfg)
     for result in outcome.results:
+        if result.key in outcome.undecided:
+            click.echo(
+                _(
+                    "  {label}: no answer yet, so no sign it is unreachable; starting the init. If its first step stalls, run cne sources probe{config_arg}"
+                ).format(label=_(result.label), config_arg=config_arg),
+                err=True,
+            )
+            continue
         label = _(STATUS_LABELS[ProbeStatus(result.status)])
         latency = f"{result.latency_ms}ms" if result.latency_ms is not None else "—"
         line = f"  {label:<4} {_(result.label)}  {latency}"
@@ -583,7 +584,7 @@ def _init_preflight(cfg, *, skip: bool, config_arg: str) -> None:
         )
     raise click.ClickException(
         _(
-            "{label} is unreachable ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n  Check the network or proxy first; networks outside mainland China usually cannot reach TDX.\n  See every data source: cne sources probe{config_arg}\n  If the network is fine and only this probe was slow, add --no-preflight to skip the preflight."
+            "{label} is unreachable ({detail}). A whole-market init takes its security list and daily bars from it, so starting now would only fail a few minutes in.\n  Check the network or proxy first; networks outside mainland China usually cannot reach TDX.\n  See every data source: cne sources probe{config_arg}\n  If TDX does work from this machine, add --no-preflight to skip the check."
         ).format(label=_(failed.label), detail=localize(failed.detail), config_arg=config_arg)
     )
 
