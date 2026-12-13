@@ -6,6 +6,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -497,6 +498,35 @@ def _composite_inputs() -> frozenset[str]:
     )
 
 
+_MACRO_HEADER = re.compile(r"CREATE OR REPLACE MACRO (\w+)\((.*?)\) AS TABLE", re.S)
+
+
+def _refusing_without_inputs(statement: str, adjustment, absent: set[str], config) -> str:
+    """*statement*, or a macro of the same signature that raises when its inputs are absent.
+
+    ``load(adjust=...)`` refuses a lake without the factors it reads and names
+    the command that builds them. The macro read the empty placeholder instead
+    and returned raw prices as adjusted ones, flagged only by ``adj_is_exact``.
+    """
+    from cnequity.query.reader import _missing_dataset_message
+
+    header = _MACRO_HEADER.search(statement)
+    if header is None or not absent:
+        return statement
+    macro, params = header.group(1), header.group(2)
+    mode = next(
+        (mode for mode in ("total_return", "hfq", "qfq") if macro.endswith(f"_{mode}")), None
+    )
+    missing = [name for name in adjustment.inputs(mode) if name in absent] if mode else []
+    if not missing:
+        return statement
+    message = _missing_dataset_message(missing[0], config.data_root, config)
+    return (
+        f"CREATE OR REPLACE MACRO {macro}({params}) AS TABLE "
+        f"SELECT error({_sql_literal(message)}) AS error"
+    )
+
+
 def _define_views(
     con: duckdb.DuckDBPyConnection,
     config: Config,
@@ -590,6 +620,13 @@ def _define_views(
         con.execute(f"CREATE OR REPLACE VIEW {view.name} AS {view.sql(columns)}")
 
     adjustment = market_adjustment()
+    absent = {
+        name
+        # load() reads absent distributions as none; only the factors are required.
+        for name in ("adj_factors",)
+        if _catalog_table(config, name) is None
+        and (catalog_lake or not _glob_has_files(_view_glob(root, DATASETS[name])[0]))
+    }
     for name in sorted(_ADJUSTABLE):
         for statement in adjustment.views(name):
-            con.execute(statement)
+            con.execute(_refusing_without_inputs(statement, adjustment, absent, config))

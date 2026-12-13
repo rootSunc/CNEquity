@@ -873,3 +873,38 @@ def test_index_constituents_as_of_macro_takes_each_index_latest_book_like_load(t
         ]
     )
     assert one == [("002415.SZ",)]
+
+
+def test_adjustment_macros_refuse_a_lake_without_factors_like_load(tmp_path):
+    """No adj_factors at all: load() refuses, and the macro used to return raw prices."""
+    from cnequity.query.reader import ReaderError, load
+
+    data_root = tmp_path / "data"
+    (data_root / "curated" / "daily_bars").mkdir(parents=True)
+    day = date(2024, 6, 28)
+    pl.DataFrame(
+        {
+            "symbol": ["600519.SH"],
+            "trade_date": [day],
+            **{p: [10.0] for p in ("open", "high", "low", "close")},
+            "volume": [100],
+            "amount": [1000.0],
+            "source": ["test"],
+            "data_version": ["v1"],
+            "fetched_at": [datetime(2024, 7, 2, tzinfo=timezone.utc)],
+        },
+        schema_overrides=DATASET_SCHEMAS["daily_bars"],
+    ).write_parquet(data_root / "curated" / "daily_bars" / "part.parquet")
+    cfg = Config(data_root=data_root)
+    db = _views(cfg)
+
+    with pytest.raises(ReaderError) as refused:
+        load("daily_bars", start=day, end=day, adjust="hfq", config=cfg)
+    with duckdb.connect(str(db), read_only=True) as con:
+        for macro in ("daily_bars_hfq", "daily_bars_qfq", "daily_bars_total_return"):
+            with pytest.raises(duckdb.Error, match="adj_factors") as raised:
+                con.execute(f"SELECT * FROM {macro}(DATE '2024-06-28', DATE '2024-06-28')")
+            assert "cne derive adj_factors" in str(raised.value)
+        # Unadjusted bars are still there to read.
+        assert con.execute("SELECT count(*) FROM daily_bars").fetchone()[0] == 1
+    assert "adj_factors" in str(refused.value)
