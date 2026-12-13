@@ -456,6 +456,28 @@ cne storage usage --json
 cne storage verify-catalog
 cne storage verify-catalog --config
 cne storage verify-catalog --dataset
+cne sync
+cne sync --backfill
+cne sync --config
+cne sync --core-only
+cne sync --datasets
+cne sync --end
+cne sync --group
+cne sync --groups
+cne sync --no-events
+cne sync --outstanding
+cne sync --pack
+cne sync --plan
+cne sync --quiet
+cne sync --redo
+cne sync --refetch
+cne sync --repair-gaps
+cne sync --snapshots-only
+cne sync --source
+cne sync --stale-only
+cne sync --start
+cne sync --symbols
+cne sync --trade-date
 cne ths-official
 cne ths-official backfill
 cne ths-official backfill --chunk-size

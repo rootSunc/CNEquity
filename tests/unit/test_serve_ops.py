@@ -125,12 +125,10 @@ def test_catalog_flags_match_click():
 
 def test_command_templates_omit_the_local_config_path():
     daily = command_template(spec_for("daily.full"))
-    assert (
-        daily == "cne run daily [--trade-date TRADE_DATE] [--backfill] [--no-events] [--pack PACK]"
-    )
+    assert daily == "cne sync [--trade-date TRADE_DATE] [--backfill] [--no-events] [--pack PACK]"
     assert command_template(spec_for("init.start")).startswith("cne init --json --profile PROFILE")
     assert command_template(spec_for("backfill.run")).startswith("cne backfill DATASET")
-    assert command_template(spec_for("daily.stale")).startswith("cne run daily --stale-only")
+    assert command_template(spec_for("daily.stale")).startswith("cne sync --stale-only")
     cards = {card["id"]: card["command"] for card in describe(None, setup=True)}
     assert cards["daily.full"] == daily
     assert "--config" not in "".join(cards.values())

@@ -5,12 +5,12 @@
 用 `cne config path` 查看当前配置，`cne config validate` 校验。配置通过 `extends = "builtin"` 继承随包默认值时，可以只写需要覆盖的设置，例如 `[data].root`。各段的含义见[配置参考](../getting-started/configuration.md)。
 
 ```bash
-cne run daily
+cne sync
 cne status --datasets
 cne check
 ```
 
-无额外参数的 `cne run daily` 在交易日运行日更组，再运行已配置的事件流。非交易日跳过日更组，仍可运行事件流。
+无额外参数的 `cne sync` 在交易日运行日更组，再运行已配置的事件流；有没跑完、进程已退出的 init 时先续跑它。非交易日跳过日更组，仍可运行事件流。`cne sync --datasets a,b` 把这些数据集补到最近一个交易日。`cne run daily`、`cne backfill`、`cne run retry` 仍然可用，运行时会提示对应的 `sync` 写法。
 
 可用 `cne schedule install` 安装当前用户的系统定时任务，`cne schedule status` 查看状态。系统任务每分钟检查一次，日更与补抓的 `run_at` 按北京时间判断。用 `cne schedule install --help` 查看研究包、事件流和补抓选项。自定义调度器用自己的时区设置。
 
@@ -31,10 +31,10 @@ cne check
 先查看计划，再执行需要的数据源请求。以下是缩小到一个标的的例子，日期应替换成实际缺口。
 
 ```bash
-cne backfill daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026-06-30 --plan
+cne sync --datasets daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026-06-30 --plan
 ```
 
-`--plan` 不取数、不写湖。确认计划后去掉它会发起采集。初次建湖中断可重跑相同的 `cne init`，日更失败可用 `cne run retry`，已有运行可用 `--run-id` 指定。只提供当前快照的数据集可能无法补回过去的缺口。
+`--plan` 不取数、不写湖。确认计划后去掉它会发起采集。`--datasets` 可以列多个数据集，逐个回补，遇到第一个失败就停。初次建湖中断可重跑相同的 `cne init`，或直接 `cne sync`；日更失败的日期会被下一次 `cne sync` 重新补问，要重跑某个运行用 `cne run retry --run-id`。`--profile delisted`、`--exchange`、`--workers` 等只属于个别数据集的选项仍在 `cne backfill` 上。只提供当前快照的数据集可能无法补回过去的缺口。
 
 | 现象 | 检查 |
 |---|---|

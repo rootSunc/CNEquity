@@ -93,7 +93,7 @@ Tushare 默认只用于按需回填（`[sources.tushare].daily = false`）。设
 | `[job.init.phases]` | `cne init` 的阶段顺序 |
 | `[source_health]` | `vantage`：本机网络出口的标签，来源探测结果按标签分开解读 |
 
-不带参数的 `cne run daily` 按配置顺序跑完全部日更组，再跑事件流组；`--group <名称>` 只跑一个组。
+不带参数的 `cne sync`（或 `cne run daily`）按配置顺序跑完全部日更组，再跑事件流组；`--group <名称>` 只跑一个组。
 
 ## 质量与存储 {#quality-and-storage}
 

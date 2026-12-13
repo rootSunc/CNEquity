@@ -183,7 +183,7 @@ def _ops() -> tuple[OpSpec, ...]:
                 "Run every daily-update schedule group in config order, then the event streams. Continues if a group fails."
             ),
             group=N_("Daily update"),
-            command=("run", "daily"),
+            command=("sync",),
             params=(
                 trade_date,
                 backfill,
@@ -210,7 +210,7 @@ def _ops() -> tuple[OpSpec, ...]:
                 "Run only the selected daily-update schedule group. Does not mark today as done, so the scheduled full run still happens."
             ),
             group=N_("Daily update"),
-            command=("run", "daily"),
+            command=("sync",),
             params=(
                 Param(
                     "group",
@@ -234,7 +234,7 @@ def _ops() -> tuple[OpSpec, ...]:
                 "Update lagging daily datasets and event streams, and recompute lagging derived datasets."
             ),
             group=N_("Catch-up and recovery"),
-            command=("run", "daily"),
+            command=("sync",),
             fixed=("--stale-only",),
             params=(
                 Param(

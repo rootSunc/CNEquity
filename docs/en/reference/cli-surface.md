@@ -84,6 +84,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne storage release` | none | Drops manual holds on the named versions (case dependencies stay); `case/<id>` releases a whole case and all its holds |
 | `cne storage usage` | none | Reads disk use: each part's files, space on disk and what deleting it frees at least (APFS clones seen), and the lake data files by catalog state |
 | `cne storage verify-catalog` | none | Read-only; checks that each revision published into the lake catalog still holds, at its snapshot, the rows whose digest was recorded at publish |
+| `cne sync` | when run | The daily update (resuming an unfinished init first), catching datasets up, or filling a window; writes staging and published data; --plan only reads config and state |
 | `cne ths-official backfill` | when run | Calls the credentialed source and fills gaps |
 | `cne ths-official capture` | when run | Calls the credentialed source and writes comparison evidence |
 | `cne ths-official repair-bars` | when run | Fetches even in a dry run; --apply writes repairs |

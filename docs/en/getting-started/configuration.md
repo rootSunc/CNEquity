@@ -93,7 +93,7 @@ Tushare is used only for on-demand backfill by default (`[sources.tushare].daily
 | `[job.init.phases]` | The phase order of `cne init` |
 | `[source_health]` | `vantage`: a label for this machine's network egress; source probe results are read per label |
 
-`cne run daily` without arguments runs every daily group in config order, then every event group; `--group <name>` runs one group.
+`cne sync` (or `cne run daily`) without arguments runs every daily group in config order, then every event group; `--group <name>` runs one group.
 
 ## Quality and storage {#quality-and-storage}
 

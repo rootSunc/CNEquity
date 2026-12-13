@@ -3,14 +3,14 @@
   "datasets/catalog.md": "aec62284debefd67d6c97ee43ed5fd0b92391df496a981a469af3f169b06b84e",
   "datasets/query-guide.md": "e445dfcd237450be73073cd81cfdee67c14fe9aa45c4043f00246a103d6a4f34",
   "datasets/schema.md": "fb35392074c860716f984107e0ac28b18aabddaa45727ba5cd10ec2bdf0de2e6",
-  "getting-started/configuration.md": "6e7174e5d396466020a44da3db0fd86614ead4f4fde120e62aec9b219c41a936",
+  "getting-started/configuration.md": "d3b025c648dd495e10888ff223fbda0029aeee95365f2218a1e0e087258be3ab",
   "getting-started/installation.md": "537d8d8774cc6b08cc667abbdb7cc737c7343472652518972b4cf67128bd4508",
-  "getting-started/quickstart.md": "dd51c3e07deb736958f17733e15e86a362f2bb45a5a8324ead9dc51fe356044a",
+  "getting-started/quickstart.md": "16fd4517e1dbc9fdc55167d85a5c6718eb491fbabfd6fb3429bff7e36faf21ad",
   "getting-started/upgrade-0.25.md": "37142a16e487cdc845f4ff78cd07a0d7b749426cc253601b50834637ee2f001b",
   "index.md": "0d05f24c3497fad84652c83b2da6c00ca28e116d1dbb635360fead2f959e3def",
   "legal-and-data-sources.md": "8a6dadfc683a43dc3b95727ba0129ee9b2727abdf1103237bd81ec7a3d4fd968",
-  "operations/runbook.md": "67bb7cc45795010fe041b189694980494c014696d1d91c8ba615bbf2d3238676",
-  "operations/troubleshooting.md": "e7cf768c7167b676b2279f5cd41981b46e54d2abb8cf033bed5b92d41c41fcb0",
+  "operations/runbook.md": "86cf9f8da4bfe6b9d8fdae5ec8004056390e5ddb84b0d4b02eae49765ca1bccc",
+  "operations/troubleshooting.md": "56e1cb8478abc0057cd437028b1ee59abde6c6ef9464334bc606b20f1f57ed00",
   "reference/mcp.md": "ea96a3855ed1b9313c93ee7ffbb0b356fe3582e737b04d4063c0845fdb3920a5",
   "reference/python-api.md": "447555ef9bc5d4433bd89a464247db835c88d63bcbca6b5c6be501255723ab3a"
 }

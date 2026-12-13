@@ -32,7 +32,7 @@ cne query --config configs/cnequity.sample.toml --sql "SELECT symbol, trade_date
 cne serve --read-only
 ```
 
-打开 <http://127.0.0.1:8787> 查看样例行、覆盖与运行状态。打开样例湖或演示湖时，添加对应的 `--config`。正式湖完成初始化后，可用 `cne run daily` 更新。
+打开 <http://127.0.0.1:8787> 查看样例行、覆盖与运行状态。打开样例湖或演示湖时，添加对应的 `--config`。正式湖完成初始化后，可用 `cne sync` 更新。
 
 ![cne serve 控制台中的离线样例日线与数据来源](../assets/cne-serve-sample.zh.png)
 

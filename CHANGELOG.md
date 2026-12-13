@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 新增：`cne sync`，日更、补到最新、回补共用一个命令。不带参数是当天的更新，有没跑完、进程已退出的 init 时先续跑；`--datasets a,b` 把这些数据集补到最近一个交易日；再加 `--start/--end`、`--outstanding`、`--refetch`、`--redo` 或 `--plan` 时，逐个回补该窗口（遇到第一个失败即停）。定时任务和控制台的日更操作改为调用 `cne sync`。`cne run daily`、`cne backfill`、`cne run retry`、`cne init --resume` 仍然可用，直接运行时会提示对应的 `sync` 写法。
 - 变更：「湖能不能用」的判定（新鲜度、收盘横截面、衍生品场次、期权 Greeks、init 是否完成）抽成一个服务，`cne status --gate` 和 `cne check` 都调它；`check` 不再靠截获 `status` 的退出码。真实湖上 `status --gate` 输出与改前逐字相同。
 - 新增：每次判定结果保存在 `meta/quality/readiness-latest.json`；`cne status --datasets --json` 多一个 `gate` 字段，MCP `describe_lake` 多一个 `readiness` 字段；控制台概览在上次判定未通过或无法证明时显示提示，未通过时整体状态为异常。之前控制台看不到横截面缺口，可能显示正常而 `cne check` 返回 1。
 - 新增：SQL 表宏 `index_constituents_as_of(日期, index_symbols := [...])`，取每个指数在该日及之前最新一期的完整成分，与 `load(..., as_of=)` 一致；真实湖 5 个日期逐行一致。

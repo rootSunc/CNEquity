@@ -70,7 +70,7 @@ bars = load("daily_bars", symbols=["600519.SH"])
 print(bars.tail())
 ```
 
-Then run `cne run daily` once a day to stay current. For deeper history (`cne init --profile full`) or collection scopes and resume behavior, see the [quickstart](docs/en/getting-started/quickstart.md#init-scope).
+Then run `cne sync` once a day to stay current. For deeper history (`cne init --profile full`) or collection scopes and resume behavior, see the [quickstart](docs/en/getting-started/quickstart.md#init-scope).
 
 ## What can you research?
 
@@ -117,7 +117,7 @@ The system is split into the market-neutral lake engine `equitylake_core` (the D
 
 ```bash
 cne schedule install   # install a daily job for the current user (macOS / Linux / Windows)
-cne run daily          # or run this yourself once a day
+cne sync               # or run this yourself once a day
 cne check              # acceptance; exits non-zero on gaps or quality errors
 ```
 

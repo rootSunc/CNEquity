@@ -32,7 +32,7 @@ Live initialization time depends on the history window, source responses, and ne
 cne serve --read-only
 ```
 
-Open <http://127.0.0.1:8787> to inspect rows, coverage, and run status. Add the corresponding `--config` to open a sample or demo lake. After initializing a production lake, use `cne run daily` to update it.
+Open <http://127.0.0.1:8787> to inspect rows, coverage, and run status. Add the corresponding `--config` to open a sample or demo lake. After initializing a production lake, use `cne sync` to update it.
 
 ![The cne serve dashboard showing offline sample daily bars and their source](../assets/cne-serve-sample.en.png)
 

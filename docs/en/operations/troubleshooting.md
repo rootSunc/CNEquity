@@ -43,9 +43,9 @@ Rule: time can wait, and a ban costs far more than waiting another day. Do not l
 
 | Symptom | Cause and fix |
 |---|---|
-| `cne status --datasets` shows a dataset as stale | Check that its group ran on the latest trading day and rerun it with `cne run daily --group <name>`. Quarterly datasets are judged by their own cycle, and weekly groups by the last session they were due |
-| `cne run daily` shows `skipped` on a non-trading day | `reason_code` is `non_trading_day`, which is normal. Fill a missed trading day with `cne run daily --trade-date <date>` |
-| History has gaps | Run `cne backfill <dataset> --start ... --end ... --plan` to see the plan, then run it without `--plan`. Days confirmed empty are skipped by default; `--redo empty` asks again. Snapshot-only datasets cannot recover the past |
+| `cne status --datasets` shows a dataset as stale | Check that its group ran on the latest trading day and rerun it with `cne sync --group <name>`, or catch up only that dataset with `cne sync --datasets <name>`. Quarterly datasets are judged by their own cycle, and weekly groups by the last session they were due |
+| `cne sync` shows `skipped` on a non-trading day | `reason_code` is `non_trading_day`, which is normal. Fill a missed trading day with `cne sync --trade-date <date>` |
+| History has gaps | Run `cne sync --datasets <dataset> --start ... --end ... --plan` to see the plan, then run it without `--plan`. Days confirmed empty are skipped by default; `--redo empty` asks again. Snapshot-only datasets cannot recover the past |
 | A dataset's source has stopped | Use `[datasets.history_until]` to state where its history ends; later days are no longer owed |
 | Disk is full | Below `[storage.free_space].stop_gb`, writes refuse to start and say why. Start with `cne storage usage`: where the space goes and what deleting each part frees at least (snapshots and rehearsal copies are clones on APFS and on Linux file systems with reflink such as btrfs and XFS, which `du` overcounts; ext4 cannot clone, so there each copy takes its full size). `cne run clean` lists old revisions, merged staging, expired logs, and source snapshots that can be removed, and deletes after interactive confirmation; unfinished runs are kept for resuming by default. On small disks, lower `[storage.retention].keep_generations` |
 

@@ -397,6 +397,10 @@ def init(
 
     _reject_foreign_options(profile, _DEMO_ONLY)
     _progress_logging(quiet)
+    if resume or resume_run_id:
+        from cnequity.cli.sync_cmds import suggest_sync
+
+        suggest_sync("init", "cne init --resume", "cne sync")
     created = _create_default_config_if_missing(config_path)
     cfg = _cfg(config_path)
     if created:

@@ -5,12 +5,12 @@
 Run `cne config path` to see the active config and `cne config validate` to check it. With `extends = "builtin"`, keep local overrides such as `[data].root` in your config. See the [configuration reference](../getting-started/configuration.md) for what each section controls.
 
 ```bash
-cne run daily
+cne sync
 cne status --datasets
 cne check
 ```
 
-On trading days, `cne run daily` without extra options runs the daily groups and then the configured event streams. On non-trading days, it skips the daily groups and can still run the event streams.
+On trading days, `cne sync` without extra options runs the daily groups and then the configured event streams; if an init did not finish and its process is gone, it resumes that first. On non-trading days, it skips the daily groups and can still run the event streams. `cne sync --datasets a,b` catches those datasets up to the last trading day. `cne run daily`, `cne backfill`, and `cne run retry` still work and print the matching `sync` form when run.
 
 Use `cne schedule install` to install the current user's system timer and `cne schedule status` to inspect it. The system timer checks once per minute. Daily and catch-up `run_at` times use China Standard Time. See `cne schedule install --help` for research packs, event streams, and catch-up options. Custom schedulers use their own timezone settings.
 
@@ -31,10 +31,10 @@ The Today tab in `cne serve` shows recent stock and index daily bar coverage, da
 Inspect the plan before sending requests to a provider. This example limits the scope to one symbol. Use dates that match the actual gap.
 
 ```bash
-cne backfill daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026-06-30 --plan
+cne sync --datasets daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026-06-30 --plan
 ```
 
-The plan fetches no data and writes nothing to the lake. After reviewing it, remove `--plan` to collect data. Rerun the same `cne init` after interrupted initialization. Use `cne run retry` for failed updates or add `--run-id` for a specific run. A provider that only offers current snapshots may be unable to fill earlier gaps.
+The plan fetches no data and writes nothing to the lake. After reviewing it, remove `--plan` to collect data. `--datasets` can list several datasets; they are filled in turn and the first failure stops the rest. After interrupted initialization, rerun the same `cne init` or just `cne sync`. The next `cne sync` asks again for the days a failed update missed; rerun a specific run with `cne run retry --run-id`. Options that belong to a few datasets, such as `--profile delisted`, `--exchange`, and `--workers`, remain on `cne backfill`. A provider that only offers current snapshots may be unable to fill earlier gaps.
 
 | Symptom | Check |
 |---|---|

@@ -1048,6 +1048,13 @@ def run_daily(
 
     """
     _progress_logging(quiet)
+    from cnequity.cli.sync_cmds import suggest_sync
+
+    suggest_sync(
+        "daily",
+        "cne run daily",
+        "cne sync --datasets <names>" if stale_datasets else "cne sync",
+    )
     try:
         cfg = _cfg(config_path)
         # Validate the safety-critical source caps before constructing an
@@ -1429,6 +1436,10 @@ def _failed_daily_group_runs(engine: JobEngine) -> list[dict]:
 def retry(config_path: str, run_id: str | None, failed_groups: bool):
     """Retry one run, or the latest failed run of each daily schedule group."""
     _progress_logging()
+    from cnequity.cli.sync_cmds import suggest_sync
+
+    # The days a failed run left unanswered stay gaps, and sync asks them again.
+    suggest_sync("retry", "cne run retry", "cne sync")
     cfg = _cfg(config_path)
     attach_log_file(cfg, "run-retry")
     engine = JobEngine(cfg)

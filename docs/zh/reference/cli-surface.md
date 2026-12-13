@@ -84,6 +84,7 @@
 | `cne storage release` | 无 | 解除指定版本的手动保留（案例依赖保留不变）；`case/<编号>` 解除整个案例及其全部保留 |
 | `cne storage usage` | 无 | 读取磁盘占用：各部分的文件数、占用和删除至少能释放的空间（识别 APFS 克隆），以及湖数据文件的目录状态 |
 | `cne storage verify-catalog` | 无 | 只读；核对发布进湖目录的每个修订，其快照里的行与发布时记录的摘要是否一致 |
+| `cne sync` | 执行时 | 日更（先续跑没完成的 init）、按数据集补到最新或回补窗口，写暂存与发布数据；--plan 仅读配置和状态 |
 | `cne ths-official backfill` | 执行时 | 调用凭证源并补缺 |
 | `cne ths-official capture` | 执行时 | 调用凭证源并写对照证据 |
 | `cne ths-official repair-bars` | 执行时 | 预演也取数；--apply 写修复 |

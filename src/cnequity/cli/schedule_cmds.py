@@ -280,7 +280,7 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     # source could not answer yet, Baostock posts halts about a week late) are
     # asked here.
     for dataset in _owed_datasets(cfg):
-        argv = _cne("backfill", dataset, "--outstanding", "--config", path)
+        argv = _cne("sync", "--datasets", dataset, "--outstanding", "--config", path)
         if _maintenance_check(_("Outstanding keys: {dataset}").format(dataset=dataset), argv):
             notes.append(_("Outstanding keys: {dataset}").format(dataset=dataset))
     for label, args, gating in (audit, *_CHECKS):
@@ -406,7 +406,7 @@ def schedule():
     \b
     The timer belongs to the current user (launchd on macOS, cron on Linux, Task Scheduler
     on Windows) and checks once a minute. Each trading day, once [job.daily].run_at
-    (Beijing time) has passed, it runs `cne run daily`, then `cne run maintain`; after
+    (Beijing time) has passed, it runs `cne sync`, then `cne run maintain`; after
     [job.stale].run_at it retries the snapshots the day missed. It is the same timer the
     dashboard's operations page manages, so either place shows and changes it.
 

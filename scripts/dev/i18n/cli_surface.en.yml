@@ -42,6 +42,7 @@ repair index-history: ["--refresh-sources only", "Replays the reviewed official 
 repair financial-originals: ["--refresh-sources only", "Replays original periodic reports offline by default; --apply appends identifiable current-period consolidated figures, publishes through the repair gate and retains existing vintages and honest observation times"]
 run clean: ["none", "Previews expired files first; an interactive terminal confirms historical generations and compacted staging that is not in use as two separate questions; data and staging currently in use are never deleted automatically; a scheduled or non-interactive run only previews; an explicit --reconcile-runs may modify run state"]
 run compact: ["none", "Publishes finished, unpublished staging data to the lake"]
+sync: ["when run", "The daily update (resuming an unfinished init first), catching datasets up, or filling a window; writes staging and published data; --plan only reads config and state"]
 run daily: ["when run", "Fetches incrementally and writes the lake; includes all schedule groups and event streams by default"]
 run events: ["when run", "Fetches events and writes the lake"]
 run maintain: ["when run", "Post-update maintenance: retries older outstanding keys, checks audit and freshness, probes sources, applies catalog retention, rotates metadata backups, backs up finished raw capture days, and previews routine cleanup"]

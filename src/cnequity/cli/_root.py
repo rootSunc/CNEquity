@@ -31,7 +31,7 @@ SECTIONS: list[tuple[str, tuple[str, ...]]] = [
     (N_("Start here"), ("config", "doctor", "init", "upgrade")),
     (
         N_("Run the pipeline"),
-        ("run", "schedule", "backfill", "import", "derive", "repair", "migrate"),
+        ("sync", "run", "schedule", "backfill", "import", "derive", "repair", "migrate"),
     ),
     (N_("Check the lake"), ("check", "status", "verify", "audit", "decision-data")),
     (N_("Use the lake"), ("query", "serve", "mcp")),
@@ -96,7 +96,7 @@ def _interrupt_hint(command: str) -> str | None:
     """What a Ctrl-C left behind, for the commands that write the lake."""
     if command == "init":
         return _("Stopped. Run `cne init` again to resume; finished batches are kept.")
-    if command.split(" ", 1)[0] in {"run", "backfill", "derive", "repair"}:
+    if command.split(" ", 1)[0] in {"sync", "run", "backfill", "derive", "repair"}:
         return _(
             "Stopped. Finished batches are kept and the run is recorded as interrupted; run the same command again to continue, and `cne status` shows what it finished."
         )

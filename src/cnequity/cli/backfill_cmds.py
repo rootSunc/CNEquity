@@ -173,6 +173,9 @@ def backfill(
     To verify quickly rather than run the whole market, narrow the scope with `--symbols`.
 
     """
+    from cnequity.cli.sync_cmds import suggest_sync
+
+    suggest_sync("backfill", "cne backfill", f"cne sync --datasets {dataset} …")
     request = BackfillRequest(
         dataset=_require_known_dataset(dataset),
         start=parse_date_option(start_str, "--start"),

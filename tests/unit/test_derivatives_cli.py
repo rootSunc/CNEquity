@@ -36,7 +36,7 @@ def test_plan_does_not_create_a_lake_and_limits_exchange(tmp_path):
         ],
     )
     assert result.exit_code == 0, result.output
-    plan = json.loads(result.output)
+    plan = json.loads(result.stdout)
     assert [r["exchange"] for r in plan["routes"]] == ["SHF"]
     assert plan["routes"][0]["cold_request_estimate"] == 2
     assert "futures_contracts" in plan["followup_steps"]
@@ -63,7 +63,7 @@ def test_2018_ine_plan_counts_separate_official_file(tmp_path):
         ],
     )
     assert result.exit_code == 0, result.output
-    route = json.loads(result.output)["routes"][0]
+    route = json.loads(result.stdout)["routes"][0]
     assert route["exchange"] == "SHF"
     assert route["cold_request_estimate"] == 2
     assert not (tmp_path / "lake").exists()
@@ -104,7 +104,7 @@ def test_derivative_window_empty_lake_is_incomplete_and_read_only(tmp_path):
         ],
     )
     assert result.exit_code == 1, result.output
-    report = json.loads(result.output)
+    report = json.loads(result.stdout)
     assert report["state"] == "incomplete"
     assert report["exchange_gaps"]["CFE"] == ["2026-09-23", "2026-09-24"]
     assert not (tmp_path / "lake").exists()
@@ -140,7 +140,7 @@ def test_contract_plan_distinguishes_history_from_current_snapshot(tmp_path):
             ],
         )
         assert result.exit_code == 0, result.output
-        payload = json.loads(result.output)
+        payload = json.loads(result.stdout)
         assert payload["routes"][0]["reference_requests_upper_bound"] == requests
         assert payload["routes"][0]["cold_request_estimate"] == requests
     assert not (tmp_path / "lake").exists()
