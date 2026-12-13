@@ -266,13 +266,13 @@ def test_a_stale_dataset_fails_maintenance_but_a_source_probe_does_not(maintain_
 
 def test_full_audit_runs_on_its_weekday(maintain_env, monkeypatch):
     config, calls, _ = maintain_env
-    from cnequity.cli.quality_cmds import audit
 
-    def full(**options):
-        assert options["full"] and options["quality_only"]
+    def full(cfg, **options):
+        assert options["quality_only"]
         calls.append(["audit", "--full", "--quality-only"])
+        return 0
 
-    monkeypatch.setattr(audit, "callback", full)
+    monkeypatch.setattr("cnequity.cli.quality_cmds.full_audit", full)
     monkeypatch.setattr(
         "cnequity.cli.schedule_cmds.shanghai_today", lambda: date(2026, 10, 24)
     )  # a Saturday: the default full_audit_weekday is 6
@@ -281,7 +281,6 @@ def test_full_audit_runs_on_its_weekday(maintain_env, monkeypatch):
 
 
 def test_full_audit_runs_independently_and_records_findings_once(maintain_env, monkeypatch):
-    from cnequity.cli.quality_cmds import audit
     from cnequity.orchestrator.run_window import pending_full_audit
 
     config, calls, _ = maintain_env
@@ -293,11 +292,11 @@ def test_full_audit_runs_independently_and_records_findings_once(maintain_env, m
         "cnequity.cli.schedule_cmds._notify", lambda *args: notifications.append(args)
     )
 
-    def findings(**options):
+    def findings(cfg, **options):
         calls.append(options["quality_only"])
-        raise SystemExit(1)
+        return 1
 
-    monkeypatch.setattr(audit, "callback", findings)
+    monkeypatch.setattr("cnequity.cli.quality_cmds.full_audit", findings)
     assert pending_full_audit(config, saturday) == saturday
     assert _maintain(config, "--full-audit-only", "--notify").exit_code == 1
     assert pending_full_audit(config, saturday) is None

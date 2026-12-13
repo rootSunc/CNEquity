@@ -41,6 +41,175 @@ from cnequity.query.parquet_scan import scan_dataset
 from equitylake_core.files import write_json_atomic
 
 
+def full_audit(
+    cfg,
+    *,
+    research_start: str | None = None,
+    research_end: str | None = None,
+    research_profile: str | None = None,
+    quality_only: bool = False,
+) -> int:
+    """Print the whole-lake health snapshot; 1 when it fails its gate, else 0.
+
+    ``cne audit --full`` and the scheduled weekly audit both call this; the
+    gate is the quality verdict alone with *quality_only*.
+    """
+    research_profile = research_profile or profile_for_legacy_universe("all_a").name
+    from cnequity.quality.audit import lake_health
+
+    start_date = parse_date_option(research_start, "--research-start")
+    end_date = parse_date_option(research_end, "--research-end")
+    if start_date and end_date and start_date > end_date:
+        raise click.ClickException(_("--research-start must be on or before --research-end"))
+    health = lake_health(
+        cfg,
+        shanghai_today(),
+        research_start=start_date,
+        research_end=end_date,
+        research_profile=research_profile,
+    )
+    sev = health["findings_by_severity"]
+    click.echo(
+        _("Lake health @ last trading day {last_trading_day}").format(
+            last_trading_day=health["last_trading_day"]
+        )
+    )
+    click.echo(
+        _("  findings: {value} error, {value2} warning, {value3} info").format(
+            value=sev.get("error", 0), value2=sev.get("warning", 0), value3=sev.get("info", 0)
+        )
+    )
+    if getattr(cfg, "lake_profile", None) == "sample":
+        click.echo(
+            _(
+                "  Sample lake: source=mock is the expected evidence of this offline profile and does not count toward the health gate; it is still not usable for research."
+            )
+        )
+        if sev.get("error", 0):
+            click.echo(
+                _(
+                    "  Note: the remaining {error} errors are outside what synthetic data is expected to produce."
+                ).format(error=sev["error"]),
+                err=True,
+            )
+    if health["empty_datasets"]:
+        if getattr(cfg, "lake_profile", None) in {"demo", "sample"}:
+            click.echo(
+                _(
+                    "  {value} registered datasets hold no data, as expected for a {profile} lake"
+                ).format(value=len(health["empty_datasets"]), profile=cfg.lake_profile)
+            )
+        else:
+            click.echo(
+                _("  Empty datasets: {value}").format(value=", ".join(health["empty_datasets"]))
+            )
+    if health.get("expected_empty_datasets"):
+        click.echo(
+            _("  Datasets expected to be empty: {value}").format(
+                value=", ".join(health["expected_empty_datasets"])
+            )
+        )
+    if health["stale_datasets"]:
+        click.echo(_("  STALE datasets: {value}").format(value=", ".join(health["stale_datasets"])))
+    for f in health["error_findings"]:
+        click.echo(f"  [error]   {f.get('dataset', ''):22} {f.get('message', '')}")
+    for f in health["warning_findings"]:
+        click.echo(f"  [warning] {f.get('dataset', ''):22} {f.get('message', '')}")
+    for f in health.get("info_findings", []):
+        if f.get("source_limited"):
+            click.echo(f"  [info]    {f.get('dataset', ''):22} {f.get('message', '')}")
+    validity = health["historical_universe_validity"]
+    small_lake = getattr(cfg, "lake_profile", None) in {"demo", "sample"}
+    if small_lake:
+        # Research readiness is judged on a full-market lake; a lake of a few
+        # symbols is never ready for it, so the verdict would only alarm.
+        click.echo(
+            _("  Research readiness is not assessed for a {profile} lake").format(
+                profile=cfg.lake_profile
+            )
+        )
+    else:
+        research_state = "READY" if validity["universe_ready"] else "BLOCKED"
+        universe = validity.get("universe", PROFILE_REGISTRY[research_profile].legacy_universe)
+        universe_label = "all-A" if universe == "all_a" else universe
+        click.echo(
+            _("  History {universe_label} {start}..{end}: {research_state}").format(
+                universe_label=universe_label,
+                start=validity["window"]["start"],
+                end=validity["window"]["end"],
+                research_state=research_state,
+            )
+        )
+        supported = validity.get("supported_window")
+        # Only worth a line when it adds something: a READY gate with no
+        # computed window (a caller passing its own manifest) would otherwise
+        # print a contradiction.
+        if supported:
+            click.echo(
+                _(
+                    "  Endorsable window: {start}..{end} (the longest range the evidence supports; a research window inside it passes)"
+                ).format(start=supported["start"], end=supported["end"])
+            )
+        elif not validity["universe_ready"]:
+            detail = validity.get("checks", {}).get("historical_st_labels", {})
+            blocked_by = detail.get("supported_window_blocked_by")
+            per_source = detail.get("supported_window_by_source") or {}
+            offered = _(", ").join(
+                f"{name} {item['start']}..{item['end']}"
+                for name, item in sorted(per_source.items())
+            )
+            short = detail.get("supported_window_missing_symbols")
+            total = detail.get("supported_window_current_symbols")
+            near = (
+                _(", the closest receipt is short {short}/{total} symbols").format(
+                    short=short, total=total
+                )
+                if short and total
+                else ""
+            )
+            click.echo(
+                _("  Endorsable window: none")
+                + (
+                    _(
+                        " ({blocked_by} has no receipt covering the current stock pool yet{near})"
+                    ).format(blocked_by=blocked_by, near=near)
+                    if blocked_by
+                    else ""
+                )
+                + (
+                    _("; ranges each source has: {offered}").format(offered=offered)
+                    if offered
+                    else ""
+                )
+            )
+        for blocker in validity["blockers"]:
+            click.echo(f"  [research] {blocker['message']}")
+            if blocker.get("remediation"):
+                click.echo(
+                    _("              Suggested fix: {remediation}").format(
+                        remediation=blocker["remediation"]
+                    )
+                )
+    if not health["healthy"]:
+        click.echo("UNHEALTHY")
+    elif research_start and not validity["universe_ready"]:
+        # Operational freshness and research readiness are separate
+        # contracts. Keep the former visible, but never let a green lake
+        # label hide the strict research gate printed immediately above.
+        click.echo(_("HEALTHY (operationally; BLOCKED for research)"))
+    else:
+        click.echo("HEALTHY")
+    quality_failed = not audit_verdict(health["error_findings"]).passed
+    failed = quality_failed if quality_only else not health["healthy"]
+    if quality_only:
+        click.echo(
+            "Quality gate: FAILED"
+            if failed
+            else _("Quality gate: OK (freshness checked separately)")
+        )
+    return 1 if failed or (research_start and not validity["universe_ready"]) else 0
+
+
 @cli.command()
 @config_option
 @click.option(
@@ -114,162 +283,15 @@ def audit(
     research_profile = universe_profile or profile_for_legacy_universe("all_a").name
 
     if full:
-        from cnequity.quality.audit import lake_health
-
-        start_date = parse_date_option(research_start, "--research-start")
-        end_date = parse_date_option(research_end, "--research-end")
-        if start_date and end_date and start_date > end_date:
-            raise click.ClickException(_("--research-start must be on or before --research-end"))
-        health = lake_health(
+        code = full_audit(
             cfg,
-            shanghai_today(),
-            research_start=start_date,
-            research_end=end_date,
+            research_start=research_start,
+            research_end=research_end,
             research_profile=research_profile,
+            quality_only=quality_only,
         )
-        sev = health["findings_by_severity"]
-        click.echo(
-            _("Lake health @ last trading day {last_trading_day}").format(
-                last_trading_day=health["last_trading_day"]
-            )
-        )
-        click.echo(
-            _("  findings: {value} error, {value2} warning, {value3} info").format(
-                value=sev.get("error", 0), value2=sev.get("warning", 0), value3=sev.get("info", 0)
-            )
-        )
-        if getattr(cfg, "lake_profile", None) == "sample":
-            click.echo(
-                _(
-                    "  Sample lake: source=mock is the expected evidence of this offline profile and does not count toward the health gate; it is still not usable for research."
-                )
-            )
-            if sev.get("error", 0):
-                click.echo(
-                    _(
-                        "  Note: the remaining {error} errors are outside what synthetic data is expected to produce."
-                    ).format(error=sev["error"]),
-                    err=True,
-                )
-        if health["empty_datasets"]:
-            if getattr(cfg, "lake_profile", None) in {"demo", "sample"}:
-                click.echo(
-                    _(
-                        "  {value} registered datasets hold no data, as expected for a {profile} lake"
-                    ).format(value=len(health["empty_datasets"]), profile=cfg.lake_profile)
-                )
-            else:
-                click.echo(
-                    _("  Empty datasets: {value}").format(value=", ".join(health["empty_datasets"]))
-                )
-        if health.get("expected_empty_datasets"):
-            click.echo(
-                _("  Datasets expected to be empty: {value}").format(
-                    value=", ".join(health["expected_empty_datasets"])
-                )
-            )
-        if health["stale_datasets"]:
-            click.echo(
-                _("  STALE datasets: {value}").format(value=", ".join(health["stale_datasets"]))
-            )
-        for f in health["error_findings"]:
-            click.echo(f"  [error]   {f.get('dataset', ''):22} {f.get('message', '')}")
-        for f in health["warning_findings"]:
-            click.echo(f"  [warning] {f.get('dataset', ''):22} {f.get('message', '')}")
-        for f in health.get("info_findings", []):
-            if f.get("source_limited"):
-                click.echo(f"  [info]    {f.get('dataset', ''):22} {f.get('message', '')}")
-        validity = health["historical_universe_validity"]
-        small_lake = getattr(cfg, "lake_profile", None) in {"demo", "sample"}
-        if small_lake:
-            # Research readiness is judged on a full-market lake; a lake of a few
-            # symbols is never ready for it, so the verdict would only alarm.
-            click.echo(
-                _("  Research readiness is not assessed for a {profile} lake").format(
-                    profile=cfg.lake_profile
-                )
-            )
-        else:
-            research_state = "READY" if validity["universe_ready"] else "BLOCKED"
-            universe = validity.get("universe", PROFILE_REGISTRY[research_profile].legacy_universe)
-            universe_label = "all-A" if universe == "all_a" else universe
-            click.echo(
-                _("  History {universe_label} {start}..{end}: {research_state}").format(
-                    universe_label=universe_label,
-                    start=validity["window"]["start"],
-                    end=validity["window"]["end"],
-                    research_state=research_state,
-                )
-            )
-            supported = validity.get("supported_window")
-            # Only worth a line when it adds something: a READY gate with no
-            # computed window (a caller passing its own manifest) would otherwise
-            # print a contradiction.
-            if supported:
-                click.echo(
-                    _(
-                        "  Endorsable window: {start}..{end} (the longest range the evidence supports; a research window inside it passes)"
-                    ).format(start=supported["start"], end=supported["end"])
-                )
-            elif not validity["universe_ready"]:
-                detail = validity.get("checks", {}).get("historical_st_labels", {})
-                blocked_by = detail.get("supported_window_blocked_by")
-                per_source = detail.get("supported_window_by_source") or {}
-                offered = _(", ").join(
-                    f"{name} {item['start']}..{item['end']}"
-                    for name, item in sorted(per_source.items())
-                )
-                short = detail.get("supported_window_missing_symbols")
-                total = detail.get("supported_window_current_symbols")
-                near = (
-                    _(", the closest receipt is short {short}/{total} symbols").format(
-                        short=short, total=total
-                    )
-                    if short and total
-                    else ""
-                )
-                click.echo(
-                    _("  Endorsable window: none")
-                    + (
-                        _(
-                            " ({blocked_by} has no receipt covering the current stock pool yet{near})"
-                        ).format(blocked_by=blocked_by, near=near)
-                        if blocked_by
-                        else ""
-                    )
-                    + (
-                        _("; ranges each source has: {offered}").format(offered=offered)
-                        if offered
-                        else ""
-                    )
-                )
-            for blocker in validity["blockers"]:
-                click.echo(f"  [research] {blocker['message']}")
-                if blocker.get("remediation"):
-                    click.echo(
-                        _("              Suggested fix: {remediation}").format(
-                            remediation=blocker["remediation"]
-                        )
-                    )
-        if not health["healthy"]:
-            click.echo("UNHEALTHY")
-        elif research_start and not validity["universe_ready"]:
-            # Operational freshness and research readiness are separate
-            # contracts. Keep the former visible, but never let a green lake
-            # label hide the strict research gate printed immediately above.
-            click.echo(_("HEALTHY (operationally; BLOCKED for research)"))
-        else:
-            click.echo("HEALTHY")
-        quality_failed = not audit_verdict(health["error_findings"]).passed
-        failed = quality_failed if quality_only else not health["healthy"]
-        if quality_only:
-            click.echo(
-                "Quality gate: FAILED"
-                if failed
-                else _("Quality gate: OK (freshness checked separately)")
-            )
-        if failed or (research_start and not validity["universe_ready"]):
-            raise SystemExit(1)
+        if code:
+            raise SystemExit(code)
         return
 
     manifest = Manifest(cfg.manifest_path)

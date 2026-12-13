@@ -191,7 +191,7 @@ def _notify(title: str, message: str) -> None:
 
 def _run_due_full_audit(cfg, config_path: str, today) -> int | None:
     """Record a completed audit, including one that returned quality findings."""
-    from cnequity.cli.quality_cmds import audit
+    from cnequity.cli.quality_cmds import full_audit
     from cnequity.meta_layout import SCHEDULER
     from cnequity.ops.records import atomic_write
     from cnequity.orchestrator.run_window import FULL_AUDIT_JOB, marker_path, pending_full_audit
@@ -204,16 +204,7 @@ def _run_due_full_audit(cfg, config_path: str, today) -> int | None:
         if due is None:
             return None
         click.echo(f"--- {_('Whole-lake audit')} ---", err=True)
-        try:
-            click.get_current_context().invoke(
-                audit, config_path=config_path, full=True, quality_only=True
-            )
-        except SystemExit as exc:
-            if exc.code != 1:
-                raise
-            result = 1
-        else:
-            result = 0
+        result = full_audit(cfg, quality_only=True)
         atomic_write(
             marker_path(cfg.meta_root, FULL_AUDIT_JOB, due),
             {"date": today.isoformat(), "exit_code": result},
