@@ -129,7 +129,7 @@ dev = [
   # the installed package reads the compiled .mo with the standard library.
   # Pinned to a minor line for the same reason as ruff: the committed .mo is
   # whatever this Babel writes, and 2.19 already compiled the same .po differently.
-  "babel>=2.18,<2.19",
+  "babel>=2.18,<2.20",
   "basedpyright>=1.31,<2",
 ]
 
