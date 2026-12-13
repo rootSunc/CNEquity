@@ -1,13 +1,15 @@
 """Halt and ST status for the Beijing board, from the exchange itself.
 
-The SH/SZ boards list a halted security with its open/high/low at zero beside a
-reference close. Beijing does not: its quotation board carries only the
-securities that traded, so the halt is in the *absence*.
+Like the SH/SZ boards, Beijing lists a halted security with its open, high,
+low and volume at zero beside the previous close: *ST田野 (920023) on
+2026-12-07, halted for one session by its own notice, was on the board that
+way and was read as trading. A security can also be missing from the board,
+and the halt is then in the *absence*.
 
 An absence is weaker evidence than a zeroed row, so it is only read as a halt
 when the board was read completely: a partial page walk would otherwise report
 the whole exchange as suspended. `complete` carries that, and a caller that
-ignores it gets no halt rows at all.
+ignores it gets no absence halts at all.
 
 Scope it to *live* names. Beijing renumbered its board in 2025 — 241 of the
 lake's 580 catalogued BJ symbols are retired 43x/83x/87x codes — and a retired
@@ -59,8 +61,21 @@ def _parse_date(value: object) -> date | None:
         return None
 
 
-def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str, str], bool]:
-    """``{symbol: 证券简称}`` for everything the board published for *trade_date*.
+def _zeroed(item: dict) -> bool:
+    """A board row whose open, high, low and volume are all published as zero: halted.
+
+    A field the row does not carry is no evidence either way.
+    """
+    fields = ("hqjrkp", "hqzgcj", "hqzdcj", "hqcjsl")
+    if any(item.get(field) is None for field in fields):
+        return False
+    return all(float(item[field]) == 0 for field in fields)
+
+
+def _board(
+    trade_date: date, *, client=None, config=None
+) -> tuple[dict[str, str], frozenset[str], bool]:
+    """``({symbol: 证券简称}, zeroed symbols, complete)`` for *trade_date*'s board.
 
     A row stamped for another session is dropped rather than restamped: the
     endpoint is a snapshot of the latest session, and keeping it would
@@ -68,14 +83,24 @@ def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str
     """
     raw, total = read_board(client=client, config=config, expected_date=trade_date)
     listed: dict[str, str] = {}
+    zeroed: set[str] = set()
     for item in raw:
         code = str(item.get("hqzqdm") or "").strip().zfill(6)
         if len(code) != 6 or not code.isdigit():
             continue
         if _parse_date(item.get("hqjsrq")) != trade_date:
             continue
-        listed[format_symbol(code, "BJ")] = str(item.get("hqzqjc") or "")
-    return listed, bool(total) and len(raw) >= total
+        symbol = format_symbol(code, "BJ")
+        listed[symbol] = str(item.get("hqzqjc") or "")
+        if _zeroed(item):
+            zeroed.add(symbol)
+    return listed, frozenset(zeroed), bool(total) and len(raw) >= total
+
+
+def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str, str], bool]:
+    """``{symbol: 证券简称}`` for everything the board published for *trade_date*."""
+    listed, _zeroed_symbols, complete = _board(trade_date, client=client, config=config)
+    return listed, complete
 
 
 def fetch_trading_status_bse(
@@ -88,20 +113,20 @@ def fetch_trading_status_bse(
     """Halt and ST status for the Beijing board.
 
     ``symbols`` is the *live* scope — see the module docstring on retired codes.
-    Names on the board are trading; names in the scope but off it are halted,
-    and only when the walk was complete. A halted name's ST designation is not
-    on the board either, so it stays ``None``: unknown, never a claim of
-    "clean".
+    Names on the board are trading unless their row is zeroed (no open, high,
+    low or volume), which is a halt. Names in the scope but off the board are
+    halted too, and only when the walk was complete; their ST designation is
+    not on the board, so it stays ``None``: unknown, never a claim of "clean".
     """
-    listed, complete = board_names(trade_date, client=client, config=config)
+    listed, zeroed, complete = _board(trade_date, client=client, config=config)
 
     scope = {str(s).strip().upper() for s in (symbols or ())} or set(listed)
     rows = [
         {
             "symbol": symbol,
             "trade_date": trade_date,
-            "is_trading": True,
-            "status": STATUS_NORMAL,
+            "is_trading": symbol not in zeroed,
+            "status": STATUS_SUSPENDED if symbol in zeroed else STATUS_NORMAL,
             "risk_warning": is_st_name(name),
         }
         for symbol, name in sorted(listed.items())

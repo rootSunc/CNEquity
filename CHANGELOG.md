@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：北交所行情板上开盘、最高、最低和成交量都为零的证券判为停牌。原先只把不在板上的判为停牌，以为停牌证券不会出现在板上；*ST田野（920023.BJ）2026-12-07 停牌一天，因此被记成了正常交易，日线一直被当作欠数据重试。
 - 修复：整表刷新的数据集（`instruments`、`share_structure`、`top_holders`、期货期权合约等）每天刷新都写入了新数据，`cne verify` 却一直报过期。原因是有新数据发布的刷新没有记进覆盖台账；现在发布与否都记一次，新鲜度从下一次日更起恢复正常。
 - 变更：`cne repair` 的 `status-traded`、`stock-listing-dates`、`fund-volume`、`corporate-action-gaps` 四个子命令删除，改为每日维护（`cne run maintain`）的「例行修复」。这四项都先离线判断有没有要修的，有才写入，各自的核对规则不变；其中 `corporate-action-gaps` 只有判断出缺口时才向 Baostock 取数，没跑过 `cne derive adj_factor_source` 的湖跳过。其余 13 个修复子命令保留，在 `cne --help` 里移到「高级恢复」分组。真实湖上这四项当前都没有可修的。
 - 新增：`cne sync`，日更、补到最新、回补共用一个命令。不带参数是当天的更新，有没跑完、进程已退出的 init 时先续跑；`--datasets a,b` 把这些数据集补到最近一个交易日；再加 `--start/--end`、`--outstanding`、`--refetch`、`--redo` 或 `--plan` 时，逐个回补该窗口（遇到第一个失败即停）。定时任务和控制台的日更操作改为调用 `cne sync`。`cne run daily`、`cne backfill`、`cne run retry`、`cne init --resume` 仍然可用，直接运行时会提示对应的 `sync` 写法。

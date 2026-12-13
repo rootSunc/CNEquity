@@ -189,3 +189,37 @@ def test_unavailable_calendar_preserves_board_without_inventing_dates(tmp_path, 
     )
     assert out["symbol"].to_list() == ["920038.BJ"]
     assert out["list_date"][0] is None
+
+
+def test_a_zeroed_row_on_the_board_is_a_halt(tmp_path):
+    """*ST田野 was halted on 2026-12-07 and sat on the board with every quote at zero."""
+    halted = {
+        **_row("920023", "*ST田野", "20261207"),
+        "hqjrkp": 0,
+        "hqzgcj": 0,
+        "hqzdcj": 0,
+        "hqcjsl": 0,
+        "hqzrsp": 1,
+    }
+    traded = {
+        **_row("920425", "某某科技", "20261207"),
+        "hqjrkp": 11.81,
+        "hqzgcj": 11.89,
+        "hqzdcj": 11.4,
+        "hqcjsl": 854603,
+        "hqzrsp": 11.85,
+    }
+    client = _Client({0: _jsonp([halted, traded], total=2)})
+
+    result = fetch_trading_status_bse(
+        ["920023.BJ", "920425.BJ"],
+        date(2026, 12, 7),
+        client=client,
+        config=_config(tmp_path),
+    )
+    rows = {r["symbol"]: r for r in result.rows.iter_rows(named=True)}
+
+    assert rows["920023.BJ"]["status"] == STATUS_SUSPENDED
+    assert rows["920023.BJ"]["is_trading"] is False
+    assert rows["920023.BJ"]["risk_warning"] is True
+    assert rows["920425.BJ"]["status"] == STATUS_NORMAL
