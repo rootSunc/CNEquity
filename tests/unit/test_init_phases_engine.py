@@ -804,3 +804,37 @@ def test_an_init_that_stops_early_also_stops_the_prefetch(cfg, monkeypatch):
     assert result["status"] == "failed"
     assert "compact" not in calls
     assert stopped == [True]
+
+
+def test_a_step_stopped_before_its_first_batch_runs_again_on_resume(cfg, monkeypatch):
+    """Ctrl-C a few seconds into daily_bars leaves an outcome and no batch.
+
+    The retry has no batch to run, so the resume has to run the step itself;
+    it used to report the phase "still incomplete after retry" and stop, on
+    every later `cne init`.
+    """
+    init_data_layout(cfg)
+    phases = ["phase2c_daily_bars_backfill", "phase4_finalize"]
+    cfg.init_phases = phases
+    manifest = Manifest(cfg.manifest_path)
+    run_id = manifest.start_run("init", {"phases": phases, "trade_date": "2024-06-28"})
+    manifest.mutate_run_metadata(
+        run_id,
+        lambda meta: meta.setdefault("step_outcomes", {}).update(
+            {
+                "daily_bars": {
+                    "execution_status": "interrupted",
+                    "reason_code": "interrupted",
+                    "status": "failed",
+                }
+            }
+        ),
+    )
+    manifest.finish_run(run_id, "failed", error_message="interrupted by operator")
+    calls = _steps_failing(monkeypatch, "nothing")
+
+    result = JobEngine(cfg).run_init_phases(date(2024, 6, 28), resume=True, resume_run_id=run_id)
+
+    assert "daily_bars" in calls
+    assert "compact" in calls
+    assert result["status"] == "success"

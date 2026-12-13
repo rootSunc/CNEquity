@@ -1962,12 +1962,18 @@ class JobEngine:
             ]
             # `_retry_run` has just retried every failed/stale batch. If any
             # such attempt is still unresolved, this phase remains the gate;
-            # only never-started siblings are safe to launch here.
+            # only never-started siblings are safe to launch here. A step's
+            # recorded outcome is not a batch: a step stopped before it wrote
+            # one (Ctrl-C a few seconds into daily_bars) left nothing for the
+            # retry to run, so it is run again here rather than blocking.
             unresolved_started = {
                 step
                 for step in steps
                 if any(
-                    batch["dataset"] == step and not execution_settled(batch) for batch in batches
+                    batch["dataset"] == step
+                    and not (isinstance(batch, dict) and batch.get("logical_step"))
+                    and not execution_settled(batch)
+                    for batch in batches
                 )
             }
             if unresolved_started:
