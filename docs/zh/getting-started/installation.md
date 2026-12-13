@@ -20,6 +20,7 @@ cne --version
 | 0.26.0 | 已完成 0.25 升级的湖没有新的必须运行的迁移。0.25.0 之前建立、且没有完成那次升级的湖不能由本版本升级：先安装 0.25.x，运行 `cne upgrade --apply`，再升级到 0.26.0。 |
 | 0.27.0 | 没有要手动运行的迁移。第一次写入时，湖目录的修订记录表自动补上新列，已有修订不变。复权因子诊断快照下次运行 `cne repair adj_factors` 时重新生成，该命令的分批续跑从头开始一次；升级后第一次日更会全量重算 `option_greeks`，之后只算新交易日。日更分组里还写着 `northbound_flows`、`futures_minute_bars` 的，按提示删掉；`[futures]` 下的分钟线设置不再生效。湖里空的 `<数据目录>/raw` 文件夹可以直接删除。 |
 | 0.28.0 | 升级后运行一次 `cne upgrade --apply`：`trading_status` 由每月一个文件改为每年一个（行不变，约 1.5 分钟），升级前会备份目录库并保留升级前的快照；运行前日更照常进行。快讯改从新浪获取，11 月 13 日以来缺的快讯可用 `cne backfill news_headlines --start … --end …` 从同花顺补回最近约 25 天，11 月 5 日至 9 日已补不回来。`[sources.eastmoney]` 下的 `news_breaker`、`news_breaker_strikes` 不再生效，可以删掉。 |
+| 0.29.0 | 升级后运行一次 `cne upgrade --apply`，把严格研究口径用的退市证据发布进湖，成为数据集 `delisting_evidence`。`pip install -U cnequity` 会一并装上湖引擎 `equitylake-core`。`cne repair` 的 `status-traded`、`stock-listing-dates`、`fund-volume`、`corporate-action-gaps` 已删除，改由每日维护自动执行，脚本里调用它们的要删掉；`cne run daily`、`cne backfill` 照常可用，会提示改用 `cne sync`。维护会把结束超过 35 天的分区的小文件合并，第一次在已有湖上运行会比平时久。操作页启动按钮一直是灰的、提示「定时日更或收尾补抓正在运行」而实际没有任务的（#78），升级后自动恢复，不用手动删锁。 |
 | 其他版本 | 使用对应 Release 的说明。跨版本升级时检查中间各版的兼容性变更。 |
 
 ## 升级到 0.25.0 {#cne-upgrade}
