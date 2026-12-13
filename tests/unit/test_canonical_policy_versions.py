@@ -82,7 +82,25 @@ def _module_definition(module) -> str:
             and isinstance(body[0].value.value, str)
         ):
             body.pop(0)
-    return ast.dump(tree)
+    return _stable_dump(tree)
+
+
+def _stable_dump(node) -> str:
+    """``ast.dump`` without the fields a Python version adds empty.
+
+    3.12 gave every function and class an empty ``type_params``, so the plain
+    dump moved between interpreters while the code stood still.
+    """
+    if isinstance(node, ast.AST):
+        fields = []
+        for name, value in ast.iter_fields(node):
+            if value is None or value == []:
+                continue
+            fields.append(f"{name}={_stable_dump(value)}")
+        return f"{type(node).__name__}({', '.join(fields)})"
+    if isinstance(node, list):
+        return f"[{', '.join(_stable_dump(item) for item in node)}]"
+    return repr(node)
 
 
 def current() -> dict[str, tuple[str, str]]:

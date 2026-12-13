@@ -219,6 +219,8 @@ def test_native_plist_validates_without_loading_any_agent(tmp_path):
 
 def test_an_entry_running_a_pinned_python_with_this_command_is_ours(backend, monkeypatch):
     backend.platform = "darwin"
+    # The launchd path names the user's GUI domain; Windows has no getuid.
+    monkeypatch.setattr("equitylake_core.app.schedule.os.getuid", lambda: 501, raising=False)
     monkeypatch.setattr(
         "equitylake_core.app.schedule.subprocess.run",
         lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0),
