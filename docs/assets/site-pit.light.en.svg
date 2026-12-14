@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320" width="560" height="320" role="img" aria-label="Avoiding look-ahead and survivorship bias in A-share backtests: by disclosure date the rebalance gets the published Q3 report, by period end it wrongly uses the unpublished annual report; historical universes keep stocks that later delisted">
+  <title>Avoiding look-ahead and survivorship bias in A-share backtests: by disclosure date the rebalance gets the published Q3 report, by period end it wrongly uses the unpublished annual report; historical universes keep stocks that later delisted</title>
+  <desc>Avoiding look-ahead and survivorship bias in A-share backtests: by disclosure date the rebalance gets the published Q3 report, by period end it wrongly uses the unpublished annual report; historical universes keep stocks that later delisted</desc>
+  <defs>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .t { fill: #1f2328; }
+    .m { fill: #59636e; }
+    .card { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+    .chip { fill: #f3f5f8; stroke: #d0d7de; stroke-width: 1; }
+    @keyframes sweep { 0%, 6.0% { opacity: 0; } 7.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.sweep { animation: sweep 10.0s infinite; }
+@keyframes r0 { 0%, 16.0% { opacity: 0; } 17.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.r0 { animation: r0 10.0s infinite; }
+@keyframes r1 { 0%, 24.0% { opacity: 0; } 25.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.r1 { animation: r1 10.0s infinite; }
+@keyframes r2 { 0%, 32.0% { opacity: 0; } 33.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.r2 { animation: r2 10.0s infinite; }
+@keyframes r3 { 0%, 40.0% { opacity: 0; } 41.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.r3 { animation: r3 10.0s infinite; }
+@keyframes res { 0%, 52.0% { opacity: 0; } 53.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.res { animation: res 10.0s infinite; }
+.mono { white-space: pre; }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  </defs>
+  <line x1="150.0" y1="22" x2="150.0" y2="232" stroke="#c8d1da" stroke-dasharray="2 4"/>
+  <text class="mono m" x="154.0" y="14" font-size="11">2023-10</text>
+  <line x1="286.8205128205128" y1="22" x2="286.8205128205128" y2="232" stroke="#c8d1da" stroke-dasharray="2 4"/>
+  <text class="mono m" x="290.8205128205128" y="14" font-size="11">2024-01</text>
+  <line x1="422.15384615384613" y1="22" x2="422.15384615384613" y2="232" stroke="#c8d1da" stroke-dasharray="2 4"/>
+  <text class="mono m" x="426.15384615384613" y="14" font-size="11">2024-04</text>
+  <text class="sans t" x="0" y="46" font-size="13.5" font-weight="650">By disclosure</text>
+  <text class="sans m" x="0" y="63" font-size="11">CNEquity</text>
+  <text class="sans t" x="0" y="96" font-size="13.5" font-weight="650">By period end</text>
+  <text class="sans m" x="0" y="113" font-size="11">common shortcut</text>
+  <text class="sans t" x="0" y="154" font-size="13.5" font-weight="650">Universe then</text>
+  <text class="sans m" x="0" y="171" font-size="11">CNEquity</text>
+  <text class="sans t" x="0" y="204" font-size="13.5" font-weight="650">Today&#x27;s list</text>
+  <text class="sans m" x="0" y="221" font-size="11">survivors only</text>
+  <g class="r0"><rect x="194.12820512820514" y="32" width="221.0769230769231" height="30" rx="7" fill="#aceebb" stroke="#1a7f37" fill-opacity="0.6"/><text class="sans t" x="304.6666666666667" y="51.5" font-size="11.5" fill="#1a7f37" text-anchor="middle" font-weight="600">2023 Q3 report</text><rect x="417.20512820512823" y="32" width="137.79487179487177" height="30" rx="7" fill="#f3f5f8" stroke="#d0d7de"/><text class="sans t" x="486.1025641025641" y="51.5" font-size="11.5" fill="#59636e" text-anchor="middle">FY</text></g>
+  <g class="r1"><rect x="151" y="82" width="133.33333333333331" height="30" rx="7" fill="#f3f5f8" stroke="#d0d7de"/><text class="sans t" x="217.66666666666666" y="101.5" font-size="11.5" fill="#59636e" text-anchor="middle">2023 Q3 report</text><rect x="286.3333333333333" y="82" width="268.6666666666667" height="30" rx="7" fill="#ffd8d3" stroke="#cf222e" fill-opacity="0.6"/><text class="sans t" x="420.66666666666663" y="101.5" font-size="11.5" fill="#cf222e" text-anchor="middle" font-weight="600">2023 annual</text><text class="sans t" x="404.87179487179486" y="127" font-size="11" fill="#cf222e">published 28 Mar</text></g>
+  <g class="r2"><rect x="151" y="140" width="343.025641025641" height="30" rx="7" fill="#aceebb" stroke="#1a7f37" fill-opacity="0.6"/><text class="sans t" x="322.5128205128205" y="159.5" font-size="11.5" fill="#1a7f37" text-anchor="middle" font-weight="600">*ST Example · trading</text><text class="sans t" x="501.025641025641" y="159.5" font-size="11.5" fill="#cf222e">delisted</text></g>
+  <g class="r3"><rect x="151" y="190" width="404" height="30" rx="7" fill="#f3f5f8" stroke="#d0d7de" stroke-dasharray="4 3"/><text class="sans t" x="353.0" y="209.5" font-size="11.5" fill="#59636e" text-anchor="middle">not on today&#x27;s list</text></g>
+  <g class="sweep"><line x1="396.87179487179486" y1="22" x2="396.87179487179486" y2="230" stroke="#0969da" stroke-width="2"/><rect x="340.87179487179486" y="228" width="112" height="24" rx="12" fill="#0969da"/><text class="sans t" x="396.87179487179486" y="244.5" font-size="11.5" fill="#ffffff" text-anchor="middle" font-weight="650">Rebalance 03-15</text></g>
+  <g class="res"><rect x="0.5" y="272" width="270" height="34" rx="9" fill="#aceebb" fill-opacity="0.55" stroke="#1a7f37"/><text class="sans t" x="135.5" y="293.5" font-size="12.5" fill="#1a7f37" text-anchor="middle" font-weight="600">✓ only what was known then</text><rect x="282" y="272" width="277.5" height="34" rx="9" fill="#ffd8d3" fill-opacity="0.55" stroke="#cf222e"/><text class="sans t" x="421.0" y="293.5" font-size="12.5" fill="#cf222e" text-anchor="middle" font-weight="600">✕ look-ahead · survivorship</text></g>
+</svg>

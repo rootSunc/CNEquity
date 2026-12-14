@@ -82,6 +82,9 @@ def on_files(files, config):
     shared_assets = [
         *assets.glob("architecture-diagram.*.svg"),
         *assets.glob("cne-serve-sample.*.png"),
+        *assets.glob("readme-*.svg"),
+        *assets.glob("site-*.svg"),
+        assets / "site.css",
     ]
     for path in sorted(shared_assets):
         files.append(

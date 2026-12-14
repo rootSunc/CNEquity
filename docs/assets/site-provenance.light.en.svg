@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 340" width="560" height="340" role="img" aria-label="Provenance and replay illustration: every daily bar carries source, data_version and fetched_at; reading a pinned revision yields a read receipt, so a rerun months later returns the same rows">
+  <title>Provenance and replay illustration: every daily bar carries source, data_version and fetched_at; reading a pinned revision yields a read receipt, so a rerun months later returns the same rows</title>
+  <desc>Provenance and replay illustration: every daily bar carries source, data_version and fetched_at; reading a pinned revision yields a read receipt, so a rerun months later returns the same rows</desc>
+  <defs>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .t { fill: #1f2328; }
+    .m { fill: #59636e; }
+    .card { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+    .chip { fill: #f3f5f8; stroke: #d0d7de; stroke-width: 1; }
+    @keyframes hl { 0%, 5.0% { opacity: 0; } 6.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.hl { animation: hl 10.0s infinite; }
+@keyframes p0 { 0%, 12.0% { opacity: 0; } 13.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.p0 { animation: p0 10.0s infinite; }
+@keyframes p1 { 0%, 17.0% { opacity: 0; } 18.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.p1 { animation: p1 10.0s infinite; }
+@keyframes p2 { 0%, 22.0% { opacity: 0; } 23.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.p2 { animation: p2 10.0s infinite; }
+@keyframes pin { 0%, 34.0% { opacity: 0; } 35.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.pin { animation: pin 10.0s infinite; }
+@keyframes rc { 0%, 44.0% { opacity: 0; } 45.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.rc { animation: rc 10.0s infinite; }
+@keyframes rr { 0%, 58.0% { opacity: 0; } 59.5%, 93.0% { opacity: 1; } 96.0%, 100% { opacity: 0; } }
+.rr { animation: rr 10.0s infinite; }
+.mono { white-space: pre; }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="559" height="150" rx="12"/>
+  <text class="mono t" x="18" y="26" font-size="13" font-weight="650">daily_bars</text>
+  <text class="mono m" x="18" y="50" font-size="11.5">symbol</text>
+  <text class="mono m" x="160" y="50" font-size="11.5">trade_date</text>
+  <text class="mono m" x="300" y="50" font-size="11.5">close</text>
+  <line x1="0.5" y1="60" x2="559.5" y2="60" stroke="#d0d7de"/>
+  <text class="mono t" x="18" y="80" font-size="12">600519.SH</text>
+  <text class="mono t" x="160" y="80" font-size="12">2024-06-26</text>
+  <text class="mono t" x="300" y="80" font-size="12">1489.22</text>
+  <text class="mono t" x="18" y="100" font-size="12">600519.SH</text>
+  <text class="mono t" x="160" y="100" font-size="12">2024-06-27</text>
+  <text class="mono t" x="300" y="100" font-size="12">1490.49</text>
+  <rect class="hl" x="8" y="106" width="544" height="20" rx="6" fill="#cfe3ff" fill-opacity="0.7" stroke="#0969da"/>
+  <text class="mono t" x="18" y="120" font-size="12">600519.SH</text>
+  <text class="mono t" x="160" y="120" font-size="12">2024-06-28</text>
+  <text class="mono t" x="300" y="120" font-size="12">1467.39</text>
+  <text class="mono t" x="18" y="140" font-size="12">000001.SZ</text>
+  <text class="mono t" x="160" y="140" font-size="12">2024-06-28</text>
+  <text class="mono t" x="300" y="140" font-size="12">10.15</text>
+  <g class="p0"><path d="M70.5 150 L70.5 166" stroke="#0969da" stroke-dasharray="3 3"/><rect class="chip" x="0.5" y="166" width="140" height="40" rx="9"/><text class="mono" x="12.5" y="182" font-size="10.5" fill="#0969da">source</text><text class="mono t" x="12.5" y="198" font-size="12">tdx_protocol</text></g>
+  <g class="p1"><path d="M205.5 150 L205.5 166" stroke="#0969da" stroke-dasharray="3 3"/><rect class="chip" x="150.5" y="166" width="110" height="40" rx="9"/><text class="mono" x="162.5" y="182" font-size="10.5" fill="#0969da">data_version</text><text class="mono t" x="162.5" y="198" font-size="12">v2</text></g>
+  <g class="p2"><path d="M410.5 150 L410.5 166" stroke="#0969da" stroke-dasharray="3 3"/><rect class="chip" x="270.5" y="166" width="280" height="40" rx="9"/><text class="mono" x="282.5" y="182" font-size="10.5" fill="#0969da">fetched_at</text><text class="mono t" x="282.5" y="198" font-size="12">2026-07-06 01:44 UTC</text></g>
+  <text class="sans m" x="0" y="220" font-size="12">Published revisions</text>
+  <line x1="0" y1="256" x2="230" y2="256" stroke="#c8d1da" stroke-width="2"/>
+  <circle cx="30" cy="256" r="6" fill="#59636e"/>
+  <text class="mono m" x="30" y="280" font-size="11.5" text-anchor="middle">#1530</text>
+  <circle cx="115" cy="256" r="6" fill="#8250df"/>
+  <text class="mono m" x="115" y="280" font-size="11.5" text-anchor="middle">#1531</text>
+  <circle cx="200" cy="256" r="6" fill="#59636e"/>
+  <text class="mono m" x="200" y="280" font-size="11.5" text-anchor="middle">#1532</text>
+  <g class="pin"><path d="M115 248 L108 234 A8 8 0 1 1 122 234 Z" fill="#8250df"/><text class="sans t" x="129" y="232" font-size="11.5" fill="#8250df">pin this one</text></g>
+  <g class="rc"><rect class="card" x="262" y="222" width="297.5" height="66" rx="10" stroke="#8250df"/><text class="sans t" x="278" y="246" font-size="13" fill="#8250df" font-weight="650">Read receipt</text><text class="mono m" x="278" y="266" font-size="11">revisions · contracts · rules · sources</text><text class="mono m" x="278" y="281" font-size="11">receipt_id 9f3c…</text></g>
+  <text class="sans rr" x="0" y="326" font-size="13.5" fill="#1a7f37" font-weight="650">✓ Rerun months later, same rows</text>
+</svg>

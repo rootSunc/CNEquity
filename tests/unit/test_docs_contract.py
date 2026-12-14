@@ -150,7 +150,9 @@ def test_quickstart_offline_sample_commands_execute(tmp_path, monkeypatch):
 
     from cnequity.cli.main import cli
 
-    block_re = re.compile(r"```bash\n(.*?cne init --profile sample.*?)```", re.S)
+    block_re = re.compile(
+        r"```bash\n((?:(?!```).)*?cne init --profile sample(?:(?!```).)*?)```", re.S
+    )
     blocks = []
     for rel in (
         "docs/zh/getting-started/quickstart.md",
