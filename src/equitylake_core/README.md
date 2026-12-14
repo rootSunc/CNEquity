@@ -14,5 +14,9 @@ is one.
 pip install equitylake-core
 ```
 
+A read-only web console for any market's lake comes with the `serve` extra
+(`pip install 'equitylake-core[serve]'`): build an
+`equitylake_core.app.serve.Console` from the lake and pass it to `serve`.
+
 The public API is what each module lists in `__all__`; any other name is
 internal and may change in any release. Licensed under Apache-2.0.

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 新增：湖引擎 `equitylake-core` 升到 0.2.0，新增只读网页控制台 `equitylake_core.app.serve`：数据集与分组、每月行数热图（标出应有而缺的单元）、分区、来源占比、行浏览、运行记录和检查报告，供市场包用自己的分组、覆盖计划和检查报告组装。所有接口只读，默认只接受本机访问；FastAPI 和 uvicorn 只随可选的 `serve` 扩展安装（`pip install 'equitylake-core[serve]'`）。`cne serve` 不变。
+
 - 修复：`trading_status` 回补现在也覆盖北交所：对范围内的北交所代码，逐日重放日更当天保留的北交所行情板（只读本地存档，不联网），没有保留板的日子不动。此前 Baostock 不提供北交所数据、湖里已有行情板的行又被当成已覆盖，北交所的历史状态判错了（如 0.29.0 修复前把零行情的停牌行记成正常交易）也没有命令能改；现在用 `cne sync --datasets trading_status --start … --end … --symbols … --redo all` 即可重写。
 
 ## [0.29.0] — 2026-12-13 · cne sync 一条命令管日更与回补，湖引擎拆为独立包

@@ -431,7 +431,7 @@ wheels = [
 
 [[package]]
 name = "equitylake-core"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "src/equitylake_core" }
 dependencies = [
     { name = "click" },
@@ -440,13 +440,22 @@ dependencies = [
     { name = "pyarrow" },
 ]
 
+[package.optional-dependencies]
+serve = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
+    { name = "fastapi", marker = "extra == 'serve'", specifier = ">=0.110" },
     { name = "polars", specifier = ">=1.32" },
     { name = "pyarrow", specifier = ">=15.0" },
+    { name = "uvicorn", marker = "extra == 'serve'", specifier = ">=0.27" },
 ]
+provides-extras = ["serve"]
 
 [[package]]
 name = "et-xmlfile"
