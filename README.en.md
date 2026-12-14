@@ -1,9 +1,6 @@
 <div align="center">
-  <img src="docs/assets/cnequity-readme-banner.png" alt="CNEquity · open-source China A-share data lake for quant research and backtesting" width="100%">
-  <h1>CNEquity · A local data foundation for China-market research</h1>
-  <p>No registration or token · Adjustment and PIT built in · Delisted stocks kept · Row-level provenance · MCP-native</p>
-
-CNEquity is an open-source local data lake for China A-share market data: Shanghai, Shenzhen, and Beijing prices, corporate events, financials, and futures/options data, for quant research, quantitative trading, and backtesting. 85 datasets publish atomically into a DuckLake catalog over local Parquet, with coverage-ledger incremental resume and MCP so an AI agent can query A-shares directly.
+  <h1>CNEquity · China A-share local data lake</h1>
+  <p><b>One command turns Shanghai, Shenzhen, and Beijing A-share data into a data lake on your own disk for quant research and backtesting: updated daily, reproducible, and queryable from Python, SQL, and AI.</b></p>
 
 [![CI](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/cnequity?logo=pypi&logoColor=white)](https://pypi.org/project/cnequity/)
@@ -14,77 +11,98 @@ CNEquity is an open-source local data lake for China A-share market data: Shangh
 [![Glama MCP score](https://glama.ai/mcp/servers/rootSunc/CNEquity/badges/score.svg)](https://glama.ai/mcp/servers/rootSunc/CNEquity)
 
 [中文](README.md) · [Documentation](https://rootsunc.github.io/CNEquity/en/) · [Dataset catalog](docs/en/datasets/catalog.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/rootSunc/CNEquity/releases)
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero.dark.en.svg">
+  <img src="docs/assets/readme-hero.light.en.svg" width="900" alt="CNEquity open-source China A-share local data lake: free public sources with no sign-up or token flow through cne sync, which fetches only the gaps, validates and publishes atomically; Shanghai, Shenzhen and Beijing prices, adjustment factors, financial statements, announcements, fund flows, Stock Connect, indices, sectors, macro, futures and options land incrementally in local Parquet, queried from Python, SQL, MCP and a browser dashboard">
+</picture>
 </div>
 
-![cne serve dashboard tour showing the coverage heatmap, dataset search, daily-bar queries, and provenance](docs/assets/cne-serve-tour.gif)
+Free A-share data APIs are easy to find, yet every quant researcher ends up writing the same plumbing: loops over endpoints, rate limits and restarts, files on disk, delisted stocks patched back in, adjustment factors lined up, and look-ahead in financial statements to guard against. **CNEquity turns that plumbing into a local data lake** for quant research, quantitative trading, and backtesting.
 
-*The `cne serve` dashboard running on an offline lake with synthetic sample data across layers L0–L9.*
+## Highlights
 
-## Why CNEquity
-
-How it differs from common data tools (see [Design](docs/en/architecture/overview.md#scope) for scope and trade-offs):
-
-| | AKShare | Tushare Pro | Baostock | CNEquity |
-|---|---|---|---|---|
-| Account and token | Not needed | Registration + token, unlocked by points | Not needed, anonymous login | Not needed for basic collection; optional paid sources such as Tushare for backfill |
-| Storage and increments | Caller's job | Caller's job | Caller's job | DuckLake catalog + partition-per-file Parquet, with gap planning and resume via the coverage ledger |
-| Delisted stocks and PIT financials | Depends on the interface | Depends on the interface | Partly provided | Versioned historical universes keep delisted stocks; financials strictly PIT by disclosure date |
-| Row-level provenance and revisions | None | None | None | Every row carries `source`, `data_version`, and `fetched_at`; pin revisions and capture read receipts |
-| Use by AI | Wrap it yourself | Wrap it yourself | Wrap it yourself | Read-only via `cne mcp` |
+- **No sign-up, no token**: basic collection uses public sources only; Tushare and other paid sources backfill history only when you turn them on.
+- **86 datasets**: Shanghai, Shenzhen, and Beijing stock prices, adjustment factors, financial statements, announcements and corporate events, fund flows, dragon-tiger lists, Stock Connect, indices and sectors, macro, and futures and options, organized by research use into L0–L9 ([dataset catalog](docs/en/datasets/catalog.md)).
+- **Resumable, fetches only the gaps**: a coverage ledger records how far each partition has been fetched, so rerunning the same command picks up where it stopped; each batch publishes atomically once its checks pass, so nobody reads half-written data ([coverage and planning](docs/en/architecture/overview.md#coverage)).
+- **Backtest-safe**: adjustment built in, financials strictly point-in-time by disclosure date, and versioned historical universes that keep delisted stocks ([query semantics](docs/en/datasets/query-guide.md#pit)).
+- **Row-level provenance and replay**: every row carries `source`, `data_version`, and `fetched_at`; pin a revision and keep a read receipt ([revisions and reproducibility](docs/en/architecture/overview.md#revisions)).
+- **Ask AI directly**: `cne mcp` hands the lake read-only to Claude, ChatGPT, Cursor, and other MCP clients ([MCP guide](docs/en/reference/mcp.md)).
+- **Self-hosted and easy to run**: your data is Parquet on your own disk; `cne serve` opens a browser dashboard, `cne schedule install` sets up a daily job, and `cne check` verifies the result ([daily updates](docs/en/operations/runbook.md)).
 
 ## Quick start
 
-Requires Python 3.11+ (with DuckDB 2.0+ on macOS, Linux, or Windows). No account or token needed for basic collection. On a machine with constrained memory or disk, see [Machines with little memory or disk](docs/en/getting-started/configuration.md#small-machines) first.
-
-**① Try it in a minute.** Fetch the last 30 trading days for 5 stocks from live sources into a separate directory that never touches your real lake (or run `cne init --profile sample` for an offline synthetic sample):
+Requires Python 3.11+ on macOS, Linux, or Windows. Try it in a minute first: fetch the last 30 trading days for 5 stocks into a separate directory that never touches your real lake (or run `cne init --profile sample` offline).
 
 ```bash
 pip install cnequity
-cne init --profile demo   # about a minute; prints the bars, a sample query and the command to hand it to an AI agent
-cne serve --config configs/cnequity.demo.toml   # open the dashboard shown above
+cne init --profile demo                          # about a minute
+cne serve --config configs/cnequity.demo.toml    # open the dashboard in your browser
 ```
 
-**② Let an AI agent query A-shares.** Connect the lake read-only to Claude, ChatGPT, Codex, Gemini CLI, Cursor, VS Code, or any other MCP client (give `--config` as an absolute path). With Claude Code:
+Build the full lake (every Shanghai, Shenzhen, and Beijing A-share, last 3 years), then run `cne sync` once a day or let `cne schedule install` do it:
 
 ```bash
-claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
-```
-
-See the [MCP guide](docs/en/reference/mcp.md) for every client; ChatGPT only reaches public URLs, so it connects through `cne mcp --http --token` and a tunnel. Then ask: "Which day had CATL's highest close in the last 30 trading days?"
-
-![Querying A-shares through cne mcp in Claude Code: CATL's highest close in the last 30 trading days](docs/assets/mcp-chat-demo.en.svg)
-
-*Real MCP tool calls and results on the demo lake; closes are unadjusted.*
-
-**③ Build the full lake.** Every Shanghai, Shenzhen, and Beijing A-share, last 3 years:
-
-```bash
-cne init     # the first run can take hours; if it stops, run it again and nothing already downloaded is fetched twice
+cne init     # the first run can take hours; rerun it after an interruption to resume
 cne check    # confirm the data is complete and usable
 ```
 
 ```python
 from cnequity.query import load
 
-bars = load("daily_bars", symbols=["600519.SH"])
-print(bars.tail())
+bars = load("daily_bars", symbols=["600519.SH"], adjust="hfq")
 ```
 
-Then run `cne sync` once a day to stay current. For deeper history (`cne init --profile full`) or collection scopes and resume behavior, see the [quickstart](docs/en/getting-started/quickstart.md#init-scope).
+For deeper history (`cne init --profile full`) and collection scopes, see the [quickstart](docs/en/getting-started/quickstart.md#init-scope); on a machine with little memory or disk, read [Machines with little memory or disk](docs/en/getting-started/configuration.md#small-machines) first.
 
-## What can you research?
+## Backtests without the usual traps
 
-| Question | Data and example |
-|---|---|
-| Returns across dividends and splits | `daily_bars` + `adj_factors` · [prices and adjustment](docs/en/datasets/query-guide.md#prices-and-universe) |
-| Financial facts visible on a rebalance date | `financial_statement_items` · [point-in-time financials](docs/en/datasets/query-guide.md#pit) |
-| Historical universes and pre-delisting prices | `instruments`, `trading_status`, `delisting_events` · [historical universes and `profile`](docs/en/datasets/query-guide.md#prices-and-universe) |
-| Valuation, flows, and sector rotation | `valuation_metrics`, capital, and structure datasets · [query guide](docs/en/datasets/query-guide.md) |
-| Futures curves, option chains, and Greeks | Contract-level prices and derived datasets · [intraday and derivatives](docs/en/datasets/query-guide.md#intraday-and-derivatives) |
+On the same rebalance date, fetching by disclosure date and fetching by period end return different financial statements; using today's stock list drops stocks that were trading then and delisted later.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-pit.dark.en.svg">
+  <img src="docs/assets/readme-pit.light.en.svg" width="900" alt="Avoiding look-ahead and survivorship bias in A-share backtests: CNEquity aligns financial statements to disclosure dates, so a rebalance date gets the published Q3 report rather than the not-yet-published annual report, and historical universes keep stocks that later delisted">
+</picture>
+
+The bias is not small: across three five-year windows in 2016–2025, dropping delisted stocks overstates equal-weight A-share returns by 6–7 percentage points.
+
+## Ask AI about A-shares
+
+Connect the lake read-only to any MCP client. With Claude Code:
+
+```bash
+claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
+```
+
+Then ask: "Which day had CATL's highest close in the last 30 trading days?" See the [MCP guide](docs/en/reference/mcp.md) for every client.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-mcp-chat.dark.en.svg">
+  <img src="docs/assets/readme-mcp-chat.light.en.svg" width="900" alt="Querying a local A-share data lake read-only through cne mcp from Claude, ChatGPT, Cursor and other AI assistants: resolve_symbol maps CATL to 300750.SZ, run_sql reads daily_bars, and the answer is a highest close of CNY 348.20 in the last 30 trading days">
+</picture>
+
+## How it differs from common data tools
+
+AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEquity is a data lake, made for building up history and querying it repeatedly (see [Design](docs/en/architecture/overview.md#scope) for scope and trade-offs).
+
+| | AKShare | Tushare Pro | Baostock | CNEquity |
+|---|---|---|---|---|
+| Account and token | Not needed | Registration + token, unlocked by points | Anonymous login | Not needed |
+| Storage and incremental resume | Your job | Your job | Your job | Built in |
+| Delisted stocks and PIT financials | Depends on the interface | Depends on the interface | Partly provided | Built in |
+| Row-level provenance and replay | None | None | None | Yes |
+| Use by AI | Wrap it yourself | Wrap it yourself | Wrap it yourself | `cne mcp` |
+| Real-time / intraday quotes | Yes | Some endpoints | No | Planned; updated after the close for now |
+| First data in hand | One line of code | One line after sign-up | One line after login | Build a lake first; the demo takes about a minute |
 
 ## Data coverage
 
-**85 datasets** (77 collected, 8 derived), organized into L0–L9. Support levels, keys, history starts, and sources are in the [dataset catalog](docs/en/datasets/catalog.md) and [fields and units](docs/en/datasets/schema.md).
+86 datasets (77 collected, 9 derived). Minutes, trade snapshots, futures and options, and [best-effort](docs/en/datasets/catalog.md#coverage) datasets such as money flow, news, and popularity ranks are off by default; turn them on in the config when you need them. Keys, history starts, and sources are in the [dataset catalog](docs/en/datasets/catalog.md) and [fields and units](docs/en/datasets/schema.md).
+
+<details>
+<summary><b>What each layer L0–L9 contains</b></summary>
 
 | Tier | Research use | Representative datasets |
 |---|---|---|
@@ -99,47 +117,20 @@ Then run `cne sync` once a day to stay current. For deeper history (`cne init --
 | L8 | Risk and regulation | Share pledges, share unlocks, regulatory events |
 | L9 | Derivatives | Futures and options contracts, contract bars, commodity bars, member positions, continuous futures, Greeks, minute bars |
 
-Minutes, trade snapshots, futures/options, and [best-effort](docs/en/datasets/catalog.md#coverage) datasets such as money flow, news, and popularity ranks are off by default. Turn them on when you need them.
+</details>
 
-## Architecture
+## FAQ
 
-![CNEquity architecture showing the market package, the lake engine, coverage planning, atomic publication, and snapshot reads](docs/assets/architecture-diagram.en.svg)
+**Can I get real-time quotes?** Not yet; real-time and intraday quotes are planned for a later release. For now CNEquity updates after the close, and minute bars and trade snapshots are optional historical datasets.
 
-The system is split into the market-neutral lake engine `equitylake_core` (the DuckLake catalog `lake/catalog.sqlite`, partition-per-file Parquet storage, lock-free partition checkout and merge, the coverage ledger `_attempts`, and gap planning) and the China-market package `cnequity` (L0–L9 contracts, source adapters, three-tier quality gates, research query semantics, and the CLI). External tools that read raw Parquet files directly can export standalone files with `cne storage export`. See the [design](docs/en/architecture/overview.md) for details.
+**Can it run backtests or place orders?** No, it is only the data layer. The tables `load()` returns and the Parquet that `cne storage export` writes plug into any backtesting framework.
 
-## Survivorship bias
+**Can I use the data commercially?** The code is [Apache-2.0](LICENSE); upstream data has [separate terms](docs/en/legal-and-data-sources.md). No data lake is distributed with the repository.
 
-**Today's roster is not a historical universe.** Select the universe as of the research date in `load()` with a versioned universe profile (`profile`, such as `cn_a_sh_sz_research_v1`) so stocks that were listed at the time and later delisted are not dropped.
-
-![Survivorship bias in A-share backtests: historical equal-weight results with delisted stocks versus survivors only](docs/assets/survivorship-gap.svg)
-
-## Daily updates and upgrades
-
-```bash
-cne schedule install   # install a daily job for the current user (macOS / Linux / Windows)
-cne sync               # or run this yourself once a day
-cne check              # acceptance; exits non-zero on gaps or quality errors
-```
-
-To upgrade: `pip install -U cnequity`, then run `cne upgrade` (preview first, then add `cne upgrade --apply` to migrate to the lake catalog in one step; fully expanded configs can also run `cne config upgrade`). From 0.25.0 onward, the lake catalog is the sole storage engine, and **the 0.25.x series is the last that upgrades lakes built by 0.24.0 or earlier**. Back up your data directory before upgrading and read [Upgrade to 0.25.0](docs/en/getting-started/upgrade-0.25.md). Scheduling, the operations page, disk usage (`cne storage usage`), and failure follow-up are in [daily updates](docs/en/operations/runbook.md).
-
-## Fit and limits
-
-CNEquity fits ongoing history, repeated queries, and self-hosted data.
-
-The project is in **0.x**, with no backtesting engine or order execution. Code is [Apache-2.0](LICENSE); upstream data has [separate terms](docs/en/legal-and-data-sources.md). No data lake is distributed with the repository.
+**How do I upgrade?** `pip install -U cnequity`, then run `cne upgrade` to preview and add `--apply` to carry it out. Upgrading from 0.24.0 or earlier? Back up first and read [Upgrade to 0.25.0](docs/en/getting-started/upgrade-0.25.md).
 
 ## Documentation and contributions
 
-| Task | Read |
-|---|---|
-| Install, run a first query, or upgrade an existing lake | [Install and upgrade](docs/en/getting-started/installation.md) · [Upgrade to 0.25.0](docs/en/getting-started/upgrade-0.25.md) · [Quickstart](docs/en/getting-started/quickstart.md) |
-| Understand the data and semantics | [Dataset catalog](docs/en/datasets/catalog.md) · [Fields and units](docs/en/datasets/schema.md) · [Query and research](docs/en/datasets/query-guide.md) |
-| Query through Python, SQL, or MCP | [Python API](docs/en/reference/python-api.md) · [MCP](docs/en/reference/mcp.md) · [Query guide](docs/en/datasets/query-guide.md) |
-| Find commands, config keys, and side effects | [Network and write inventory](docs/en/reference/cli-surface.md) · [Configuration](docs/en/getting-started/configuration.md) |
-| Operate the lake | [Daily updates](docs/en/operations/runbook.md) · [Troubleshooting](docs/en/operations/troubleshooting.md) |
-| Product design and feedback | [Design](docs/en/architecture/overview.md) · [Upgrades and compatibility](docs/en/getting-started/installation.md#upgrades-and-compatibility) |
+[Install](docs/en/getting-started/installation.md) · [Quickstart](docs/en/getting-started/quickstart.md) · [Query and research](docs/en/datasets/query-guide.md) · [Python API](docs/en/reference/python-api.md) · [Network and write inventory](docs/en/reference/cli-surface.md) · [Configuration](docs/en/getting-started/configuration.md) · [Daily updates](docs/en/operations/runbook.md) · [Troubleshooting](docs/en/operations/troubleshooting.md) · [Design](docs/en/architecture/overview.md)
 
-[Issues](https://github.com/rootSunc/CNEquity/issues) with minimal reproductions, documentation fixes, and adapter PRs are welcome. Cite [CITATION.cff](CITATION.cff) for research; report vulnerabilities privately using the [security policy](SECURITY.md).
-
-**Useful to you? [Star CNEquity](https://github.com/rootSunc/CNEquity), or share it with someone maintaining China-market data.**
+The project is in **0.x**. [Issues](https://github.com/rootSunc/CNEquity/issues) with minimal reproductions, documentation fixes, and adapter PRs are welcome; cite [CITATION.cff](CITATION.cff) for research, and report vulnerabilities privately using the [security policy](SECURITY.md). If it helps you, [star CNEquity](https://github.com/rootSunc/CNEquity).

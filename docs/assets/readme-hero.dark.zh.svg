@@ -1,0 +1,256 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" role="img" aria-label="CNEquity：开源 A股本地数据湖，cne sync 每天把沪深京行情、财报、公告、资金面、期货期权数据增量写入本地 Parquet，用 Python、SQL、MCP 查询">
+  <title>CNEquity 概览</title>
+  <desc>免注册、免 Token 的公开数据源经 cne sync 只补缺口、校验后原子发布到本地数据湖（86 个数据集，按 L0–L9 分层的 Parquet），再通过 Python load()、SQL、AI MCP 和浏览器控制台 cne serve 查询。</desc>
+  <defs>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .t { fill: #e6edf3; }
+    .m { fill: #8b949e; }
+    .card { fill: #161b22; stroke: #2a3441; stroke-width: 1; }
+    .chip { fill: #1f2630; stroke: #2a3441; stroke-width: 1; }
+    
+    .flow { stroke: #58a6ff; stroke-width: 1.6; stroke-dasharray: 5 6; fill: none;
+             animation: flow 0.9s linear infinite; }
+    .flow2 { stroke: #3fb950; }
+    @keyframes flow { to { stroke-dashoffset: -11; } }
+    .pkt { animation: pkt 2.4s linear infinite; }
+    @keyframes pkt { 0% { transform: translateX(0); opacity: 0; } 15% { opacity: 1; }
+                     85% { opacity: 1; } 100% { transform: translateX(38px); opacity: 0; } }
+    .ln { animation: ln 8s infinite; }
+    @keyframes ln { 0%, 72% { opacity: 1; } 76%, 99% { opacity: 0; } 100% { opacity: 1; } }
+    .today { fill: #3fb950; animation: today 8s infinite; }
+    @keyframes today { 0%, 72% { fill: #3fb950; } 76%, 99% { fill: #222b36; }
+                       100% { fill: #3fb950; } }
+    .cur { animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  </defs>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/><stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="899" height="359" rx="18" fill="url(#bg)" stroke="#2a3441"/>
+  <rect class="card" x="24" y="40" width="236" height="244" rx="14"/>
+  <text class="sans t" x="42" y="70" font-size="16" font-weight="650">公开数据源</text>
+  <text class="sans" x="42" y="90" font-size="12" fill="#3fb950">免注册 · 免 Token</text>
+  <rect class="chip" x="38" y="106" width="208" height="26" rx="7"/>
+  <circle cx="52" cy="119" r="3" fill="#58a6ff"/>
+  <text class="sans t" x="64" y="123.5" font-size="12.5">沪深京日线 · 复权因子</text>
+  <rect class="chip" x="38" y="140" width="208" height="26" rx="7"/>
+  <circle cx="52" cy="153" r="3" fill="#58a6ff"/>
+  <text class="sans t" x="64" y="157.5" font-size="12.5">财报 · 公告 · 公司事件</text>
+  <rect class="chip" x="38" y="174" width="208" height="26" rx="7"/>
+  <circle cx="52" cy="187" r="3" fill="#58a6ff"/>
+  <text class="sans t" x="64" y="191.5" font-size="12.5">资金面 · 龙虎榜 · 北向</text>
+  <rect class="chip" x="38" y="208" width="208" height="26" rx="7"/>
+  <circle cx="52" cy="221" r="3" fill="#58a6ff"/>
+  <text class="sans t" x="64" y="225.5" font-size="12.5">指数 · 行业 · 宏观</text>
+  <rect class="chip" x="38" y="242" width="208" height="26" rx="7"/>
+  <circle cx="52" cy="255" r="3" fill="#58a6ff"/>
+  <text class="sans t" x="64" y="259.5" font-size="12.5">期货 · 期权 · Greeks</text>
+  <rect class="card" x="300" y="40" width="286" height="178" rx="14"/>
+  <circle cx="320" cy="60" r="5" fill="#ff5f57"/>
+  <circle cx="336" cy="60" r="5" fill="#febc2e"/>
+  <circle cx="352" cy="60" r="5" fill="#28c840"/>
+  <text class="sans m" x="570" y="64" font-size="12" text-anchor="end">每天一次 · 可定时</text>
+  <line x1="300" y1="78" x2="586" y2="78" stroke="#2a3441"/>
+  <g class="ln" style="animation-delay:0.00s"><text class="mono" x="318" y="104" font-size="12.5" fill="#3fb950">$</text><text class="mono" x="334" y="104" font-size="12.5" fill="#e6edf3">cne sync</text></g>
+  <g class="ln" style="animation-delay:0.55s"><text class="mono" x="318" y="128" font-size="12.5" fill="#58a6ff">规划</text><text class="mono" x="358" y="128" font-size="12.5" fill="#e6edf3">只补缺口：37 个分区</text></g>
+  <g class="ln" style="animation-delay:1.10s"><text class="mono" x="318" y="152" font-size="12.5" fill="#58a6ff">抓取</text><text class="mono" x="358" y="152" font-size="12.5" fill="#e6edf3">daily_bars  adj_factors …</text></g>
+  <g class="ln" style="animation-delay:1.65s"><text class="mono" x="318" y="176" font-size="12.5" fill="#58a6ff">校验</text><text class="mono" x="358" y="176" font-size="12.5" fill="#3fb950">主键 · 类型 · 质量门禁  ✓</text></g>
+  <g class="ln" style="animation-delay:2.20s"><text class="mono" x="318" y="200" font-size="12.5" fill="#58a6ff">发布</text><text class="mono" x="358" y="200" font-size="12.5" fill="#3fb950">新修订 #1532 · 原子提交  ✓</text></g>
+  <rect class="cur" x="408" y="94" width="7" height="13" fill="#8b949e"/>
+  <rect class="chip" x="300" y="234" width="139" height="32" rx="8"/>
+  <text class="sans t" x="369.5" y="254.5" font-size="12" text-anchor="middle">断了能接着跑</text>
+  <rect class="chip" x="447" y="234" width="139" height="32" rx="8"/>
+  <text class="sans t" x="516.5" y="254.5" font-size="12" text-anchor="middle">写一半不留坏数据</text>
+  <rect class="card" x="626" y="40" width="250" height="244" rx="14"/>
+  <text class="sans t" x="644" y="70" font-size="16" font-weight="650">本地数据湖</text>
+  <text class="sans m" x="644" y="90" font-size="12">86 个数据集 · Parquet · 可复现</text>
+  <text class="mono m" x="644" y="114.5" font-size="10">L0</text>
+  <rect x="672" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="684" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="696" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="708" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="720" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="732" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="744" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="756" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="768" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="780" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="792" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="804" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="816" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="828" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect class="today" style="animation-delay:2.20s" x="840" y="106" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="126.5" font-size="10">L1</text>
+  <rect x="672" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="684" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="696" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="708" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="720" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="732" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="744" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="756" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="768" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="780" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="792" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="804" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="816" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="828" y="118" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect class="today" style="animation-delay:2.25s" x="840" y="118" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="138.5" font-size="10">L2</text>
+  <rect x="672" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="684" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="696" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="708" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="720" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="732" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="744" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="756" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="768" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="780" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="792" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="804" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="816" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="828" y="130" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect class="today" style="animation-delay:2.30s" x="840" y="130" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="150.5" font-size="10">L3</text>
+  <rect x="672" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="684" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="696" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="708" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="720" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="732" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="744" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="756" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="768" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="780" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="792" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="804" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="816" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="828" y="142" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect class="today" style="animation-delay:2.35s" x="840" y="142" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="162.5" font-size="10">L4</text>
+  <rect x="672" y="154" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="684" y="154" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="696" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="708" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="720" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="732" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="744" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="756" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="768" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="780" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="792" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="804" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="816" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="828" y="154" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect class="today" style="animation-delay:2.40s" x="840" y="154" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="174.5" font-size="10">L5</text>
+  <rect x="672" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="684" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="696" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="708" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="720" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="732" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="744" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="756" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="768" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="780" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="792" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="804" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="816" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="828" y="166" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect class="today" style="animation-delay:2.45s" x="840" y="166" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="186.5" font-size="10">L6</text>
+  <rect x="672" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="684" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="696" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="708" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="720" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="732" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="744" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="756" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="768" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="780" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="792" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="804" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="816" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="828" y="178" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect class="today" style="animation-delay:2.50s" x="840" y="178" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="198.5" font-size="10">L7</text>
+  <rect x="672" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="684" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="696" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="708" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="720" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="732" y="190" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="744" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="756" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="768" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="780" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="792" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="804" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="816" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="828" y="190" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect class="today" style="animation-delay:2.55s" x="840" y="190" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="210.5" font-size="10">L8</text>
+  <rect x="672" y="202" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="684" y="202" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="696" y="202" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="708" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="720" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="732" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="744" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="756" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="768" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="780" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="792" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="804" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="816" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="828" y="202" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect class="today" style="animation-delay:2.60s" x="840" y="202" width="9" height="9" rx="2"/>
+  <text class="mono m" x="644" y="222.5" font-size="10">L9</text>
+  <rect x="672" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="684" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="696" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="708" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="720" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="732" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="744" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="756" y="214" width="9" height="9" rx="2" fill="#222b36"/>
+  <rect x="768" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect x="780" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
+  <rect x="792" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>
+  <rect x="804" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="0.66"/>
+  <rect x="816" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="1.00"/>
+  <rect x="828" y="214" width="9" height="9" rx="2" fill="#3fb950" opacity="0.78"/>
+  <rect class="today" style="animation-delay:2.65s" x="840" y="214" width="9" height="9" rx="2"/>
+  <text class="sans" x="844.5" y="240" font-size="11" fill="#3fb950" text-anchor="end">今天 ▲</text>
+  <text class="sans m" x="644" y="268" font-size="12">每天续上一格，缺哪补哪</text>
+  <path class="flow" d="M260 129 L296 129"/>
+  <path d="M294 125 L300 129 L294 133" fill="none" stroke="#58a6ff" stroke-width="1.6"/>
+  <circle class="pkt" style="animation-delay:0.0s" cx="260" cy="129" r="3" fill="#58a6ff"/>
+  <circle class="pkt" style="animation-delay:1.2s" cx="260" cy="129" r="3" fill="#58a6ff"/>
+  <path class="flow flow2" d="M586 129 L622 129"/>
+  <path d="M620 125 L626 129 L620 133" fill="none" stroke="#3fb950" stroke-width="1.6"/>
+  <circle class="pkt" style="animation-delay:1.2s" cx="586" cy="129" r="3" fill="#3fb950"/>
+  <circle class="pkt" style="animation-delay:2.4s" cx="586" cy="129" r="3" fill="#3fb950"/>
+  <text class="sans m" x="24" y="333" font-size="12.5">直接查询</text>
+  <rect class="chip" x="104" y="312" width="176" height="32" rx="8"/>
+  <text class="mono t" x="192.0" y="332.5" font-size="12.5" text-anchor="middle">Python · load()</text>
+  <rect class="chip" x="290" y="312" width="150" height="32" rx="8"/>
+  <text class="mono t" x="365.0" y="332.5" font-size="12.5" text-anchor="middle">SQL · DuckDB</text>
+  <rect class="chip" x="450" y="312" width="160" height="32" rx="8"/>
+  <text class="mono t" x="530.0" y="332.5" font-size="12.5" text-anchor="middle">AI 助手 · MCP</text>
+  <rect class="chip" x="620" y="312" width="246" height="32" rx="8"/>
+  <text class="mono t" x="743.0" y="332.5" font-size="12.5" text-anchor="middle">浏览器控制台 · cne serve</text>
+</svg>

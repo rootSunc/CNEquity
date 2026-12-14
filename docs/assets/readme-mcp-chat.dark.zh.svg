@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 452" width="900" height="452" role="img" aria-label="在 Claude、ChatGPT、Cursor 等 AI 助手里通过 cne mcp 只读查询本地 A股数据湖：宁德时代最近 30 个交易日的最高收盘价">
+  <title>AI 直接查 A股：cne mcp</title>
+  <desc>真实 MCP 工具调用：resolve_symbol 把宁德时代解析为 300750.SZ，两次 run_sql 查询本地 daily_bars；回答最高收盘价出现在 2026-09-07，为 348.20 元（未复权）。右下为这 30 个交易日的收盘价走势。</desc>
+  <defs>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .t { fill: #e6edf3; }
+    .m { fill: #8b949e; }
+    .card { fill: #161b22; stroke: #2a3441; stroke-width: 1; }
+    .chip { fill: #1f2630; stroke: #2a3441; stroke-width: 1; }
+    
+    .flow { stroke-width: 1.6; stroke-dasharray: 5 6; fill: none; animation: flow 0.9s linear infinite; }
+    .back { animation-direction: reverse; }
+    @keyframes flow { to { stroke-dashoffset: -11; } }
+    .step { animation: step 6s infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes step { 0%, 100% { transform: scale(1); } 6% { transform: scale(1.25); } 14% { transform: scale(1); } }
+    .peak { animation: peak 2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes peak { 0%, 100% { opacity: 0.25; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.6); } }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3fb950" stop-opacity="0.35"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/><stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="899" height="451" rx="18" fill="url(#bg)" stroke="#2a3441"/>
+  <rect class="card" x="24" y="24" width="360" height="404" rx="14"/>
+  <circle cx="44" cy="44" r="5" fill="#ff5f57"/>
+  <circle cx="60" cy="44" r="5" fill="#febc2e"/>
+  <circle cx="76" cy="44" r="5" fill="#28c840"/>
+  <text class="sans m" x="368" y="48" font-size="12" text-anchor="end">AI 助手</text>
+  <line x1="24" y1="62" x2="384" y2="62" stroke="#2a3441"/>
+  <rect x="56" y="78" width="312" height="36" rx="12" fill="#58a6ff"/>
+  <text class="sans" x="212.0" y="101" font-size="13" fill="#0d1117" font-weight="600" text-anchor="middle">宁德时代最近 30 个交易日的最高收盘价是哪天？</text>
+  <rect class="chip" x="40" y="132" width="198" height="26" rx="13"/>
+  <circle cx="55" cy="145" r="4" fill="#3fb950"/>
+  <text class="sans m" x="66" y="149.5" font-size="11.5">调用 cnequity 的 3 个工具 ✓</text>
+  <text class="sans" x="42" y="188" font-size="13.5" fill="#e6edf3">宁德时代（300750.SZ）最近 30 个交易日</text>
+  <text class="sans" x="42" y="213" font-size="13.5" fill="#e6edf3">（2026-09-07 至 10-26）里，</text>
+  <rect x="36" y="221" width="336" height="24" fill="#1f6f3a" fill-opacity="0.45" rx="6"/>
+  <text class="sans" x="42" y="238" font-size="13.5" fill="#3fb950" font-weight="700">最高收盘价出现在 2026-09-07，</text>
+  <rect x="36" y="246" width="336" height="24" fill="#1f6f3a" fill-opacity="0.45" rx="6"/>
+  <text class="sans" x="42" y="263" font-size="13.5" fill="#3fb950" font-weight="700">为 348.20 元（未复权）。</text>
+  <text class="sans" x="42" y="288" font-size="13.5" fill="#e6edf3">其次是 09-10 的 338.06 元</text>
+  <text class="sans" x="42" y="313" font-size="13.5" fill="#e6edf3">和 09-14 的 337.11 元。</text>
+  <rect class="chip" x="40" y="376" width="328" height="36" rx="10"/>
+  <text class="sans m" x="54" y="399" font-size="12.5">接着问：它的市盈率呢？</text>
+  <circle cx="348" cy="394" r="11" fill="#58a6ff"/>
+  <path d="M344 394 L352 394 M348 390 L352 394 L348 398" stroke="#0d1117" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <path class="flow" stroke="#58a6ff" d="M384 150 L406 150"/>
+  <path class="flow" stroke="#58a6ff" d="M478 150 L496 150"/>
+  <path d="M491 145 L497 150 L491 155" fill="none" stroke="#58a6ff" stroke-width="1.6"/>
+  <path class="flow back" stroke="#3fb950" d="M388 300 L406 300"/>
+  <path class="flow back" stroke="#3fb950" d="M478 300 L500 300"/>
+  <path d="M393 295 L387 300 L393 305" fill="none" stroke="#3fb950" stroke-width="1.6"/>
+  <text class="sans" x="442" y="138" font-size="11" fill="#58a6ff" text-anchor="middle">提问</text>
+  <text class="sans" x="442" y="322" font-size="11" fill="#3fb950" text-anchor="middle">结果</text>
+  <line x1="442" y1="160" x2="442" y2="290" stroke="#2a3441" stroke-dasharray="2 4"/>
+  <rect x="406" y="196" width="72" height="58" rx="12" fill="#33255a" stroke="#a371f7"/>
+  <text class="mono" x="442" y="221" font-size="14" font-weight="700" fill="#a371f7" text-anchor="middle">MCP</text>
+  <text class="sans m" x="442" y="241" font-size="11" text-anchor="middle">只读</text>
+  <rect class="card" x="500" y="24" width="376" height="404" rx="14"/>
+  <text class="mono t" x="518" y="52" font-size="14" font-weight="700">cne mcp</text>
+  <text class="sans m" x="590" y="52" font-size="12">默认只读你自己的本地数据湖</text>
+  <line x1="500" y1="66" x2="876" y2="66" stroke="#2a3441"/>
+  <text class="mono" x="544" y="90" font-size="12" font-weight="700" fill="#a371f7">resolve_symbol</text>
+  <text class="mono" x="544" y="107" font-size="10.5" fill="#58a6ff">query: &quot;宁德时代&quot;</text>
+  <text class="mono" x="544" y="124" font-size="10.5" fill="#3fb950">→ 300750.SZ · 宁德时代 · stock</text>
+  <text class="mono" x="544" y="151" font-size="12" font-weight="700" fill="#a371f7">run_sql</text>
+  <text class="mono" x="544" y="168" font-size="10.5" fill="#58a6ff">SELECT trade_date, close FROM daily_bars</text>
+  <text class="mono" x="544" y="185" font-size="10.5" fill="#58a6ff">WHERE symbol = &#x27;300750.SZ&#x27;</text>
+  <text class="mono" x="544" y="202" font-size="10.5" fill="#58a6ff">ORDER BY close DESC LIMIT 3</text>
+  <text class="mono" x="544" y="219" font-size="10.5" fill="#3fb950">→ 09-07 348.20 · 09-10 338.06 · 09-14 337.11</text>
+  <text class="mono" x="544" y="246" font-size="12" font-weight="700" fill="#a371f7">run_sql</text>
+  <text class="mono" x="544" y="263" font-size="10.5" fill="#58a6ff">SELECT count(*), min(trade_date), max(trade_date)</text>
+  <text class="mono" x="544" y="280" font-size="10.5" fill="#58a6ff">FROM daily_bars WHERE symbol = &#x27;300750.SZ&#x27;</text>
+  <text class="mono" x="544" y="297" font-size="10.5" fill="#3fb950">→ 30 行 · 2026-09-07 … 2026-10-26</text>
+  <line x1="524" y1="86" x2="524" y2="242" stroke="#2a3441" stroke-width="1.5"/>
+  <circle class="step" style="animation-delay:0.0s" cx="524" cy="86" r="9" fill="#33255a" stroke="#a371f7"/>
+  <text class="mono" x="524" y="89.5" font-size="10" font-weight="700" fill="#a371f7" text-anchor="middle">1</text>
+  <circle class="step" style="animation-delay:0.6s" cx="524" cy="147" r="9" fill="#33255a" stroke="#a371f7"/>
+  <text class="mono" x="524" y="150.5" font-size="10" font-weight="700" fill="#a371f7" text-anchor="middle">2</text>
+  <circle class="step" style="animation-delay:1.2s" cx="524" cy="242" r="9" fill="#33255a" stroke="#a371f7"/>
+  <text class="mono" x="524" y="245.5" font-size="10" font-weight="700" fill="#a371f7" text-anchor="middle">3</text>
+  <line x1="500" y1="322" x2="876" y2="322" stroke="#2a3441"/>
+  <text class="sans m" x="518" y="338" font-size="11.5">300750.SZ 收盘价 · 这 30 个交易日 · 未复权</text>
+  <polygon points="518,406 518.0,364.0 529.7,368.2 541.4,367.7 553.2,367.3 564.9,369.8 576.6,367.6 588.3,374.5 600.1,378.0 611.8,378.4 623.5,379.2 635.2,380.8 647.0,378.3 658.7,379.5 670.4,382.0 682.1,382.5 693.9,384.2 705.6,382.8 717.3,384.2 729.0,380.6 740.8,380.4 752.5,383.4 764.2,386.4 775.9,386.9 787.7,387.4 799.4,390.7 811.1,393.3 822.8,403.5 834.6,406.0 846.3,400.4 858.0,400.2 858,406" fill="url(#area)"/>
+  <polyline points="518.0,364.0 529.7,368.2 541.4,367.7 553.2,367.3 564.9,369.8 576.6,367.6 588.3,374.5 600.1,378.0 611.8,378.4 623.5,379.2 635.2,380.8 647.0,378.3 658.7,379.5 670.4,382.0 682.1,382.5 693.9,384.2 705.6,382.8 717.3,384.2 729.0,380.6 740.8,380.4 752.5,383.4 764.2,386.4 775.9,386.9 787.7,387.4 799.4,390.7 811.1,393.3 822.8,403.5 834.6,406.0 846.3,400.4 858.0,400.2" fill="none" stroke="#3fb950" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle class="peak" cx="518.0" cy="364.0" r="7" fill="#3fb950"/>
+  <circle cx="518.0" cy="364.0" r="3.5" fill="#3fb950" stroke="#161b22" stroke-width="1.5"/>
+  <text class="mono" x="528.0" y="356.0" font-size="11" font-weight="700" fill="#3fb950">348.20 · 09-07 最高</text>
+</svg>

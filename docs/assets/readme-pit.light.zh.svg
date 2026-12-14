@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 404" width="900" height="404" role="img" aria-label="A股回测避免未来函数与幸存者偏差：CNEquity 财报按披露日 PIT 对齐，历史股票池保留退市股">
+  <title>回测不踩坑：只用调仓日当时看得见的数据</title>
+  <desc>示意图。同一个调仓日 2024-03-15，按披露日（PIT）取到 2023 三季报，按报告期对齐会误用 3 月 28 日才披露的 2023 年报；历史股票池保留之后退市的股票，今天的名单会漏掉它。</desc>
+  <defs>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .t { fill: #1f2328; }
+    .m { fill: #59636e; }
+    .card { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+    .chip { fill: #f3f5f8; stroke: #d0d7de; stroke-width: 1; }
+    
+    .pulse { animation: pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  </defs>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6f8fa"/><stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="899" height="403" rx="18" fill="url(#bg)" stroke="#d0d7de"/>
+  <text class="sans t" x="24" y="40" font-size="18" font-weight="700">回测不踩坑：只用调仓日当时看得见的数据</text>
+  <text class="sans m" x="24" y="62" font-size="12.5">同一个调仓日，两种取法拿到的财报和股票池不一样。示意图，日期为示例。</text>
+  <line x1="196" y1="98" x2="652" y2="98" stroke="#d0d7de"/>
+  <line x1="196.0" y1="94" x2="196.0" y2="98" stroke="#c8d1da"/>
+  <text class="sans t" x="199.0" y="90" font-size="10.5" font-weight="650">2023 年 10 月</text>
+  <line x1="247.8" y1="94" x2="247.8" y2="98" stroke="#c8d1da"/>
+  <line x1="297.9" y1="94" x2="297.9" y2="98" stroke="#c8d1da"/>
+  <text class="sans m" x="300.9" y="90" font-size="10.5">12 月</text>
+  <line x1="349.7" y1="94" x2="349.7" y2="98" stroke="#c8d1da"/>
+  <text class="sans t" x="352.7" y="90" font-size="10.5" font-weight="650">2024 年 1 月</text>
+  <line x1="401.5" y1="94" x2="401.5" y2="98" stroke="#c8d1da"/>
+  <line x1="449.9" y1="94" x2="449.9" y2="98" stroke="#c8d1da"/>
+  <text class="sans m" x="452.9" y="90" font-size="10.5">3 月</text>
+  <line x1="501.7" y1="94" x2="501.7" y2="98" stroke="#c8d1da"/>
+  <text class="sans m" x="504.7" y="90" font-size="10.5">4 月</text>
+  <line x1="551.8" y1="94" x2="551.8" y2="98" stroke="#c8d1da"/>
+  <text class="sans m" x="554.8" y="90" font-size="10.5">5 月</text>
+  <line x1="603.6" y1="94" x2="603.6" y2="98" stroke="#c8d1da"/>
+  <text class="sans m" x="606.6" y="90" font-size="10.5">6 月</text>
+  <text class="sans m" x="680" y="89" font-size="11.5">调仓日拿到</text>
+  <text class="sans t" x="24" y="125" font-size="13" font-weight="650">按披露日对齐</text>
+  <text class="sans m" x="24" y="141" font-size="11">CNEquity · PIT</text>
+  <rect x="197.0" y="112" width="41.4" height="28" rx="6" fill="#f3f5f8" stroke="#d0d7de"/>
+  <text class="sans t" x="217.7" y="130.5" font-size="11.5" text-anchor="middle">中报</text>
+  <rect x="240.4" y="112" width="253.6" height="28" rx="6" fill="#aceebb" stroke="#1a7f37"/>
+  <text class="sans t" x="367.2" y="130.5" font-size="11.5" text-anchor="middle" font-weight="650">2023 三季报</text>
+  <rect x="496.0" y="112" width="46.4" height="28" rx="6" fill="#f3f5f8" stroke="#d0d7de"/>
+  <text class="sans t" x="519.2" y="130.5" font-size="11.5" text-anchor="middle">年报</text>
+  <rect x="544.4" y="112" width="106.6" height="28" rx="6" fill="#f3f5f8" stroke="#d0d7de"/>
+  <text class="sans t" x="597.7" y="130.5" font-size="11.5" text-anchor="middle">2024 一季报</text>
+  <rect x="680" y="108" width="196" height="36" rx="8" fill="#aceebb" fill-opacity="0.35" stroke="#1a7f37"/>
+  <text class="sans" x="694" y="124" font-size="12.5" font-weight="650" fill="#1a7f37">✓  2023 三季报</text>
+  <text class="sans m" x="712" y="139" font-size="11">调仓日之前已经披露</text>
+  <text class="sans t" x="24" y="173" font-size="13" font-weight="650">按报告期对齐</text>
+  <text class="sans m" x="24" y="189" font-size="11">常见写法</text>
+  <rect x="197.0" y="160" width="150.0" height="28" rx="6" fill="#f3f5f8" stroke="#d0d7de"/>
+  <text class="sans t" x="272.0" y="178.5" font-size="11.5" text-anchor="middle">2023 三季报</text>
+  <rect x="349.0" y="160" width="150.0" height="28" rx="6" fill="#ffd8d3" stroke="#cf222e"/>
+  <text class="sans t" x="424.0" y="178.5" font-size="11.5" text-anchor="middle" font-weight="650">2023 年报</text>
+  <rect x="501.0" y="160" width="150.0" height="28" rx="6" fill="#f3f5f8" stroke="#d0d7de"/>
+  <text class="sans t" x="576.0" y="178.5" font-size="11.5" text-anchor="middle">2024 一季报</text>
+  <path d="M473.3 196 L473.3 201 L495.0 201 L495.0 196" fill="none" stroke="#cf222e" stroke-width="1.4"/>
+  <text class="sans" x="501.0" y="205" font-size="11" fill="#cf222e">提前 13 天用上了年报</text>
+  <rect x="680" y="156" width="196" height="36" rx="8" fill="#ffd8d3" fill-opacity="0.35" stroke="#cf222e"/>
+  <text class="sans" x="694" y="172" font-size="12.5" font-weight="650" fill="#cf222e">✗  2023 年报</text>
+  <text class="sans m" x="712" y="187" font-size="11">3 月 28 日才披露 · 未来函数</text>
+  <line x1="24" y1="220" x2="876" y2="220" stroke="#d0d7de" stroke-dasharray="3 4"/>
+  <text class="sans t" x="24" y="249" font-size="13" font-weight="650">历史股票池</text>
+  <text class="sans m" x="24" y="265" font-size="11">CNEquity · profile</text>
+  <rect x="197.0" y="236" width="385.5" height="28" rx="6" fill="#aceebb" stroke="#1a7f37"/>
+  <text class="sans t" x="389.8" y="254.5" font-size="11.5" text-anchor="middle">*ST 示例股 · 仍在交易</text>
+  <text class="sans" x="591.5" y="254.5" font-size="12" font-weight="650" fill="#cf222e">✕ 退市</text>
+  <rect x="680" y="232" width="196" height="36" rx="8" fill="#aceebb" fill-opacity="0.35" stroke="#1a7f37"/>
+  <text class="sans" x="694" y="248" font-size="12.5" font-weight="650" fill="#1a7f37">✓  包含 *ST 示例股</text>
+  <text class="sans m" x="712" y="263" font-size="11">当时它还在交易</text>
+  <text class="sans t" x="24" y="297" font-size="13" font-weight="650">今天的名单</text>
+  <text class="sans m" x="24" y="313" font-size="11">只剩存活下来的股票</text>
+  <rect x="197" y="284" width="454" height="28" rx="6" fill="none" stroke="#c8d1da" stroke-dasharray="4 4"/>
+  <text class="sans m" x="334.6" y="302.5" font-size="11.5" text-anchor="middle">已退市，不在今天的名单里</text>
+  <rect x="680" y="280" width="196" height="36" rx="8" fill="#ffd8d3" fill-opacity="0.35" stroke="#cf222e"/>
+  <text class="sans" x="694" y="296" font-size="12.5" font-weight="650" fill="#cf222e">✗  漏掉 *ST 示例股</text>
+  <text class="sans m" x="712" y="311" font-size="11">幸存者偏差 · 收益被高估</text>
+  <line x1="473.3" y1="100" x2="473.3" y2="324" stroke="#0969da" stroke-width="2"/>
+  <rect x="429.3" y="326" width="88" height="22" rx="11" fill="#0969da"/>
+  <text class="sans" x="473.3" y="341" font-size="11.5" font-weight="650" fill="#ffffff" text-anchor="middle">调仓日 03-15</text>
+  <circle class="pulse" cx="473.3" cy="126" r="4" fill="#0969da" stroke="#ffffff" stroke-width="2"/>
+  <circle class="pulse" cx="473.3" cy="174" r="4" fill="#0969da" stroke="#ffffff" stroke-width="2"/>
+  <circle class="pulse" cx="473.3" cy="250" r="4" fill="#0969da" stroke="#ffffff" stroke-width="2"/>
+  <circle class="pulse" cx="473.3" cy="298" r="4" fill="#0969da" stroke="#ffffff" stroke-width="2"/>
+  <text class="sans m" x="24" y="386" font-size="11.5">CNEquity 的财报按披露时点严格 PIT；load() 用版本化股票池按研究日期筛选，保留之后退市的股票。</text>
+</svg>

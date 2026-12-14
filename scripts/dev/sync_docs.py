@@ -540,6 +540,8 @@ SITE_URL = "https://rootsunc.github.io/CNEquity/"
 REPO_URL = "https://github.com/rootSunc/CNEquity"
 RAW_URL = "https://raw.githubusercontent.com/rootSunc/CNEquity/main/"
 _RELATIVE = re.compile(r'(\]\(|src=")(?!https?:|#|mailto:)([^)"\s]+)')
+# PyPI drops <picture>; keep its light <img> fallback.
+_PICTURE = re.compile(r"<picture>\s*(?:<source[^>]*>\s*)*(<img[^>]*>)\s*</picture>")
 
 
 def _absolute(target: str) -> str:
@@ -558,7 +560,7 @@ def _absolute(target: str) -> str:
 
 
 def render_pypi_readme() -> str:
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    readme = _PICTURE.sub(r"\1", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
     body = _RELATIVE.sub(lambda m: m.group(1) + _absolute(m.group(2)), readme)
     return (
         "<!-- Generated from README.md by scripts/dev/sync_docs.py; edit README.md. -->\n\n" + body
