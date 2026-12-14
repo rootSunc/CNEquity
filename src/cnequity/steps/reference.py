@@ -1851,6 +1851,57 @@ def _backfill_trading_status_st_source(
     return result
 
 
+def _replay_bse_boards(config: Config, run_id: str, symbols: list[str], start: date, end: date):
+    """Beijing status for *symbols* over [start, end], from the boards kept for each day.
+
+    Baostock has no Beijing series, so a past Beijing session is read again
+    only from the board the daily run kept for it: offline, and the same rows
+    the daily run would write today. A day with no board kept is left alone.
+    ``None`` when no day had one.
+    """
+    from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
+    from cnequity.sources.bse import BseBoardNotKept
+
+    frames: list[pl.DataFrame] = []
+    replayed: list[date] = []
+    for day in list_trading_dates(config, max(start, BSE_FIRST_SESSION), end):
+        try:
+            result = fetch_trading_status_bse(symbols, day, config=config, replay=True)
+        except BseBoardNotKept:
+            continue
+        replayed.append(day)
+        if not result.is_empty:
+            frames.append(result.rows)
+    if not replayed:
+        return None
+    written = (
+        write_fetched(
+            config,
+            run_id,
+            "trading_status",
+            pl.concat(frames, how="diagonal_relaxed"),
+            source="bse",
+            batch_id="bse-board-replay",
+        )
+        if frames
+        else {"rows_read": 0, "rows_written": 0}
+    )
+    logger.info(
+        "trading_status: replayed the kept Beijing board for %d session(s) (%s..%s)",
+        len(replayed),
+        replayed[0],
+        replayed[-1],
+    )
+    return {
+        "status": "success",
+        "rows_read": int(written.get("rows_read", 0)),
+        "rows_written": int(written.get("rows_written", 0)),
+        "completed_symbols": len(symbols),
+        "expected_symbols": len(symbols),
+        "replayed_sessions": len(replayed),
+    }
+
+
 def _backfill_trading_status_st(
     config: Config,
     trade_date: date,
@@ -1893,6 +1944,11 @@ def _backfill_trading_status_st(
                 batch_id=batch_id,
             )
         )
+    beijing = sorted(symbol for symbol in universe if symbol.endswith(".BJ"))
+    if beijing and config.sources.get("bse", True):
+        replayed = _replay_bse_boards(config, run_id, beijing, start, end)
+        if replayed is not None:
+            results.append(replayed)
     if not results:
         if unsupported_symbols:
             return {

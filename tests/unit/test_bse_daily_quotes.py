@@ -216,3 +216,85 @@ def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypat
     # A complete old session must not become today's board or absence proof.
     assert fetch_daily_quotes(date(2026, 8, 24), config=cfg).is_empty()
     assert len(clients) == 2
+
+
+def test_a_past_session_is_replayed_only_from_its_kept_board(tmp_path, monkeypatch):
+    """Backfill reads a past Beijing session from the board kept for it, never the live one."""
+    from datetime import timedelta
+
+    from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
+    from cnequity.sources import bse as board
+
+    cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
+    day = date.today() - timedelta(days=2)
+    halted = {
+        **_row("920023", day.strftime("%Y%m%d")),
+        "hqzqjc": "*ST田野",
+        **{field: "0" for field in ("hqjrkp", "hqzgcj", "hqzdcj", "hqcjsl")},
+    }
+    monkeypatch.setattr(
+        board.httpx,
+        "Client",
+        lambda **_kwargs: _Client({0: _jsonp([halted], total=1)}),
+    )
+    fetch_trading_status_bse(["920023.BJ"], day, config=cfg)  # the daily run keeps it
+
+    def no_walk(**_kwargs):
+        raise AssertionError("a replay must not read the live board")
+
+    monkeypatch.setattr(board.httpx, "Client", no_walk)
+    replayed = fetch_trading_status_bse(["920023.BJ"], day, config=cfg, replay=True)
+    row = replayed.rows.row(0, named=True)
+    assert (row["is_trading"], row["status"], row["risk_warning"]) == (False, "suspended", True)
+    with pytest.raises(board.BseBoardNotKept):
+        fetch_trading_status_bse(["920023.BJ"], day - timedelta(days=1), config=cfg, replay=True)
+
+
+def test_the_status_backfill_replays_beijing_boards_and_skips_days_without_one(
+    tmp_path, monkeypatch
+):
+    import polars as pl
+
+    from cnequity.datasets.trading_status import bse as status
+    from cnequity.sources.bse import BseBoardNotKept
+    from cnequity.steps import reference
+
+    kept, missing = date(2026, 12, 7), date(2026, 12, 8)
+    cfg = Config(data_root=tmp_path / "data")
+    monkeypatch.setattr(reference, "list_trading_dates", lambda *_a: [kept, missing])
+
+    def replay(symbols, day, *, config, replay):
+        assert replay
+        if day == missing:
+            raise BseBoardNotKept(str(day))
+        rows = pl.DataFrame(
+            [
+                {
+                    "symbol": "920023.BJ",
+                    "trade_date": day,
+                    "is_trading": False,
+                    "status": "suspended",
+                    "risk_warning": True,
+                }
+            ]
+        )
+        return status.BseStatusResult(rows=rows, complete=True, listed=frozenset(symbols))
+
+    written = []
+    monkeypatch.setattr(status, "fetch_trading_status_bse", replay)
+    monkeypatch.setattr(
+        reference,
+        "write_fetched",
+        lambda _cfg, _run, dataset, frame, **kw: (
+            written.append((dataset, frame, kw))
+            or {"rows_read": frame.height, "rows_written": frame.height}
+        ),
+    )
+    result = reference._replay_bse_boards(cfg, "run", ["920023.BJ"], kept, missing)
+    assert result["replayed_sessions"] == 1 and result["rows_written"] == 1
+    ((dataset, frame, kw),) = written
+    assert dataset == "trading_status" and kw["source"] == "bse"
+    assert frame["trade_date"].to_list() == [kept]
+
+    monkeypatch.setattr(reference, "list_trading_dates", lambda *_a: [missing])
+    assert reference._replay_bse_boards(cfg, "run", ["920023.BJ"], missing, missing) is None

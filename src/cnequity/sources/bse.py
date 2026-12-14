@@ -26,7 +26,7 @@ import re
 import urllib.parse
 from collections.abc import Mapping
 from contextlib import nullcontext
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -59,6 +59,10 @@ _HEADERS = {
 
 class BseMarketDataError(RuntimeError):
     """Raised when the official BSE quotation response is unusable."""
+
+
+class BseBoardNotKept(BseMarketDataError):
+    """A past session was asked for, and no complete board was kept for it."""
 
 
 def _parse_jsonp(text: str) -> Any:
@@ -164,12 +168,28 @@ def _complete_session(rows: list[dict[str, Any]], total: int, day: date) -> bool
     )
 
 
-def _kept_board(archive, day: date) -> tuple[list[dict[str, Any]], int] | None:
-    """A complete board for *day* from fresh kept pages, or ``None``."""
+#: How long after its session a board kept for it can still be replayed: one
+#: walked the next morning, before the open, or over a long holiday.
+REPLAY_DAYS = 8
+
+
+def _kept_board(
+    archive, day: date, *, replay: bool = False
+) -> tuple[list[dict[str, Any]], int] | None:
+    """A complete board for *day* from kept pages, or ``None``.
+
+    A live read takes pages kept in the last few minutes only. A *replay*
+    takes any kept for *day*, from the days after it its walk can have run on.
+    """
+    if replay:
+        now = datetime.combine(day + timedelta(days=REPLAY_DAYS), time.min, tzinfo=timezone.utc)
+        max_age = float((REPLAY_DAYS + 1) * 86400)
+    else:
+        now, max_age = None, float(REUSE_SECONDS)
     rows: list[dict[str, Any]] = []
     total = 0
     for page in range(_MAX_PAGES):
-        body = archive.fresh(SOURCE, page_request(page, day.isoformat()).key, REUSE_SECONDS)
+        body = archive.fresh(SOURCE, page_request(page, day.isoformat()).key, max_age, now=now)
         if body is None:
             return None
         try:
@@ -242,6 +262,7 @@ def read_board(
     client: httpx.Client | None = None,
     config=None,
     expected_date: date | None = None,
+    replay: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
     """Walk the whole quotation board, returning its raw rows and its own total.
 
@@ -255,6 +276,10 @@ def read_board(
     consumers enforce completeness before treating an absent security as
     evidence of a halt. A custom *client* is a transport boundary (notably in
     offline tests), so it neither reuses nor keeps answers.
+
+    With *replay*, only a board kept for *expected_date* will do: the live
+    board shows the latest session, so a past one with none kept raises
+    :class:`BseBoardNotKept` instead of walking it.
     """
     from equitylake_core.http_policy import record_cache_reuse
     from equitylake_core.lock import exclusive_lock
@@ -272,10 +297,12 @@ def read_board(
     )
     with lock:
         if archive is not None:
-            kept = _kept_board(archive, expected_date)
+            kept = _kept_board(archive, expected_date, replay=replay)
             if kept is not None:
                 record_cache_reuse(config, SOURCE, "board_snapshot")
                 return kept
+        if replay:
+            raise BseBoardNotKept(f"no complete BSE board kept for {label}")
         own = client is None
         http = client or httpx.Client(timeout=20.0, follow_redirects=False, headers=_HEADERS)
         try:

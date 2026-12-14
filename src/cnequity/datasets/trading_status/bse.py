@@ -73,7 +73,7 @@ def _zeroed(item: dict) -> bool:
 
 
 def _board(
-    trade_date: date, *, client=None, config=None
+    trade_date: date, *, client=None, config=None, replay: bool = False
 ) -> tuple[dict[str, str], frozenset[str], bool]:
     """``({symbol: 证券简称}, zeroed symbols, complete)`` for *trade_date*'s board.
 
@@ -81,7 +81,7 @@ def _board(
     endpoint is a snapshot of the latest session, and keeping it would
     manufacture a point-in-time fact the exchange never published.
     """
-    raw, total = read_board(client=client, config=config, expected_date=trade_date)
+    raw, total = read_board(client=client, config=config, expected_date=trade_date, replay=replay)
     listed: dict[str, str] = {}
     zeroed: set[str] = set()
     for item in raw:
@@ -109,8 +109,12 @@ def fetch_trading_status_bse(
     *,
     client=None,
     config=None,
+    replay: bool = False,
 ) -> BseStatusResult:
     """Halt and ST status for the Beijing board.
+
+    With *replay*, from the board kept for *trade_date* only; none kept raises
+    :class:`~cnequity.sources.bse.BseBoardNotKept`.
 
     ``symbols`` is the *live* scope — see the module docstring on retired codes.
     Names on the board are trading unless their row is zeroed (no open, high,
@@ -118,7 +122,7 @@ def fetch_trading_status_bse(
     halted too, and only when the walk was complete; their ST designation is
     not on the board, so it stays ``None``: unknown, never a claim of "clean".
     """
-    listed, zeroed, complete = _board(trade_date, client=client, config=config)
+    listed, zeroed, complete = _board(trade_date, client=client, config=config, replay=replay)
 
     scope = {str(s).strip().upper() for s in (symbols or ())} or set(listed)
     rows = [
