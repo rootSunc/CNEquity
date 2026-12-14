@@ -22,7 +22,7 @@ cne contract show --out dataset-contract.json
 cne contract diff old-contract.json dataset-contract.json
 ```
 
-契约记录主键、列类型、单位、版本和历史语义，随版本保存在 [contracts](https://github.com/rootSunc/CNEquity/tree/main/contracts)。字段解释见[字段与单位](schema.md)。数据行的溯源列包括 `source`、`data_version`、`fetched_at`，时点读取和证据要求见[查询与研究](query-guide.md#pit)。
+契约记录主键、列类型、单位、版本和历史语义，随版本保存在 [contracts](https://github.com/rootSunc/CNEquity/tree/main/contracts)。字段解释见[字段与单位](schema.md)。数据行的溯源列包括 `source`、`data_version`、`fetched_at`，时点读取和证据要求见[查询与研究](../query/guide.md#pit)。
 
 ## 分组目录 {#数据分层}
 
@@ -182,3 +182,11 @@ cne contract diff old-contract.json dataset-contract.json
 此表由 `scripts/dev/sync_docs.py` 从读取器注册表生成。起点是适配器路由边界，不证明源端或本湖连续完整；`experimental` 尚未通过真实载荷验收。INE 2018 年期货使用能源中心独立日文件，2019 年起随 SHF 路由合并发布；其独立起点不能套用 SHF 日期。
 
 <!-- derivative-capabilities:end -->
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 查列名、类型和单位 | [字段与单位](schema.md) |
+| 读取行情、PIT 财报、历史股票池 | [查询与研究](../query/guide.md) |
+| 了解来源的使用条件 | [许可、来源与引用](../legal-and-data-sources.md) |

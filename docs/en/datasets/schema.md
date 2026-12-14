@@ -1,9 +1,9 @@
 # Fields and units
 
-Look up column names, types, units, and data semantics. Use `cne contract show <dataset>` for keys, versions, partition fields, and history capabilities. See [data and coverage](catalog.md) and [query and research](query-guide.md).
+Look up column names, types, units, and data semantics. Use `cne contract show <dataset>` for keys, versions, partition fields, and history capabilities. See [data and coverage](catalog.md) and [query and research](../query/guide.md).
 
 - A-share stock daily volume is in shares. Consult the [relevant release notes](https://github.com/rootSunc/CNEquity/releases) for old data.
-- `fetched_at` is the UTC time of the fetch that last wrote the row. A fetch that finds the values unchanged does not rewrite the partition, so the row keeps its time; when the partition is rewritten because other rows changed, the rows fetched again carry the new time. See [point-in-time financial statements](query-guide.md#pit) for optional time fields and visibility rules.
+- `fetched_at` is the UTC time of the fetch that last wrote the row. A fetch that finds the values unchanged does not rewrite the partition, so the row keeps its time; when the partition is rewritten because other rows changed, the rows fetched again carry the new time. See [point-in-time financial statements](../query/guide.md#pit) for optional time fields and visibility rules.
 
 ## Quick jump by tier {#tier-index}
 
@@ -464,7 +464,7 @@ This lake's own option implied volatility and Greeks (derived, `derive/option_gr
 | data_version | string |  |
 | fetched_at | timestamp |  |
 
-Primary key `(symbol, trade_date)`, partitioned daily. Content fingerprints of market data, contracts, rates, model code and output are stored; a change in any dependency, a missing receipt or a stale result triggers recomputation. `--start/--end` specify a window and `--full` forces a full recompute; a partial recompute does not wrongly mark other dates as updated and does not move the watermark back. See the [derivatives research guide](query-guide.md#intraday-and-derivatives) for details.
+Primary key `(symbol, trade_date)`, partitioned daily. Content fingerprints of market data, contracts, rates, model code and output are stored; a change in any dependency, a missing receipt or a stale result triggers recomputation. `--start/--end` specify a window and `--full` forces a full recompute; a partial recompute does not wrongly mark other dates as updated and does not move the watermark back. See the [derivatives research guide](../query/guide.md#intraday-and-derivatives) for details.
 
 #### commodity_bars
 
@@ -1774,4 +1774,12 @@ Tushare `stk_rewards` executive pay and holdings. Needs your own Tushare token i
 
 ### Export Parquet
 
-To access published data as standalone files, see [export Parquet](query-guide.md#parquet).
+To access published data as standalone files, see [export Parquet](../query/guide.md#parquet).
+
+## Next steps {#next}
+
+| Goal | Go to |
+|---|---|
+| See which data exists and how far it reaches | [Data and coverage](catalog.md) |
+| Read and query with research semantics | [Query and research](../query/guide.md) |
+| Look up financial statement item codes | [Financial statement items](financial-items.md) |

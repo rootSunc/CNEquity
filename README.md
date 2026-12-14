@@ -26,9 +26,9 @@
 - **免注册、免 Token**：基础采集只用公开数据源；Tushare 等付费源只在你开启时用于回填。
 - **86 个数据集**：沪深京股票行情、复权因子、财务数据、公告与公司事件、资金流向、龙虎榜、北向、指数行业、宏观、期货期权，按研究用途分为 L0–L9（[数据集目录](docs/zh/datasets/catalog.md)）。
 - **断点续跑，只补缺口**：覆盖台账记下每个分区抓到了哪里，中断后重跑同一条命令即可续上；每批校验通过后原子发布，不会读到写了一半的数据（[覆盖与规划](docs/zh/architecture/overview.md#coverage)）。
-- **回测不踩坑**：复权内置，财报按披露日严格 PIT，版本化历史股票池保留退市股（[查询口径](docs/zh/datasets/query-guide.md#pit)）。
+- **回测不踩坑**：复权内置，财报按披露日严格 PIT，版本化历史股票池保留退市股（[查询口径](docs/zh/query/guide.md#pit)）。
 - **行级溯源与复现**：每行带 `source`、`data_version`、`fetched_at`，可固定修订读取并留下凭证（[修订与复现](docs/zh/architecture/overview.md#revisions)）。
-- **AI 直接查**：`cne mcp` 把湖以只读方式接给 Claude、ChatGPT、Cursor 等 MCP 客户端（[MCP 接入](docs/zh/reference/mcp.md)）。
+- **AI 直接查**：`cne mcp` 把湖以只读方式接给 Claude、ChatGPT、Cursor 等 MCP 客户端（[MCP 接入](docs/zh/query/mcp.md)）。
 - **自托管、好运维**：数据是你硬盘上的 Parquet；`cne serve` 浏览器控制台、`cne schedule install` 每日定时、`cne check` 验收（[日常更新](docs/zh/operations/runbook.md)）。
 
 ## 快速开始
@@ -75,7 +75,7 @@ bars = load("daily_bars", symbols=["600519.SH"], adjust="hfq")
 claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
 ```
 
-然后直接问：「宁德时代最近 30 个交易日的最高收盘价是哪天？」各家客户端的写法见 [MCP 接入指南](docs/zh/reference/mcp.md)。
+然后直接问：「宁德时代最近 30 个交易日的最高收盘价是哪天？」各家客户端的写法见 [MCP 接入指南](docs/zh/query/mcp.md)。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-mcp-chat.dark.zh.svg">
@@ -130,8 +130,8 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 
 ## 文档与参与
 
-[安装](docs/zh/getting-started/installation.md) · [快速开始](docs/zh/getting-started/quickstart.md) · [查询与研究](docs/zh/datasets/query-guide.md) · [Python API](docs/zh/reference/python-api.md) · [联网与写入清单](docs/zh/reference/cli-surface.md) · [配置](docs/zh/getting-started/configuration.md) · [日常更新](docs/zh/operations/runbook.md) · [故障排查](docs/zh/operations/troubleshooting.md) · [整体设计](docs/zh/architecture/overview.md)
+[快速开始](docs/zh/getting-started/quickstart.md) · [安装与升级](docs/zh/getting-started/installation.md) · [配置](docs/zh/getting-started/configuration.md) · [数据集目录](docs/zh/datasets/catalog.md) · [查询指南](docs/zh/query/guide.md) · [Python API](docs/zh/query/python-api.md) · [MCP 接入](docs/zh/query/mcp.md) · [日常更新](docs/zh/operations/runbook.md) · [故障排查](docs/zh/operations/troubleshooting.md) · [命令与副作用](docs/zh/operations/cli-surface.md) · [整体设计](docs/zh/architecture/overview.md)
 
-项目处于 **0.x**。欢迎提交带最小复现的 [Issue](https://github.com/rootSunc/CNEquity/issues)、文档修正或数据适配 PR；研究引用见 [CITATION.cff](CITATION.cff)，安全问题请按[安全策略](SECURITY.md)私下报告。觉得有用的话，[点一个 Star](https://github.com/rootSunc/CNEquity)。
+项目处于 **0.x**。遇到问题或有想法，直接开 [Issue](https://github.com/rootSunc/CNEquity/issues)；研究引用见 [CITATION.cff](CITATION.cff)，安全问题请按[安全策略](SECURITY.md)私下报告。觉得有用的话，[点一个 Star](https://github.com/rootSunc/CNEquity)。
 
 <!-- mcp-name: io.github.rootSunc/cnequity -->

@@ -1,6 +1,12 @@
 # Troubleshooting
 
-Find the scope of the failure before acting: `cne status` shows the latest run, `cne status --run <run id>` its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake state. Findings are written to `meta/quality/findings/<run id>.json`. No failed step changes published data, so do not delete the lake directory, lock files, or data files to make an error go away.
+Look up causes and fixes by symptom: find the scope of the failure with the commands below, then look for the symptom in the matching section's table.
+
+`cne status` shows the latest run, `cne status --run <run id>` its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake state. Findings are written to `meta/quality/findings/<run id>.json`.
+
+!!! warning "Do not delete files to clear an error"
+
+    No failed step changes published data, so do not delete the lake directory, lock files, or data files to make an error go away.
 
 ## Queries and publishing {#query-and-publish}
 
@@ -28,7 +34,9 @@ Find the scope of the failure before acting: `cne status` shows the latest run, 
 
 ## Sources and rate limits {#sources}
 
-Rule: time can wait, and a ban costs far more than waiting another day. Do not lower request intervals, run several processes against the same free source, or rotate egress to continue requests that were refused.
+!!! warning "Wait rather than get banned"
+
+    Time can wait, and a ban costs far more than waiting another day. Do not lower request intervals, run several processes against the same free source, or rotate egress to continue requests that were refused.
 
 | Symptom | Cause and fix |
 |---|---|
@@ -71,4 +79,8 @@ Rule: time can wait, and a ban costs far more than waiting another day. Do not l
 | `localhost:8787` does not open but `127.0.0.1:8787` does | Upgrade to the current version, where the loopback address accepts both |
 | The dashboard still shows the old lake after changing `data.root` | `cne serve` keeps the lake it started with; restart it to switch |
 
+## Next steps {#next}
+
 If you cannot locate the problem, open an Issue with the `cne doctor` output, the command, the run id, and redacted logs. Do not post credentials or personal data paths in an Issue.
+
+For routine operations see [Daily updates](runbook.md); for each command's network and write effects see [network and write effects](../operations/cli-surface.md).

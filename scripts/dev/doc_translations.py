@@ -6,7 +6,7 @@ page changes, the digests differ and the English page is reported stale until
 someone updates the translation and marks it:
 
     python scripts/dev/doc_translations.py                      # list stale pages
-    python scripts/dev/doc_translations.py --mark datasets/query-guide.md
+    python scripts/dev/doc_translations.py --mark query/guide.md
 
 The digest skips generated catalog blocks, the command effects inventory,
 and schema column names and types. Hand-written descriptions count.
@@ -26,7 +26,7 @@ ZH = REPO_ROOT / "docs" / "zh"
 EN = REPO_ROOT / "docs" / "en"
 MANIFEST = Path(__file__).resolve().parent / "i18n" / "doc_sources.json"
 
-GENERATED = {"reference/cli-surface.md", "datasets/financial-items.md"}
+GENERATED = {"operations/cli-surface.md", "datasets/financial-items.md"}
 _CATALOG_BLOCK = re.compile(
     r"<!-- (dataset-catalog|derivative-capabilities|schema-tier-index):start -->.*?<!-- \1:end -->",
     re.S,

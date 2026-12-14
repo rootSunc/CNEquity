@@ -1,22 +1,30 @@
 # EquityLake Core
 
-The market-neutral engine under a local equity data lake: a DuckLake catalog over
-immutable Parquet partition files, revisions and pinned snapshots, a coverage
-ledger with a gap planner, a three-stage fetch protocol (plan, fetch, parse) with
-a replayable raw archive, point-in-time reads, explicit upgrades, retention and
-holds, and the application layer a market builds its commands and schedule on.
-
-It knows no market. A market package declares its datasets, sources, calendar
-and adjustments on top of it; [CNEquity](https://github.com/rootSunc/CNEquity)
-is one.
+The market-neutral engine under a local equity data lake. It knows no market: a market package declares its datasets, sources, calendar and adjustments on top of it, and [CNEquity](https://github.com/rootSunc/CNEquity) is one.
 
 ```
 pip install equitylake-core
 ```
 
-A read-only web console for any market's lake comes with the `serve` extra
-(`pip install 'equitylake-core[serve]'`): build an
-`equitylake_core.app.serve.Console` from the lake and pass it to `serve`.
+## What it provides
 
-The public API is what each module lists in `__all__`; any other name is
-internal and may change in any release. Licensed under Apache-2.0.
+- A DuckLake catalog over immutable Parquet partition files
+- Revisions and pinned snapshots
+- A coverage ledger with a gap planner
+- A three-stage fetch protocol (plan, fetch, parse) with a replayable raw archive
+- Point-in-time reads, explicit upgrades, retention and holds
+- The application layer a market builds its commands and schedule on
+
+## Web console
+
+A read-only web console for any market's lake comes with the `serve` extra:
+
+```
+pip install 'equitylake-core[serve]'
+```
+
+Build an `equitylake_core.app.serve.Console` from the lake and pass it to `serve`.
+
+## API and license
+
+The public API is what each module lists in `__all__`; any other name is internal and may change in any release. Licensed under Apache-2.0.

@@ -1,8 +1,8 @@
 # 日常更新
 
-## 配置与日更 {#install-schedule}
+建湖之后读这页：每天怎么更新、怎么看结果、怎么补缺口，以及怎么做快照和恢复。
 
-用 `cne config path` 查看当前配置，`cne config validate` 校验。配置通过 `extends = "builtin"` 继承随包默认值时，可以只写需要覆盖的设置，例如 `[data].root`。各段的含义见[配置参考](../getting-started/configuration.md)。
+## 配置与日更 {#install-schedule}
 
 ```bash
 cne sync
@@ -13,6 +13,8 @@ cne check
 无额外参数的 `cne sync` 在交易日运行日更组，再运行已配置的事件流；有没跑完、进程已退出的 init 时先续跑它。非交易日跳过日更组，仍可运行事件流。`cne sync --datasets a,b` 把这些数据集补到最近一个交易日。`cne run daily`、`cne backfill`、`cne run retry` 仍然可用，运行时会提示对应的 `sync` 写法。
 
 可用 `cne schedule install` 安装当前用户的系统定时任务，`cne schedule status` 查看状态。系统任务每分钟检查一次，日更与补抓的 `run_at` 按北京时间判断。用 `cne schedule install --help` 查看研究包、事件流和补抓选项。自定义调度器用自己的时区设置。
+
+用 `cne config path` 查看当前配置，`cne config validate` 校验。配置通过 `extends = "builtin"` 继承随包默认值时，可以只写需要覆盖的设置，例如 `[data].root`。各段的含义见[配置参考](../getting-started/configuration.md)。
 
 ## 结果与覆盖 {#results}
 
@@ -43,7 +45,7 @@ cne sync --datasets daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026
 | 有活动写入或锁冲突 | 查运行状态和进程，等待持锁任务结束。锁文件存在本身不能证明仍有活动进程。 |
 | 提示需要升级 | 按对应版本的[升级说明](../getting-started/installation.md)处理。 |
 
-更多症状见[故障排查](troubleshooting.md)。参数以 `cne <命令> --help` 为准，执行前可查[联网与写入清单](../reference/cli-surface.md)。
+更多症状见[故障排查](troubleshooting.md)。参数以 `cne <命令> --help` 为准，执行前可查[联网与写入清单](../operations/cli-surface.md)。
 
 ## 快照、查看与恢复 {#backup-and-restore}
 
@@ -53,6 +55,19 @@ cne snapshot verify baseline
 cne snapshot restore baseline /path/to/empty-restored-lake
 ```
 
-快照包含选定数据集。恢复目标须为新目录或空目录，恢复后用独立配置指向该目录并验证查询。元数据备份只能恢复记录，完整的数据恢复还需数据文件。维护还把 `meta/raw` 里已结束的原文采集日各备份一次，存成备份目录下的 `raw/<数据集>/source=<来源>/captured_date=<日期>.tar`，不轮换；丢失的一天可用 `tar -xf <文件> -C <数据目录>/meta` 放回原处。日更和维护可能按保留设置清理旧版本。需要长期重现研究结果时，提前保存对应快照。
+!!! warning "恢复到新目录或空目录"
+
+    恢复目标须为新目录或空目录，恢复后用独立配置指向该目录并验证查询。
+
+快照包含选定数据集。元数据备份只能恢复记录，完整的数据恢复还需数据文件。维护还把 `meta/raw` 里已结束的原文采集日各备份一次，存成备份目录下的 `raw/<数据集>/source=<来源>/captured_date=<日期>.tar`，不轮换；丢失的一天可用 `tar -xf <文件> -C <数据目录>/meta` 放回原处。日更和维护可能按保留设置清理旧版本。需要长期重现研究结果时，提前保存对应快照。
 
 本机 `cne serve` 的操作页可以发起支持的维护任务，设置页可管理付费来源密钥与取数开关（见[凭证配置](../getting-started/configuration.md#credentials)）；只查看时可以使用 `--read-only`。升级前保留可独立恢复的数据副本，参见[安装与升级](../getting-started/installation.md)。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 按症状排查错误 | [故障排查](troubleshooting.md) |
+| 调整配置与凭证 | [配置参考](../getting-started/configuration.md) |
+| 升级到新版本 | [安装与升级](../getting-started/installation.md) |
+| 查看命令的联网与写入 | [联网与写入清单](../operations/cli-surface.md) |

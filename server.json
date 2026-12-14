@@ -3,7 +3,7 @@
   "name": "io.github.rootSunc/cnequity",
   "title": "CNEquity",
   "description": "Open-source China A-share data lake for AI agents: prices, fundamentals, flows, events, PIT.",
-  "websiteUrl": "https://rootsunc.github.io/CNEquity/reference/mcp/",
+  "websiteUrl": "https://rootsunc.github.io/CNEquity/query/mcp/",
   "repository": {
     "url": "https://github.com/rootSunc/CNEquity",
     "source": "github"

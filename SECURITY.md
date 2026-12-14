@@ -1,23 +1,13 @@
 # 安全策略
 
-## 支持的版本
-
-| 版本 | 状态 |
-| --- | --- |
-| 最新 `0.x` 发布 | ✅ 接受安全修复 |
-| 更早的 `0.x` | ❌ 不维护补丁分支 |
-
-安全修复合入 `main` 并随下一个版本发布。1.0 之前不提供长期支持分支——请保持在最新版本。
+发现安全问题请私下报告，不要开公开 issue。本页说明怎么报、报什么、哪些版本会修。
 
 ## 如何报告漏洞
 
-请 **不要** 为安全问题开公开 GitHub issue。
+请 **不要** 为安全问题开公开 GitHub issue。任选其一私下联系：
 
-优先任选其一：
-
-1. [GitHub Security Advisories](https://github.com/rootSunc/CNEquity/security/advisories/new)
-   （私密报告），或
-2. 通过仓库所有者（GitHub：`rootSunc`）建立私密联系渠道。
+1. [GitHub Security Advisories](https://github.com/rootSunc/CNEquity/security/advisories/new)（私密报告）
+2. 通过仓库所有者（GitHub：`rootSunc`）建立私密联系渠道
 
 报告时请尽量包含：
 
@@ -28,9 +18,21 @@
 
 我们目标在 7 日内确认收到，并在修复可用后协商披露节奏。
 
+## 支持的版本
+
+| 版本 | 状态 |
+| --- | --- |
+| 最新 `0.x` 发布 | ✅ 接受安全修复 |
+| 更早的 `0.x` | ❌ 不维护补丁分支 |
+
+安全修复合入 `main` 并随下一个版本发布。1.0 之前不提供长期支持分支，请保持在最新版本。
+
 ## 范围说明
 
-- 本项目从第三方 HTTP/TCP 接口拉取行情等数据。仅涉及上游可用性、限速或服务条款争议的问题，
-  **不算** 安全漏洞——见 [许可与数据合规](docs/legal-and-data-sources.md)。
-- 本地配置（`configs/cnequity.toml`）、`data/` 下的湖数据与运行日志不得提交。
-  若在 git 历史中发现密钥，请私下报告，以便在更广披露前清理历史。
+| 情况 | 是否算安全漏洞 |
+| --- | --- |
+| 上游可用性、限速或服务条款争议 | 不算，见 [许可与数据合规](docs/legal-and-data-sources.md) |
+| 在 git 历史中发现密钥 | 算，请私下报告，以便在更广披露前清理历史 |
+
+> [!NOTE]
+> 本项目从第三方 HTTP/TCP 接口拉取行情等数据。本地配置（`configs/cnequity.toml`）、`data/` 下的湖数据与运行日志不得提交。

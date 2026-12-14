@@ -64,7 +64,7 @@ Requires Python 3.11+ on macOS, Linux, or Windows. Try the demo first, then buil
 
 === "② Hand it to AI"
 
-    Connect the lake read-only to Claude, ChatGPT, Cursor, or any other MCP client, then ask. See [MCP](reference/mcp.md) for every client.
+    Connect the lake read-only to Claude, ChatGPT, Cursor, or any other MCP client, then ask. See [MCP](query/mcp.md) for every client.
 
     ```bash
     claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
@@ -134,7 +134,7 @@ A coverage ledger records how far each partition has been fetched, so `cne sync`
 
 Financials are strictly point-in-time by disclosure date, so a rebalance only sees what was published; versioned historical universes keep stocks that delisted later, and dropping them overstates 2016–2025 equal-weight returns by 6–7 percentage points; adjustment factors land with prices, and one argument switches the method.
 
-[Query semantics :material-arrow-right:](datasets/query-guide.md#pit)
+[Query semantics :material-arrow-right:](query/guide.md#pit)
 
 </div>
 <div markdown>
@@ -224,7 +224,7 @@ Minutes, trade snapshots, futures and options, and best-effort datasets are off 
     cne storage export daily_bars --out ./parquet-export
     ```
 
-More in the [query guide](datasets/query-guide.md) and the [Python API](reference/python-api.md).
+More in the [query guide](query/guide.md) and the [Python API](query/python-api.md).
 
 ??? note "How is it different from AKShare, Tushare, and Baostock?"
 
@@ -262,11 +262,11 @@ More in the [query guide](datasets/query-guide.md) and the [Python API](referenc
 | Run on a small machine | [Small machines](getting-started/configuration.md#small-machines) |
 | Find which dataset holds some data | [Dataset catalog](datasets/catalog.md) |
 | Look up a field's meaning and unit | [Fields and units](datasets/schema.md) · [Financial items](datasets/financial-items.md) |
-| Connect an AI assistant | [MCP](reference/mcp.md) |
+| Connect an AI assistant | [MCP](query/mcp.md) |
 | Update automatically every day | [Daily updates](operations/runbook.md) |
 | Fix failures, rate limits, or gaps | [Troubleshooting](operations/troubleshooting.md) |
 | Upgrade to a new version | [Install and upgrade](getting-started/installation.md) |
-| Know what a command touches | [Commands and side effects](reference/cli-surface.md) |
+| Know what a command touches | [Commands and side effects](operations/cli-surface.md) |
 | Understand the design | [Design](architecture/overview.md) |
 
 </div>

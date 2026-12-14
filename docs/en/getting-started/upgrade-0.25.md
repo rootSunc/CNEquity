@@ -1,5 +1,7 @@
 # Upgrade to 0.25.0
 
+Read this page when upgrading a lake built by 0.24.0 or earlier to 0.25.x: check whether it needs the upgrade, back it up, then run `cne upgrade --apply` in six steps.
+
 0.25.0 changes how data is stored: all published data and revision records move into the lake catalog under `lake/`. The `curated/` and `derived/` folders and the pointers and receipts under `meta/revisions/` are no longer used. An existing lake needs one run of `cne upgrade --apply`.
 
 ## Who needs to upgrade {#who}
@@ -12,11 +14,15 @@
 
 ## Before you upgrade {#before}
 
-- **Stop everything that uses the lake**: schedulers, `cne serve`, `cne mcp`, running queries and scripts. The upgrade waits up to 30 seconds for reads in progress; if a process is still reading or writing, it stops, explains why, and changes nothing.
-- **Back up the whole data root (`data_root`)**:
+!!! warning "Back up before upgrading"
+
+    **Back up the whole data root (`data_root`)**
+
     - The upgrade deletes the old layout (`curated/`, `derived/`, `meta/revisions/`), and this cannot be undone.
     - The upgrade's own backup (`backups/upgrade-<time>/`) holds the lake's records, not its data files.
     - Rolling back needs this full copy.
+
+- **Stop everything that uses the lake**: schedulers, `cne serve`, `cne mcp`, running queries and scripts. The upgrade waits up to 30 seconds for reads in progress; if a process is still reading or writing, it stops, explains why, and changes nothing.
 - **Disk space**: on a filesystem with hard links, data files are linked into the lake catalog and take almost no extra space. Without hard links, room for one more copy of the data is needed. The `cne upgrade` preview gives an estimate.
 - **DuckDB extensions**: the lake catalog needs DuckDB extensions, downloaded on first use. If the official extension site is unreachable, set `EQUITYLAKE_EXTENSION_DIR` (a local folder) or `EQUITYLAKE_EXTENSION_MIRROR` (a mirror).
 - **Old snapshots**: 0.25.x can still verify and restore snapshots made by `cne snapshot create` before 0.25.0; later releases cannot read them. To keep one, restore it with 0.25.x (`cne snapshot restore`), or create a new snapshot after the upgrade.
@@ -36,15 +42,17 @@
 
 `cne upgrade --apply` runs these migrations in order and records each result in `meta/lake.json`:
 
-- `lake-catalog`: registers every published dataset in the lake catalog and switches over only after a row-by-row comparison matches.
-- `revision-records`: imports the revision records into the lake catalog.
-- `legacy-datasets`: publishes datasets that an old sample or demo lake stored without a revision.
-- Data repairs from 0.18.0–0.23.0: only those this lake has not run yet; some need network access.
-- `attempts-ledger`: imports the coverage records from `meta/state/` into the coverage ledger.
-- `explicit-holds`: releases holds that were derived from revision ids found in text files; holds from `cne storage hold` and case dependencies stay.
-- `drop-generations` (cannot be undone): deletes the old layout the lake catalog replaced; held revisions stay for now.
-- `archive-held-revisions`: moves the revisions that are still held into the lake catalog and deletes their old folders once the rows match. They remain readable by revision id.
-- `meta-layout`: moves what is left in `meta/state/` into its own folders and retires `meta/state/`.
+??? note "The nine migrations"
+
+    - `lake-catalog`: registers every published dataset in the lake catalog and switches over only after a row-by-row comparison matches.
+    - `revision-records`: imports the revision records into the lake catalog.
+    - `legacy-datasets`: publishes datasets that an old sample or demo lake stored without a revision.
+    - Data repairs from 0.18.0–0.23.0: only those this lake has not run yet; some need network access.
+    - `attempts-ledger`: imports the coverage records from `meta/state/` into the coverage ledger.
+    - `explicit-holds`: releases holds that were derived from revision ids found in text files; holds from `cne storage hold` and case dependencies stay.
+    - `drop-generations` (cannot be undone): deletes the old layout the lake catalog replaced; held revisions stay for now.
+    - `archive-held-revisions`: moves the revisions that are still held into the lake catalog and deletes their old folders once the rows match. They remain readable by revision id.
+    - `meta-layout`: moves what is left in `meta/state/` into its own folders and retires `meta/state/`.
 
 To preview a single migration: `cne migrate --only <migration ID>`.
 
@@ -69,7 +77,17 @@ To preview a single migration: `cne migrate --only <migration ID>`.
 
 ## If something goes wrong {#troubleshooting}
 
-- **The preview shows `BLOCKED`**: provide the extension or disk space and run it again; nothing has been changed.
-- **Another process is reading or writing the lake**: stop `cne serve`, `cne mcp`, queries or scheduled jobs and run it again; nothing has been changed.
-- **A migration fails**: the steps before it are complete and recorded. Fix the reported cause and run `cne upgrade --apply` again.
-- **To roll back**: install the previous release and restore the full pre-upgrade copy of the data. Restoring `backups/upgrade-*` alone is not enough.
+| Symptom | What to do |
+|---|---|
+| The preview shows `BLOCKED` | Provide the extension or disk space and run it again; nothing has been changed. |
+| Another process is reading or writing the lake | Stop `cne serve`, `cne mcp`, queries or scheduled jobs and run it again; nothing has been changed. |
+| A migration fails | The steps before it are complete and recorded. Fix the reported cause and run `cne upgrade --apply` again. |
+| To roll back | Install the previous release and restore the full pre-upgrade copy of the data. Restoring `backups/upgrade-*` alone is not enough. |
+
+## Next steps {#next}
+
+| Goal | Read |
+|---|---|
+| Find the upgrade entry point for other versions | [Install and upgrade](installation.md#upgrades-and-compatibility) |
+| Adjust the config after upgrading | [Configuration reference](configuration.md) |
+| Resume daily updates | [Daily updates](../operations/runbook.md) |

@@ -47,7 +47,11 @@ cne mcp --config /abs/path/to/cnequity.toml --http --token "$TOKEN"   # 默认�
 cloudflared tunnel --url http://localhost:8788                         # 另开终端，公开成 HTTPS
 ```
 
-在客户端里填 `https://<隧道域名>/mcp/<令牌>`。服务端也接受 `Authorization: Bearer <令牌>` 和 `?token=<令牌>`。监听非回环地址必须设 `--token`；不设令牌时只接受本机直连，带转发头或其他站点 Origin 的请求返回 403。这个网址等于一把钥匙：拿到的人可以对湖执行任意只读 SQL。不用时停掉隧道。
+在客户端里填 `https://<隧道域名>/mcp/<令牌>`。服务端也接受 `Authorization: Bearer <令牌>` 和 `?token=<令牌>`。监听非回环地址必须设 `--token`；不设令牌时只接受本机直连，带转发头或其他站点 Origin 的请求返回 403。
+
+!!! warning "网址等于钥匙"
+
+    这个网址等于一把钥匙：拿到的人可以对湖执行任意只读 SQL。不用时停掉隧道。
 
 HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话。
 
@@ -91,4 +95,14 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 | 工具报某数据集没有数据 | 该数据集在这个湖里还是空的；用 `describe_lake` 加 `include_empty: true` 查看，或运行对应采集 |
 | 读到的不是你的湖 | `describe_lake` 返回的第一项是 `data_root`；检查 `--config` 是不是绝对路径 |
 
-回答研究问题前，先用 `describe_lake` 核对覆盖，并检查响应里的口径和截断提示。数据未采集或证据不足时，不能从空结果推出事件未发生。
+!!! tip "回答研究问题前"
+
+    回答研究问题前，先用 `describe_lake` 核对覆盖，并检查响应里的口径和截断提示。数据未采集或证据不足时，不能从空结果推出事件未发生。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 还没有湖：先建一个 | [快速开始](../getting-started/quickstart.md) |
+| 在 Python 里读同样的数据 | [Python API](python-api.md) |
+| 查有哪些数据、覆盖到哪 | [数据与覆盖](../datasets/catalog.md) |

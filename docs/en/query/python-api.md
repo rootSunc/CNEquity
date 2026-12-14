@@ -1,6 +1,6 @@
 # Python API
 
-Module: `cnequity.query`. Read [Query and research](../datasets/query-guide.md) for the semantics first; this page lists parameters, return values, and version boundaries. Every function accepts `config=` or `data_root=` to choose a lake. With neither, the lookup is `CNE_CONFIG` → `configs/cnequity.toml` in the working directory → the per-user config, the same as the CLI.
+Module: `cnequity.query`. Read [Query and research](../query/guide.md) for the semantics first; this page lists parameters, return values, and version boundaries. Every function accepts `config=` or `data_root=` to choose a lake. With neither, the lookup is `CNE_CONFIG` → `configs/cnequity.toml` in the working directory → the per-user config, the same as the CLI.
 
 ```python
 from cnequity.query import load, scan, read_scope, list_datasets, dataset_state
@@ -71,7 +71,9 @@ with read_scope():
 
 `scan()` returns a raw `polars.LazyFrame` with date-partition and symbol filtering only; it applies no adjustment, universe, or PIT. Its parameters are `start`, `end`, `symbols`, `revision`, `revision_map`, `config`, and `data_root`.
 
-A lazy query reads files only when it is collected. Build and collect it inside `read_scope()` so retention cannot delete the files it needs in the meantime; collecting outside the scope can fail on files that were cleaned up.
+!!! warning "Collect lazy queries inside `read_scope()`"
+
+    A lazy query reads files only when it is collected. Build and collect it inside `read_scope()` so retention cannot delete the files it needs in the meantime; collecting outside the scope can fail on files that were cleaned up.
 
 ## load_profile() {#load-profile}
 
@@ -120,3 +122,11 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 ## SQL {#sql}
 
 `cne query --sql` and the DuckDB view database read published data, with one view per dataset under its own name. `daily_bars_adj` adds adjusted columns, anchoring forward adjustment at each symbol's latest bar in the lake; for an explicit window, use the table macros `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')` (anchored in that window), `daily_bars_hfq(...)` and `daily_bars_total_return(...)`, which match `load()` and read only the window; add `symbols := ['600519.SH']` to read only those symbols, several times faster over long windows (for example `daily_bars_hfq(DATE '2020-01-01', DATE '2026-12-10', symbols := ['600519.SH'])`). Minute bars (`minute_bars`, `minute_bars_5m` through `minute_bars_60m`) and `trade_ticks` have `<dataset>_hfq` and `<dataset>_qfq` macros of the same shape, matching `load(..., adjust=...)` with adjusted columns named `adj_<price>`. `index_constituents_as_of(DATE '2024-06-30')` returns each index's latest whole book on or before that date, matching `load('index_constituents', as_of=...)`; add `index_symbols := ['000300.SH']` to read only those indexes. SQL does not apply the strict PIT, universe, or missing-factor checks that `load()` applies to ordinary tables.
+
+## Next steps {#next}
+
+| To do this | Read |
+|---|---|
+| Semantics of adjustment, PIT, and universes | [Query and research](../query/guide.md) |
+| Let an AI agent read the lake | [MCP](mcp.md) |
+| How revisions and retention work | [Design](../architecture/overview.md#revisions) |

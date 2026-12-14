@@ -47,7 +47,11 @@ cne mcp --config /abs/path/to/cnequity.toml --http --token "$TOKEN"   # listens 
 cloudflared tunnel --url http://localhost:8788                         # in another terminal: expose it over HTTPS
 ```
 
-Give the client `https://<tunnel host>/mcp/<token>`. The server also accepts `Authorization: Bearer <token>` and `?token=<token>`. Listening on a non-loopback address requires `--token`. Without a token, only direct local connections are accepted, and requests with forwarding headers or a foreign Origin get 403. The URL is a key: anyone holding it can run any read-only SQL against the lake. Stop the tunnel when you are not using it.
+Give the client `https://<tunnel host>/mcp/<token>`. The server also accepts `Authorization: Bearer <token>` and `?token=<token>`. Listening on a non-loopback address requires `--token`. Without a token, only direct local connections are accepted, and requests with forwarding headers or a foreign Origin get 403.
+
+!!! warning "The URL is a key"
+
+    The URL is a key: anyone holding it can run any read-only SQL against the lake. Stop the tunnel when you are not using it.
 
 In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no session.
 
@@ -91,4 +95,14 @@ Every response carries `origin` (`live` or `lake`), and live responses describe 
 | A tool says a dataset has no data | The dataset is still empty in this lake; check with `describe_lake` and `include_empty: true`, or run its collection |
 | The answers come from the wrong lake | The first field `describe_lake` returns is `data_root`; check that `--config` is absolute |
 
-Before answering a research question, check coverage with `describe_lake` and read the semantics and truncation notes in each response. When data was not collected or evidence is insufficient, an empty result does not show that an event did not happen.
+!!! tip "Before answering a research question"
+
+    Before answering a research question, check coverage with `describe_lake` and read the semantics and truncation notes in each response. When data was not collected or evidence is insufficient, an empty result does not show that an event did not happen.
+
+## Next steps {#next}
+
+| To do this | Read |
+|---|---|
+| No lake yet: build one first | [Quick start](../getting-started/quickstart.md) |
+| Read the same data from Python | [Python API](python-api.md) |
+| See what data exists and how far it goes | [Data and coverage](../datasets/catalog.md) |

@@ -1,8 +1,8 @@
 # Daily updates
 
-## Configuration and daily updates {#install-schedule}
+Read this page after building the lake: how to update daily, read results, fill gaps, and take snapshots and restore.
 
-Run `cne config path` to see the active config and `cne config validate` to check it. With `extends = "builtin"`, keep local overrides such as `[data].root` in your config. See the [configuration reference](../getting-started/configuration.md) for what each section controls.
+## Configuration and daily updates {#install-schedule}
 
 ```bash
 cne sync
@@ -13,6 +13,8 @@ cne check
 On trading days, `cne sync` without extra options runs the daily groups and then the configured event streams; if an init did not finish and its process is gone, it resumes that first. On non-trading days, it skips the daily groups and can still run the event streams. `cne sync --datasets a,b` catches those datasets up to the last trading day. `cne run daily`, `cne backfill`, and `cne run retry` still work and print the matching `sync` form when run.
 
 Use `cne schedule install` to install the current user's system timer and `cne schedule status` to inspect it. The system timer checks once per minute. Daily and catch-up `run_at` times use China Standard Time. See `cne schedule install --help` for research packs, event streams, and catch-up options. Custom schedulers use their own timezone settings.
+
+Run `cne config path` to see the active config and `cne config validate` to check it. With `extends = "builtin"`, keep local overrides such as `[data].root` in your config. See the [configuration reference](../getting-started/configuration.md) for what each section controls.
 
 ## Results and coverage {#results}
 
@@ -43,7 +45,7 @@ The plan fetches no data and writes nothing to the lake. After reviewing it, rem
 | A writer or lock is active | Check run status and processes, then allow the holder to finish. A lock file by itself does not prove a process is active. |
 | The command asks for an upgrade | Follow the [upgrade instructions](../getting-started/installation.md) for the target release. |
 
-See [troubleshooting](troubleshooting.md) for more symptoms. Run `cne <command> --help` for options, and check [network and write effects](../reference/cli-surface.md) before execution.
+See [troubleshooting](troubleshooting.md) for more symptoms. Run `cne <command> --help` for options, and check [network and write effects](../operations/cli-surface.md) before execution.
 
 ## Snapshots, inspection, and recovery {#backup-and-restore}
 
@@ -53,6 +55,19 @@ cne snapshot verify baseline
 cne snapshot restore baseline /path/to/empty-restored-lake
 ```
 
-A snapshot contains the selected datasets. Restore into a new or empty directory, then point a separate config at it and verify your queries. A metadata backup preserves records. Recovering the data also requires the corresponding files. Maintenance also backs up each finished capture day of `meta/raw` once, as `raw/<dataset>/source=<source>/captured_date=<day>.tar` under the backup directory, never rotated; put a lost day back with `tar -xf <file> -C <data root>/meta`. Updates and maintenance can remove old versions under the retention policy. Save a snapshot of the inputs you need to reproduce a result.
+!!! warning "Restore into a new or empty directory"
+
+    Restore into a new or empty directory, then point a separate config at it and verify your queries.
+
+A snapshot contains the selected datasets. A metadata backup preserves records. Recovering the data also requires the corresponding files. Maintenance also backs up each finished capture day of `meta/raw` once, as `raw/<dataset>/source=<source>/captured_date=<day>.tar` under the backup directory, never rotated; put a lost day back with `tar -xf <file> -C <data root>/meta`. Updates and maintenance can remove old versions under the retention policy. Save a snapshot of the inputs you need to reproduce a result.
 
 Local `cne serve` can start supported jobs from its operations page and manage paid-source credentials and collection switches from its settings page (see [credentials](../getting-started/configuration.md#credentials)). Use `--read-only` for browsing. Before an upgrade, keep an independently restorable data copy. See [install and upgrade](../getting-started/installation.md).
+
+## Next steps {#next}
+
+| Goal | Read |
+|---|---|
+| Diagnose errors by symptom | [Troubleshooting](troubleshooting.md) |
+| Adjust configuration and credentials | [Configuration reference](../getting-started/configuration.md) |
+| Upgrade to a new release | [Install and upgrade](../getting-started/installation.md) |
+| Check a command's network and write effects | [Network and write effects](../operations/cli-surface.md) |

@@ -1,6 +1,8 @@
 # Configuration reference
 
-The configuration is a TOML file. The packaged template is authoritative for every key and default, and each of its sections is commented: see the repository copy [`configs/cnequity.example.toml`](https://github.com/rootSunc/CNEquity/blob/main/configs/cnequity.example.toml), or run `cne config show --defaults`. This page explains how configuration takes effect and what each section controls.
+Read this page to find where a setting lives and how it takes effect: first the lookup order and inheritance, then a table per section.
+
+The configuration is a TOML file. The packaged template is authoritative for every key and default, and each of its sections is commented: see the repository copy [`configs/cnequity.example.toml`](https://github.com/rootSunc/CNEquity/blob/main/configs/cnequity.example.toml), or run `cne config show --defaults`.
 
 ```bash
 cne config create      # write a per-user config holding only extends and [data].root
@@ -72,7 +74,9 @@ Each `[sources.<name>]` section controls one source or request channel. `enabled
 
 `[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts). `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically (daily bars compare against Sina batch quotes, about 8 requests for the market). `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
 
-When several lakes or processes share one network egress, give them the same `CNE_RATE_LIMIT_ROOT` so they share pacing, cooldown, and budget ledgers.
+!!! tip "Several lakes on one network egress"
+
+    When several lakes or processes share one network egress, give them the same `CNE_RATE_LIMIT_ROOT` so they share pacing, cooldown, and budget ledgers.
 
 ### Credentials {#credentials}
 
@@ -155,9 +159,21 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 
 ## Settings with no effect {#retired}
 
-| Setting | Note |
+These settings no longer take effect; the table says how each is handled.
+
+??? note "Retired settings (0.25.0, 0.27.0)"
+
+    | Setting | Note |
+    |---|---|
+    | `[storage].publish` | Since 0.25.0 every write publishes into the catalog; keeping it is not an error |
+    | `[datasets].planned`, `[datasets].planner_only` | Trial settings; since 0.25.0 coverage planning always applies. Keeping them only warns |
+    | `minute_enabled`, `minute_products`, `minute_contracts`, `minute_max_contracts` under `[futures]` | Futures minute bars (`futures_minute_bars`) were removed in 0.27.0: Sina keeps only about the last two sessions per contract, so history cannot be backfilled. Keeping them is not an error |
+    | `northbound_flows`, `futures_minute_bars` in a daily group | No longer daily steps from 0.27.0; loading skips them and asks you to remove them. The exchanges stopped publishing daily northbound net flow after 2024-08-16; stored history stays queryable |
+
+## Next steps {#next}
+
+| Goal | Read |
 |---|---|
-| `[storage].publish` | Since 0.25.0 every write publishes into the catalog; keeping it is not an error |
-| `[datasets].planned`, `[datasets].planner_only` | Trial settings; since 0.25.0 coverage planning always applies. Keeping them only warns |
-| `minute_enabled`, `minute_products`, `minute_contracts`, `minute_max_contracts` under `[futures]` | Futures minute bars (`futures_minute_bars`) were removed in 0.27.0: Sina keeps only about the last two sessions per contract, so history cannot be backfilled. Keeping them is not an error |
-| `northbound_flows`, `futures_minute_bars` in a daily group | No longer daily steps from 0.27.0; loading skips them and asks you to remove them. The exchanges stopped publishing daily northbound net flow after 2024-08-16; stored history stays queryable |
+| Build a lake and run the first query | [Quickstart](quickstart.md) |
+| Schedule daily updates and handle gaps | [Daily updates](../operations/runbook.md) |
+| Diagnose a failing run | [Troubleshooting](../operations/troubleshooting.md) |

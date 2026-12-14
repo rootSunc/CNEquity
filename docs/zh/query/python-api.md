@@ -1,6 +1,6 @@
 # Python API
 
-模块：`cnequity.query`。口径说明先看[查询与研究](../datasets/query-guide.md)，本页查参数、返回值和版本边界。所有函数都接受 `config=` 或 `data_root=` 指定湖；都不给时按 `CNE_CONFIG` → 当前目录的 `configs/cnequity.toml` → 用户级配置查找，与 CLI 相同。
+模块：`cnequity.query`。口径说明先看[查询与研究](../query/guide.md)，本页查参数、返回值和版本边界。所有函数都接受 `config=` 或 `data_root=` 指定湖；都不给时按 `CNE_CONFIG` → 当前目录的 `configs/cnequity.toml` → 用户级配置查找，与 CLI 相同。
 
 ```python
 from cnequity.query import load, scan, read_scope, list_datasets, dataset_state
@@ -71,7 +71,9 @@ with read_scope():
 
 `scan()` 返回原始的 `polars.LazyFrame`，只做日期分区与代码过滤，不执行复权、股票池或 PIT。参数为 `start`、`end`、`symbols`、`revision`、`revision_map`、`config`、`data_root`。
 
-延迟查询在 `collect()` 时才读文件。在 `read_scope()` 里构建并收集，保留清理就不会在这期间删除它要读的文件；在作用域外收集可能读到已被清理的文件而失败。
+!!! warning "在 `read_scope()` 里收集延迟查询"
+
+    延迟查询在 `collect()` 时才读文件。在 `read_scope()` 里构建并收集，保留清理就不会在这期间删除它要读的文件；在作用域外收集可能读到已被清理的文件而失败。
 
 ## load_profile() {#load-profile}
 
@@ -120,3 +122,11 @@ p = load_profile(
 ## SQL {#sql}
 
 `cne query --sql` 和 DuckDB 视图库读的是已发布数据，每个数据集一个同名视图。`daily_bars_adj` 带复权列，其前复权以每个标的在湖内的最新一根为锚；有明确窗口时用表宏 `daily_bars_qfq(DATE '2020-01-01', DATE '2020-12-31')`（以窗口内为锚）、`daily_bars_hfq(...)` 和 `daily_bars_total_return(...)`，结果与 `load()` 一致，只读窗口内的数据；加 `symbols := ['600519.SH']` 只读这些标的，长窗口快几倍（如 `daily_bars_hfq(DATE '2020-01-01', DATE '2026-12-10', symbols := ['600519.SH'])`）。分钟线（`minute_bars`、`minute_bars_5m` 到 `minute_bars_60m`）和 `trade_ticks` 有同样写法的 `<数据集>_hfq`、`<数据集>_qfq` 宏，结果与 `load(..., adjust=...)` 一致，复权列为 `adj_<价格列>`。`index_constituents_as_of(DATE '2024-06-30')` 返回每个指数在该日及之前的最新一期完整成分，与 `load('index_constituents', as_of=...)` 一致；加 `index_symbols := ['000300.SH']` 只取这些指数。SQL 不会替普通表执行 `load()` 的严格 PIT、股票池或缺因子校验。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 复权、PIT、股票池的口径 | [查询与研究](../query/guide.md) |
+| 让 AI agent 读湖 | [MCP](mcp.md) |
+| 了解修订与保留如何工作 | [整体设计](../architecture/overview.md#revisions) |

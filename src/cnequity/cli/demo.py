@@ -48,7 +48,7 @@ DEFAULT_SYMBOLS = (
 DEFAULT_DAYS = 30
 RESEARCH_MIN_DAYS = 756  # roughly three trading years; enough to cross corporate actions
 
-MCP_GUIDE_URL = "https://rootsunc.github.io/CNEquity/reference/mcp/"
+MCP_GUIDE_URL = "https://rootsunc.github.io/CNEquity/query/mcp/"
 
 
 def _banner(step: str, title: str) -> None:

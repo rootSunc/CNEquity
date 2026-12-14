@@ -26,23 +26,24 @@ theme:
         name: Switch to light mode
 
 nav:
-  - Getting started:
+  - Start:
       - Home: index.md
       - Quickstart: getting-started/quickstart.md
       - Install and upgrade: getting-started/installation.md
-      - Upgrade to 0.25.0: getting-started/upgrade-0.25.md
-  - Design and data:
-      - Design: architecture/overview.md
+      - Configuration: getting-started/configuration.md
+      - Upgrade to 0.25.0 (old lakes): getting-started/upgrade-0.25.md
+  - Data:
       - Dataset catalog: datasets/catalog.md
       - Fields and units: datasets/schema.md
       - Financial statement items: datasets/financial-items.md
-  - Query and research:
-      - Query guide: datasets/query-guide.md
-      - Python API: reference/python-api.md
-      - MCP: reference/mcp.md
+  - Query:
+      - Query guide: query/guide.md
+      - Python API: query/python-api.md
+      - MCP: query/mcp.md
   - Operations:
       - Daily updates: operations/runbook.md
       - Troubleshooting: operations/troubleshooting.md
-      - Configuration: getting-started/configuration.md
-      - Commands and side effects: reference/cli-surface.md
-  - License, sources, and citation: legal-and-data-sources.md
+      - Commands and side effects: operations/cli-surface.md
+  - About:
+      - Design: architecture/overview.md
+      - License, sources, and citation: legal-and-data-sources.md

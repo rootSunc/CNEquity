@@ -86,11 +86,13 @@ Findings carry `info`, `warning`, or `error` severity and are written under `met
 
 ## Revisions, retention, and reproducibility {#revisions}
 
-Every publication of a dataset creates a revision (a revision number and a revision id), recorded in the catalog. Reads can pin each dependency with `revision` or `revision_map`; `load_with_receipt()` returns the revisions and data range a read actually used. See the [Python API](../reference/python-api.md).
+Every publication of a dataset creates a revision (a revision number and a revision id), recorded in the catalog. Reads can pin each dependency with `revision` or `revision_map`; `load_with_receipt()` returns the revisions and data range a read actually used. See the [Python API](../query/python-api.md).
 
 At the end of `cne backfill` and `cne run daily`, each dataset keeps those of its latest `keep_generations` revisions (default 5) that were current within `keep_days` days (default 7), and revisions registered with `cne storage hold` are kept while held (`--until` sets the last day; without it, until released), as are a case's dependencies; mentioning a revision id in a note or report does not keep it. Catalog snapshots are lake-wide: any snapshot from a revision's publish until its table next changes can serve it, so retention keeps as few, and as recent, snapshots as serve every kept revision. A removed revision keeps its record, but reading it fails explicitly instead of reading a newer one. Retention avoids the files that running long queries, exports, and snapshot creation are reading; protect a Python lazy scan with `read_scope()`.
 
-Writers write a file per partition, so a table accumulates thousands of files of a few hundred KB. Maintenance runs `cne storage compact`, which merges the small files of partitions that ended more than 35 days ago into files of about 64 MB and publishes them as a new revision: the commit checks that the rows' digest is unchanged, and the revision records no changed partition. A later write to one of those partitions splits its merged file back into per-partition files. The replaced small files go with the old revision under the retention policy.
+??? note "Small-file compaction (`cne storage compact`)"
+
+    Writers write a file per partition, so a table accumulates thousands of files of a few hundred KB. Maintenance runs `cne storage compact`, which merges the small files of partitions that ended more than 35 days ago into files of about 64 MB and publishes them as a new revision: the commit checks that the rows' digest is unchanged, and the revision records no changed partition. A later write to one of those partitions splits its merged file back into per-partition files. The replaced small files go with the old revision under the retention policy.
 
 For long-term reproduction, keep a research snapshot (`cne snapshot create --research`) together with the query parameters, configuration, and software version. Snapshots contain no credentials.
 
@@ -104,7 +106,9 @@ For long-term reproduction, keep a research snapshot (`cne snapshot create --res
 | File locks (`lake/readers.lock`, `snapshot-locks/`) | Shared by readers; retention deletes files only when no reader holds them |
 | Scheduler locks (`locks/`) | Shared by the system timer and the dashboard operations page |
 
-The operating system holds the locks and releases them when the process exits. A lock file on disk does not mean a process still holds it; do not delete lock files to recover a run.
+!!! warning "Do not delete lock files"
+
+    The operating system holds the locks and releases them when the process exits. A lock file on disk does not mean a process still holds it; do not delete lock files to recover a run.
 
 ## Runs and statuses {#runs}
 
@@ -114,4 +118,13 @@ The daily update runs schedule groups in dependency order, then the event stream
 
 ## Query semantics {#query}
 
-`load()` carries the research semantics: adjustment (`qfq`, `hfq`, `total_return`), versioned historical universes (`profile`), PIT (`as_of` and `pit_mode`), and strict evidence checks. `scan()` and SQL read raw columns and apply none of these. The dashboard lets people browse the lake and start allowlisted jobs; MCP serves models and is read-only. See [Query and research](../datasets/query-guide.md).
+`load()` carries the research semantics: adjustment (`qfq`, `hfq`, `total_return`), versioned historical universes (`profile`), PIT (`as_of` and `pit_mode`), and strict evidence checks. `scan()` and SQL read raw columns and apply none of these. The dashboard lets people browse the lake and start allowlisted jobs; MCP serves models and is read-only. See [Query and research](../query/guide.md).
+
+## Next steps {#next}
+
+| To do this | Read |
+|---|---|
+| Look up parameters, return values, and pinned revisions | [Python API](../query/python-api.md) |
+| Connect the lake to an AI agent | [MCP](../query/mcp.md) |
+| Update daily and handle gaps | [Daily updates](../operations/runbook.md) |
+| See what data exists and how far it goes | [Data and coverage](../datasets/catalog.md) |

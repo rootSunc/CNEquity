@@ -1,6 +1,8 @@
 # 配置参考
 
-配置是 TOML 文件。完整的键和默认值以随包模板为准，模板里每段都有注释：仓库副本见 [`configs/cnequity.example.toml`](https://github.com/rootSunc/CNEquity/blob/main/configs/cnequity.example.toml)，或运行 `cne config show --defaults`。本页说明配置如何生效，以及各段管什么。
+想知道某个设置写在哪、怎么生效时读本页：先看配置的查找顺序和继承方式，再按段查表。
+
+配置是 TOML 文件。完整的键和默认值以随包模板为准，模板里每段都有注释：仓库副本见 [`configs/cnequity.example.toml`](https://github.com/rootSunc/CNEquity/blob/main/configs/cnequity.example.toml)，或运行 `cne config show --defaults`。
 
 ```bash
 cne config create      # 写出用户级配置，只含 extends 和 [data].root
@@ -72,7 +74,9 @@ enabled = false
 
 `[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
 
-同一网络出口上有多个湖或多个进程时，设同一个 `CNE_RATE_LIMIT_ROOT`，让它们共用限速、冷却和预算账本。
+!!! tip "多个湖共用一个网络出口"
+
+    同一网络出口上有多个湖或多个进程时，设同一个 `CNE_RATE_LIMIT_ROOT`，让它们共用限速、冷却和预算账本。
 
 ### 凭证 {#credentials}
 
@@ -155,9 +159,21 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 
 ## 已不起作用的设置 {#retired}
 
-| 设置 | 说明 |
+以下设置已不再生效，各自的处理见表。
+
+??? note "已退役的设置（0.25.0、0.27.0）"
+
+    | 设置 | 说明 |
+    |---|---|
+    | `[storage].publish` | 0.25.0 起所有写入都发布进湖目录；保留它不会报错 |
+    | `[datasets].planned`、`[datasets].planner_only` | 试验期的设置，0.25.0 起覆盖规划总是生效；保留只会告警 |
+    | `[futures]` 下的 `minute_enabled`、`minute_products`、`minute_contracts`、`minute_max_contracts` | 0.27.0 起期货分钟线（`futures_minute_bars`）已删除：新浪只保留每个合约最近约两个交易日的分钟线，无法回补；保留不会报错 |
+    | 日更分组里的 `northbound_flows`、`futures_minute_bars` | 0.27.0 起不再是日更步骤，加载时跳过并提示删掉。北向资金净额的交易所数据在 2024-08-16 之后停发，已存历史照常可查 |
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
 |---|---|
-| `[storage].publish` | 0.25.0 起所有写入都发布进湖目录；保留它不会报错 |
-| `[datasets].planned`、`[datasets].planner_only` | 试验期的设置，0.25.0 起覆盖规划总是生效；保留只会告警 |
-| `[futures]` 下的 `minute_enabled`、`minute_products`、`minute_contracts`、`minute_max_contracts` | 0.27.0 起期货分钟线（`futures_minute_bars`）已删除：新浪只保留每个合约最近约两个交易日的分钟线，无法回补；保留不会报错 |
-| 日更分组里的 `northbound_flows`、`futures_minute_bars` | 0.27.0 起不再是日更步骤，加载时跳过并提示删掉。北向资金净额的交易所数据在 2024-08-16 之后停发，已存历史照常可查 |
+| 建湖并跑通第一条查询 | [快速开始](quickstart.md) |
+| 设置每天自动更新、处理缺口 | [日常更新](../operations/runbook.md) |
+| 运行出错时排查 | [故障排查](../operations/troubleshooting.md) |

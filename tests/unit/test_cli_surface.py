@@ -129,7 +129,9 @@ def test_the_cli_reference_indexes_every_top_level_command():
     """Every command group must reach the generated effects reference."""
     from pathlib import Path
 
-    reference = Path(__file__).resolve().parents[2] / "docs" / "zh" / "reference" / "cli-surface.md"
+    reference = (
+        Path(__file__).resolve().parents[2] / "docs" / "zh" / "operations" / "cli-surface.md"
+    )
     index = reference.read_text(encoding="utf-8").split("## 改名对照")[0]
     missing = sorted(n for n in _top_level() if f"`cne {n}" not in index)
     assert not missing, (
@@ -141,7 +143,9 @@ def test_the_cli_reference_documents_every_move():
     """Same for the rename table: an old spelling users may type must be listed."""
     from pathlib import Path
 
-    reference = Path(__file__).resolve().parents[2] / "docs" / "zh" / "reference" / "cli-surface.md"
+    reference = (
+        Path(__file__).resolve().parents[2] / "docs" / "zh" / "operations" / "cli-surface.md"
+    )
     text = reference.read_text(encoding="utf-8")
     assert "## 改名对照" in text, "the rename table is gone"
     # Bound it to that one section. The per-command sections below it also say

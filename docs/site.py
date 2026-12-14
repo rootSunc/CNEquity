@@ -17,12 +17,12 @@ RELEASES = "https://github.com/rootSunc/CNEquity/releases"
 QUICKSTART = "getting-started/quickstart/"
 INSTALL = "getting-started/installation/"
 CATALOG = "datasets/catalog/"
-QUERY = "datasets/query-guide/"
+QUERY = "query/guide/"
 RUNBOOK = "operations/runbook/"
-CLI = "reference/cli-surface/"
+CLI = "operations/cli-surface/"
 DESIGN = "architecture/overview/"
-PYTHON_API = "reference/python-api/"
-MCP = "reference/mcp/"
+PYTHON_API = "query/python-api/"
+MCP = "query/mcp/"
 TROUBLESHOOTING = "operations/troubleshooting/"
 
 # Use the same routes under / and /en/. Targets with fragments use common
@@ -54,6 +54,10 @@ REDIRECTS = {
     "reference/cli-options/": CLI,
     "reference/cli/": CLI,
     "reference/universe-profiles/": QUERY + "#prices-and-universe",
+    "datasets/query-guide/": QUERY,
+    "reference/python-api/": PYTHON_API,
+    "reference/mcp/": MCP,
+    "reference/cli-surface/": CLI,
 }
 CLI_ANCHORS = {
     "cne-upgrade": "getting-started/upgrade-0.25/",
@@ -187,6 +191,12 @@ def on_post_build(config):
         file.parent.mkdir(parents=True, exist_ok=True)
         link = escape(target)
         refresh = f'<meta http-equiv="refresh" content="0; url={link}">'
+        if "#" not in target:
+            # Moved pages keep their anchors, so carry the old URL's fragment along.
+            refresh = (
+                f"<noscript>{refresh}</noscript>"
+                f"<script>location.replace({json.dumps(target)} + location.hash);</script>"
+            )
         if source == "reference/cli/":
             anchors = json.dumps(
                 {key: _relative(source, dest) for key, dest in CLI_ANCHORS.items()}

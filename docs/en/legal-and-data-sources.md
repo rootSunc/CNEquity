@@ -15,3 +15,10 @@ Check each provider's terms and account permissions before accessing, caching, u
 Cite the software using [CITATION.cff](https://github.com/rootSunc/CNEquity/blob/main/CITATION.cff) and give the version you used. For research results, also record data sources, coverage, and the data revisions used.
 
 For ordinary questions, see [project support](https://github.com/rootSunc/CNEquity/blob/main/.github/SUPPORT.md). Report security issues through the [security policy](https://github.com/rootSunc/CNEquity/blob/main/SECURITY.md).
+
+## Next steps {#next}
+
+| Goal | Read |
+|---|---|
+| Check sources and historical limits | [Data and coverage](datasets/catalog.md) |
+| Try the software on synthetic data | [Offline sample](getting-started/quickstart.md#offline-sample) |

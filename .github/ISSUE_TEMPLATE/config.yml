@@ -2,13 +2,7 @@ blank_issues_enabled: true
 contact_links:
   - name: 安全漏洞
     url: https://github.com/rootSunc/CNEquity/security/advisories/new
-    about: 私密披露 — 请勿开公开 issue
-  - name: 文档与定位
-    url: https://rootsunc.github.io/CNEquity/comparison/
-    about: 提功能前先看与 akshare / Tushare / Baostock 的差异
-  - name: 快速开始与 Recipes
+    about: 请私下报告，不要开公开 issue
+  - name: 文档
     url: https://rootsunc.github.io/CNEquity/
-    about: 先用真实 demo 和可复制 Recipe 验证问题是否已经有答案
-  - name: 使用帮助与想法
-    url: https://github.com/rootSunc/CNEquity/discussions
-    about: 适合开放式问题、使用经验和还没有明确实现范围的想法
+    about: 快速开始、数据集目录和常见问题

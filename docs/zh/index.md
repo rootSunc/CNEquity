@@ -64,7 +64,7 @@ hide:
 
 === "② 接给 AI"
 
-    把湖以只读方式接给 Claude、ChatGPT、Cursor 等 MCP 客户端，然后直接提问。各家写法见 [MCP 接入](reference/mcp.md)。
+    把湖以只读方式接给 Claude、ChatGPT、Cursor 等 MCP 客户端，然后直接提问。各家写法见 [MCP 接入](query/mcp.md)。
 
     ```bash
     claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
@@ -134,7 +134,7 @@ hide:
 
 财报按披露日严格 PIT，调仓日只看得到当时已披露的值；版本化历史股票池保留后来退市的股票，漏掉它们会让 2016–2025 年的等权收益高估 6–7 个百分点；复权因子和价格一起落盘，一个参数切换口径。
 
-[查询口径 :material-arrow-right:](datasets/query-guide.md#pit)
+[查询口径 :material-arrow-right:](query/guide.md#pit)
 
 </div>
 <div markdown>
@@ -224,7 +224,7 @@ hide:
     cne storage export daily_bars --out ./parquet-export
     ```
 
-更多写法见[查询指南](datasets/query-guide.md)和 [Python API](reference/python-api.md)。
+更多写法见[查询指南](query/guide.md)和 [Python API](query/python-api.md)。
 
 ??? note "和 AKShare、Tushare、Baostock 有什么区别？"
 
@@ -262,11 +262,11 @@ hide:
 | 在小内存、小磁盘机器上跑 | [资源配置建议](getting-started/configuration.md#small-machines) |
 | 查数据在哪个数据集 | [数据集目录](datasets/catalog.md) |
 | 查字段含义和单位 | [字段与单位](datasets/schema.md) · [财报科目](datasets/financial-items.md) |
-| 接给 AI 助手 | [MCP 接入](reference/mcp.md) |
+| 接给 AI 助手 | [MCP 接入](query/mcp.md) |
 | 每天自动更新 | [日常更新](operations/runbook.md) |
 | 采集失败、限流、有缺口 | [故障排查](operations/troubleshooting.md) |
 | 升级到新版本 | [安装与升级](getting-started/installation.md) |
-| 知道命令会不会联网、写哪里 | [命令与副作用](reference/cli-surface.md) |
+| 知道命令会不会联网、写哪里 | [命令与副作用](operations/cli-surface.md) |
 | 了解设计和取舍 | [整体设计](architecture/overview.md) |
 
 </div>

@@ -1,9 +1,11 @@
 # 查询与研究
 
+按需求选入口：SQL 直查、带研究口径的 Python 读取、MCP 或 Parquet 导出。先看下表，再跳到对应小节。
+
 | 需求 | 入口 |
 |---|---|
 | 对发布数据运行 SQL | `cne query --sql "SELECT * FROM daily_bars LIMIT 5"` |
-| 需要复权、历史股票池或 PIT | Python `cnequity.query.load()`，显式指定研究口径；参数见 [Python API](../reference/python-api.md) |
+| 需要复权、历史股票池或 PIT | Python `cnequity.query.load()`，显式指定研究口径；参数见 [Python API](../query/python-api.md) |
 | 按列筛选并延后计算 | Python `scan()`，在 `read_scope()` 内构建并收集；此入口读取原始字段 |
 | 让 MCP 客户端查湖 | [MCP](#mcp) |
 | 给外部工具一份独立 Parquet | [导出](#parquet) |
@@ -48,7 +50,7 @@ facts = load(
 ## 分钟线与衍生品 {#intraday-and-derivatives}
 
 - `cne derive minute_bars_15m` 从已入湖的 1m／5m 数据生成 15 分钟线。30／60 分钟线分别使用 `minute_bars_30m` 和 `minute_bars_60m`。重采样不跨午休，每个标的每个交易日优先使用 1m。检查 `resampled_from` 与输入缺口。Python 可用 `resample_minute_history()` 现算。
-- 期货期限结构读取 `futures_bars` 并关联 `futures_contracts`，期权链读取 `option_bars` 和 `option_contracts`。缺少合约到期或生命周期证据时保留未知。先看[来源表](catalog.md#derivative-coverage)，再核对本地覆盖。
+- 期货期限结构读取 `futures_bars` 并关联 `futures_contracts`，期权链读取 `option_bars` 和 `option_contracts`。缺少合约到期或生命周期证据时保留未知。先看[来源表](../datasets/catalog.md#derivative-coverage)，再核对本地覆盖。
 
 ## 导出 Parquet {#parquet}
 
@@ -73,4 +75,12 @@ cne storage export daily_bars --out ./parquet-export
 }
 ```
 
-接入后先调用 `describe_lake` 确认湖与覆盖。MCP 查询是只读的，常用工具包括 `query_bars`、`query_fundamentals`、`run_sql`。只接受远程 URL 的客户端需要 `cne mcp --http --config /path/to/cnequity.toml --token <token>` 和 HTTPS 转发。可通过 Bearer 请求头或 `/mcp/<token>` 传令牌，令牌只交给有权访问此湖的客户端。各客户端的接入方式、工具说明与 `--live` 的限制见 [MCP](../reference/mcp.md)。
+接入后先调用 `describe_lake` 确认湖与覆盖。MCP 查询是只读的，常用工具包括 `query_bars`、`query_fundamentals`、`run_sql`。只接受远程 URL 的客户端需要 `cne mcp --http --config /path/to/cnequity.toml --token <token>` 和 HTTPS 转发。可通过 Bearer 请求头或 `/mcp/<token>` 传令牌，令牌只交给有权访问此湖的客户端。各客户端的接入方式、工具说明与 `--live` 的限制见 [MCP](../query/mcp.md)。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 查有哪些数据、覆盖到哪 | [数据与覆盖](../datasets/catalog.md) |
+| 查列名、类型和单位 | [字段与单位](../datasets/schema.md) |
+| 查 `load()` 等参数 | [Python API](../query/python-api.md) |

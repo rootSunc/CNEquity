@@ -1,5 +1,7 @@
 # Install and upgrade
 
+Install and confirm the version with two commands; if you are upgrading an existing lake, look up the target version in the table below.
+
 Use Python 3.11 or newer on macOS, Linux, or Windows. The package installs DuckDB 2.0 or newer as a dependency. Real collection requires access to the configured upstream sources. The [offline sample](quickstart.md#offline-sample) verifies installation and querying. On a machine with little memory or disk, read [Machines with little memory or disk](configuration.md#small-machines) first.
 
 ```bash
@@ -15,14 +17,27 @@ Check the installed version with `cne --version`. Read the target version's [rel
 
 | Target | Lake upgrade entry point |
 |---|---|
-| 0.24.0 | See the [0.24.0 release notes](https://github.com/rootSunc/CNEquity/releases/tag/v0.24.0). This release added no required routine data migrations. Use `cne migrate` to preview any migrations the lake still owes from older releases. |
-| 0.25.0 | See [Upgrade to 0.25.0](upgrade-0.25.md) and use `cne upgrade`. An existing lake may refuse write commands until it is upgraded. New production lakes use the lake catalog from the start. The 0.25.x series is the last that upgrades lakes built by 0.24.0 or earlier. |
-| 0.26.0 | A lake that finished the 0.25 upgrade has no new required migration. A lake built before 0.25.0 that never finished that upgrade cannot be upgraded by this release: install 0.25.x, run `cne upgrade --apply`, then upgrade to 0.26.0. |
-| 0.27.0 | No migration to run by hand. On the first write, the catalog's revision tables gain their new columns; existing revisions are unchanged. Factor diagnostic snapshots are rebuilt on the next `cne repair adj_factors`, whose batched resume starts over once, and the first daily run after the upgrade recomputes all of `option_greeks`, then only new sessions. Remove `northbound_flows` and `futures_minute_bars` from any daily group when told to; the minute-bar settings under `[futures]` no longer have an effect. An empty `<data root>/raw` folder in an existing lake can be deleted. |
 | 0.28.0 | Run `cne upgrade --apply` once after upgrading: `trading_status` moves from one file per month to one per year (rows unchanged, about 1.5 minutes); the catalog is backed up and the pre-upgrade snapshot held first, and daily runs continue until then. Fast news now comes from Sina; news missed since 13 November can be backfilled from THS for the last ~25 days with `cne backfill news_headlines --start … --end …`, while 5–9 November cannot be recovered. `news_breaker` and `news_breaker_strikes` under `[sources.eastmoney]` no longer have an effect and can be removed. |
 | 0.29.0 | Run `cne upgrade --apply` once after upgrading: it publishes the delisting evidence strict research profiles check into the lake as the `delisting_evidence` dataset. `pip install -U cnequity` also installs the lake engine `equitylake-core`. `cne repair` `status-traded`, `stock-listing-dates`, `fund-volume` and `corporate-action-gaps` are gone and now run in daily maintenance; remove them from scripts. `cne run daily` and `cne backfill` still work and suggest `cne sync`. Maintenance merges the small files of partitions that ended more than 35 days ago; its first run on an existing lake takes longer than usual. If the operations page kept every start button disabled with “a scheduled daily update or closing catch-up is running” while nothing ran (#78), upgrading clears it; no lock needs deleting by hand. |
 | Other versions | Use the matching release notes. When skipping releases, check each intervening version for compatibility changes. |
 
+??? note "0.24.0–0.27.0"
+
+    | Target | Lake upgrade entry point |
+    |---|---|
+    | 0.24.0 | See the [0.24.0 release notes](https://github.com/rootSunc/CNEquity/releases/tag/v0.24.0). This release added no required routine data migrations. Use `cne migrate` to preview any migrations the lake still owes from older releases. |
+    | 0.25.0 | See [Upgrade to 0.25.0](upgrade-0.25.md) and use `cne upgrade`. An existing lake may refuse write commands until it is upgraded. New production lakes use the lake catalog from the start. The 0.25.x series is the last that upgrades lakes built by 0.24.0 or earlier. |
+    | 0.26.0 | A lake that finished the 0.25 upgrade has no new required migration. A lake built before 0.25.0 that never finished that upgrade cannot be upgraded by this release: install 0.25.x, run `cne upgrade --apply`, then upgrade to 0.26.0. |
+    | 0.27.0 | No migration to run by hand. On the first write, the catalog's revision tables gain their new columns; existing revisions are unchanged. Factor diagnostic snapshots are rebuilt on the next `cne repair adj_factors`, whose batched resume starts over once, and the first daily run after the upgrade recomputes all of `option_greeks`, then only new sessions. Remove `northbound_flows` and `futures_minute_bars` from any daily group when told to; the minute-bar settings under `[futures]` no longer have an effect. An empty `<data root>/raw` folder in an existing lake can be deleted. |
+
 ## Upgrade to 0.25.0 {#cne-upgrade}
 
 0.25.0 changes how data is stored; an existing lake needs one run of `cne upgrade --apply`. The 0.25.x series is the last that upgrades lakes built by 0.24.0 or earlier. Preparation, steps, what the migrations do and what changes afterwards are in [Upgrade to 0.25.0](upgrade-0.25.md).
+
+## Next steps {#next}
+
+| Goal | Read |
+|---|---|
+| Run the first query offline, then build a real lake | [Quickstart](quickstart.md) |
+| Set the data root, resources and collection scope | [Configuration reference](configuration.md) |
+| Upgrade from 0.24.0 or earlier | [Upgrade to 0.25.0](upgrade-0.25.md) |

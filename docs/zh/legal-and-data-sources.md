@@ -15,3 +15,10 @@ CNEquity 的代码采用 [Apache-2.0](https://github.com/rootSunc/CNEquity/blob/
 引用软件时使用仓库的 [CITATION.cff](https://github.com/rootSunc/CNEquity/blob/main/CITATION.cff)，并注明实际使用的版本。研究结论可以另外记录数据来源、覆盖区间和使用的数据修订。
 
 一般问题使用[项目支持入口](https://github.com/rootSunc/CNEquity/blob/main/.github/SUPPORT.md)。安全问题通过[安全策略](https://github.com/rootSunc/CNEquity/blob/main/SECURITY.md)报告。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 查来源和历史限制 | [数据与覆盖](datasets/catalog.md) |
+| 先用合成数据试用 | [离线样例](getting-started/quickstart.md#offline-sample) |

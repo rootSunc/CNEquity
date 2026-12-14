@@ -690,7 +690,7 @@ def _catalog(lang: str = "zh") -> tuple[Path, str, list[str]]:
 
 
 def _cli_surface(lang: str = "zh") -> tuple[Path, str, list[str]]:
-    return REPO_ROOT / f"docs/{lang}/reference/cli-surface.md", render_cli_surface(lang), []
+    return REPO_ROOT / f"docs/{lang}/operations/cli-surface.md", render_cli_surface(lang), []
 
 
 def _pypi_readme() -> tuple[Path, str, list[str]]:

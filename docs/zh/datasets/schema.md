@@ -1,9 +1,9 @@
 # 字段与单位
 
-此页用于查列名、类型、单位与数据语义。主键、版本、分区字段和历史能力可用 `cne contract show <数据集>` 查阅。见[数据与覆盖](catalog.md)和[查询与研究](query-guide.md)。
+此页用于查列名、类型、单位与数据语义。主键、版本、分区字段和历史能力可用 `cne contract show <数据集>` 查阅。见[数据与覆盖](catalog.md)和[查询与研究](../query/guide.md)。
 
 - A 股个股日线成交量单位为股。使用旧版数据时查阅[目标版本说明](https://github.com/rootSunc/CNEquity/releases)。
-- `fetched_at` 是最后写入这一行的那次抓取的 UTC 时间。一次抓取发现值没变，不会为此改写分区，行保留原来的时间；同一分区因为别的行变了而重写时，重新抓到的行带上新时间。PIT 数据集的可选时间列和可见性规则见[财报的时点口径](query-guide.md#pit)。
+- `fetched_at` 是最后写入这一行的那次抓取的 UTC 时间。一次抓取发现值没变，不会为此改写分区，行保留原来的时间；同一分区因为别的行变了而重写时，重新抓到的行带上新时间。PIT 数据集的可选时间列和可见性规则见[财报的时点口径](../query/guide.md#pit)。
 
 ## 按分层速查 {#tier-index}
 
@@ -457,7 +457,7 @@
 | data_version | string |  |
 | fetched_at | timestamp |  |
 
-主键 `(symbol, trade_date)`，按日分区。保存行情、合约、利率、模型代码与输出内容指纹；任一依赖改变、收据缺失或结果过旧均触发重算。`--start/--end` 指定窗口，`--full` 强制全量；局部重算不把其他日期错误标为已更新，也不回拨水位。详见 [衍生品研究指南](query-guide.md#intraday-and-derivatives)。
+主键 `(symbol, trade_date)`，按日分区。保存行情、合约、利率、模型代码与输出内容指纹；任一依赖改变、收据缺失或结果过旧均触发重算。`--start/--end` 指定窗口，`--full` 强制全量；局部重算不把其他日期错误标为已更新，也不回拨水位。详见 [衍生品研究指南](../query/guide.md#intraday-and-derivatives)。
 
 #### commodity_bars
 
@@ -1767,4 +1767,12 @@ Tushare `stk_rewards` 高管薪酬与持股；需在 `[sources.tushare]` 配置�
 
 ### 导出 Parquet
 
-从已发布的数据导出，见[导出 Parquet](query-guide.md#parquet)。
+从已发布的数据导出，见[导出 Parquet](../query/guide.md#parquet)。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 查有哪些数据、覆盖到哪 | [数据与覆盖](catalog.md) |
+| 读取并按研究口径查询 | [查询与研究](../query/guide.md) |
+| 查财报科目代码 | [财务报表科目](financial-items.md) |

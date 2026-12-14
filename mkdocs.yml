@@ -75,26 +75,27 @@ markdown_extensions:
       slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
 
 nav:
-  - 入门:
+  - 开始:
       - 首页: index.md
       - 快速开始: getting-started/quickstart.md
       - 安装与升级: getting-started/installation.md
-      - 升级到 0.25.0: getting-started/upgrade-0.25.md
-  - 设计与数据:
-      - 整体设计: architecture/overview.md
+      - 配置: getting-started/configuration.md
+      - 升级到 0.25.0（旧湖）: getting-started/upgrade-0.25.md
+  - 数据:
       - 数据集目录: datasets/catalog.md
       - 字段与单位: datasets/schema.md
       - 财务报表科目: datasets/financial-items.md
-  - 查询与研究:
-      - 查询指南: datasets/query-guide.md
-      - Python API: reference/python-api.md
-      - MCP 接入: reference/mcp.md
-  - 运行与维护:
+  - 查询:
+      - 查询指南: query/guide.md
+      - Python API: query/python-api.md
+      - MCP 接入: query/mcp.md
+  - 运维:
       - 日常更新: operations/runbook.md
       - 故障排查: operations/troubleshooting.md
-      - 配置参考: getting-started/configuration.md
-      - 命令与副作用: reference/cli-surface.md
-  - 许可、来源与引用: legal-and-data-sources.md
+      - 命令与副作用: operations/cli-surface.md
+  - 关于:
+      - 整体设计: architecture/overview.md
+      - 许可、来源与引用: legal-and-data-sources.md
 
 extra:
   version:

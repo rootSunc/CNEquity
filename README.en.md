@@ -27,9 +27,9 @@ Free A-share data APIs are easy to find, yet every quant researcher ends up writ
 - **No sign-up, no token**: basic collection uses public sources only; Tushare and other paid sources backfill history only when you turn them on.
 - **86 datasets**: Shanghai, Shenzhen, and Beijing stock prices, adjustment factors, financial statements, announcements and corporate events, fund flows, dragon-tiger lists, Stock Connect, indices and sectors, macro, and futures and options, organized by research use into L0–L9 ([dataset catalog](docs/en/datasets/catalog.md)).
 - **Resumable, fetches only the gaps**: a coverage ledger records how far each partition has been fetched, so rerunning the same command picks up where it stopped; each batch publishes atomically once its checks pass, so nobody reads half-written data ([coverage and planning](docs/en/architecture/overview.md#coverage)).
-- **Backtest-safe**: adjustment built in, financials strictly point-in-time by disclosure date, and versioned historical universes that keep delisted stocks ([query semantics](docs/en/datasets/query-guide.md#pit)).
+- **Backtest-safe**: adjustment built in, financials strictly point-in-time by disclosure date, and versioned historical universes that keep delisted stocks ([query semantics](docs/en/query/guide.md#pit)).
 - **Row-level provenance and replay**: every row carries `source`, `data_version`, and `fetched_at`; pin a revision and keep a read receipt ([revisions and reproducibility](docs/en/architecture/overview.md#revisions)).
-- **Ask AI directly**: `cne mcp` hands the lake read-only to Claude, ChatGPT, Cursor, and other MCP clients ([MCP guide](docs/en/reference/mcp.md)).
+- **Ask AI directly**: `cne mcp` hands the lake read-only to Claude, ChatGPT, Cursor, and other MCP clients ([MCP guide](docs/en/query/mcp.md)).
 - **Self-hosted and easy to run**: your data is Parquet on your own disk; `cne serve` opens a browser dashboard, `cne schedule install` sets up a daily job, and `cne check` verifies the result ([daily updates](docs/en/operations/runbook.md)).
 
 ## Quick start
@@ -76,7 +76,7 @@ Connect the lake read-only to any MCP client. With Claude Code:
 claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
 ```
 
-Then ask: "Which day had CATL's highest close in the last 30 trading days?" See the [MCP guide](docs/en/reference/mcp.md) for every client.
+Then ask: "Which day had CATL's highest close in the last 30 trading days?" See the [MCP guide](docs/en/query/mcp.md) for every client.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-mcp-chat.dark.en.svg">
@@ -131,6 +131,6 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 
 ## Documentation and contributions
 
-[Install](docs/en/getting-started/installation.md) · [Quickstart](docs/en/getting-started/quickstart.md) · [Query and research](docs/en/datasets/query-guide.md) · [Python API](docs/en/reference/python-api.md) · [Network and write inventory](docs/en/reference/cli-surface.md) · [Configuration](docs/en/getting-started/configuration.md) · [Daily updates](docs/en/operations/runbook.md) · [Troubleshooting](docs/en/operations/troubleshooting.md) · [Design](docs/en/architecture/overview.md)
+[Quickstart](docs/en/getting-started/quickstart.md) · [Install and upgrade](docs/en/getting-started/installation.md) · [Configuration](docs/en/getting-started/configuration.md) · [Dataset catalog](docs/en/datasets/catalog.md) · [Query guide](docs/en/query/guide.md) · [Python API](docs/en/query/python-api.md) · [MCP](docs/en/query/mcp.md) · [Daily updates](docs/en/operations/runbook.md) · [Troubleshooting](docs/en/operations/troubleshooting.md) · [Commands and side effects](docs/en/operations/cli-surface.md) · [Design](docs/en/architecture/overview.md)
 
-The project is in **0.x**. [Issues](https://github.com/rootSunc/CNEquity/issues) with minimal reproductions, documentation fixes, and adapter PRs are welcome; cite [CITATION.cff](CITATION.cff) for research, and report vulnerabilities privately using the [security policy](SECURITY.md). If it helps you, [star CNEquity](https://github.com/rootSunc/CNEquity).
+The project is in **0.x**. Found a problem or have an idea? Just open an [issue](https://github.com/rootSunc/CNEquity/issues); cite [CITATION.cff](CITATION.cff) for research, and report vulnerabilities privately using the [security policy](SECURITY.md). If it helps you, [star CNEquity](https://github.com/rootSunc/CNEquity).
