@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lake console</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="viz-root">
+    <header class="bar">
+      <a class="brand" href="#/" id="title">Lake console</a>
+      <nav id="tabs">
+        <a href="#/" data-tab="overview" data-zh="总览" data-en="Overview">Overview</a>
+        <a href="#/runs" data-tab="runs" data-zh="运行" data-en="Runs">Runs</a>
+        <a href="#/checks" data-tab="checks" data-zh="检查" data-en="Checks">Checks</a>
+      </nav>
+      <span class="meta" id="meta"></span>
+      <button type="button" id="lang" class="ghost" aria-label="Language">中文</button>
+      <button type="button" id="theme" class="ghost" aria-label="Theme">◐</button>
+    </header>
+    <main id="main" aria-live="polite"></main>
+    <div id="tip" class="tip" role="tooltip" hidden></div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

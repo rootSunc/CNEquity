@@ -18,9 +18,16 @@ license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = ["click>=8.1", "duckdb>=2.0", "polars>=1.32", "pyarrow>=15.0"]
 
+[project.optional-dependencies]
+# The read-only web console (equitylake_core.app.serve).
+serve = ["fastapi>=0.110", "uvicorn>=0.27"]
+
 [tool.setuptools]
-packages = ["equitylake_core", "equitylake_core.app"]
+packages = ["equitylake_core", "equitylake_core.app", "equitylake_core.app.serve"]
 package-dir = { equitylake_core = "." }
+
+[tool.setuptools.package-data]
+"equitylake_core.app.serve" = ["static/*"]
 
 # `pytest` from this directory runs the engine's tests with only the engine
 # (and pytest) installed; CNEquity's suite runs them too.
