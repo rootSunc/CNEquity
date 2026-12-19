@@ -665,10 +665,8 @@ def test_a_recorded_init_keeps_its_own_phase_order(cfg):
     assert engine._init_phases_list(run_id) == list(LEGACY_DEFAULT_INIT_PHASES)
 
 
-def test_retry_starts_bars_the_phase_order_runs_before_corporate_actions(cfg):
-    """daily_bars declares corporate_actions for daily-wave ordering. In an init
-    that schedules the sweep later, honoring that edge on retry would leave
-    bars waiting for a phase that only starts after them."""
+def test_retry_starts_bars_without_waiting_for_corporate_actions(cfg):
+    """daily_bars does not read corporate actions, so neither phase order gates it on them."""
     from cnequity.orchestrator.init_phases import (
         DEFAULT_INIT_PHASES,
         LEGACY_DEFAULT_INIT_PHASES,
@@ -678,24 +676,19 @@ def test_retry_starts_bars_the_phase_order_runs_before_corporate_actions(cfg):
     init_data_layout(cfg)
     engine = JobEngine(cfg)
     manifest = engine.manifest
-    phases = list(DEFAULT_INIT_PHASES)
-    run_id = manifest.start_run("init", {"phases": phases, "trade_date": "2024-06-28"})
+    run_id = manifest.start_run(
+        "init", {"phases": list(DEFAULT_INIT_PHASES), "trade_date": "2024-06-28"}
+    )
     for step in ("instruments", "trading_calendar"):
         manifest.start_batch(run_id, f"b-{step}", step, step)
         manifest.finish_batch(run_id, f"b-{step}", "success", rows_read=1, rows_written=1)
 
     assert engine._missing_init_steps(run_id) == ["daily_bars"]
-    ready, blocked = engine._split_runnable_missing(
-        run_id, ["daily_bars"], in_run=set(expected_steps(phases)), init_phases=phases
-    )
-    assert (ready, blocked) == (["daily_bars"], [])
-
-    # The legacy order still runs the sweep first, so the edge still gates.
-    legacy = list(LEGACY_DEFAULT_INIT_PHASES)
-    ready, blocked = engine._split_runnable_missing(
-        run_id, ["daily_bars"], in_run=set(expected_steps(legacy)), init_phases=legacy
-    )
-    assert (ready, blocked) == ([], ["daily_bars"])
+    for phases in (DEFAULT_INIT_PHASES, LEGACY_DEFAULT_INIT_PHASES):
+        ready, blocked = engine._split_runnable_missing(
+            run_id, ["daily_bars"], in_run=set(expected_steps(list(phases)))
+        )
+        assert (ready, blocked) == (["daily_bars"], [])
 
 
 @pytest.mark.parametrize(

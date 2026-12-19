@@ -99,7 +99,8 @@ _ST_BACKFILL_CHUNK = 20
 _TUSHARE_ST_BACKFILL_CHUNK = 500
 
 
-@register_step("instruments", group="core", requires_workers=False)
+# Listing dates fall back to each code's first traded bar already in the lake.
+@register_step("instruments", group="core", requires_workers=False, optional_inputs=("daily_bars",))
 def step_instruments(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     rl = config.tdx_rate_limit_spec()
     backfill = backfill_of(config).active

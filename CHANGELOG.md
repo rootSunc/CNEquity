@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 变更：日更和初始化里 `daily_bars` 不再等 `corporate_actions` 跑完才开始，两者同时跑。日线从不读取除权除息记录，原先的这条先后关系只是让日线多等一轮。
 - 变更：`cne sync --datasets a,b,… --start … [--end …]` 按规划器补齐这个窗口：按依赖顺序（先补别的数据集要读的，派生的放最后），每个数据集在补之前重新规划，只补它还缺的那一段，什么都不缺的直接跳过；某个数据集没补成，只跳过依赖它的，其余照补，最后列出没补成的并以非零退出。原先按给出的顺序逐个回补整个窗口，第一个失败就停下。带 `--outstanding`、`--plan`、`--source`、`--refetch` 时仍按原来的方式逐个回补。
 - 新增：`equitylake_core.coverage.span(grain, period)` 列入公开接口：给出一个格（交易日、周、月、季、年）的第一天和最后一天。
 - 变更：`cne backfill sector_bars` 中断后续跑，改由湖目录里的 `_resume_units` 记录已发布的板块（7 天内有效，窗口包含本次窗口的记录才算数），本次运行已暂存的板块从暂存文件里认出；不再写 `meta/checkpoints/sector_bars_backfill.json`。`cne delisted status` 的「尚未入湖」改为按湖里已有的日线判断，不再读 `meta/checkpoints/delisted_ingested.json`（它把空结果也记成已完成）。这两个旧文件不再使用，可以删除。

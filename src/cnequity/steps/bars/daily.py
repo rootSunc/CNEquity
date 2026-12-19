@@ -43,7 +43,7 @@ from cnequity.storage.fund_no_print import approved_no_print_keys
 @register_step(
     "daily_bars",
     group="core",
-    depends_on=["instruments", "corporate_actions"],
+    depends_on=["instruments"],
     requires_workers=True,
     init_prelude=recover_init_delisted_bars,
 )

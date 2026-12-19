@@ -98,25 +98,6 @@ def configured_init_phases(configured: list[str] | None) -> list[str]:
     return list(configured)
 
 
-def scheduled_later(step: str, dep: str, phases: list[str]) -> bool:
-    """Whether *phases* deliberately run *dep* after *step*.
-
-    The phase list is the init's own ordering contract. A declared dependency
-    it schedules later (``daily_bars`` on ``corporate_actions``, which exists
-    for daily-wave ordering) cannot gate *step*, or a retry would wait for a
-    phase that only starts once *step* is done.
-    """
-
-    def first(name: str) -> int | None:
-        for index, phase in enumerate(phases):
-            if name in INIT_PHASE_STEPS.get(phase, []):
-                return index
-        return None
-
-    step_at, dep_at = first(step), first(dep)
-    return step_at is not None and dep_at is not None and dep_at > step_at
-
-
 def expected_steps(phases: list[str]) -> list[str]:
     """Ordered unique step names for the given init phase list."""
     out: list[str] = []

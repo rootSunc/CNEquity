@@ -108,6 +108,8 @@ def test_an_unregistered_dataset_is_refused_at_registration():
 def test_committed_reads_in_the_same_run_are_reported():
     steps = ["instruments", "daily_bars", "trading_status_derive", "compact", "derive_adj_factors"]
     assert committed_reads_in_run(steps) == [
+        # Listing dates fall back to last run's bars, never this run's.
+        ("instruments", "daily_bars", "daily_bars"),
         ("trading_status_derive", "daily_bars", "daily_bars"),
         ("trading_status_derive", "instruments", "instruments"),
     ]

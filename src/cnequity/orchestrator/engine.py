@@ -34,7 +34,6 @@ from cnequity.orchestrator.init_phases import (
     owed_steps,
     pending_phases,
     phase_backfill,
-    scheduled_later,
     step_backfill,
     step_completed,
     step_succeeded,
@@ -1215,7 +1214,6 @@ class JobEngine:
         missing: list[str],
         *,
         in_run: set[str],
-        init_phases: list[str] | None = None,
     ) -> tuple[list[str], list[str]]:
         """Split *missing* into steps whose inputs are ready and steps that are blocked.
 
@@ -1242,11 +1240,7 @@ class JobEngine:
         ready: list[str] = []
         blocked: list[str] = []
         for step in missing:
-            deps = [
-                dep
-                for dep in get_step(step).depends_on
-                if dep in in_run and not (init_phases and scheduled_later(step, dep, init_phases))
-            ]
+            deps = [dep for dep in get_step(step).depends_on if dep in in_run]
             if all(dep in satisfied or dep in ready for dep in deps):
                 ready.append(step)
             else:
@@ -1691,7 +1685,7 @@ class JobEngine:
             if init_phases:
                 in_run |= set(init_expected_steps(init_phases))
             ran_missing, blocked_missing = self._split_runnable_missing(
-                run_id, missing, in_run=in_run, init_phases=init_phases
+                run_id, missing, in_run=in_run
             )
             for step in ran_missing:
                 prev_backfill = backfill_of(self.config).active

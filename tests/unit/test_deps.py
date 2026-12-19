@@ -21,10 +21,9 @@ def test_trading_status_waits_for_instruments():
     assert levels[1] == ["trading_status"]
 
 
-def test_corp_actions_before_daily_bars_in_sequential_wave():
+def test_daily_bars_does_not_wait_for_corporate_actions():
     levels = step_execution_levels(["corporate_actions", "daily_bars"])
-    assert levels[0] == ["corporate_actions"]
-    assert levels[1] == ["daily_bars"]
+    assert levels == [["corporate_actions", "daily_bars"]]
 
 
 def test_unknown_step_raises():
