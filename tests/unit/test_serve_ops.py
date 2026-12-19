@@ -710,6 +710,11 @@ def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
     job = _post(first, headers, _preview(first, headers, "check.status"))
     job = _wait(first, job, {"queued"})
     assert job["state"] == "running", job
+    # The executor claims the job just before it starts the worker.
+    deadline = time.monotonic() + 20
+    while job.get("pid") is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+        job = first.get(f"/api/ops/jobs/{job['job_id']}").json()
     pid = int(job["pid"])
     assert pid_alive(pid)
     del first
