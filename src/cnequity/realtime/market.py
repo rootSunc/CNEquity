@@ -57,6 +57,7 @@ BOARDS: dict[str, pl.Expr] = {
     "chinext": _STOCK & pl.col("symbol").str.contains(r"^30\d{4}\.SZ$"),
     "star": _STOCK & pl.col("symbol").str.contains(r"^68\d{4}\.SH$"),
     "etf": pl.col("asset_type") == "etf",
+    "cb": pl.col("asset_type") == "convertible_bond",
 }
 
 #: Cut names one :meth:`AShareMarket.enrich` asks the search box for, at most.
@@ -103,22 +104,24 @@ def user_cache_dir() -> Path:
     return Path(base) / "cnequity" / "realtime"
 
 
-def _listing_path(cache_dir: Path, day: date) -> Path:
-    return cache_dir / f"instruments-{day.isoformat()}.parquet"
+def _listing_path(cache_dir: Path, day: date, kind: str = "instruments") -> Path:
+    return cache_dir / f"{kind}-{day.isoformat()}.parquet"
 
 
-def store_listing(frame: pl.DataFrame, day: date, cache_dir: Path | None = None) -> pl.DataFrame:
+def store_listing(
+    frame: pl.DataFrame, day: date, cache_dir: Path | None = None, kind: str = "instruments"
+) -> pl.DataFrame:
     """Keep *frame* as the market listing of session *day* and drop the older ones; returns what was kept."""
     for column in ("list_date", "delist_date"):
         if column not in frame.columns:
             frame = frame.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
     frame = frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
-    path = _listing_path(cache_dir or user_cache_dir(), day)
+    path = _listing_path(cache_dir or user_cache_dir(), day, kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     frame.write_parquet(tmp)
     replace_with_retry(tmp, path)
-    for old in path.parent.glob("instruments-*.parquet"):
+    for old in path.parent.glob(f"{kind}-*.parquet"):
         if old != path:
             old.unlink(missing_ok=True)
     return frame
@@ -131,7 +134,9 @@ class AShareMarket:
     (``None``: lake only). *listing* fetches the current listing when the lake
     has none, for :meth:`universe` and partial names, given the names the last
     cached listing knew (to complete the ones a day marker cut); it is kept
-    for the day in *cache_dir*.
+    for the session in *cache_dir*. Without a lake that listing carries the
+    convertible bonds too; with one (whose ``instruments`` has none)
+    *bond_listing* fetches them, for the ``cb`` board and bond names.
     """
 
     timezone = SHANGHAI_ZONE
@@ -142,12 +147,14 @@ class AShareMarket:
         *,
         search: Callable[[str], list[Hit]] | None = None,
         listing: Callable[[Mapping[str, str]], pl.DataFrame] | None = None,
+        bond_listing: Callable[[], pl.DataFrame] | None = None,
         cache_dir: Path | None = None,
         clock: Callable[[], datetime] = shanghai_now,
     ):
         self.config = config
         self._search = search
         self._listing = listing
+        self._bond_listing = bond_listing
         self._cache_dir = cache_dir or user_cache_dir()
         self._clock = clock
         self._lock = threading.Lock()
@@ -196,6 +203,12 @@ class AShareMarket:
             )["symbol"].to_list()
             if len(partial) == 1 and not hits:
                 return partial[0]
+        if not hits and not partial and kind != "index":
+            # The search box knows no bond (福新转债 is ``v_hint="N"``), and a
+            # lake's instruments hold none: ask the bond listing.
+            found = self._bond_by_name(query)
+            if found is not None:
+                return found
         candidates = [f"{hit.symbol} {hit.name}" for hit in hits[:5]]
         if not candidates and listing is not None:
             names = dict(zip(listing["symbol"], listing["short_name"], strict=True))
@@ -221,12 +234,13 @@ class AShareMarket:
             self._directory = (today, frame)
         return frame
 
-    def _market_listing(self) -> pl.DataFrame | None:
+    def _market_listing(self, *, fetch: bool = True) -> pl.DataFrame | None:
         """Every listed security. A demo or sample lake lists the few symbols it
         holds, so its board is the exchanges' listing, as with no lake."""
         if not is_trial_lake(self.config):
-            return self.directory(fetch=True)
-        return self._cached_listing(fetch=True)
+            return self.directory(fetch=fetch)
+        listing = self._cached_listing(fetch=fetch)
+        return None if listing is None else _with_short_names(listing)
 
     def _lake_listing(self) -> pl.DataFrame | None:
         frame = self._read("instruments")
@@ -235,18 +249,56 @@ class AShareMarket:
         return frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
 
     def _cached_listing(self, *, fetch: bool) -> pl.DataFrame | None:
+        if self._listing is None:
+            return self._cached("instruments", None, fetch=False)
+        listing = self._listing
+        return self._cached(
+            "instruments", lambda path: listing(self._last_cached_names(path)), fetch=fetch
+        )
+
+    def _cached(
+        self, kind: str, produce: Callable[[Path], pl.DataFrame] | None, *, fetch: bool
+    ) -> pl.DataFrame | None:
+        """The session's ``<kind>-<date>.parquet`` in the cache, else (with *fetch*) a fresh one."""
         # Kept per session, not per calendar day: a weekend or a holiday lists
         # what the last session did, so it reuses that session's copy.
         session = session_at(self._clock()).date
-        path = _listing_path(self._cache_dir, session)
+        path = _listing_path(self._cache_dir, session, kind)
         if path.is_file():
             try:
                 return pl.read_parquet(path)
             except (OSError, pl.exceptions.ComputeError):
                 path.unlink(missing_ok=True)
-        if not fetch or self._listing is None:
+        if not fetch or produce is None:
             return None
-        return store_listing(self._listing(self._last_cached_names(path)), session, self._cache_dir)
+        return store_listing(produce(path), session, self._cache_dir, kind)
+
+    def bonds(self, *, fetch: bool = True) -> pl.DataFrame | None:
+        """The convertible bonds listed now: the no-lake listing's, else the bond listing's."""
+        if is_trial_lake(self.config) or self._lake_listing() is None:
+            listing = self._market_listing(fetch=fetch)
+            if listing is None:
+                return None
+            return listing.filter(pl.col("asset_type") == "convertible_bond")
+        bond_listing = self._bond_listing
+        frame = self._cached(
+            "bonds", (lambda _path: bond_listing()) if bond_listing else None, fetch=fetch
+        )
+        return _with_short_names(frame) if frame is not None else None
+
+    def _bond_by_name(self, query: str) -> str | None:
+        try:
+            bonds = self.bonds(fetch=True)
+        except Exception as exc:  # noqa: BLE001 — a bond listing that fails only loses bond names
+            logger.info("realtime: the bond listing is unavailable: %s", exc)
+            return None
+        if bonds is None or not bonds.height:
+            return None
+        exact = bonds.filter(pl.col("short_name") == query)["symbol"].to_list()
+        if len(exact) == 1:
+            return exact[0]
+        partial = bonds.filter(pl.col("short_name").str.contains(query, literal=True))
+        return partial["symbol"].item() if partial.height == 1 else None
 
     def _last_cached_names(self, path: Path) -> dict[str, str]:
         """Symbol to name in the last day's cached listing, if one is left."""
@@ -264,7 +316,7 @@ class AShareMarket:
         key = board or "all"
         if key not in BOARDS:
             raise ValueError(f"unknown board {board!r}; known: {', '.join(BOARDS)}")
-        listing = self._market_listing()
+        listing = self.bonds(fetch=True) if key == "cb" else self._market_listing()
         if listing is None:
             raise RealtimeUnavailable(f"no listing to take the {key!r} board from: build a lake")
         today = self._clock().date()
@@ -419,22 +471,29 @@ def _with_short_names(frame: pl.DataFrame) -> pl.DataFrame:
 
 
 def live_listing(
-    config, known_names: Mapping[str, str] | None = None, *, main: pl.DataFrame | None = None
+    config,
+    known_names: Mapping[str, str] | None = None,
+    *,
+    lists: Mapping[str, pl.DataFrame] | None = None,
 ) -> pl.DataFrame:
-    """Today's listing from the vendors, for a user with no lake: TDX (SH, SZ) and the BSE board.
+    """Today's listing from the vendors, for a user with no lake: TDX (SH, SZ, with the
+    convertible bonds) and the BSE board.
 
     *known_names* completes the names a day marker cut (see ``fetch_instruments``).
-    *main* is the TDX part when the caller already fetched it.
+    *lists* is a ``security_lists`` the caller already read.
     """
-    from cnequity.datasets.instruments.tdx import fetch_instruments
+    from cnequity.datasets.instruments.tdx import fetch_instruments, security_lists
     from cnequity.datasets.trading_status.bse import latest_board_names
 
     # Two hosts, two lanes: read them side by side (TDX ~10 s, the BSE board ~16 s).
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="listing") as pool:
         beijing_read = pool.submit(latest_board_names, config=config)
-        if main is None:
-            main = fetch_instruments(config=config, known_names=known_names)
-        frames = [main]
+        if lists is None:
+            lists = security_lists(config=config)
+        frames = [
+            fetch_instruments(config=config, known_names=known_names, lists=lists),
+            bond_listing(lists),
+        ]
         try:
             beijing = beijing_read.result()
         except Exception as exc:  # noqa: BLE001 — Beijing is optional here
@@ -452,3 +511,43 @@ def live_listing(
             )
         )
     return pl.concat(frames, how="diagonal_relaxed").unique("symbol", keep="first")
+
+
+def bond_listing(lists: Mapping[str, pl.DataFrame]) -> pl.DataFrame:
+    """The convertible bonds in TDX security *lists* (``security_lists``), names unflagged."""
+    from cnequity.realtime._symbols import CONVERTIBLE_PREFIXES
+
+    frames = []
+    for exchange, raw in lists.items():
+        prefixes = CONVERTIBLE_PREFIXES.get(exchange)
+        if not prefixes or raw.is_empty():
+            continue
+        frame = raw.select(
+            pl.col("code").cast(pl.Utf8).str.strip_chars().str.zfill(6).alias("code"),
+            pl.col("name").cast(pl.Utf8).str.replace_all("\x00", "").str.strip_chars(),
+            *(
+                [pl.col("pre_close").cast(pl.Float64, strict=False)]
+                if "pre_close" in raw.columns
+                else []
+            ),
+        ).filter(pl.col("code").str.contains(f"^({'|'.join(prefixes)})\\d{{3}}$"))
+        if "pre_close" in frame.columns:
+            # A code advertised before it lists carries a sub-tick placeholder close.
+            frame = frame.filter(pl.col("pre_close").is_null() | (pl.col("pre_close") > 1))
+        frames.append(
+            frame.select(
+                (pl.col("code") + f".{exchange}").alias("symbol"),
+                pl.col("name").map_elements(lambda n: split_name_flag(n)[0], return_dtype=pl.Utf8),
+                pl.lit("convertible_bond").alias("asset_type"),
+            )
+        )
+    if not frames:
+        return pl.DataFrame(schema={"symbol": pl.Utf8, "name": pl.Utf8, "asset_type": pl.Utf8})
+    return pl.concat(frames).unique("symbol", keep="first").sort("symbol")
+
+
+def live_bond_listing(config) -> pl.DataFrame:
+    """The convertible bonds TDX lists now, for a lake (whose ``instruments`` has none)."""
+    from cnequity.datasets.instruments.tdx import security_lists
+
+    return bond_listing(security_lists(config=config))

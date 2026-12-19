@@ -34,7 +34,7 @@ cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖
 - 名称对应多只证券时抛 `UnknownSymbol`，`candidates` 列出候选，例如 `平安` 会列出平安银行、平安电工等。改用带后缀的代码即可。
 - 北交所证券在腾讯搜索里没有名称，没有湖时请用代码查。
 
-支持股票、B 股、基金（ETF、LOF 等）和指数，暂不支持可转债。
+支持股票、B 股、基金（ETF、LOF 等）、指数和可转债（含可交换债，沪市 110、111、113、118、132 开头，深市 120、123、127、128 开头）。可转债的价格是每百元面值的价格，成交量、盘口量的单位是张，和湖里的 `convertible_bond_bars` 一致；名称（如 `福新转债`）从通达信的证券列表里找，每个交易日第一次按名称查可转债时取一次，约 12 秒。
 
 ## quote() {#quote}
 
@@ -68,6 +68,7 @@ cne.market(
 | `chinext` | 创业板：`30` 开头 |
 | `star` | 科创板：`68` 开头 |
 | `etf` | ETF |
+| `cb` | 可转债和可交换债 |
 
 `where` 是一个 Polars 表达式，先筛选再排序；`sort` 按某一列排，空值排在最后；`top` 只保留前几行。
 
@@ -124,7 +125,7 @@ cne.intraday(symbol, *, every=1, source="auto", config=None) -> polars.DataFrame
 | `minute` | datetime | 这一分钟结束的时刻（北京时间） |
 | `price` | float | 这一分钟的最后价格 |
 | `avg_price` | float | 开盘以来的均价；指数和北交所证券为空 |
-| `volume` | int | 这一分钟的成交量，股；指数用各家一致的原值 |
+| `volume` | int | 这一分钟的成交量，股（可转债为张）；指数用各家一致的原值 |
 | `amount` | float | 这一分钟的成交额，元；北交所证券为空 |
 | `session_date`、`fetched_at`、`source`、`origin` | | 同[返回的列](#columns) |
 
@@ -184,11 +185,11 @@ cne.bars(
 | `open`、`high`、`low` | float | 今开、最高、最低 |
 | `change`、`pct_change` | float | 涨跌额（元）、涨跌幅（%，2.5 表示 2.5%） |
 | `avg_price` | float | 均价 |
-| `volume` | int | 成交量，股；指数用各家一致的原值 |
+| `volume` | int | 成交量，股（可转债为张）；指数用各家一致的原值 |
 | `amount` | float | 成交额，元 |
 | `bid1`…`ask_vol5` | float / int | 五档盘口，只在 `depth=True` 时出现；量是股 |
 | `limit_up`、`limit_down` | float | 涨停价、跌停价 |
-| `turnover_rate` | float | 换手率，% |
+| `turnover_rate` | float | 换手率，%；可转债为空 |
 | `volume_ratio` | float | 量比 |
 | `float_mcap`、`total_mcap` | float | 流通市值、总市值，元 |
 | `session_date` | date | 行情所属的交易日 |

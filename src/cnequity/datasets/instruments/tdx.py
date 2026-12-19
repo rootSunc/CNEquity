@@ -139,36 +139,29 @@ def _mock_instruments() -> pl.DataFrame:
     return _mark_mock(pl.DataFrame(rows))
 
 
-def fetch_instruments(
-    *,
-    rate_limit: RateLimitSpec | None = None,
-    allow_mock: bool = False,
-    config: Config | None = None,
-    known_names: Mapping[str, str] | None = None,
-) -> pl.DataFrame:
-    """The SH and SZ listing; names come without the exchange's day markers.
+class SecurityListError(RuntimeError):
+    """A TDX security list could not be read in full."""
 
-    A marker can push a name's last character out of the eight-byte field
-    (``XD贵州茅``); *known_names* (symbol to name, e.g. the lake's) completes
-    those, and without it they stay short until the marker goes.
+
+def security_lists(
+    *, rate_limit: RateLimitSpec | None = None, config: Config | None = None
+) -> dict[str, pl.DataFrame]:
+    """Every code TDX lists, raw, by exchange (``SH``, ``SZ``): stocks, funds, bonds, indexes.
+
+    Raises :class:`SecurityListError` when a market cannot be read in full.
     """
     if rate_limit is None and config is not None:
         rate_limit = config.tdx_rate_limit_spec()
-    if allow_mock:
-        return _fail_or_mock("instruments", _MOCK_SHORT_CIRCUIT, True, _mock_instruments())
-    client = None
-    try:
-        # The session (``sources.tdx``) is owned by this invocation and paces
-        # each packet on the shared TDX lease; its connect is retried like every
-        # other TDX connect, since this is the first request of a `cne init`.
-        from cnequity.sources import tdx, tdx_lists
-        from equitylake_core.source import Fetcher
+    from cnequity.sources import tdx, tdx_lists
+    from equitylake_core.source import Fetcher
 
-        client = tdx.Session(
-            config, rate_limit=rate_limit, connect=lambda: _connect_with_retry(config)
-        )
+    # The session (``sources.tdx``) is owned by this invocation and paces
+    # each packet on the shared TDX lease; its connect is retried like every
+    # other TDX connect, since this is the first request of a `cne init`.
+    client = tdx.Session(config, rate_limit=rate_limit, connect=lambda: _connect_with_retry(config))
+    try:
         fetcher = Fetcher({tdx.SOURCE: client.policy()})
-        frames = []
+        lists: dict[str, pl.DataFrame] = {}
         market_errors: list[str] = []
         for market, exch in _TDX_STOCK_MARKETS:
             raw = None
@@ -184,21 +177,47 @@ def fetch_instruments(
                         time.sleep(_CONNECT_RETRY_BACKOFF_SEC)
             if failure is not None:
                 market_errors.append(f"{exch}: {failure}")
-                continue
-            if raw is None or len(raw) == 0:
+            elif raw is None or len(raw) == 0:
                 market_errors.append(f"{exch}: empty response")
-                continue
-            pdf = pl.from_pandas(raw) if hasattr(raw, "columns") else pl.DataFrame(raw)
-            part = _filter_instrument_frame(pdf, exch)
+            else:
+                lists[exch] = pl.from_pandas(raw) if hasattr(raw, "columns") else pl.DataFrame(raw)
+        if market_errors:
+            raise SecurityListError("market fetch failed: " + "; ".join(market_errors))
+        return lists
+    finally:
+        client.close()
+
+
+def fetch_instruments(
+    *,
+    rate_limit: RateLimitSpec | None = None,
+    allow_mock: bool = False,
+    config: Config | None = None,
+    known_names: Mapping[str, str] | None = None,
+    lists: Mapping[str, pl.DataFrame] | None = None,
+) -> pl.DataFrame:
+    """The SH and SZ listing; names come without the exchange's day markers.
+
+    A marker can push a name's last character out of the eight-byte field
+    (``XD贵州茅``); *known_names* (symbol to name, e.g. the lake's) completes
+    those, and without it they stay short until the marker goes. *lists* is
+    a :func:`security_lists` already read, to share one walk.
+    """
+    if allow_mock:
+        return _fail_or_mock("instruments", _MOCK_SHORT_CIRCUIT, True, _mock_instruments())
+    try:
+        if lists is None:
+            lists = security_lists(rate_limit=rate_limit, config=config)
+        frames = []
+        market_errors: list[str] = []
+        for _market, exch in _TDX_STOCK_MARKETS:
+            part = _filter_instrument_frame(lists[exch], exch)
             if part.height:
                 frames.append(part)
             else:
                 market_errors.append(f"{exch}: no qualifying instruments")
         if market_errors:
             reason = "market fetch failed: " + "; ".join(market_errors)
-            return _fail_or_mock("instruments", reason, allow_mock, _mock_instruments())
-        if not frames:
-            reason = "TDX returned no instruments"
             return _fail_or_mock("instruments", reason, allow_mock, _mock_instruments())
         listing = pl.concat(frames, how="diagonal_relaxed").unique(subset=["symbol"], keep="last")
         return listing.with_columns(
@@ -211,12 +230,12 @@ def fetch_instruments(
         )
     except ImportError:
         reason = "TDX wire client unavailable"
+    except SecurityListError as exc:
+        reset_tdx_server_cache()
+        reason = str(exc)
     except Exception as exc:
         # Drop the cached server so the next attempt (batch retry) re-probes
         # for a live one instead of hammering the same dead host.
         reset_tdx_server_cache()
         reason = f"TDX fetch failed: {exc}"
-    finally:
-        if client is not None:
-            client.close()
     return _fail_or_mock("instruments", reason, allow_mock, _mock_instruments())

@@ -19,7 +19,7 @@ from cnequity.cli._shared import _cfg, config_is_implicit, config_option
 from cnequity.i18n import N_, _
 
 #: Boards `--board` takes; :data:`cnequity.realtime.market.BOARDS` holds their rules.
-BOARD_CHOICES = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf")
+BOARD_CHOICES = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf", "cb")
 SOURCE_CHOICES = ("auto", "tencent", "sina", "tdx_protocol")
 #: The table's columns; csv and json carry every column.
 TABLE_COLUMNS = (

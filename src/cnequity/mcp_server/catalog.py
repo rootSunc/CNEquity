@@ -275,7 +275,8 @@ TOOLS += [
             "close, volume, amount, price limits, turnover rate, volume ratio and market "
             "caps. Use it for 'what is X trading at', never query_bars, whose newest bar "
             "is the last close. Symbols in any spelling: '600519.SH', '600519', '茅台', "
-            "'gzmt'; an index needs its suffix ('000300.SH'). An ambiguous name is refused "
+            "'gzmt'; an index needs its suffix ('000300.SH'); convertible bonds too ('111012', "
+            "'福新转债'). An ambiguous name is refused "
             "with candidates. Read `session`: when `live` is false the prices are that "
             "session's last ones (a weekend, before the open, after the close) and the "
             "payload says so in `warning`. Unadjusted; for history use query_bars."
@@ -304,7 +305,8 @@ TOOLS += [
             "to the first `top` rows (default 20, cap 200): today's top gainers, losers, "
             "most traded. Not stored, and reused for 10 seconds, so asking again with "
             "another sort costs nothing. Boards: all (every A-share stock), sh, sz, bj, "
-            "main, chinext, star, etf. For a ranking over history use run_sql on the lake."
+            "main, chinext, star, etf, cb (convertible bonds, priced per 100 yuan face, "
+            "volume in 张). For a ranking over history use run_sql on the lake."
         ),
         "inputSchema": {
             "type": "object",

@@ -34,7 +34,7 @@ All of these name Kweichow Moutai, `600519.SH`: `600519`, `600519.SH`, `600519.s
 - A name that fits several securities raises `UnknownSymbol` with the matches in `candidates`; `平安`, for example, lists Ping An Bank, Ping An Electric, and others. Pass the code with its suffix instead.
 - Tencent's search has no names for Beijing securities; without a lake, quote them by code.
 
-Stocks, B shares, funds (ETFs, LOFs, and others), and indexes are supported; convertible bonds are not yet.
+Stocks, B shares, funds (ETFs, LOFs, and others), indexes, and convertible bonds (exchangeable bonds included: Shanghai codes starting 110, 111, 113, 118, and 132, Shenzhen 120, 123, 127, and 128) are supported. A convertible bond's prices are per 100 yuan of face value and its volumes, book included, are in bonds (张), as in the lake's `convertible_bond_bars`; names such as `福新转债` are looked up in the TDX security list, fetched once a session the first time a bond is asked for by name (about 12 seconds).
 
 ## quote() {#quote}
 
@@ -68,6 +68,7 @@ cne.market(
 | `chinext` | ChiNext: codes starting `30` |
 | `star` | The STAR Market: codes starting `68` |
 | `etf` | ETFs |
+| `cb` | Convertible and exchangeable bonds |
 
 `where` is a Polars expression applied before sorting; `sort` names the column to rank by, with nulls last; `top` keeps the first rows.
 
@@ -124,7 +125,7 @@ With `every` of 5, 15, 30, or 60 the one-minute bars merge into larger ones, cut
 | `minute` | datetime | The minute the bar ends (Beijing time) |
 | `price` | float | The bar's last price |
 | `avg_price` | float | The average price since the open; null for indexes and Beijing securities |
-| `volume` | int | The bar's volume in shares; an index keeps the number the vendors agree on |
+| `volume` | int | The bar's volume in shares (bonds for a convertible bond); an index keeps the number the vendors agree on |
 | `amount` | float | The bar's turnover in yuan; null for Beijing securities |
 | `session_date`, `fetched_at`, `source`, `origin` | | As in [Columns](#columns) |
 
@@ -184,11 +185,11 @@ Indexes are not adjusted, and their `adj_*` columns are null. An index's volume 
 | `open`, `high`, `low` | float | Today's open, high, and low |
 | `change`, `pct_change` | float | Change in yuan and percent change (2.5 means 2.5%) |
 | `avg_price` | float | Average price |
-| `volume` | int | Volume in shares; an index keeps the number the vendors agree on |
+| `volume` | int | Volume in shares (bonds for a convertible bond); an index keeps the number the vendors agree on |
 | `amount` | float | Turnover in yuan |
 | `bid1` … `ask_vol5` | float / int | Five-level book, only with `depth=True`; volumes in shares |
 | `limit_up`, `limit_down` | float | Upper and lower price limits |
-| `turnover_rate` | float | Turnover rate, % |
+| `turnover_rate` | float | Turnover rate, %; null for a convertible bond |
 | `volume_ratio` | float | Volume ratio |
 | `float_mcap`, `total_mcap` | float | Float and total market cap, yuan |
 | `session_date` | date | The trading day the quote belongs to |

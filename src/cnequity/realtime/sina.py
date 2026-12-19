@@ -33,7 +33,7 @@ QUOTE_URL = "https://hq.sinajs.cn/list="
 BATCH_SIZE = 800
 #: The headers the host wants; without the referer it refuses.
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"}
-_ASSETS = frozenset({"stock", "b_stock", "fund", "index"})
+_ASSETS = frozenset({"stock", "b_stock", "fund", "index", "convertible_bond"})
 _STATUS = {"-3": "delisted"}
 
 

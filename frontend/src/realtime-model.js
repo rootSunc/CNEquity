@@ -5,7 +5,7 @@ import { tr } from "./i18n.js";
 /** MCP quote cap; the page uses the same ceiling so a watchlist cannot outrun it. */
 export const MAX_SYMBOLS = 80;
 
-export const BOARDS = ["all", "sh", "sz", "bj", "main", "chinext", "star", "etf"];
+export const BOARDS = ["all", "sh", "sz", "bj", "main", "chinext", "star", "etf", "cb"];
 
 /** Ranking presets: column and whether the largest value comes first. */
 export const SORTS = [
@@ -74,6 +74,7 @@ export function boardName(board) {
       chinext: tr("创业板", "ChiNext"),
       star: tr("科创板", "STAR"),
       etf: tr("ETF", "ETF"),
+      cb: tr("可转债", "Convertible bonds"),
     }[board] || board
   );
 }

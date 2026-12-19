@@ -245,21 +245,27 @@ def _holds_sample_lake(data_root: Path) -> bool:
     return False
 
 
-def _keep_market_listing(cfg: Config, listing: pl.DataFrame) -> None:
-    """Save the listing just fetched for today's market ranking, which needs every symbol.
+def _keep_market_listing(cfg: Config, lists: dict[str, pl.DataFrame] | None) -> None:
+    """Save the security lists just read for today's market ranking, which needs every symbol.
 
     Fetching it again took the Quotes page about a minute. A failure costs only that.
     """
+    if lists is None:
+        return
     from cnequity.realtime.market import live_listing, session_at, store_listing
 
     try:
-        store_listing(live_listing(cfg, main=listing), session_at(shanghai_now()).date)
+        store_listing(live_listing(cfg, lists=lists), session_at(shanghai_now()).date)
     except (OSError, pl.exceptions.PolarsError) as exc:
         logger.info("the market listing was not kept: %s", exc)
 
 
 def _write_demo_instruments(cfg: Config, symbols: list[str]) -> list[str]:
-    from cnequity.datasets.instruments.tdx import fetch_instruments
+    from cnequity.datasets.instruments.tdx import (
+        SecurityListError,
+        fetch_instruments,
+        security_lists,
+    )
     from cnequity.domain.schemas import normalize_with_source
 
     click.echo(
@@ -268,12 +274,17 @@ def _write_demo_instruments(cfg: Config, symbols: list[str]) -> list[str]:
         )
     )
     sys.stdout.flush()
+    try:
+        lists = security_lists(config=cfg)
+    except SecurityListError:
+        lists = None  # the call below tries once more and reports the failure
     raw = fetch_instruments(
         rate_limit=cfg.tdx_rate_limit_spec(),
         allow_mock=False,
         config=cfg,
+        lists=lists,
     )
-    _keep_market_listing(cfg, raw)
+    _keep_market_listing(cfg, lists)
     raw = normalize_with_source(raw, "tdx_protocol")
     wanted = set(symbols)
     kept = raw.filter(pl.col("symbol").is_in(list(wanted)))

@@ -42,13 +42,13 @@ from cnequity.sources import tdx, tdx_quotes
 from equitylake_core.realtime import DEPTH_LEVELS, Session
 from equitylake_core.source import Request
 
-_ASSETS = frozenset({"stock", "b_stock", "fund", "index"})
+_ASSETS = frozenset({"stock", "b_stock", "fund", "index", "convertible_bond"})
 _EXCHANGES = {market: exchange for exchange, market in TDX_MARKETS.items()}
 
 
 #: Trades a transaction packet holds at most.
 TICKS_PER_PACKET = 1800
-_TICK_ASSETS = frozenset({"stock", "b_stock", "fund"})
+_TICK_ASSETS = frozenset({"stock", "b_stock", "fund", "convertible_bond"})
 _TICK_SIDES = {0: "buy", 1: "sell"}
 _LAST_MINUTE = "15:00"
 
@@ -122,9 +122,11 @@ def quote_row(raw: Mapping[str, Any]) -> dict | None:
     except (NotImplementedError, KeyError):
         return None
 
+    places = _places(symbol)
+
     def price(key: str) -> float | None:
         value = raw.get(key)
-        return positive(value / divisor) if value is not None else None
+        return positive(round(value / divisor, places)) if value is not None else None
 
     traded = (raw.get("open_raw") or 0) > 0
     index = asset(symbol) == "index"
@@ -151,6 +153,13 @@ def quote_row(raw: Mapping[str, Any]) -> dict | None:
             row[f"{side}{level}"] = price(f"{side}{level}_raw") if quantity else None
             row[f"{side}_vol{level}"] = quantity
     return row
+
+
+def _places(symbol: str) -> int:
+    """Decimals a price of *symbol* has: a bond's wire carries a fourth digit the
+    exchange's 0.001 tick does not (721.4781 for 111012.SH's bid, 721.478 on
+    Tencent and Sina, 2026-12-18); others keep the division's own digits."""
+    return 3 if asset(symbol) == "convertible_bond" else 6
 
 
 def tick_request(symbol: str, start: int, kind: str = "ticks") -> Request:
@@ -205,7 +214,7 @@ def tick_rows(symbol: str, records: list[dict], day) -> list[dict]:
             {
                 "symbol": symbol,
                 "time": f"{day.isoformat()}T{raw['time']}:00",
-                "price": positive(raw["price_raw"] / divisor),
+                "price": positive(round(raw["price_raw"] / divisor, _places(symbol))),
                 "volume": shares(symbol, raw["vol"]),
                 "side": _TICK_SIDES.get(int(raw["direction"]), "neutral"),
             }

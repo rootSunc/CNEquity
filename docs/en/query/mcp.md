@@ -66,7 +66,7 @@ In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no s
 | `query_dataset` | Any other dataset, filtered by date and symbol |
 | `run_sql` | One read-only DuckDB `SELECT`, with every dataset as a view under its own name; for ranking, aggregation, percentiles, and joins across datasets |
 | `get_quote` | Realtime quotes for up to 80 securities: last price, change, open/high/low, volume and amount, price limits, turnover rate, volume ratio, and market caps; codes and names are spelled as in `cne quote`, and `depth` adds the five-level book |
-| `get_market_snapshot` | Realtime quotes for a whole board (all, sh, sz, bj, main, chinext, star, etf), ranked by one column and cut to the first `top` rows (default 20, at most 200) |
+| `get_market_snapshot` | Realtime quotes for a whole board (all, sh, sz, bj, main, chinext, star, etf, cb), ranked by one column and cut to the first `top` rows (default 20, at most 200) |
 | `get_intraday` | One security's minute line for the session, one bar per minute (240 in all); `every` of 5, 15, 30, or 60 merges them into larger bars |
 | `get_ticks` | One security's latest trades in the session (default 100, at most 2,000): time, price, volume and amount, and the aggressor side; Shanghai and Shenzhen stocks and funds only, not indexes or Beijing |
 

@@ -66,7 +66,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 | `query_dataset` | 其余数据集，按日期与代码过滤 |
 | `run_sql` | 一条只读的 DuckDB `SELECT`，每个数据集是同名视图；用于排名、聚合、分位数和跨数据集关联 |
 | `get_quote` | 最多 80 只证券的实时行情：最新价、涨跌幅、高开低、成交量额、涨跌停价、换手率、量比、市值；代码和名称写法同 `cne quote`，`depth` 加五档盘口 |
-| `get_market_snapshot` | 整个板块（all、sh、sz、bj、main、chinext、star、etf）的实时行情，按一列排序后取前 `top` 行（默认 20，最多 200） |
+| `get_market_snapshot` | 整个板块（all、sh、sz、bj、main、chinext、star、etf、cb）的实时行情，按一列排序后取前 `top` 行（默认 20，最多 200） |
 | `get_intraday` | 一只证券当天的分时，每分钟一根（共 240 根）；`every` 取 5、15、30、60 合并成更粗的分钟线 |
 | `get_ticks` | 一只证券当天最新的逐笔成交（默认 100 笔，最多 2,000 笔）：时间、价格、量额、主动买卖方向；沪深股票和基金才有，指数和北交所没有 |
 

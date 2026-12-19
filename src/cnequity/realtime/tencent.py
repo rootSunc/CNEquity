@@ -14,7 +14,8 @@ field   meaning                     unit
 1       name
 3, 4    last, previous close
 5       open
-6       volume                      lots (an index: the vendors' number)
+6       volume                      lots: 100 shares, 10 张 of a bond
+                                    (an index: the vendors' number)
 9-18    bid, bid volume × 5         volume in lots
 19-28   ask, ask volume × 5         volume in lots
 30      quote time                  ``YYYYMMDDHHMMSS``, Beijing time
@@ -52,14 +53,15 @@ from equitylake_core.source import FetchError, Request
 BATCH_SIZE = 400
 _LINE = re.compile(r'^v_(?P<code>[a-z]{2}\d{6})="(?P<body>[^"]*)";?\s*$')
 _NONE = re.compile(r'^v_pv_none_match="[^"]*";?\s*$')
-_ASSETS = frozenset({"stock", "b_stock", "fund", "index"})
+_ASSETS = frozenset({"stock", "b_stock", "fund", "index", "convertible_bond"})
 #: Fewer fields than this and a line is not a quote.
 _FIELDS = 52
 _HUNDRED_MILLION = 1e8
 
 
-#: What has a trade list: Shanghai and Shenzhen stocks and funds (see :mod:`.tencent_series`).
-_TICK_ASSETS = frozenset({"stock", "b_stock", "fund"})
+#: What has a trade list: Shanghai and Shenzhen stocks, funds and convertible
+#: bonds (see :mod:`.tencent_series`).
+_TICK_ASSETS = frozenset({"stock", "b_stock", "fund", "convertible_bond"})
 
 
 class TencentQuoteSource:
@@ -145,7 +147,11 @@ def quote_row(symbol: str, fields: list[str]) -> dict:
     def at(position: int) -> float | None:
         return number(fields[position])
 
-    index = asset(symbol) == "index"
+    kind = asset(symbol)
+    index = kind == "index"
+    # Field 38 of a bond line is not a turnover rate (962.06 for 111012.SH on
+    # 2026-12-18, which traded 9.8 million 张); a bond has no market cap.
+    equity = kind not in ("index", "convertible_bond")
     open_ = positive(at(5))
     turnover = fields[35].split("/")
     amount = number(turnover[2]) if len(turnover) == 3 else None
@@ -153,7 +159,7 @@ def quote_row(symbol: str, fields: list[str]) -> dict:
     def caps(position: int) -> float | None:
         value = positive(at(position))
         # Sent to 0.01 of 100 million yuan: whole yuan is already more than it says.
-        return round(value * _HUNDRED_MILLION) if value is not None and not index else None
+        return round(value * _HUNDRED_MILLION) if value is not None and equity else None
 
     row: dict[str, Any] = {
         "symbol": symbol,
@@ -171,7 +177,7 @@ def quote_row(symbol: str, fields: list[str]) -> dict:
         "amount": amount,
         "limit_up": None if index else positive(at(47)),
         "limit_down": None if index else positive(at(48)),
-        "turnover_rate": None if index else at(38),
+        "turnover_rate": at(38) if equity else None,
         "volume_ratio": at(49),
         "float_mcap": caps(44),
         "total_mcap": caps(45),

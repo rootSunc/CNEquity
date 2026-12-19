@@ -38,6 +38,15 @@ def _inst_frame(symbols: list[str]) -> pl.DataFrame:
     return with_provenance(pl.DataFrame(rows), source="tdx_protocol", data_version="v1")
 
 
+def _security_lists() -> dict[str, pl.DataFrame]:
+    return {
+        "SH": pl.DataFrame(
+            {"code": ["600519", "688981", "113050"], "name": ["甲", "乙", "南银转债"]}
+        ),
+        "SZ": pl.DataFrame({"code": ["000001", "123001"], "name": ["丙", "蓝标转债"]}),
+    }
+
+
 def _bars_frame(symbols: list[str], start: date, end: date) -> pl.DataFrame:
     rows = []
     d = start
@@ -85,6 +94,9 @@ def test_generated_demo_config_validates_without_enabling_daily_jobs(tmp_path, p
 def test_cne_demo_offline(tmp_path, monkeypatch):
     symbols = ["600519.SH", "000001.SZ"]
     monkeypatch.setattr("cnequity.cli.demo._probe_tdx", lambda cfg: None)
+    monkeypatch.setattr(
+        "cnequity.datasets.instruments.tdx.security_lists", lambda **kwargs: _security_lists()
+    )
     monkeypatch.setattr(
         "cnequity.datasets.instruments.tdx.fetch_instruments",
         lambda **kwargs: _inst_frame(symbols),
@@ -771,6 +783,9 @@ def test_cne_demo_intraday_offline(tmp_path, monkeypatch):
     monkeypatch.setattr("cnequity.query.calendar.shanghai_today", lambda: date(2024, 6, 28))
     monkeypatch.setattr("cnequity.cli.demo._probe_tdx", lambda cfg: None)
     monkeypatch.setattr(
+        "cnequity.datasets.instruments.tdx.security_lists", lambda **kwargs: _security_lists()
+    )
+    monkeypatch.setattr(
         "cnequity.datasets.instruments.tdx.fetch_instruments",
         lambda **kwargs: _inst_frame(symbols),
     )
@@ -1163,5 +1178,7 @@ def test_demo_keeps_the_full_listing_for_the_market_ranking(tmp_path, monkeypatc
         lambda *_a, **_k: {"920002.BJ": "万达轴承"},
     )
     cfg = Config(data_root=tmp_path / "demo", lake_profile="demo")
-    _keep_market_listing(cfg, _inst_frame(["600519.SH", "688981.SH"]))
-    assert AShareMarket(cfg).universe() == ["600519.SH", "688981.SH", "920002.BJ"]
+    _keep_market_listing(cfg, _security_lists())
+    market = AShareMarket(cfg)
+    assert market.universe() == ["000001.SZ", "600519.SH", "688981.SH", "920002.BJ"]
+    assert market.universe("cb") == ["113050.SH", "123001.SZ"]

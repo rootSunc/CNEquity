@@ -32,7 +32,7 @@ MAX_SYMBOLS = 80
 MAX_TOP = 200
 DEFAULT_TOP = 20
 LIMITS = Limits(max_symbols=MAX_SYMBOLS, watch_symbols=0)
-BOARDS = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf")
+BOARDS = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf", "cb")
 
 #: What a row carries; the session and fetch time are said once. Each row
 #: still names its origin so a lake name and a live quote stay apart.
@@ -65,8 +65,9 @@ COLUMNS = (
 )
 
 UNITS = (
-    "Fetched from the vendor just now; not stored in the lake. Prices in yuan, unadjusted. "
-    "volume in shares (an index: the vendor's units), amount in yuan, pct_change and "
+    "Fetched from the vendor just now; not stored in the lake. Prices in yuan, unadjusted "
+    "(a convertible bond: per 100 yuan face). volume in shares (a convertible bond: 张; an "
+    "index: the vendor's units), amount in yuan, pct_change and "
     "turnover_rate in percent, float_mcap/total_mcap in yuan. name_flag is the vendor's "
     "prefix: XD ex-dividend today, XR ex-rights, DR both, N first trading day, C a new "
     "listing's early days without price limits."

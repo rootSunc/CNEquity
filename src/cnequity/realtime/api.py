@@ -35,7 +35,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.realtime.market import AShareMarket, live_listing
+from cnequity.realtime.market import AShareMarket, live_bond_listing, live_listing
 from cnequity.realtime.minutes import check_every, merge_minutes
 from cnequity.realtime.search import Search
 from cnequity.realtime.sources import ORDER, QuoteSources
@@ -95,7 +95,10 @@ class Client:
 
         search = Search(Fetcher({tencent.SOURCE: tencent.policy(self.config)}))
         self._market = AShareMarket(
-            self.config, search=search, listing=lambda known: live_listing(self.config, known)
+            self.config,
+            search=search,
+            listing=lambda known: live_listing(self.config, known),
+            bond_listing=lambda: live_bond_listing(self.config),
         )
         self._client = RealtimeClient(
             self._market, self._sources.sources, self._sources.fetcher, limits=limits

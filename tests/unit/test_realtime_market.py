@@ -357,3 +357,59 @@ def test_a_weekend_reuses_the_last_session_s_listing(tmp_path):
     sunday._clock = lambda: at(10, 0, date(2026, 12, 20))
     assert sunday.universe("star") == ["688981.SH"]
     assert fetched == [1]
+
+
+BONDS = pl.DataFrame(
+    {
+        "symbol": ["111012.SH", "127045.SZ"],
+        "name": ["福新转债", "牧原转债"],
+        "asset_type": ["convertible_bond"] * 2,
+    }
+)
+
+
+def test_convertible_bonds_have_a_board_and_names_with_a_lake(tmp_path):
+    asked: list[int] = []
+
+    def bonds():
+        asked.append(1)
+        return BONDS
+
+    m = AShareMarket(None, bond_listing=bonds, cache_dir=tmp_path, clock=lambda: at(10, 0))
+    m._read = lambda dataset, **kwargs: {"instruments": LISTING}.get(dataset)  # type: ignore[method-assign]
+    assert m.universe("cb") == ["111012.SH", "127045.SZ"]
+    # The search box knows no bond: the name comes from the bond listing.
+    assert m.resolve(["福新转债", "牧原"]) == ["111012.SH", "127045.SZ"]
+    assert m.resolve(["111012", "132001", "123001"]) == ["111012.SH", "132001.SH", "123001.SZ"]
+    assert asked == [1]  # one listing per session, kept in the cache
+    assert [p.name for p in tmp_path.iterdir()] == ["bonds-2026-12-18.parquet"]
+
+
+def test_without_a_lake_the_listing_carries_the_bonds(tmp_path):
+    def listing(known):
+        return pl.concat([LISTING.drop("list_date", "delist_date"), BONDS], how="diagonal_relaxed")
+
+    m = market(listing=listing, tmp_path=tmp_path)
+    assert m.universe("cb") == ["111012.SH", "127045.SZ"]
+    assert "111012.SH" not in m.universe()  # "all" is stocks
+    assert m.resolve(["福新转债"]) == ["111012.SH"]
+
+
+def test_the_bond_listing_takes_public_convertibles_from_the_tdx_lists():
+    from cnequity.realtime.market import bond_listing
+
+    lists = {
+        "SH": pl.DataFrame(
+            {
+                "code": ["111012", "113052", "132026", "145001", "600519", "118099"],
+                "name": ["福新转债", "兴业转债", "G三峡EB2", "私募转债", "贵州茅台", "新债N\x00"],
+                "pre_close": [772.16, 110.8, 101.0, 100.0, 1486.4, 0.001],
+            }
+        ),
+        "SZ": pl.DataFrame(
+            {"code": ["127045", "124001", "000001"], "name": ["牧原转债", "定向转债", "平安银行"]}
+        ),
+    }
+    out = bond_listing(lists)
+    assert out["symbol"].to_list() == ["111012.SH", "113052.SH", "127045.SZ", "132026.SH"]
+    assert set(out["asset_type"]) == {"convertible_bond"}

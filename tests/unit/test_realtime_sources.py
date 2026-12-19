@@ -59,9 +59,11 @@ def test_assets_and_volume_units():
         "stock",
     ]
     assert asset("920002.BJ") == "stock" and asset("899050.BJ") == "index"
-    assert asset("113001.SH") == "bond" and asset("not-a-symbol") is None
+    assert asset("113001.SH") == "convertible_bond" and asset("127045.SZ") == "convertible_bond"
+    assert asset("019547.SH") == "bond" and asset("not-a-symbol") is None
     assert shares("600519.SH", 33470) == 3347000
     assert shares("000300.SH", 139700159) == 139700159
+    assert shares("111012.SH", 977316) == 9773160  # a lot of a bond is 10 张
 
 
 def test_tdx_scales_by_security_type_and_keeps_the_book():
@@ -88,7 +90,8 @@ def test_tdx_batches_eighty_a_packet_and_leaves_beijing_and_bonds_out():
     assert [len(r.cells) for r in requests] == [80, 1]
     assert requests[1].cells == (("quote", "600080.SH"),)
     assert not source.covers("quote", "920002.BJ")
-    assert not source.covers("quote", "113001.SH")
+    assert source.covers("quote", "113001.SH") and source.covers("ticks", "127045.SZ")
+    assert not source.covers("quote", "019547.SH")
     assert source.covers("ticks", "600519.SH")
     assert not source.covers("ticks", "000300.SH")
     assert not source.covers("intraday", "600519.SH")
@@ -195,3 +198,35 @@ def test_the_sources_build_without_connecting_and_refuse_an_unknown_name():
         assert [source.name for source in built.sources] == list(ORDER)
     with pytest.raises(ValueError, match="unknown realtime sources"):
         QuoteSources(None, names=("tdx_protocol", "nope"))
+
+
+BONDS = ["111012.SH", "127045.SZ", "113052.SH", "123001.SZ"]
+
+
+@pytest.mark.parametrize(
+    ("source", "fixture"),
+    [
+        (TencentQuoteSource(), "tencent_bond_quotes_2026-12-18_closed.txt"),
+        (SinaQuoteSource(), "sina_bond_quotes_2026-12-18_closed.txt"),
+        (TdxQuoteSource(), "tdx_bond_quotes_2026-12-18_closed.bin"),
+    ],
+)
+def test_convertible_bonds_agree_across_sources_in_zhang(source, fixture):
+    """Recorded 2026-12-20 (the 12-18 session): volumes in 张, prices per 100 yuan face.
+
+    The lake's convertible_bond_bars count 张; Tencent and TDX send lots of 10,
+    Sina 张. 123001.SZ no longer trades: Tencent answers it with no last, the
+    others leave it out."""
+    rows = by_symbol(parsed(source, BONDS, (FIXTURES / fixture).read_bytes()))
+    fuxin, muyuan = rows["111012.SH"], rows["127045.SZ"]
+    assert (fuxin["last"], fuxin["prev_close"], fuxin["bid1"]) == (720.788, 772.16, 721.478)
+    assert fuxin["volume"] == 9_773_160 and fuxin["amount"] == pytest.approx(
+        7_334_624_583, rel=1e-6
+    )
+    assert fuxin["bid_vol1"] == 530
+    # Sina counts the SZ bond's 张 exactly; the lots of the others round it.
+    assert muyuan["volume"] in (644_490, 644_493)
+    assert rows.get("123001.SZ", {}).get("last") is None
+    if source.name == "tencent":
+        assert (fuxin["limit_up"], fuxin["limit_down"]) == (926.592, 617.728)
+        assert fuxin["turnover_rate"] is None and fuxin["total_mcap"] is None
