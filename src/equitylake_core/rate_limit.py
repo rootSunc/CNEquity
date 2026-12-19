@@ -5,7 +5,6 @@ import json
 import logging
 import math
 import os
-import sys
 import tempfile
 import threading
 import time
@@ -313,34 +312,6 @@ def write_state(path: Path, payload: Mapping[str, object]) -> None:
         except OSError:
             pass
         raise
-
-
-def _owner_is_alive(lease: Mapping[str, object]) -> bool:
-    """Best-effort stale lease detection for crashed processes/threads."""
-    try:
-        pid = int(lease.get("pid", 0) or 0)
-        thread_id = int(lease.get("thread_id", 0) or 0)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    if pid == os.getpid():
-        # A failed request must release in ``finally``; this check is only a
-        # recovery path for a thread that was killed without unwinding.
-        return any(item.ident == thread_id and item.is_alive() for item in threading.enumerate())
-    if sys.platform == "win32":
-        from equitylake_core.windows_process import pid_alive
-
-        return pid_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except (PermissionError, OSError):
-        # Permission denied means the process probably exists.  Do not reclaim
-        # a live foreign worker's request merely because we cannot inspect it.
-        return True
-    return True
 
 
 #: Slots each thread holds, across limiter objects: (pid, source, ledger).

@@ -9,20 +9,18 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
-import threading
 import time
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from equitylake_core import hooks
-from equitylake_core.lock import LockLevel, exclusive_lock
-from equitylake_core.rate_limit import _owner_is_alive, read_state, state_file_name, write_state
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock, is_locked
+from equitylake_core.rate_limit import read_state, state_file_name, write_state
 
 __all__ = [
     "check_source_cooldown",
@@ -92,11 +90,14 @@ def cooldown_status(root: Path, source: str) -> dict:
         "http_status": state.get("status"),
         "cooldown_until": until if until > now else None,
         "probe_required": bool(state.get("needs_probe")),
-        "probe_inflight": bool(state.get("probe_token"))
-        and _owner_is_alive(
-            {"pid": state.get("probe_pid"), "thread_id": state.get("probe_thread")}
-        ),
+        "probe_inflight": is_locked(_probe_lock(root, source)),
     }
+
+
+def _probe_lock(root: Path, source: str) -> Path:
+    # Held for the whole probe: the kernel, not a recorded pid, says whether
+    # the prober is still alive, so a killed one frees the probe at once.
+    return _path(root, source).with_suffix(".probe.lock")
 
 
 @contextmanager
@@ -104,25 +105,40 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
     """After a refusal, allow one request across processes to test recovery."""
     path = _path(root, source)
     token = None
-    if path.exists():
-        with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
-            state = read_state(path)
-            now = time.time()
-            if _deadline(state.get("until")) > now:
-                check_source_cooldown(root, source)
-            if state.get("needs_probe"):
-                owner = {"pid": state.get("probe_pid"), "thread_id": state.get("probe_thread")}
-                if state.get("probe_token") and _owner_is_alive(owner):
-                    raise SourceCoolingDown(
-                        f"{hooks.source_family(source)}: a recovery probe after the cooldown "
-                        "is already running; no request is sent this time."
-                    )
-                token = uuid.uuid4().hex
-                state["probe_token"] = token
-                state["probe_started_at"] = now
-                state["probe_pid"] = os.getpid()
-                state["probe_thread"] = threading.get_ident()
-                write_state(path, state)
+    with ExitStack() as probing:
+        if path.exists():
+            with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
+                state = read_state(path)
+                now = time.time()
+                if _deadline(state.get("until")) > now:
+                    check_source_cooldown(root, source)
+                if state.get("needs_probe"):
+                    try:
+                        probing.enter_context(
+                            exclusive_lock(
+                                _probe_lock(root, source), blocking=False, level=LockLevel.SLOT
+                            )
+                        )
+                    except LockUnavailable:
+                        raise SourceCoolingDown(
+                            f"{hooks.source_family(source)}: a recovery probe after the cooldown "
+                            "is already running; no request is sent this time."
+                        ) from None
+                    token = uuid.uuid4().hex
+                    state["probe_token"] = token
+                    state["probe_started_at"] = now
+                    for key in _OLD_OWNER_KEYS:
+                        state.pop(key, None)
+                    write_state(path, state)
+        yield from _probe(path, token)
+
+
+#: Owner fields older versions wrote beside the token; dropped on sight.
+_OLD_OWNER_KEYS = ("probe_pid", "probe_thread")
+_PROBE_KEYS = ("probe_token", "probe_started_at", *_OLD_OWNER_KEYS)
+
+
+def _probe(path: Path, token: str | None) -> Iterator[None]:
     try:
         yield
     except BaseException as exc:
@@ -134,7 +150,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                 ):
                     # The operator stopped the run; the source said nothing.
                     # Hand the probe back instead of re-cooling the source.
-                    for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
+                    for key in _PROBE_KEYS:
                         state.pop(key, None)
                     write_state(path, state)
                 elif state.get("probe_token") == token:
@@ -146,7 +162,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                     else:
                         state["until"] = max(_deadline(state.get("until")), time.time() + 300)
                         state["kind"] = "probe_failed"
-                    for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
+                    for key in _PROBE_KEYS:
                         state.pop(key, None)
                     write_state(path, state)
         raise
@@ -156,7 +172,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
                 state = read_state(path)
                 if state.get("probe_token") == token:
                     state["needs_probe"] = False
-                    for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
+                    for key in _PROBE_KEYS:
                         state.pop(key, None)
                     write_state(path, state)
 
@@ -189,7 +205,7 @@ def record_business_refusal(
             status=None,
             needs_probe=True,
         )
-        for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
+        for key in _PROBE_KEYS:
             state.pop(key, None)
         write_state(path, state)
 
@@ -252,7 +268,7 @@ def record_http_response(
             kind=kind,
             needs_probe=True,
         )
-        for key in ("probe_token", "probe_started_at", "probe_pid", "probe_thread"):
+        for key in _PROBE_KEYS:
             state.pop(key, None)
         write_state(path, state)
 
