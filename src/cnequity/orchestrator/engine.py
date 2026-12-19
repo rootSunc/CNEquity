@@ -21,20 +21,16 @@ from cnequity.orchestrator.deps import (
     step_execution_levels,
     validate_steps_registered,
 )
-from cnequity.orchestrator.init_order import init_units
+from cnequity.orchestrator.init_order import init_units, missing_steps_in_order, owed_units
 from cnequity.orchestrator.init_phases import (
-    INIT_PHASE_STEPS,
     blocks_init,
     configured_init_phases,
     current_phase_statuses,
     init_run_complete,
     missing_steps,
-    missing_steps_within_phase_order,
     needs_finalize,
     only_non_blocking_owed,
     owed_steps,
-    pending_phases,
-    phase_backfill,
     step_backfill,
     step_completed,
     step_succeeded,
@@ -1139,7 +1135,7 @@ class JobEngine:
     def _missing_init_steps(self, run_id: str) -> list[str]:
         phases = self._init_phases_list(run_id)
         batches = self._init_execution_batches(run_id)
-        return missing_steps_within_phase_order(phases, batches)
+        return missing_steps_in_order(phases, batches)
 
     def _all_missing_init_steps(self, run_id: str) -> list[str]:
         """Every never-started step, ignoring phase order.
@@ -1942,20 +1938,25 @@ class JobEngine:
         retry_result = self._retry_run(run_id, trade_date, auto_finalize=False)
 
         batches = self._init_execution_batches(run_id)
-        to_run = pending_phases(phases, batches)
         phase_results: list[dict[str, Any]] = list(meta.get("phase_results") or [])
         total_read = retry_result.get("rows_read", 0)
         total_written = retry_result.get("rows_written", 0)
 
-        for phase in with_factor_prefetch(self.config, to_run, trade_date):
+        for unit in with_factor_prefetch(
+            self.config, owed_units(phases, batches), trade_date, steps_of=lambda u: u.steps
+        ):
+            phase = unit.phase
             batches = self._init_execution_batches(run_id)
+            # A unit's trailing compact publishes what the steps before it in
+            # the unit stage, so it reruns whenever they do.
             steps = [
                 step
-                for step in INIT_PHASE_STEPS.get(phase, [])
+                for step in unit.steps
                 if not step_completed(batches, step)
+                or (step == "compact" and step != unit.steps[0])
             ]
             # `_retry_run` has just retried every failed/stale batch. If any
-            # such attempt is still unresolved, this phase remains the gate;
+            # such attempt is still unresolved, this unit remains the gate;
             # only never-started siblings are safe to launch here. A step's
             # recorded outcome is not a batch: a step stopped before it wrote
             # one (Ctrl-C a few seconds into daily_bars) left nothing for the
@@ -1987,19 +1988,18 @@ class JobEngine:
                     ", ".join(sorted(unresolved_started)),
                 )
                 steps = [step for step in steps if step not in unresolved_started]
-            if not steps:
+            if not steps or steps == ["compact"] and len(unit.steps) > 1:
                 continue
-            backfill = phase_backfill(phase)
             logger.info(N_("Init resume phase %s: %s"), phase, ", ".join(steps))
             result = self.run_job(
                 "init",
                 trade_date,
                 steps=steps,
-                backfill=backfill,
+                backfill=unit.backfill,
                 run_id=run_id,
                 finalize_run=False,
             )
-            phase_results.append({"phase": phase, **result})
+            phase_results.append({"phase": phase, "steps": steps, **result})
             total_read += result.get("rows_read", 0)
             total_written += result.get("rows_written", 0)
             if keep_going:
@@ -2007,11 +2007,7 @@ class JobEngine:
             if _has_execution_errors(result) and blocks_init(phase, _failed_step_names(result)):
                 break
             batches = self._init_execution_batches(run_id)
-            unfinished = [
-                step
-                for step in INIT_PHASE_STEPS.get(phase, [])
-                if not step_completed(batches, step)
-            ]
+            unfinished = [step for step in unit.steps if not step_completed(batches, step)]
             if unfinished and blocks_init(phase, unfinished):
                 break
 

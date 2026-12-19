@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from cnequity.orchestrator.deps import _deferred_steps, step_execution_levels
 from cnequity.orchestrator.init_phases import (
     INIT_PHASE_STEPS,
     blocking_step,
+    datasets_in_run,
     expected_steps,
     step_backfill,
+    step_completed,
 )
 from cnequity.orchestrator.registry import get_step
 
@@ -87,3 +90,28 @@ def _writes(step: str) -> tuple[str, ...]:
 
 def _reads_committed(step: str) -> tuple[str, ...]:
     return get_step(step).input_datasets
+
+
+def owed_units(phases: list[str], batches: list[Any]) -> list[InitUnit]:
+    """The units an init still owes, in order: its unfinished steps only."""
+    owed = [step for step in expected_steps(phases) if not step_completed(batches, step)]
+    return init_units(phases, owed) if owed else []
+
+
+def missing_steps_in_order(phases: list[str], batches: list[Any]) -> list[str]:
+    """Never-started steps, stopping after the first unit that still owes work.
+
+    Each unit reads what the ones before it published: ``daily_bars`` needs
+    the security list, ``trading_status`` the calendar. Starting a later unit
+    while an earlier one is unresolved builds on input already known to be
+    incomplete; ``cne init`` resuming and ``cne run retry`` on an init run
+    follow this one rule. Never-started steps of the unresolved unit are
+    returned: running them moves it toward done.
+    """
+    present = datasets_in_run(batches)
+    out: list[str] = []
+    for unit in init_units(phases):
+        out.extend(step for step in unit.steps if step not in present and step not in out)
+        if not all(step_completed(batches, step) for step in unit.steps):
+            break
+    return out
