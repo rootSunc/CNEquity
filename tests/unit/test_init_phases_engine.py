@@ -844,3 +844,35 @@ def test_whether_a_failure_stops_init_is_the_steps_own_rule():
     for phase, steps in INIT_PHASE_STEPS.items():
         for step in steps:
             assert blocks_init(phase, [step]) == blocks_init("any", [step])
+
+
+def test_the_factor_prefetch_follows_the_steps_not_the_phase_names(cfg, monkeypatch):
+    import cnequity.derive.adj_factors as adj
+    from cnequity.orchestrator.init_warmup import with_factor_prefetch
+
+    calls: list[str] = []
+
+    class Fake:
+        def __init__(self, *_a):
+            pass
+
+        def start(self):
+            calls.append("start")
+            return self
+
+        def stop(self):
+            calls.append("stop")
+
+    monkeypatch.setattr(adj, "BackgroundFactorPrefetch", Fake)
+    order = ["instruments", "corporate_actions", "daily_bars", "compact", "derive_adj_factors"]
+    for step in with_factor_prefetch(cfg, order, date(2024, 6, 28), steps_of=lambda s: [s]):
+        calls.append(step)
+    assert calls == [
+        "instruments",
+        "start",
+        "corporate_actions",
+        "daily_bars",
+        "compact",
+        "stop",
+        "derive_adj_factors",
+    ]
