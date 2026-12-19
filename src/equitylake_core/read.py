@@ -248,6 +248,10 @@ def scan(
             hive_partitioning=False,
             missing_columns="insert",
             extra_columns="ignore",
+            # A file written before its column was widened to the declared
+            # type (UInt32 counts, now BIGINT) reads widened; the catalog's
+            # ALTER changes no file, and widening loses nothing.
+            cast_options=pl.ScanCastOptions(integer_cast="upcast", float_cast="upcast"),
         )
     if spec.time is not None and (first is not None or last is not None):
         moment = pl.col(spec.time)

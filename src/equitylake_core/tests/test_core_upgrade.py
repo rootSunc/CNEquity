@@ -185,6 +185,12 @@ def test_a_column_stored_narrower_than_declared_is_widened(tmp_path):
     with Catalog(lake.root, read_only=True) as catalog:
         assert catalog.column_types("bars")["n"] == "BIGINT"
         assert catalog.execute("SELECT n, w FROM bars").fetchall() == [(3, 0.5)]
+        # The ALTER changes no file: a Polars read of the old file widens it too.
+        from equitylake_core import read
+
+        frame = read.scan(catalog, wide).collect()
+        assert frame.schema["n"] == pl.Int64 and frame.schema["w"] == pl.Float64
+        assert frame.select("n", "w").rows() == [(3, 0.5)]
     # A declared type the stored one does not widen into is left alone.
     *_, other = format_migrations(
         lake.root,
