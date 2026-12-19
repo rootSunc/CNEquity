@@ -119,3 +119,15 @@ def test_core_snapshot_can_depend_on_compact_in_finalize_wave():
     levels = step_execution_levels(["daily_bars", "compact", "ths_official_snapshot", "audit"])
     flat = [name for level in levels for name in level]
     assert flat == ["daily_bars", "compact", "ths_official_snapshot", "audit"]
+
+
+def test_undeclared_reads_name_what_a_step_read_beyond_its_declarations():
+    from cnequity.orchestrator.deps import undeclared_reads
+
+    reads = {
+        # Its own output and the outputs of the steps it depends on are declared.
+        "corporate_actions": ["corporate_actions", "instruments", "trading_calendar"],
+        # Compact publishes every dataset: nothing it reads is undeclared.
+        "compact": ["daily_bars", "news_headlines"],
+    }
+    assert undeclared_reads(reads) == {"corporate_actions": ["trading_calendar"]}

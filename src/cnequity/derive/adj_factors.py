@@ -22,6 +22,7 @@ from cnequity.domain.symbols import is_cdr_symbol, parse_symbol
 from cnequity.meta_layout import DECISIONS
 from cnequity.progress import sweep_progress
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from cnequity.read_trace import carry
 from cnequity.storage.state import StateStore
 from equitylake_core.files import write_parquet_atomic
 from equitylake_core.findings import finding
@@ -809,7 +810,7 @@ def prefetch_factor_caches(
 
     workers = max(1, min(PREFETCH_WORKERS, config.adj_factor_worker_count()))
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="factor-prefetch") as pool:
-        for outcomes in pool.map(lane, [todo[i::workers] for i in range(workers)]):
+        for outcomes in pool.map(carry(lane), [todo[i::workers] for i in range(workers)]):
             for ok in outcomes:
                 stats["cached" if ok else "failed"] += 1
     stats["requested"] = stats["cached"] + stats["failed"]
@@ -2214,7 +2215,7 @@ def compute_adj_factors(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {
                 pool.submit(
-                    _process_symbol_adj,
+                    carry(_process_symbol_adj),
                     config,
                     sym,
                     adj,

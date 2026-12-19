@@ -223,6 +223,9 @@ def _missing_dataset_message(dataset: str, root, config) -> str:
 
 
 def _dataset_root(config: Config, dataset: str) -> Path:
+    from cnequity.read_trace import note
+
+    note(dataset)
     if dataset in DERIVED_DATASETS:
         return config.derived_root / dataset
     if dataset in CURATED_DATASETS:

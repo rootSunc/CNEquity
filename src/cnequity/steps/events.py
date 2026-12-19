@@ -44,6 +44,7 @@ from cnequity.quality.failover import (
     snapshot_corporate_actions_tdx_backup,
 )
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from cnequity.read_trace import carry
 from cnequity.run_scope import backfill_of, run_flags_of, set_backfill
 from cnequity.steps.common import (
     fetch_incremental_daily,
@@ -1174,7 +1175,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
             pending = {}
             for chunk in chunks:
                 chunk_batch_id = _corporate_actions_chunk_id(chunk)
-                future = pool.submit(fetch_chunk, chunk, f"chunk:{chunk_batch_id}")
+                future = pool.submit(carry(fetch_chunk), chunk, f"chunk:{chunk_batch_id}")
                 pending[future] = (chunk, chunk_batch_id)
             for future in as_completed(pending):
                 chunk, chunk_batch_id = pending[future]

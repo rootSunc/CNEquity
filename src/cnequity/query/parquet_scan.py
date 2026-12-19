@@ -465,6 +465,9 @@ def scan_dataset(
     mean what they mean in :func:`scan_folder`. Raises
     ``FileNotFoundError`` when the lake holds no rows of it.
     """
+    from cnequity.read_trace import note
+
+    note(dataset)
     return scan_published(
         config,
         dataset,
@@ -633,6 +636,9 @@ def dataset_files(
     With *start* or *end*, only files whose partition overlaps ``[start, end]``;
     files outside any partition are always kept (the rows still need filtering).
     """
+    from cnequity.read_trace import note
+
+    note(dataset)
     from cnequity.query.catalog_read import published_files
 
     selected, folder = _selection(config, dataset, revision, context)

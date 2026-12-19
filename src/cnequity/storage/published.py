@@ -230,6 +230,9 @@ def _from_generation(dataset: str, root: Path) -> Published:
 
 def catalog_published(config, dataset: str, read_context=None) -> Published | None:
     """*dataset*'s published files when the lake catalog holds them, else ``None``."""
+    from cnequity.read_trace import note
+
+    note(dataset)
     from cnequity.storage.read_context import selected_revision
 
     revision = selected_revision(config, dataset, read_context)
@@ -241,6 +244,9 @@ def published(config, dataset: str, read_context=None) -> Published:
 
     A lake reads only its catalog; a folder without one is read as it is.
     """
+    from cnequity.read_trace import note
+
+    note(dataset)
     from cnequity.storage.locator import logical_root
     from cnequity.storage.revisions import is_lake_meta
 

@@ -147,3 +147,46 @@ def step_execution_levels(step_names: list[str]) -> list[list[str]]:
         levels.extend(_finalize_execution_levels(finalize_steps))
 
     return levels
+
+
+def declared_reads(step: str) -> set[str]:
+    """The datasets *step* says it may read.
+
+    Its own outputs, its ``input_datasets``, every output of the steps it
+    depends on (transitively), and the ``Coverage.inputs`` of what it writes.
+    """
+    from cnequity.domain.datasets import DATASETS
+
+    entry = get_step(step)
+    allowed = {*entry.outputs, step, *entry.input_datasets}
+    seen: set[str] = set()
+    stack = list(entry.depends_on)
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in STEP_REGISTRY:
+            continue
+        seen.add(name)
+        upstream = STEP_REGISTRY[name]
+        allowed.update({name, *upstream.outputs})
+        stack.extend(upstream.depends_on)
+    for output in (*entry.outputs, step):
+        spec = DATASETS.get(output)
+        if spec is not None and spec.coverage is not None:
+            allowed.update(spec.coverage.inputs)
+    return allowed
+
+
+#: Steps whose work is every dataset: compact publishes them all, audit checks them all.
+READS_EVERYTHING = frozenset({"compact", "audit"})
+
+
+def undeclared_reads(step_reads: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Per step of a run's ``step_reads``: what it read without declaring it."""
+    found = {}
+    for step, reads in step_reads.items():
+        if step not in STEP_REGISTRY or step in READS_EVERYTHING:
+            continue
+        extra = sorted(set(reads) - declared_reads(step))
+        if extra:
+            found[step] = extra
+    return found

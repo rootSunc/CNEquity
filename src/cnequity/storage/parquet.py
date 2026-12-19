@@ -228,6 +228,9 @@ class StagingWriter:
         ]
 
     def list_run_files(self, dataset: str, run_id: str) -> list[Path]:
+        from cnequity.read_trace import note
+
+        note(dataset)
         run_dir = self.staging_root / dataset / f"run_id={run_id}"
         if not run_dir.exists():
             return []

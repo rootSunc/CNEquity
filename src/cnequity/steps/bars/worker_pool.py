@@ -25,6 +25,7 @@ from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.outcomes import SourcePayloadError, error_kind, step_outcome
 from cnequity.progress import detail_scope, enable_stack_dumps
 from cnequity.progress import hms as _hms
+from cnequity.read_trace import carry
 from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.steps.common import BACKFILL_START
 from cnequity.storage import StagingWriter
@@ -915,9 +916,9 @@ def _fetch_daily_bars_parallel(
                 futures: dict = {}
                 try:
                     for batch in pending.values():
-                        futures[pool.submit(_run_batch, batch[0], batch[1], batch[2], batch[3])] = (
-                            batch[0]
-                        )
+                        futures[
+                            pool.submit(carry(_run_batch), batch[0], batch[1], batch[2], batch[3])
+                        ] = batch[0]
                     for fut in as_completed(futures):
                         batch_id = futures[fut]
                         batch = pending.pop(batch_id, None)

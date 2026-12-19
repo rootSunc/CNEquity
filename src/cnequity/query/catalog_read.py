@@ -118,6 +118,9 @@ def published_table(config, dataset: str, revision_id: str) -> PublishedTable | 
     ``None`` when the catalog does not hold that revision, or the table is not
     file-complete; the caller then reads the generation.
     """
+    from cnequity.read_trace import note
+
+    note(dataset)
     try:
         with _reading(config) as catalog:
             if catalog is None:

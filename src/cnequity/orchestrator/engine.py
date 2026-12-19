@@ -526,6 +526,16 @@ class JobEngine:
     # writes, so there is no double write to suppress.
     _SELF_RECORDING_STEPS = frozenset({"audit", "derive_adj_factors", "derive_industry_index"})
 
+    def _record_reads(self, run_id: str, name: str, reads: set[str]) -> None:
+        """Keep the datasets *name* read in the run's record (``step_reads``); never fails a step."""
+        try:
+            self.manifest.mutate_run_metadata(
+                run_id,
+                lambda meta: meta.setdefault("step_reads", {}).update({name: sorted(reads)}),
+            )
+        except Exception as exc:  # noqa: BLE001 — evidence only
+            logger.debug("step reads of %s not recorded: %s", name, exc)
+
     def _record_step_result(
         self,
         *,
@@ -782,15 +792,20 @@ class JobEngine:
             # so the heartbeat can say which step the silence belongs to.
             logger.info(N_("Step %s starting"), name)
             from cnequity.orchestrator.source_gaps import source_gap_scope
+            from cnequity.read_trace import tracing
 
             with (
                 step_scope(name),
                 source_gap_scope(step_config) as source_gaps,
                 request_meter_scope() as request_meter,
+                tracing() as reads,
             ):
-                if entry.init_prelude is not None and step_context["_init"]:
-                    entry.init_prelude(self, run_id, trade_date, step_context)
-                out = entry.fn(step_config, trade_date, run_id, step_context)
+                try:
+                    if entry.init_prelude is not None and step_context["_init"]:
+                        entry.init_prelude(self, run_id, trade_date, step_context)
+                    out = entry.fn(step_config, trade_date, run_id, step_context)
+                finally:
+                    self._record_reads(run_id, name, reads)
             if request_meter.requests and "requests" not in out:
                 # Only fill what the step did not count itself.
                 reported = out.setdefault("metrics", {})
