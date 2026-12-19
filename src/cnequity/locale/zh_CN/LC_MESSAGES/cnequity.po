@@ -983,6 +983,21 @@ msgstr " 的调度组，不含事件流。快照漏一天无法按日期补回�
 msgid "- {title}: {detail}"
 msgstr "- {title}：{detail}"
 
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "--- {dataset}: nothing owed in {start}..{end} ---"
+msgstr "--- {dataset}：{start}..{end} 没有欠缺 ---"
+
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "--- {dataset}: skipped, built from {upstream}, which failed ---"
+msgstr "--- {dataset}：跳过，它依赖的 {upstream} 没有补成 ---"
+
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "--- {dataset}: {start}..{end} ---"
+msgstr "--- {dataset}：{start}..{end} ---"
+
 #: cnequity/cli/quality_cmds.py
 msgid "--all-columns only works with --datasets"
 msgstr "--all-columns 只能配合 --datasets 使用"
@@ -3802,6 +3817,11 @@ msgstr "尚未配置。"
 #: cnequity/cli/setup_cmds.py
 msgid "Not created yet; `cne init` or `cne config create` writes it here."
 msgstr "尚未创建；`cne init` 或 `cne config create` 会写到这里。"
+
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "Not filled: {datasets}."
+msgstr "没有补成：{datasets}。"
 
 #: cnequity/diagnostics/source_health.py
 msgid "Not probed this time (disabled in the config, excluded by --only, or a costly endpoint that must be selected explicitly)."

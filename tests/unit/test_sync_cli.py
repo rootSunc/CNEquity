@@ -88,10 +88,46 @@ def test_a_window_fills_each_dataset_like_backfill(calls):
         "600519.sh",
     )
     assert result.exit_code == 0, result.output
-    requests = [kw["request"] for name, kw in calls]
-    assert [r.dataset for r in requests] == ["daily_bars", "trading_status"]
-    assert requests[0].start == date(2024, 1, 2) and requests[0].end == date(2024, 1, 31)
-    assert requests[0].symbols == ("600519.SH",)
+    requests = {kw["request"].dataset: kw["request"] for name, kw in calls}
+    # A scope: inputs first (halts are read to plan daily bars).
+    assert list(requests) == ["trading_status", "daily_bars"]
+    bars = requests["daily_bars"]
+    assert bars.start == date(2024, 1, 2) and bars.end == date(2024, 1, 31)
+    assert bars.symbols == ("600519.SH",)
+
+
+def test_a_failed_dataset_skips_only_what_is_built_from_it(calls, monkeypatch):
+    from cnequity.cli import backfill_cmds
+
+    asked: list[str] = []
+
+    def fill(config_path, request):
+        asked.append(request.dataset)
+        if request.dataset == "daily_bars":
+            raise SystemExit(1)
+
+    monkeypatch.setattr(backfill_cmds, "run_backfill", fill)
+    result = _run(
+        calls,
+        "--datasets",
+        "adj_factors,daily_bars,margin_trading",
+        "--start",
+        "2024-01-02",
+        "--end",
+        "2024-01-31",
+    )
+    assert result.exit_code == 1
+    assert "daily_bars" in asked and "margin_trading" in asked
+    assert "adj_factors" not in asked
+    assert "adj_factors" in result.output
+
+
+def test_a_refetch_fills_each_dataset_as_asked(calls):
+    result = _run(
+        calls, "--datasets", "daily_bars,trading_status", "--start", "2024-01-02", "--refetch"
+    )
+    assert result.exit_code == 0, result.output
+    assert [kw["request"].dataset for name, kw in calls] == ["daily_bars", "trading_status"]
 
 
 def test_outstanding_is_a_window_too(calls):

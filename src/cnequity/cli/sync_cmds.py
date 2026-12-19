@@ -255,7 +255,104 @@ def sync(config_path: str, datasets_str: str | None, **options) -> None:
     run_daily.callback(**daily)
 
 
+#: Window options a scope cannot express; with any of them each dataset is filled as asked.
+_NOT_A_SCOPE = ("outstanding", "plan", "source", "refetch")
+
+
 def _fill(config_path: str, datasets: list[str], options: dict) -> None:
+    """Fill the window: as a scope when it is one, else each dataset in turn."""
+    if options["start_str"] and not any(options.get(name) for name in _NOT_A_SCOPE):
+        _fill_scope(config_path, datasets, options)
+        return
+    _fill_each(config_path, datasets, options)
+
+
+def _fill_scope(config_path: str, datasets: list[str], options: dict) -> None:
+    """Fill what the planner says the window owes, inputs first.
+
+    One item per dataset that owes something, narrowed to the span it owes.
+    A dataset that fails skips only the datasets built from it; the command
+    fails at the end if any did.
+    """
+    from cnequity.cli._shared import _cfg
+    from cnequity.cli.backfill_cmds import (
+        BackfillRequest,
+        _require_known_dataset,
+        _symbol_tuple,
+        run_backfill,
+    )
+    from cnequity.domain.market_time import shanghai_today
+    from cnequity.orchestrator.deps import declared_reads
+    from cnequity.orchestrator.scope import ScopeRequest, dependency_order, next_item, producer
+
+    names = tuple(_require_known_dataset(name) for name in datasets)
+    symbols = _symbol_tuple(options["symbols_str"])
+    request = ScopeRequest(
+        names,
+        parse_date_option(options["start_str"], "--start"),
+        parse_date_option(options["end_str"], "--end") or shanghai_today(),
+        options["redo"],
+        symbols,
+    )
+    config = _cfg(config_path)
+    failed: list[str] = []
+    for name in dependency_order(names):
+        step = producer(name)
+        upstream = [other for other in failed if step and other in declared_reads(step)]
+        if upstream:
+            click.echo(
+                _("--- {dataset}: skipped, built from {upstream}, which failed ---").format(
+                    dataset=name, upstream=", ".join(upstream)
+                ),
+                err=True,
+            )
+            failed.append(name)
+            continue
+        item = next_item(config, request, name)
+        if item is None:
+            click.echo(
+                _("--- {dataset}: nothing owed in {start}..{end} ---").format(
+                    dataset=name, start=request.start, end=request.end
+                ),
+                err=True,
+            )
+            continue
+        click.echo(
+            _("--- {dataset}: {start}..{end} ---").format(
+                dataset=item.dataset, start=item.start, end=item.end
+            ),
+            err=True,
+        )
+        try:
+            run_backfill(
+                config_path,
+                BackfillRequest(
+                    dataset=item.dataset,
+                    start=item.start,
+                    end=item.end,
+                    symbols=symbols,
+                    outstanding=False,
+                    workers=1,
+                    source=None,
+                    refetch=False,
+                    exchanges=(),
+                    profile="default",
+                    plan=False,
+                    redo=request.redo,
+                ),
+            )
+        except SystemExit as exc:
+            if exc.code in (0, None):
+                continue
+            failed.append(item.dataset)
+        except click.ClickException as exc:
+            exc.show()
+            failed.append(item.dataset)
+    if failed:
+        raise click.ClickException(_("Not filled: {datasets}.").format(datasets=", ".join(failed)))
+
+
+def _fill_each(config_path: str, datasets: list[str], options: dict) -> None:
     """Fill the window for each dataset in turn; the first failure stops the rest."""
     from cnequity.cli.backfill_cmds import (
         BackfillRequest,

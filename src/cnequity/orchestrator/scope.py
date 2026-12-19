@@ -105,7 +105,12 @@ def dependency_order(datasets: Iterable[str]) -> list[str]:
 
 
 def work_items(config, request: ScopeRequest) -> list[WorkItem]:
-    """What *request* still owes, one item per dataset, in dependency order."""
+    """What *request* still owes, one item per dataset, in dependency order.
+
+    A dataset the planner sees no cells of at all has no plan yet (a
+    per-security dataset before the security master is in): it owes the whole
+    window, as a fill would ask it. One whose cells are all settled owes nothing.
+    """
     from cnequity.quality.planned_coverage import declared, ledger, planned
     from equitylake_core.coverage import span
     from equitylake_core.plan import Scope
@@ -125,7 +130,8 @@ def work_items(config, request: ScopeRequest) -> list[WorkItem]:
     items: list[WorkItem] = []
     for name in dependency_order(request.datasets):
         plan = plans.get(name)
-        if plan is None:
+        if plan is None or plan.cells.is_empty():
+            items.append(WorkItem(name, request.start, request.end, owed=0))
             continue
         owed = plan.cells.filter(pl.col("state").is_in(OWED))
         if owed.is_empty():
@@ -141,3 +147,13 @@ def work_items(config, request: ScopeRequest) -> list[WorkItem]:
             )
         )
     return items
+
+
+def next_item(config, request: ScopeRequest, dataset: str) -> WorkItem | None:
+    """*dataset*'s item, planned now: after whatever the scope filled before it."""
+    found = work_items(config, ScopeRequest((dataset,), *_rest(request)))
+    return found[0] if found else None
+
+
+def _rest(request: ScopeRequest) -> tuple:
+    return request.start, request.end, request.redo, request.symbols

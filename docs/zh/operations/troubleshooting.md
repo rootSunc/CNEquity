@@ -55,7 +55,7 @@
 |---|---|
 | `cne status --datasets` 显示落后 | 确认最近交易日跑过对应的组，用 `cne sync --group <名称>` 重跑，或 `cne sync --datasets <名称>` 只补这个数据集。季频数据集按自己的周期判断，每周组按上次应跑的交易日判断 |
 | 非交易日 `cne sync` 显示 `skipped` | `reason_code` 为 `non_trading_day`，正常。漏跑的交易日用 `cne sync --trade-date <日期>` 补 |
-| 历史有缺口 | `cne sync --datasets <数据集> --start ... --end ... --plan` 先看计划，再去掉 `--plan` 执行。已确认为空的日子默认跳过，`--redo empty` 再问一次。只有快照的数据集补不回过去 |
+| 历史有缺口 | `cne sync --datasets <数据集> --start ... --end ... --plan` 先看计划，再去掉 `--plan` 执行。已确认为空的日子默认跳过，`--redo empty` 再问一次。一次给多个数据集时按依赖顺序补（先补别的数据集要读的），每个只补它缺的那一段；某个没补成，只跳过依赖它的，其余照补。只有快照的数据集补不回过去 |
 | 某数据集的来源已经停止 | 用 `[datasets.history_until]` 写明历史到哪天为止，之后不再算欠着 |
 | 磁盘不足 | 可用空间低于 `[storage.free_space].stop_gb` 时写入会拒绝开始并提示原因。先用 `cne storage usage` 看空间用在哪里、删除各部分至少能释放多少（快照和演练副本在 APFS 和支持 reflink 的 Linux 文件系统如 btrfs、XFS 上是克隆，`du` 会多算；ext4 不支持克隆，副本占满整份空间）。`cne run clean` 先列出可清理的旧修订、已合并的 staging、过期日志和来源快照，交互确认后删除；未完成的运行默认保留供续跑。小磁盘可以调小 `[storage.retention].keep_generations` |
 
