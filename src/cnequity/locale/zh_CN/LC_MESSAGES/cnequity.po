@@ -1291,10 +1291,6 @@ msgstr "`cne config create` 生成的配置两者都有。"
 msgid "A credential is written in the config file: %s"
 msgstr "凭证直接写在配置文件里：%s"
 
-#: cnequity/ops/preflight.py
-msgid "A daily update is running (all schedule groups share one ingest lock)."
-msgstr "有日更正在运行（各调度组共用一把采集锁）。"
-
 #: cnequity/serve/ops/routes.py
 msgid "A key can only be entered on this machine (localhost or 127.0.0.1)."
 msgstr "密钥只能在本机（localhost 或 127.0.0.1）填写。"
@@ -1314,14 +1310,6 @@ msgstr "运行达到这样的上限时可能耗尽内存，系统会结束进程
 #: cnequity/cli/quality_cmds.py
 msgid "A schedule group you have not scheduled is a scheduling gap, not a failure; run it with `cne run daily --group <name>`."
 msgstr "你没有排期的调度组，是调度缺口而不是失败 —— 用 `cne run daily --group <名字>` 跑它。"
-
-#: cnequity/ops/preflight.py
-msgid "A scheduled daily update or closing catch-up is running."
-msgstr "定时日更或收尾补抓正在运行。"
-
-#: cnequity/ops/preflight.py
-msgid "A scheduled event stream is running."
-msgstr "定时事件流正在运行。"
 
 #: cnequity/serve/storage.py
 msgid "A selection starts a new deletion; it cannot resume another one."
@@ -1471,8 +1459,8 @@ msgid "Also run this event-stream group (announcements, news) on its own interva
 msgstr "另按自己的间隔运行这个事件流组（公告、资讯）。"
 
 #: cnequity/ops/preflight.py
-msgid "An event stream is running."
-msgstr "有事件流正在运行。"
+msgid "An event sweep is running."
+msgstr "一次事件流扫描正在运行。"
 
 #: cnequity/ops/preflight.py
 #, python-brace-format
@@ -1485,8 +1473,20 @@ msgid "An init is already running (run {run_id}). Wait for it to finish, or stop
 msgstr "已经有一个 init 在跑（run {run_id}）。等它跑完，或者先停掉它再开新的。"
 
 #: cnequity/ops/preflight.py
-msgid "An init is running."
-msgstr "有初始化正在运行。"
+msgid "An older version of cne is running a daily update."
+msgstr "旧版 cne 正在运行日更。"
+
+#: cnequity/ops/preflight.py
+msgid "An older version of cne is running a scheduled daily update or closing catch-up."
+msgstr "旧版 cne 正在运行定时日更或收盘补跑。"
+
+#: cnequity/ops/preflight.py
+msgid "An older version of cne is running a scheduled event stream."
+msgstr "旧版 cne 正在运行定时事件流。"
+
+#: cnequity/ops/preflight.py
+msgid "An older version of cne is running an init."
+msgstr "旧版 cne 正在运行初始化。"
 
 #: cnequity/ops/settings.py
 msgid "Announcements and regulatory filings. When off, CNINFO is no longer requested."
@@ -3704,10 +3704,6 @@ msgstr "未找到配置，已按默认值生成 {config_path}（data.root = {dat
 #: cnequity/diagnostics/report.py
 msgid "No config loaded — only the environment was checked"
 msgstr "未加载配置——只做了环境体检"
-
-#: cnequity/ops/job.py
-msgid "No config, so the schedule lock cannot be taken."
-msgstr "没有配置，不能获取调度锁。"
 
 #: cnequity/ops/catalog.py
 msgid "No datasets can be backfilled from the dashboard."

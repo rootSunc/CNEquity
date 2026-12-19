@@ -230,14 +230,15 @@ def test_stale_drawer_lists_displayed_datasets_and_previews_the_selected_scope(c
         assert preview["launch_token"]
         assert f"--stale-only --datasets {name} " in preview["command"]
 
+    # An older cne's daily update, holding the lock this version only reads.
     with run_lock(config.meta_root, DAILY_INGESTION_LOCK):
         events = _preview(client, headers, "daily.stale", {"datasets": ["news_headlines"]})
         assert events["launch_token"]
-        assert not any("daily update is running" in hint for hint in events["hints"])
+        assert not any("running a daily update" in hint for hint in events["hints"])
         # A daily dataset queues behind the running daily update.
         daily = _preview(client, headers, "daily.stale", {"datasets": ["valuation_metrics"]})
         assert daily["launch_token"]
-        assert any("daily update is running" in hint for hint in daily["hints"]), daily["hints"]
+        assert any("running a daily update" in hint for hint in daily["hints"]), daily["hints"]
 
 
 def test_click_walk_is_isolated_from_the_helper_above(config):
@@ -721,7 +722,8 @@ def test_a_job_gets_its_submitters_environment_not_the_executors(config, monkeyp
 
 def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
     """The executor and its worker outlive the server that queued the job."""
-    from cnequity.orchestrator.scheduler_lock import pid_alive
+    from cnequity.ops.records import lock_dir
+    from equitylake_core.app.jobs import job_alive
 
     _use_stub(monkeypatch, "sleep")
     first = _client(config)
@@ -729,13 +731,11 @@ def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
     job = _post(first, headers, _preview(first, headers, "check.status"))
     job = _wait(first, job, {"queued"})
     assert job["state"] == "running", job
-    # The executor claims the job just before it starts the worker.
+    # The executor claims the job just before its worker starts and takes the job's lock.
     deadline = time.monotonic() + 20
-    while job.get("pid") is None and time.monotonic() < deadline:
+    while not job_alive(lock_dir(config), job["job_id"]) and time.monotonic() < deadline:
         time.sleep(0.05)
-        job = first.get(f"/api/ops/jobs/{job['job_id']}").json()
-    pid = int(job["pid"])
-    assert pid_alive(pid)
+    assert job_alive(lock_dir(config), job["job_id"])
     del first
     again = _client(config)
     seen = again.get(f"/api/ops/jobs/{job['job_id']}", headers=_csrf(again))
@@ -745,9 +745,9 @@ def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
     assert cancelled.status_code == 202, cancelled.text
     assert _wait(again, job, {"running"})["state"] == "interrupted"
     deadline = time.monotonic() + 20
-    while pid_alive(pid) and time.monotonic() < deadline:
+    while job_alive(lock_dir(config), job["job_id"]) and time.monotonic() < deadline:
         time.sleep(0.1)
-    assert not pid_alive(pid)
+    assert not job_alive(lock_dir(config), job["job_id"])
 
 
 def test_finished_job_log_stream_replays_and_closes(config, monkeypatch):

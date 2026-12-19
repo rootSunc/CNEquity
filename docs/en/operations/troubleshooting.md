@@ -23,7 +23,7 @@ Look up causes and fixes by symptom: find the scope of the failure with the comm
 
 | Symptom | Cause and fix |
 |---|---|
-| `skipped` with `reason_code` `locked` | A job of the same kind is running. Wait for it to finish; independent timers that collide only skip, so run groups in order from one scheduler entry |
+| `skipped` with `reason_code` `locked` | Another event sweep is running (a daily update also sweeps the event streams at its end), so this one was skipped. The next run catches up |
 | A terminal command prints "Waiting for its turn" and does not start | It waits for the jobs the message lists (the console's Operations page shows them too). Let them finish, or press Ctrl-C to cancel this command; when the message names an older version's timer or terminal command holding the daily or events lock, wait for it to end |
 | `RunLockError` or a timeout waiting for the lake lock | Run `cne locks` to see who holds which lock. The operating system holds locks and releases them when the process exits; a lock file on disk does not mean anyone holds it |
 | `cne doctor` says data.root is on a shared filesystem, or that more than one machine or VM wrote the lake | File locks work within one kernel. Docker Desktop and OrbStack host mounts and SMB do not pass locks to the other side, so a cne on the host and one in a container can both take the same lock. Run every cne that writes the lake on one side (for example all in the container); NFSv4 between Linux hosts does pass locks |

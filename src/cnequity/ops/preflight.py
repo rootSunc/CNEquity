@@ -43,16 +43,16 @@ from equitylake_core.runs import is_run_locked
 
 logger = logging.getLogger(__name__)
 
+# Only an older cne still running beside this one holds these, except the
+# event sweep's (see cnequity.orchestrator.run_lock); jobs wait for a holder.
 ENGINE_TEXT = {
-    DAILY_INGESTION_LOCK: N_(
-        "A daily update is running (all schedule groups share one ingest lock)."
-    ),
-    EVENTS_INGESTION_LOCK: N_("An event stream is running."),
-    INIT_JOB_LOCK: N_("An init is running."),
+    DAILY_INGESTION_LOCK: N_("An older version of cne is running a daily update."),
+    EVENTS_INGESTION_LOCK: N_("An event sweep is running."),
+    INIT_JOB_LOCK: N_("An older version of cne is running an init."),
 }
 SCHEDULER_TEXT = {
-    "daily": N_("A scheduled daily update or closing catch-up is running."),
-    "events": N_("A scheduled event stream is running."),
+    "daily": N_("An older version of cne is running a scheduled daily update or closing catch-up."),
+    "events": N_("An older version of cne is running a scheduled event stream."),
 }
 
 
@@ -374,7 +374,7 @@ def incomplete_init(config) -> dict | None:
     return {
         "run_id": row["run_id"],
         "status": row["status"],
-        "running": is_run_locked(config.meta_root, INIT_JOB_LOCK),
+        "running": is_run_locked(config.meta_root, str(row["run_id"])),
     }
 
 

@@ -169,28 +169,9 @@ def test_is_locked_treats_open_oserror_as_held(tmp_path, monkeypatch):
 
 
 # --- run_lock messages -------------------------------------------------------
-# Every scheduled daily group shares one non-blocking lock, so a collision means
-# the previous group overran and this one is being skipped for the day. Naming
-# the lock alone sent people hunting for a stuck process instead.
 
 
-def test_daily_group_collision_explains_the_skip(tmp_path):
-    import pytest
-
-    from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK
-    from equitylake_core.runs import RunLockError, run_lock
-
-    with run_lock(tmp_path, DAILY_INGESTION_LOCK):
-        with pytest.raises(RunLockError) as exc:
-            with run_lock(tmp_path, DAILY_INGESTION_LOCK):
-                pass
-    message = str(exc.value)
-    assert "Another daily group is still running" in message
-    assert "skipped" in message
-    assert "[job.daily.groups]" in message
-
-
-def test_other_locks_keep_the_generic_message(tmp_path):
+def test_a_busy_run_lock_gives_the_generic_message(tmp_path):
     import pytest
 
     from equitylake_core.runs import RunLockError, run_lock
@@ -527,7 +508,7 @@ def test_a_busy_run_lock_names_its_holder(tmp_path):
 
 
 def test_a_stalled_run_lock_names_its_holder(tmp_path, monkeypatch):
-    from cnequity.orchestrator import run_lock as run_lock_mod
+    from equitylake_core import runs as run_lock_mod
 
     monkeypatch.setattr(file_lock, "QUIET_LOCK_WAIT_SECONDS", 0.05)
     holding = threading.Event()

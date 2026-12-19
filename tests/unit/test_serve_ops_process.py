@@ -179,11 +179,11 @@ def test_a_killed_workers_runs_close_with_its_job(config, monkeypatch, tmp_path)
 
 
 def test_a_write_waits_for_a_terminal_commands_lock(config, monkeypatch, tmp_path):
-    from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
+    from legacy_locks import old_scheduler_lock
 
     _stub_env(monkeypatch, tmp_path, "ok")
     table = jobs_for(config)
-    with scheduler_lock(lock_directory(config), "daily"):
+    with old_scheduler_lock(config, "daily"):
         # The executor holds it back while a terminal command has the lock.
         _, job = _submit(config, "daily.full", "ingest-daily", ["run", "daily"])
         time.sleep(1.0)

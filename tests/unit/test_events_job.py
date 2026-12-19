@@ -18,9 +18,7 @@ import cnequity.steps  # noqa: F401 — registers the steps used below
 from cnequity.config import Config, WaveConfig
 from cnequity.config.loader import ScheduleGroup, validate_config
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK, EVENTS_INGESTION_LOCK
 from cnequity.storage.layout import init_data_layout
-from equitylake_core.runs import RunLockError, run_lock
 
 SUNDAY = date(2024, 6, 30)
 DISCLOSURES = WaveConfig(
@@ -71,22 +69,16 @@ def test_a_daily_job_is_still_gated_on_the_trading_calendar(tmp_path, monkeypatc
     assert ran == []
 
 
-def test_the_evening_batch_does_not_block_an_event_sweep(tmp_path, monkeypatch):
-    engine = _engine(tmp_path)
-    _stub_steps(engine, monkeypatch)
-
-    with run_lock(engine.config.meta_root, DAILY_INGESTION_LOCK):
-        result = engine.run_job("events:disclosures", SUNDAY, waves=[DISCLOSURES])
-
-    assert result["status"] == "success"
-
-
 def test_two_event_sweeps_do_not_overlap_each_other(tmp_path, monkeypatch):
+    """A daily update's own sweep may meet an events job the queue let run beside it."""
+    from cnequity.orchestrator.run_lock import EVENTS_SWEEP_LOCK
+    from equitylake_core.runs import RunLockError, run_lock
+
     engine = _engine(tmp_path)
     _stub_steps(engine, monkeypatch)
 
-    with run_lock(engine.config.meta_root, EVENTS_INGESTION_LOCK):
-        with pytest.raises(RunLockError, match="Another events group is still running"):
+    with run_lock(engine.config.meta_root, EVENTS_SWEEP_LOCK):
+        with pytest.raises(RunLockError, match="Another event sweep is still running"):
             engine.run_job("events:disclosures", SUNDAY, waves=[DISCLOSURES])
 
 

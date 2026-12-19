@@ -36,7 +36,6 @@ from cnequity.config import validate_config, write_user_config
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, _, localize
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.orchestrator.run_lock import INIT_JOB_LOCK
 from cnequity.run_scope import set_backfill
 from cnequity.steps.common import BACKFILL_START
 from cnequity.storage.layout import init_data_layout
@@ -437,9 +436,9 @@ def init(
             # to be refused here — the one command the operator had left,
             # answering "no" to the one thing they were trying to do. The
             # refusal is right for a *live* peer and wrong for a dead one, and
-            # the init lock tells them apart: a killed process releases it as
-            # the kernel reaps it, while a running one holds it throughout.
-            if is_run_locked(cfg.meta_root, INIT_JOB_LOCK):
+            # the run's own lock tells them apart: a killed process releases it
+            # as the kernel reaps it, while a running one holds it throughout.
+            if is_run_locked(cfg.meta_root, str(incomplete["run_id"])):
                 raise click.ClickException(
                     _(
                         "An init is already running (run {run_id}). Wait for it to finish, or stop it before starting a new one."

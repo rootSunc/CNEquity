@@ -274,13 +274,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     from cnequity import __version__
     from cnequity.i18n import current_language
     from cnequity.ops.executor import CNMarket
-    from cnequity.ops.preflight import scheduler_names
     from cnequity.ops.records import COMMAND_KIND, jobs_for, lock_dir
-    from cnequity.orchestrator.scheduler_lock import (
-        SchedulerLockError,
-        lock_directory,
-        scheduler_lock,
-    )
     from equitylake_core.app.executor import JobCancelled, run_here
 
     table = jobs_for(config)
@@ -333,13 +327,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     os.environ[LAUNCH_SOURCE_ENV] = "terminal"
     error: BaseException | None = None
     try:
-        with contextlib.ExitStack() as locks:
-            try:
-                for lock in scheduler_names(exclusion):
-                    locks.enter_context(scheduler_lock(lock_directory(config), lock))
-            except SchedulerLockError as exc:
-                raise click.ClickException(str(exc)) from None
-            yield
+        yield
     except BaseException as exc:
         error = exc
         raise

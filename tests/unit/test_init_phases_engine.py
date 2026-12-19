@@ -488,13 +488,12 @@ def test_a_live_init_is_still_refused(tmp_path, monkeypatch):
 
     from cnequity.cli import setup_cmds
     from cnequity.cli._root import cli
-    from cnequity.orchestrator.run_lock import INIT_JOB_LOCK
     from equitylake_core.runs import lock_path
 
     cfg_path = _write_config(tmp_path)
     cfg = Config(data_root=tmp_path / "data")
     init_data_layout(cfg)
-    Manifest(cfg.manifest_path).start_run(
+    run_id = Manifest(cfg.manifest_path).start_run(
         "init", {"phases": ["phase1_reference"], "trade_date": "2026-09-16"}
     )
 
@@ -511,8 +510,8 @@ def test_a_live_init_is_still_refused(tmp_path, monkeypatch):
             "-c",
             "import time\n"
             "from pathlib import Path\n"
-            "from cnequity.orchestrator.run_lock import run_lock\n"
-            f"with run_lock(Path({str(cfg.meta_root)!r}), {INIT_JOB_LOCK!r}, blocking=False):\n"
+            "from equitylake_core.runs import run_lock\n"
+            f"with run_lock(Path({str(cfg.meta_root)!r}), {run_id!r}, blocking=False):\n"
             "    print('held', flush=True)\n"
             "    time.sleep(30)\n",
         ],
@@ -522,7 +521,7 @@ def test_a_live_init_is_still_refused(tmp_path, monkeypatch):
     try:
         assert holder.stdout.readline().strip() == "held"
         deadline = time.monotonic() + 10
-        while not lock_path(cfg.meta_root, INIT_JOB_LOCK).exists():
+        while not lock_path(cfg.meta_root, run_id).exists():
             assert time.monotonic() < deadline
             time.sleep(0.05)
         result = CliRunner().invoke(cli, ["init", "--config", str(cfg_path)])

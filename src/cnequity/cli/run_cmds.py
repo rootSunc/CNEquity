@@ -648,8 +648,8 @@ def _run_all_groups(
                 backfill=backfill,
             )
         except RunLockError as exc:
-            # Another daily job holds the ingestion lock. That is a reason to
-            # stop, not to walk the remaining groups into the same wall.
+            # A lock refused this group. That is a reason to stop, not to
+            # walk the remaining groups into the same wall.
             raise click.ClickException(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 — one group must not sink the day
             click.echo(
@@ -695,7 +695,7 @@ def _run_all_groups(
         try:
             events = _run_events_job(cfg, engine, td)
         except RunLockError as exc:
-            # A separately scheduled `cne run events` is already covering it.
+            # An events job the queue let run beside this one is already sweeping.
             click.echo(_("Event streams: skipped ({exc})").format(exc=exc), err=True)
             events = {"status": "skipped", "reason_code": "locked", "error": str(exc)}
         except Exception as exc:  # noqa: BLE001 — the groups already ran

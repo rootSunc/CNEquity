@@ -234,7 +234,6 @@ class OpsService:
             # messages, and the `cne` command it runs.
             "language": current_language(),
             "cwd": os.getcwd(),
-            "scheduler_lock_dir": os.environ.get("CNE_SCHEDULER_LOCK_DIR"),
         }
         table = jobs_for(self.config)
         # Before the row: the executor may start the worker the moment it is there.

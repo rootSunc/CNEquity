@@ -110,9 +110,6 @@ class CNMarket:
         if payload.get("language"):
             env[ENV_VAR] = str(payload["language"])
         env["CNE_LAUNCH_ID"] = job.job_id
-        env.pop("CNE_SCHEDULER_LOCK_DIR", None)
-        if payload.get("scheduler_lock_dir"):
-            env["CNE_SCHEDULER_LOCK_DIR"] = str(payload["scheduler_lock_dir"])
         argv = [
             sys.executable,
             "-m",

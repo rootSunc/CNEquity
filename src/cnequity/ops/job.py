@@ -22,14 +22,13 @@ import signal
 import sys
 import traceback
 from collections.abc import Mapping
-from contextlib import ExitStack, closing
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from cnequity.i18n import _
-from cnequity.ops.preflight import engine_blockers, mark_due_daily_session, scheduler_names
+from cnequity.ops.preflight import mark_due_daily_session
 from cnequity.orchestrator.run_table import RUNS
-from cnequity.orchestrator.scheduler_lock import SchedulerLockError, lock_directory, scheduler_lock
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.terminal_log import configured_log_secrets, redact_log_text
 from equitylake_core.app.executor import job_session
@@ -336,60 +335,46 @@ def execute(job: Job, *, result_path: Path, link_run=None) -> dict[str, Any]:
 
 def _execute(job: Job, config, result_path: Path) -> dict[str, Any]:
     payload = job.payload
-    lock_class = str(payload.get("lock_class") or job.exclusion)
     print(_("Running: {value}").format(value=payload.get("op")), file=sys.stderr, flush=True)
-    with ExitStack() as stack:
-        names = scheduler_names(lock_class)
-        if names:
-            if config is None:
-                return _rejected(_("No config, so the schedule lock cannot be taken."))
-            try:
-                for name in names:
-                    stack.enter_context(scheduler_lock(lock_directory(config), name))
-            except SchedulerLockError as exc:
-                return _rejected(str(exc))
-        blocked = engine_blockers(config, lock_class)
-        if blocked:
-            return _rejected(" ".join(blocked))
-        op = str(payload.get("op") or "")
-        params = dict(payload.get("params") or {})
-        if op.startswith("snapshot."):
-            from cnequity.ops.backups import check_manifest, create_root, restore_target
+    op = str(payload.get("op") or "")
+    params = dict(payload.get("params") or {})
+    if op.startswith("snapshot."):
+        from cnequity.ops.backups import check_manifest, create_root, restore_target
 
-            try:
-                check_manifest(config, params, payload.get("snapshot_digest"))
-                if op == "snapshot.create":
-                    create_root(config, params.get("snapshot_root"))
-                if op == "snapshot.restore":
-                    restore_target(config, params["target"], params.get("snapshot_root"))
-            except (OSError, ValueError, RuntimeError) as exc:
-                return _rejected(str(exc))
-        if payload.get("scheduled"):
-            from cnequity.ops.catalog import OpsError
-            from cnequity.ops.scheduled import claim_session
+        try:
+            check_manifest(config, params, payload.get("snapshot_digest"))
+            if op == "snapshot.create":
+                create_root(config, params.get("snapshot_root"))
+            if op == "snapshot.restore":
+                restore_target(config, params["target"], params.get("snapshot_root"))
+        except (OSError, ValueError, RuntimeError) as exc:
+            return _rejected(str(exc))
+    if payload.get("scheduled"):
+        from cnequity.ops.catalog import OpsError
+        from cnequity.ops.scheduled import claim_session
 
-            try:
-                claim_session(config, dict(payload["scheduled"]))
-            except (OpsError, LockUnavailable, OSError, ValueError) as exc:
-                return _rejected(str(exc))
-        elif config is not None:
-            mark_due_daily_session(config, op, params)
-        result_path.unlink(missing_ok=True)
-        os.environ["CNE_RESULT_PATH"] = str(result_path)
-        exit_code, forced, message = _run(list(payload.get("argv") or []), config=config)
-        runs = launch_runs(config, job.job_id, payload.get("target_run_id"))
-        stdout = _read_log(job.log_out)
-        result = read_result(result_path)
-        # The outcome keeps the payload as its result summary; the file is spent.
-        result_path.unlink(missing_ok=True)
-        if forced is None:
-            assert exit_code is not None
-            state, message = classify(
-                str(payload.get("result_kind") or ""), exit_code, runs, stdout, result
-            )
-        else:
-            state = forced
-        return _ending(state, message, exit_code, _result(state, runs, stdout, result))
+        try:
+            claim_session(config, dict(payload["scheduled"]))
+        except (OpsError, LockUnavailable, OSError, ValueError) as exc:
+            return _rejected(str(exc))
+    elif config is not None:
+        mark_due_daily_session(config, op, params)
+    result_path.unlink(missing_ok=True)
+    os.environ["CNE_RESULT_PATH"] = str(result_path)
+    exit_code, forced, message = _run(list(payload.get("argv") or []), config=config)
+    runs = launch_runs(config, job.job_id, payload.get("target_run_id"))
+    stdout = _read_log(job.log_out)
+    result = read_result(result_path)
+    # The outcome keeps the payload as its result summary; the file is spent.
+    result_path.unlink(missing_ok=True)
+    if forced is None:
+        assert exit_code is not None
+        state, message = classify(
+            str(payload.get("result_kind") or ""), exit_code, runs, stdout, result
+        )
+    else:
+        state = forced
+    return _ending(state, message, exit_code, _result(state, runs, stdout, result))
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -60,12 +60,7 @@ from cnequity.orchestrator.registry import (
     market_calendar,
     receipt_dataset,
 )
-from cnequity.orchestrator.run_lock import (
-    DAILY_INGESTION_LOCK,
-    EVENTS_INGESTION_LOCK,
-    init_job_lock,
-    refuse_overlap_with_init,
-)
+from cnequity.orchestrator.run_lock import EVENTS_SWEEP_LOCK
 from cnequity.progress import step_scope
 from cnequity.run_scope import backfill_of, set_backfill
 from equitylake_core.app.steps import Outcome as CoreOutcome
@@ -179,11 +174,6 @@ def job_family(job_name: str) -> str:
 #: running one on a Sunday asks a source only for days it actually publishes.
 CALENDAR_JOB_FAMILIES = frozenset({"events"})
 
-_JOB_LOCKS = {
-    "daily": DAILY_INGESTION_LOCK,
-    "events": EVENTS_INGESTION_LOCK,
-}
-
 
 def _criticality_for_group(group: str) -> str:
     """Map scheduler groups to the run-level criticality contract."""
@@ -281,14 +271,16 @@ class JobEngine:
         metadata = {"trade_date": trade_date.isoformat(), "backfill": backfill}
         if backfill:
             metadata["backfill_scope"] = capture_backfill_scope(self.config)
-        lock_name = _JOB_LOCKS.get(family)
+        # What may run beside this job is the lake's job queue's to decide
+        # (cnequity.ops.executor.conflicts_between), before the job starts.
+        # One thing it cannot: a daily update ends with an event sweep inside
+        # its own job, beside which an events job may be running. Two sweeps
+        # of the same feeds never overlap; the later one is skipped.
         with contextlib.ExitStack() as stack:
-            stack.enter_context(self._optional_job_lock(lock_name))
-            # Checked after taking this job's own lock, so an init starting at
-            # the same instant sees this job when it checks in turn: at worst
-            # both refuse, never both run.
-            if family != "init":
-                refuse_overlap_with_init(self.config.meta_root)
+            if family == "events":
+                stack.enter_context(
+                    run_lock(self.config.meta_root, EVENTS_SWEEP_LOCK, blocking=False)
+                )
             # A caller that passes no run id cannot close the run if this
             # raises: it never learns the id.
             started_here = not run_id
@@ -649,14 +641,6 @@ class JobEngine:
         # Runs created before ``dataset_results`` was introduced have no
         # logical receipts; their own outcome stands.
         return status_word(fallback)
-
-    @contextlib.contextmanager
-    def _optional_job_lock(self, lock_name: str | None):
-        if lock_name is None:
-            yield
-            return
-        with run_lock(self.config.meta_root, lock_name, blocking=False):
-            yield
 
     @contextlib.contextmanager
     def _run_lock(self, run_id: str):
@@ -1893,7 +1877,7 @@ class JobEngine:
         if run["job_name"] != "init":
             raise RuntimeError(f"Run {run_id} is not an init job (job_name={run['job_name']})")
 
-        with init_job_lock(self.config.meta_root), self._run_lock(run_id):
+        with self._run_lock(run_id):
             try:
                 return self._resume_init_locked(
                     trade_date,
@@ -2072,16 +2056,14 @@ class JobEngine:
         keep_going: bool = False,
     ) -> dict[str, Any]:
         trade_date = trade_date or self.calendar.today()
-        # One init at a time, and visibly so. `_retry_run` locks by run id, so
-        # a resume nesting inside this takes a different lock and cannot
-        # deadlock against it.
-        with init_job_lock(self.config.meta_root):
-            return self._run_init_phases_locked(
-                trade_date,
-                resume=resume,
-                resume_run_id=resume_run_id,
-                keep_going=keep_going,
-            )
+        # One init at a time: the job queue's ``init`` class keeps every
+        # other writer away while it runs.
+        return self._run_init_phases_locked(
+            trade_date,
+            resume=resume,
+            resume_run_id=resume_run_id,
+            keep_going=keep_going,
+        )
 
     def _run_init_phases_locked(
         self,

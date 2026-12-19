@@ -42,7 +42,7 @@ import cnequity.steps  # noqa: F401 — register steps
 from cnequity.config import WaveConfig, load_config
 from cnequity.domain.market_time import shanghai_today
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.orchestrator.run_lock import RunLockError
+from equitylake_core.runs import RunLockError
 
 DEFAULT_CONFIG = "configs/cnequity.toml"
 

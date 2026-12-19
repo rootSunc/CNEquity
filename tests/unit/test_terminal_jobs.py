@@ -182,12 +182,12 @@ def test_a_terminal_daily_run_still_counts_as_the_days_run(config, monkeypatch):
 
 def test_the_wait_names_jobs_ahead_and_legacy_locks_only_without_them(queued):
     from cnequity.ops.preflight import waits
-    from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
+    from legacy_locks import old_scheduler_lock
 
     config = queued
     table = jobs_for(config)
     ahead = table.submit("command", {"title": "the backfill"}, exclusion="lake-write")
-    with scheduler_lock(lock_directory(config), "daily"):
+    with old_scheduler_lock(config, "daily"):
         named = waits(config, "lake-write", [ahead])
         bare = waits(config, "lake-write", [])
     assert named == ['It waits behind the queued "the backfill".']
