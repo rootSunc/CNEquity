@@ -382,6 +382,16 @@ def _compact_run(config: Config, trade_date: date, run_id: str, context: dict, p
     return result
 
 
+def _note_arrival(config, day: date, newest: dict, dataset: str, column: str | None, files) -> None:
+    """Keep the newest day *dataset* staged, for ``_arrivals``."""
+    from cnequity.quality import arrivals
+
+    if column and arrivals.tracked(config, dataset, day):
+        day = arrivals.newest_day(files, column)
+        if day is not None:
+            newest[dataset] = day
+
+
 def _compact_datasets(
     config: Config, trade_date: date, run_id: str, context: dict, lake_write
 ) -> dict:
@@ -402,6 +412,7 @@ def _compact_datasets(
     committed_revisions: dict[str, dict] = {}
     partial_datasets: set[str] = set()
     coverage_by_dataset: dict[str, dict] = {}
+    newest: dict[str, date] = {}
     fully_selected: set[str] = set()
     pending: list[tuple] = []
     skipped: list[dict] = []
@@ -478,6 +489,7 @@ def _compact_datasets(
             )
             if rows:
                 compacted.add(ds)
+                _note_arrival(config, trade_date, newest, ds, pcol, selected_files)
             total += rows
             if inst_findings:
                 audit_findings.extend(inst_findings)
@@ -521,6 +533,7 @@ def _compact_datasets(
             )
             if rows:
                 compacted.add(ds)
+                _note_arrival(config, trade_date, newest, ds, pcol, selected_files)
             total += rows
             if hooks.after_merge is not None:
                 hooks.after_merge(config, selected_files)
@@ -694,11 +707,15 @@ def _compact_datasets(
     catalog_published = {item[0] for item in catalog_pending}
 
     def add_publication_records(write) -> None:
+        from cnequity.quality import arrivals
         from cnequity.quality.planned_coverage import attach_answers, attach_refreshes
         from cnequity.storage.resume_units import attach
 
         attach_answers(write, run_id, findings)
         attach_refreshes(write, config, run_id, published=catalog_published)
+        arrivals.attach(
+            write, run_id, {ds: day for ds, day in newest.items() if ds in catalog_published}
+        )
         attach(write, run_id, findings, resume_datasets)
 
     catalog_revisions: dict = {}
