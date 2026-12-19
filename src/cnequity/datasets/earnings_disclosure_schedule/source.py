@@ -14,6 +14,7 @@ it past the 100-page cap, though a period is about 23 pages today.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 import polars as pl
@@ -155,12 +156,14 @@ def fetch_earnings_disclosure_schedule(
     backfill: bool = False,
     client: EastMoneyClient | None = None,
     config: Config | None = None,
+    owed: Iterable[date] = (),
 ) -> pl.DataFrame:
     """Fetch the scheduled-disclosure timetable per report period.
 
     ``backfill=False`` (daily): periods whose disclosure window is open around
     *trade_date* — refreshes revisions and fills ``actual_date`` as reports
-    land. ``backfill=True``: every quarter-end period 2016 → *trade_date*.
+    land — and the quarter-ends in *owed*, which the lake is missing.
+    ``backfill=True``: every quarter-end period 2016 → *trade_date*.
     A future period returns no rows until the exchanges publish its timetable.
     """
     owns = client is None
@@ -173,6 +176,7 @@ def fetch_earnings_disclosure_schedule(
         report_dates = _backfill_report_dates(trade_date, start=range_start, end=range_end)
     else:
         report_dates = _active_report_dates(trade_date)
+        report_dates += sorted({day.isoformat() for day in owed} - set(report_dates))
 
     rows: list[dict] = []
     try:

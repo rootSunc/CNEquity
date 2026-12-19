@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import date
+from datetime import UTC, date, datetime
 
 import polars as pl
 
@@ -532,6 +532,43 @@ def run_incremental_fetched(
             # are durable individual files. The batch may settle while coverage remains
             # explicitly incomplete and the next plan retries that date.
             result["batch_settled"] = True
+    return result
+
+
+def owed_quarters(config: Config, dataset: str, trade_date: date) -> list[str]:
+    """The quarters *dataset* owes and a daily run asks for besides its open ones."""
+    from cnequity.quality.planned_coverage import owed_quarters as owed
+
+    return owed(config, dataset, trade_date)
+
+
+def quarter_end(label: str) -> date:
+    from cnequity.quality.planned_coverage import quarter_end as end_of
+
+    return end_of(label)
+
+
+def with_empty_quarters(result: dict, dataset: str, owed: list[str], df) -> dict:
+    """*result*, recording the *owed* quarters a daily run asked for and got no rows for.
+
+    Recorded as empty answers, so the planner stops owing them once the answer stands.
+    """
+    seen = (
+        set(df.get_column("report_period").drop_nulls().to_list())
+        if not df.is_empty() and "report_period" in df.columns
+        else set()
+    )
+    empty = sorted(set(owed) - seen)
+    if not empty:
+        return result
+    from cnequity.quality.planned_coverage import answer_finding
+
+    finding = answer_finding(dataset, empty, datetime.now(UTC))
+    existing = result.get("context_updates", {}).get("audit_findings", [])
+    result["context_updates"] = {
+        **result.get("context_updates", {}),
+        "audit_findings": [*existing, finding],
+    }
     return result
 
 

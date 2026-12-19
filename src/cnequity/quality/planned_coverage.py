@@ -482,6 +482,34 @@ def gap_days(config, dataset: str, trade_date: date) -> list[date]:
     )
 
 
+#: How many quarters back a daily run asks for the quarters a dataset owes;
+#: older history is a backfill's.
+DAILY_OWED_QUARTERS = 8
+
+
+def owed_quarters(config, dataset: str, end: date) -> list[str]:
+    """The quarters (``2026Q3``) *dataset* owes and does not have, of the last ``DAILY_OWED_QUARTERS``.
+
+    None for a dataset whose history this lake has not established yet: its
+    history is a backfill's to fetch, not a daily run's.
+    """
+    back = end.year * 4 + (end.month - 1) // 3 - (DAILY_OWED_QUARTERS - 1)
+    first = date(back // 4, back % 4 * 3 + 1, 1)
+    with ledger(config) as catalog:
+        begins = lake_history_start(config, catalog, dataset, end)
+        if begins is None or max(begins, first) > end:
+            return []
+        scope = Scope(max(begins, first), end)
+        cells = planned(config, catalog, scope, [dataset])[dataset].cells
+    return sorted(cells.filter(pl.col("state") == "gap")["period"].unique().to_list())
+
+
+def quarter_end(label: str) -> date:
+    """The last day of a quarter label (``2026Q3`` → 2026-09-30)."""
+    year, quarter = int(label[:4]), int(label[5:])
+    return date(year, quarter * 3, 30 if quarter in (2, 3) else 31)
+
+
 def owed_days(config, dataset: str, start: date, end: date) -> list[date]:
     """The days in [*start*, *end*] *dataset* owes and does not have: gaps, and blocked days.
 
@@ -615,15 +643,16 @@ def settled_days(config, dataset: str, start: date, end: date, *, redo: str = "g
 
 
 def answer_finding(
-    dataset: str, days: Iterable[date], asked_at: datetime, outcome: str = "empty"
+    dataset: str, days: Iterable[date | str], asked_at: datetime, outcome: str = "empty"
 ) -> dict:
     """What a fetch step says it asked about and how it was answered, for compact to record.
 
+    *days* are days, or period labels (``2026Q3``) for a dataset owed per period.
     *outcome* as in ``_attempts``: ``empty`` (nothing to store), ``partial``
     (rows, but the day is incomplete: it stays owed) or ``complete`` (a clean
     answer, which settles a day an earlier answer left partial).
     """
-    periods = sorted({day.isoformat() for day in days})
+    periods = sorted({day if isinstance(day, str) else day.isoformat() for day in days})
     return {
         "dataset": dataset,
         "check": ANSWER_CHECK,

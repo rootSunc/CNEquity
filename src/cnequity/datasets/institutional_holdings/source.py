@@ -13,6 +13,7 @@ page order to the server.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 
 import polars as pl
@@ -94,11 +95,13 @@ def fetch_institutional_holdings(
     backfill: bool = False,
     client: EastMoneyClient | None = None,
     config: Config | None = None,
+    owed: Iterable[date] = (),
 ) -> pl.DataFrame:
     """Fetch institutional holdings by quarterly ``REPORT_DATE``.
 
     ``backfill=False``: the two most recent quarter-ends (the just-ended
-    quarter fills in over ~2 months, so keep the last complete one fresh too).
+    quarter fills in over ~2 months, so keep the last complete one fresh too),
+    and the quarter-ends in *owed*, which the lake is missing.
     ``backfill=True``: every quarter-end from 2016 through *trade_date*.
     """
     owns = client is None
@@ -110,6 +113,7 @@ def fetch_institutional_holdings(
     periods = _quarter_end_dates(trade_date, start=range_start, end=range_end)
     if not backfill:
         periods = periods[:2]
+        periods += sorted({day.isoformat() for day in owed} - set(periods), reverse=True)
 
     rows: list[dict] = []
     try:

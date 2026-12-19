@@ -57,7 +57,7 @@ def test_research_writes(cfg, monkeypatch):
     monkeypatch.setattr(
         research,
         "fetch_institutional_holdings",
-        lambda trade_date, backfill=False, config=None: pl.DataFrame(
+        lambda trade_date, backfill=False, config=None, owed=(): pl.DataFrame(
             {
                 "symbol": [f"{600000 + i:06d}.SH" for i in range(100)],
                 "holder_type": ["fund"] * 100,

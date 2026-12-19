@@ -23,8 +23,11 @@ from cnequity.sources.tushare import tushare_enabled
 from cnequity.steps.http_common import (
     call_with_run_id,
     empty_ok,
+    owed_quarters,
+    quarter_end,
     run_incremental_fetched,
     verify_raw_archive,
+    with_empty_quarters,
     write_fetched,
 )
 
@@ -83,8 +86,11 @@ def step_institutional_holdings(
     # Quarterly by REPORT_DATE: daily refreshes the latest quarter, backfill
     # walks all quarters from 2016.
     backfill = backfill_of(config).active
+    owed = [] if backfill else owed_quarters(config, "institutional_holdings", trade_date)
     df = _validate_institutional_holdings_snapshot(
-        fetch_institutional_holdings(trade_date, backfill=backfill, config=config)
+        fetch_institutional_holdings(
+            trade_date, backfill=backfill, config=config, owed=[quarter_end(q) for q in owed]
+        )
     )
     missing_periods: set[str] = set()
     if backfill:
@@ -121,7 +127,8 @@ def step_institutional_holdings(
         }
         return result
     empty_ok(df, "institutional_holdings", trade_date)
-    return write_fetched(config, run_id, "institutional_holdings", df, source="eastmoney")
+    result = write_fetched(config, run_id, "institutional_holdings", df, source="eastmoney")
+    return with_empty_quarters(result, "institutional_holdings", owed, df)
 
 
 # A daily run re-reads this many calendar days: reports land on weekends and

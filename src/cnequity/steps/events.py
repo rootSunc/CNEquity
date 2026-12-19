@@ -51,7 +51,14 @@ from cnequity.steps.common import (
     instrument_metadata,
     load_symbols,
 )
-from cnequity.steps.http_common import run_incremental_fetched, verify_raw_archive, write_fetched
+from cnequity.steps.http_common import (
+    owed_quarters,
+    quarter_end,
+    run_incremental_fetched,
+    verify_raw_archive,
+    with_empty_quarters,
+    write_fetched,
+)
 
 # TDX xdxr is per-symbol (backfill); EastMoney datacenter supports ex-date filter (daily).
 _CANONICAL_BACKFILL = "tdx_protocol"
@@ -1835,8 +1842,11 @@ def step_earnings_disclosure_schedule(
     # Period-keyed like financial_statement_items (watermark=False): daily runs
     # refresh the open disclosure windows; backfill walks every period 2016+.
     backfill = backfill_of(config).active
+    owed = [] if backfill else owed_quarters(config, "earnings_disclosure_schedule", trade_date)
     df = _validate_earnings_schedule_snapshot(
-        fetch_earnings_disclosure_schedule(trade_date, backfill=backfill, config=config)
+        fetch_earnings_disclosure_schedule(
+            trade_date, backfill=backfill, config=config, owed=[quarter_end(q) for q in owed]
+        )
     )
     missing_periods: set[str] = set()
     if backfill:
@@ -1880,8 +1890,12 @@ def step_earnings_disclosure_schedule(
         }
         return result
     if df.is_empty():
-        return {"rows_read": 0, "rows_written": 0}
-    return write_fetched(config, run_id, "earnings_disclosure_schedule", df, source="eastmoney")
+        result = {"rows_read": 0, "rows_written": 0}
+    else:
+        result = write_fetched(
+            config, run_id, "earnings_disclosure_schedule", df, source="eastmoney"
+        )
+    return with_empty_quarters(result, "earnings_disclosure_schedule", owed, df)
 
 
 @register_step("announcement_index", group="capital", depends_on=["instruments"])

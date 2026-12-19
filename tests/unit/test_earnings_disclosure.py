@@ -205,3 +205,52 @@ def test_earnings_disclosure_step_rejects_partial_period(tmp_path, monkeypatch):
         RuntimeError, match="earnings_disclosure_schedule: incomplete report-period snapshot"
     ):
         step_earnings_disclosure_schedule(cfg, date(2026, 8, 16), "run-partial", {})
+
+
+def test_a_daily_run_asks_for_the_quarters_the_lake_owes(tmp_path, monkeypatch):
+    from cnequity.quality import planned_coverage
+    from cnequity.steps import http_common
+    from cnequity.steps.events import step_earnings_disclosure_schedule
+
+    cfg = Config(data_root=tmp_path / "data")
+    cfg.history_from = {"earnings_disclosure_schedule": date(2020, 1, 1)}
+    # Nothing stored: the last eight quarters are owed, less the one not over yet.
+    owed = planned_coverage.owed_quarters(cfg, "earnings_disclosure_schedule", date(2026, 12, 17))
+    assert owed == ["2025Q1", "2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3"]
+
+    monkeypatch.setattr(http_common, "owed_quarters", lambda config, dataset, day: ["2024Q2"])
+    monkeypatch.setattr("cnequity.steps.events.owed_quarters", http_common.owed_quarters)
+    asked: list = []
+
+    def fetch(trade_date, *, backfill=False, config=None, owed=()):
+        asked.extend(owed)
+        return pl.DataFrame()
+
+    monkeypatch.setattr("cnequity.steps.events.fetch_earnings_disclosure_schedule", fetch)
+    result = step_earnings_disclosure_schedule(cfg, date(2026, 12, 17), "run-owed", {})
+
+    assert asked == [date(2024, 6, 30)]
+    # Asked and empty: recorded, so the planner stops owing it once the answer stands.
+    (finding,) = result["context_updates"]["audit_findings"]
+    assert finding["check"] == planned_coverage.ANSWER_CHECK
+    assert finding["periods"] == ["2024Q2"]
+
+
+def test_a_quarter_answered_empty_is_no_longer_owed(tmp_path):
+    from datetime import UTC, datetime
+
+    from cnequity.quality import planned_coverage
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import coverage as cov
+    from equitylake_core.catalog import Catalog
+
+    cfg = Config(data_root=tmp_path / "data")
+    cfg.history_from = {"earnings_disclosure_schedule": date(2020, 1, 1)}
+    with Catalog(lake_root(cfg), create=True) as catalog:
+        cov.prepare(catalog)
+    asked = datetime(2026, 12, 17, 10, tzinfo=UTC)
+    finding = planned_coverage.answer_finding("earnings_disclosure_schedule", ["2025Q1"], asked)
+    assert planned_coverage.record_answers(cfg, "r1", [finding]) == 1
+
+    owed = planned_coverage.owed_quarters(cfg, "earnings_disclosure_schedule", date(2026, 12, 17))
+    assert "2025Q1" not in owed and "2025Q2" in owed
