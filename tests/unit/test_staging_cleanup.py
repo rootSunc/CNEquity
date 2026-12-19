@@ -15,7 +15,7 @@ from cnequity.storage.staging_cleanup import (
     preview_staging_cleanup,
     run_ready_for_staging_cleanup,
 )
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 
 def _bar_row(symbol: str, trade_date: date) -> dict:
@@ -94,7 +94,7 @@ def test_clean_preserves_a_locked_terminal_run_even_with_force(tmp_path):
         "batch-0",
         pl.DataFrame([_bar_row("000001.SZ", date(2024, 6, 28))]),
     )
-    with exclusive_lock(cfg.meta_root / "locks" / f"{run_id}.lock"):
+    with exclusive_lock(cfg.meta_root / "locks" / f"{run_id}.lock", level=LockLevel.JOB):
         result = preview_staging_cleanup(cfg, force=True)
     assert result.skipped_reasons == {run_id: "active_run_lock"}
     assert not result.candidate_run_ids
@@ -306,7 +306,7 @@ def test_clean_stale_lock_files_skips_held_lock(tmp_path):
     old = datetime.now(timezone.utc) - timedelta(days=30)
     os.utime(lock_path, (old.timestamp(), old.timestamp()))
 
-    with exclusive_lock(lock_path):
+    with exclusive_lock(lock_path, level=LockLevel.DATA):
         removed = clean_stale_lock_files(meta_root, retention_days=7)
     assert removed == 0
     assert lock_path.exists()
@@ -489,7 +489,7 @@ def test_the_stale_lock_sweep_never_leaves_two_lock_holders(tmp_path, monkeypatc
     release_first = threading.Event()
 
     def first_command():
-        with exclusive_lock(lock_path, blocking=True, timeout=10):
+        with exclusive_lock(lock_path, blocking=True, timeout=10, level=LockLevel.DATA):
             first_holds.set()
             release_first.wait(10)
 
@@ -508,6 +508,6 @@ def test_the_stale_lock_sweep_never_leaves_two_lock_holders(tmp_path, monkeypatc
     assert first_holds.wait(5)
 
     with pytest.raises(LockUnavailable):
-        with exclusive_lock(lock_path, blocking=False):
+        with exclusive_lock(lock_path, blocking=False, level=LockLevel.DATA):
             pass
     release_first.set()

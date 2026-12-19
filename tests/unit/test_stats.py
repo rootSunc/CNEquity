@@ -18,7 +18,7 @@ from cnequity.storage.stats import (
     stats_freshness,
     stats_root,
 )
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 FETCHED = datetime(2026, 7, 31, 12, 0, tzinfo=timezone.utc)
 
@@ -402,7 +402,7 @@ def test_refresh_yields_to_a_rebuild_already_running(config):
     _seed(config)
     stats_root(config).mkdir(parents=True, exist_ok=True)
 
-    with exclusive_lock(stats_root(config) / ".rebuild.lock"):
+    with exclusive_lock(stats_root(config) / ".rebuild.lock", level=LockLevel.DATA):
         assert refresh_stats_if_stale(config) is None
 
     # Lock released — the same call now does the work.

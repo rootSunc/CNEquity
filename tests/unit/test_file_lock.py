@@ -13,30 +13,36 @@ import pytest
 
 from cnequity.meta_layout import lake_dir
 from equitylake_core import lock as file_lock
-from equitylake_core.lock import LockUnavailable, exclusive_lock, is_locked, lake_mutation_lock
+from equitylake_core.lock import (
+    LockLevel,
+    LockUnavailable,
+    exclusive_lock,
+    is_locked,
+    lake_mutation_lock,
+)
 
 # ---------------------------------------------------------------- real backend
 
 
 def test_lock_file_and_parent_are_created(tmp_path):
     path = tmp_path / "nested" / "dir" / "run.lock"
-    with exclusive_lock(path):
+    with exclusive_lock(path, level=LockLevel.DATA):
         assert path.exists()
 
 
 def test_second_non_blocking_acquire_fails(tmp_path):
     path = tmp_path / "run.lock"
-    with exclusive_lock(path):
+    with exclusive_lock(path, level=LockLevel.DATA):
         with pytest.raises(LockUnavailable):
-            with exclusive_lock(path, blocking=False):
+            with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
                 pass
 
 
 def test_lock_is_reusable_after_release(tmp_path):
     path = tmp_path / "run.lock"
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         pass
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         pass
 
 
@@ -45,10 +51,10 @@ def test_blocking_acquire_waits_for_the_holder(tmp_path):
     acquired = threading.Event()
 
     def _waiter() -> None:
-        with exclusive_lock(path, blocking=True):
+        with exclusive_lock(path, blocking=True, level=LockLevel.DATA):
             acquired.set()
 
-    with exclusive_lock(path):
+    with exclusive_lock(path, level=LockLevel.DATA):
         waiter = threading.Thread(target=_waiter)
         waiter.start()
         # Still held here, so the thread must not have gotten through.
@@ -61,7 +67,7 @@ def test_is_locked_reports_holder_state(tmp_path):
     path = tmp_path / "run.lock"
     assert is_locked(path) is False  # absent
     assert not path.exists()  # ... and the probe did not create it
-    with exclusive_lock(path):
+    with exclusive_lock(path, level=LockLevel.DATA):
         assert is_locked(path) is True
     assert is_locked(path) is False
 
@@ -79,7 +85,7 @@ def test_a_try_outlasts_a_status_probe(tmp_path, monkeypatch, take):
     path.touch()
     monkeypatch.setattr(file_lock, "_try_lock", probed_once)
     if take == "exclusive":
-        with exclusive_lock(path, blocking=False):
+        with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
             pass
     elif take == "probe":
         assert is_locked(path) is False
@@ -91,9 +97,9 @@ def test_a_try_outlasts_a_status_probe(tmp_path, monkeypatch, take):
 
 def test_a_try_on_a_held_lock_is_refused_as_busy(tmp_path):
     path = tmp_path / "run.lock"
-    with file_lock.file_lock(path):
+    with file_lock.file_lock(path, level=LockLevel.DATA):
         with pytest.raises(file_lock.LockBusy):
-            with exclusive_lock(path, blocking=False):
+            with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
                 pass
 
 
@@ -130,7 +136,7 @@ def test_a_writable_catalog_and_the_mutation_lock_are_one_lock(tmp_path):
 
 def _hold_lock(path: str, seconds: float) -> bool:
     """Child process: take the lock, hold it, report that it got it."""
-    with exclusive_lock(Path(path)):
+    with exclusive_lock(Path(path), level=LockLevel.DATA):
         time.sleep(seconds)
     return True
 
@@ -145,7 +151,7 @@ def test_lock_is_exclusive_across_processes(tmp_path):
             time.sleep(0.02)
         assert is_locked(path) is True
         with pytest.raises(LockUnavailable):
-            with exclusive_lock(path, blocking=False):
+            with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
                 pass
         assert future.result(timeout=10) is True
     assert is_locked(path) is False
@@ -207,14 +213,14 @@ def test_a_blocking_wait_announces_itself(tmp_path, caplog, monkeypatch):
 
     monkeypatch.setattr(file_lock_mod, "QUIET_LOCK_WAIT_SECONDS", 0.05)
     path = tmp_path / "compact.lock"
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         pass  # create the file so the second acquire has something to open
 
     holder_done = threading.Event()
     acquired = threading.Event()
 
     def _hold():
-        with exclusive_lock(path, blocking=False):
+        with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
             acquired.set()
             holder_done.wait(10)
 
@@ -224,7 +230,7 @@ def test_a_blocking_wait_announces_itself(tmp_path, caplog, monkeypatch):
         assert acquired.wait(10)
         with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
             with pytest.raises(LockUnavailable):
-                with exclusive_lock(path, blocking=True, timeout=0.5):
+                with exclusive_lock(path, blocking=True, timeout=0.5, level=LockLevel.DATA):
                     pass
         assert any("waiting for compact.lock" in r.message for r in caplog.records)
     finally:
@@ -237,7 +243,7 @@ def test_an_uncontended_blocking_acquire_says_nothing(tmp_path, caplog):
     import logging
 
     with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
-        with exclusive_lock(tmp_path / "quiet.lock", blocking=True):
+        with exclusive_lock(tmp_path / "quiet.lock", blocking=True, level=LockLevel.DATA):
             pass
     assert not [r for r in caplog.records if "waiting for" in r.message]
 
@@ -245,10 +251,10 @@ def test_an_uncontended_blocking_acquire_says_nothing(tmp_path, caplog):
 def test_a_nested_acquire_still_fails_fast_rather_than_queueing(tmp_path):
     """The re-entrancy guard must not turn into a self-inflicted timeout."""
     path = tmp_path / "nested.lock"
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         started = time.monotonic()
         with pytest.raises(LockUnavailable):
-            with exclusive_lock(path, blocking=True, timeout=30):
+            with exclusive_lock(path, blocking=True, timeout=30, level=LockLevel.DATA):
                 pass
         assert time.monotonic() - started < 5
 
@@ -280,7 +286,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
 
     monkeypatch.setattr(file_lock_mod, "QUIET_LOCK_WAIT_SECONDS", 5.0)
     path = tmp_path / "concurrency-ths.lock"
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         pass
 
     # `is_locked` answers by taking the lock itself. Polling it while the
@@ -312,7 +318,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(file_lock_mod, "acquire_handle", _acquire)
 
     def _hold():
-        with exclusive_lock(path, blocking=True, timeout=5):
+        with exclusive_lock(path, blocking=True, timeout=5, level=LockLevel.DATA):
             holding.set()
             if not entered_wait.wait(5):
                 return
@@ -324,7 +330,7 @@ def test_a_brief_queue_is_waited_out_in_silence(tmp_path, caplog, monkeypatch):
     try:
         assert holding.wait(5), "holder never acquired the lock"
         with caplog.at_level(logging.INFO, logger="equitylake_core.lock"):
-            with exclusive_lock(path, blocking=True, timeout=30.0):
+            with exclusive_lock(path, blocking=True, timeout=30.0, level=LockLevel.DATA):
                 acquired_at.append(time.monotonic())
     finally:
         thread.join(10)
@@ -382,7 +388,7 @@ def test_the_lake_lock_keeps_a_holder_note_only_while_held(tmp_path):
 def test_plain_locks_write_no_note(tmp_path):
     """Per-request rate-limit locks must not pay for a file write each time."""
     lock = tmp_path / "concurrency-ths.lock"
-    with exclusive_lock(lock):
+    with exclusive_lock(lock, level=LockLevel.DATA):
         assert not file_lock.holder_path(lock).exists()
 
 
@@ -562,11 +568,11 @@ def test_a_waiter_on_an_unlinked_lock_file_does_not_hold_the_lock(tmp_path):
     release_waiter = threading.Event()
 
     def waiter():
-        with exclusive_lock(path, blocking=True, timeout=10):
+        with exclusive_lock(path, blocking=True, timeout=10, level=LockLevel.DATA):
             waiter_holds.set()
             release_waiter.wait(10)
 
-    with exclusive_lock(path, blocking=False):
+    with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
         thread = threading.Thread(target=waiter, daemon=True)
         thread.start()
         time.sleep(0.2)  # the waiter has opened the old file and is queued on it
@@ -574,7 +580,7 @@ def test_a_waiter_on_an_unlinked_lock_file_does_not_hold_the_lock(tmp_path):
     # The waiter now owns the lock of record; nobody else may take it.
     assert waiter_holds.wait(5)
     with pytest.raises(LockUnavailable):
-        with exclusive_lock(path, blocking=False):
+        with exclusive_lock(path, blocking=False, level=LockLevel.DATA):
             pass
     release_waiter.set()
     thread.join(5)

@@ -382,9 +382,9 @@ def file_lock(
     path: str | Path,
     *,
     timeout: float | None = None,
+    level: LockLevel,
     shared: bool = False,
     poll: float = 0.05,
-    level: LockLevel = LockLevel.DATA,
 ) -> Iterator[None]:
     with (
         ordered(path, level, shared=shared, waits=_waits(timeout)),
@@ -397,9 +397,9 @@ def file_lock(
             release_handle(handle)
 
 
-def exclusive(path: str | Path, *, timeout: float = 600.0, poll: float = 0.05):
+def exclusive(path: str | Path, *, level: LockLevel, timeout: float = 600.0, poll: float = 0.05):
     """Hold a file exclusively for callers of the original Core lock API."""
-    return file_lock(path, timeout=timeout, poll=poll)
+    return file_lock(path, timeout=timeout, poll=poll, level=level)
 
 
 LAKE_LOCK_FILE = "write.lock"
@@ -811,7 +811,7 @@ def exclusive_lock(
     blocking: bool = True,
     timeout: float | None = None,
     record_holder: bool = False,
-    level: LockLevel = LockLevel.DATA,
+    level: LockLevel,
 ) -> Iterator[IO]:
     """Hold an exclusive lock on *path* for the duration of the block.
 
@@ -821,7 +821,8 @@ def exclusive_lock(
     blocking acquire polls until the deadline and then raises the same error.
     ``record_holder=True`` keeps a holder note beside the lock while it is
     held (see :func:`describe_holder`); leave it off for per-request locks.
-    *level* places the lock in the lock order (see :class:`LockLevel`).
+    *level* places the lock in the lock order (see :class:`LockLevel`). It has no
+    default, so a new lock cannot take a place nobody chose.
     """
     path = Path(path)
     if _held_count(path):
@@ -923,7 +924,7 @@ def is_locked(path: Path | str) -> bool:
     if not path.exists():
         return False
     try:
-        with exclusive_lock(path, blocking=False):
+        with exclusive_lock(path, blocking=False, level=LockLevel.LEAF):
             return False
     except LockUnavailable:
         return True

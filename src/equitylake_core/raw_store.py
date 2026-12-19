@@ -35,7 +35,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from equitylake_core.files import publish_once, write_json_atomic
-from equitylake_core.lock import file_lock
+from equitylake_core.lock import LockLevel, file_lock
 from equitylake_core.raw_pack import PACK_FILES, SIDECARS, is_packed, packed, packed_entries
 from equitylake_core.raw_pack import stored_stat as _stored_stat
 
@@ -503,7 +503,7 @@ class RawStore:
 
     def _registry_lock(self) -> AbstractContextManager[Any]:
         """Held while the external locations file changes."""
-        return file_lock(self.home / "locks" / "raw-storage.lock")
+        return file_lock(self.home / "locks" / "raw-storage.lock", level=LockLevel.DATA)
 
     def _validate_roots(self) -> None:
         """Check configured archive roots before any filesystem operation."""

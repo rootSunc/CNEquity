@@ -405,10 +405,13 @@ def ensure_duckdb_views(config: Config, *, require_data: bool = False, force: bo
     """
     db_path = config.duckdb_path or (config.data_root / "duckdb" / "cnequity.duckdb")
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core.lock import file_lock, lake_read
+    from equitylake_core.lock import LockLevel, file_lock, lake_read
 
     meta_root = config.data_root / "meta"
-    with lake_read(lake_root(config)), file_lock(db_path.with_suffix(".views.lock"), timeout=60):
+    with (
+        lake_read(lake_root(config)),
+        file_lock(db_path.with_suffix(".views.lock"), timeout=60, level=LockLevel.DATA),
+    ):
         unreadable = meta_root if _catalog_unreadable(meta_root) else None
         token = _UNREADABLE_CATALOG.set(unreadable)
         try:

@@ -239,7 +239,7 @@ def test_staging_browser_confirmation_is_selected_and_leaves_incomplete_batches(
 )
 def test_staging_rechecks_all_selected_objects_before_deletion(web, change):
     from cnequity.orchestrator.manifest import Manifest
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     client, cfg, store = web
     first, first_path = staged_run(cfg)
@@ -262,7 +262,7 @@ def test_staging_rechecks_all_selected_objects_before_deletion(web, change):
         registry["lake_id"] = "another-lake"
         store._save(registry)
     else:
-        lock = exclusive_lock(cfg.meta_root / "locks" / f"{second}.lock")
+        lock = exclusive_lock(cfg.meta_root / "locks" / f"{second}.lock", level=LockLevel.JOB)
         lock.__enter__()
     try:
         result = wait(client, confirm(client, job))

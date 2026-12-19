@@ -44,7 +44,7 @@ from equitylake_core.http_policy import (
     record_http_response,
     record_request_event,
 )
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 from equitylake_core.rate_limit import source_request
 
 __all__ = ["TUSHARE_ST_DIRECT_FLOOR", "TUSHARE_ST_HISTORY_FLOOR", "fetch_st_history"]
@@ -319,7 +319,7 @@ def _cached_bak_basic_rows(
         / token_key
         / f"{trade_date.isoformat()}.json"
     )
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))

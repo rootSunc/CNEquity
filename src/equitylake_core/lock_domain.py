@@ -239,8 +239,8 @@ class SelfTest:
 
 _CHILD = """
 import sys, time
-from equitylake_core.lock import exclusive_lock
-with exclusive_lock(sys.argv[1], blocking=False):
+from equitylake_core.lock import LockLevel, exclusive_lock
+with exclusive_lock(sys.argv[1], blocking=False, level=LockLevel.LEAF):
     print("held", flush=True)
     time.sleep(60)
 """
@@ -249,7 +249,7 @@ with exclusive_lock(sys.argv[1], blocking=False):
 def self_test(directory: Path | str, *, timeout: float = 20.0) -> SelfTest:
     """Check locks in *directory* on this kernel: a child's lock is seen, and
     freed when the child is killed. Leaves nothing behind."""
-    from equitylake_core.lock import LockUnavailable, exclusive_lock
+    from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
     directory = Path(directory)
     path = directory / f".lock-self-test-{os.getpid()}.lock"
@@ -268,7 +268,7 @@ def self_test(directory: Path | str, *, timeout: float = 20.0) -> SelfTest:
         if line != "held":
             return SelfTest(False, "the test process could not take a lock here")
         try:
-            with exclusive_lock(path, blocking=False):
+            with exclusive_lock(path, blocking=False, level=LockLevel.LEAF):
                 return SelfTest(
                     False,
                     "a lock another process holds was not seen: locks on this filesystem "
@@ -281,7 +281,7 @@ def self_test(directory: Path | str, *, timeout: float = 20.0) -> SelfTest:
         child.kill()
         child.wait(timeout=timeout)
         try:
-            with exclusive_lock(path, timeout=5.0):
+            with exclusive_lock(path, timeout=5.0, level=LockLevel.LEAF):
                 pass
         except LockUnavailable:
             return SelfTest(False, "a killed process's lock was not released within 5s")

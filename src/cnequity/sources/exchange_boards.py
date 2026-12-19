@@ -136,11 +136,13 @@ def board(config, client_factory, request: Request, read: Callable[[bytes], obje
     board; a kept one like that is passed over, a new one raises.
     """
     from equitylake_core.http_policy import record_cache_reuse
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     archive = archive_for(config)
     lock = (
-        exclusive_lock(config.meta_root / "locks" / ARCHIVE / f"{request.key}.lock")
+        exclusive_lock(
+            config.meta_root / "locks" / ARCHIVE / f"{request.key}.lock", level=LockLevel.DATA
+        )
         if archive is not None
         else nullcontext()
     )

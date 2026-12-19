@@ -7,7 +7,7 @@ import json
 from click.testing import CliRunner
 
 from cnequity.cli.main import cli
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 
 def test_cne_locks_lists_a_held_run_lock(config, tmp_path):
@@ -16,7 +16,7 @@ def test_cne_locks_lists_a_held_run_lock(config, tmp_path):
     lock.parent.mkdir(parents=True, exist_ok=True)
     (root / "lake").mkdir(parents=True, exist_ok=True)
     (root / "lake" / "maintenance.lock").touch()
-    with exclusive_lock(lock, record_holder=True):
+    with exclusive_lock(lock, record_holder=True, level=LockLevel.DATA):
         out = CliRunner().invoke(cli, ["locks", "--json", "--config", str(tmp_path / "test.toml")])
         text = CliRunner().invoke(cli, ["locks", "--config", str(tmp_path / "test.toml")])
     assert out.exit_code == 0, out.output

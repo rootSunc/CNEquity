@@ -282,7 +282,7 @@ def read_board(
     :class:`BseBoardNotKept` instead of walking it.
     """
     from equitylake_core.http_policy import record_cache_reuse
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     archive = (
         exchange_boards.archive_for(config, SOURCE)
@@ -291,7 +291,10 @@ def read_board(
     )
     label = expected_date.isoformat() if expected_date is not None else "current"
     lock = (
-        exclusive_lock(config.meta_root / "locks" / exchange_boards.ARCHIVE / f"bse-{label}.lock")
+        exclusive_lock(
+            config.meta_root / "locks" / exchange_boards.ARCHIVE / f"bse-{label}.lock",
+            level=LockLevel.DATA,
+        )
         if archive is not None
         else nullcontext()
     )

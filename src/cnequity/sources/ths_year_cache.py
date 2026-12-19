@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from cnequity.domain.market_time import SHANGHAI_TZ, shanghai_today
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import record_cache_reuse
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 if TYPE_CHECKING:
     from cnequity.config import Config
@@ -40,7 +40,7 @@ def cached_year_rows(
     path = config.meta_root / "source_cache" / "ths_year" / cache_filename
     this_year = current_year if current_year is not None else shanghai_today().year
     ttl = _OLD_YEAR_CACHE_SECONDS if year < this_year - 1 else _RECENT_YEAR_CACHE_SECONDS
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))

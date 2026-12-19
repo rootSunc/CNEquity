@@ -161,11 +161,11 @@ def test_raw_backup_copies_each_finished_capture_day_once(tmp_path):
 
 
 def test_raw_backup_waits_while_packing_holds_the_lock(tmp_path):
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     meta = tmp_path / "meta"
     _raw_day(meta, "news", "2026-12-01", "a.json")
-    with exclusive_lock(meta / "locks" / "raw-pack.lock"):
+    with exclusive_lock(meta / "locks" / "raw-pack.lock", level=LockLevel.JOB):
         result = backup_raw(meta, tmp_path / "backups", today=date(2026, 12, 12))
     assert result.busy and not result.written
     assert backup_raw(meta, tmp_path / "backups", today=date(2026, 12, 12)).kept == 1

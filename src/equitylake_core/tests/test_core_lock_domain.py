@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from equitylake_core import lock_domain
-from equitylake_core.lock import exclusive_lock, holder_path
+from equitylake_core.lock import LockLevel, exclusive_lock, holder_path
 from equitylake_core.lock_domain import (
     filesystem_type,
     kernel_id,
@@ -68,7 +68,7 @@ def test_a_note_from_another_kernel_warns_on_acquire(tmp_path, caplog):
         json.dumps({"pid": 1, "host": "elsewhere", "kernel": "another-kernel"}), encoding="utf-8"
     )
     with caplog.at_level(logging.WARNING, logger="equitylake_core.lock"):
-        with exclusive_lock(path, record_holder=True):
+        with exclusive_lock(path, record_holder=True, level=LockLevel.DATA):
             pass
     assert "another kernel" in caplog.text
 
@@ -79,6 +79,6 @@ def test_a_note_from_this_kernel_is_just_stale(tmp_path, caplog):
         json.dumps({"pid": 1, "host": "x", "kernel": kernel_id()}), encoding="utf-8"
     )
     with caplog.at_level(logging.WARNING, logger="equitylake_core.lock"):
-        with exclusive_lock(path, record_holder=True):
+        with exclusive_lock(path, record_holder=True, level=LockLevel.DATA):
             pass
     assert "another kernel" not in caplog.text

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO
 
 from equitylake_core.files import replace_with_retry
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 
 class StateStore:
@@ -29,7 +29,7 @@ class StateStore:
         return self.root / f"{dataset}.lock"
 
     def _dataset_lock(self, dataset: str) -> AbstractContextManager[IO]:
-        return exclusive_lock(self._lock_path(dataset))
+        return exclusive_lock(self._lock_path(dataset), level=LockLevel.DATA)
 
     @contextmanager
     def transaction(self, dataset: str) -> Iterator[dict]:

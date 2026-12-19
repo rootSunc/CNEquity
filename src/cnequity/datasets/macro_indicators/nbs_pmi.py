@@ -31,7 +31,7 @@ from datetime import date, datetime, timezone
 
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import record_cache_reuse
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ def _cached_html(
         return _get(url)
     key = hashlib.sha256(url.encode()).hexdigest()[:24]
     path = config.meta_root / "source_cache" / "nbs" / f"{cache_name}-{key}.json"
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))

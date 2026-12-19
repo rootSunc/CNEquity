@@ -23,7 +23,7 @@ from cnequity.datasets.industry_members.sw import exchange_from_code
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import record_cache_reuse
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ def fetch_cni_index_adjustments(
         / "cni"
         / f"adjustments-{_index_code(index_symbol)}-{url_key}.json"
     )
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))

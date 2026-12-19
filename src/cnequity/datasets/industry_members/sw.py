@@ -24,7 +24,7 @@ from cnequity.domain.industry_levels import LEVEL_COLUMNS, sw_level_columns
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import record_cache_reuse
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +129,7 @@ def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=No
         return parse(download())
     url_hash = hashlib.sha256(SW_INDUSTRY_XLS_URL.encode()).hexdigest()[:16]
     path = config.meta_root / "source_cache" / "sw" / f"history-{url_hash}.json"
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
         if path.exists():
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))

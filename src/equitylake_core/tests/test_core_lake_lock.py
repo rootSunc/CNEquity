@@ -11,7 +11,7 @@ import pytest
 
 from equitylake_core import lock
 from equitylake_core.catalog import Catalog, CatalogError
-from equitylake_core.lock import LockIOError, LockTimeout, holds_lake_lock, lake_lock
+from equitylake_core.lock import LockIOError, LockLevel, LockTimeout, holds_lake_lock, lake_lock
 
 
 def test_a_writable_catalog_holds_the_lake_lock_until_it_closes(tmp_path):
@@ -33,10 +33,10 @@ def test_a_failed_open_releases_the_lock(tmp_path):
 def test_native_backend_releases_and_reacquires_an_empty_lock_file(tmp_path):
     path = tmp_path / "empty.lock"
     path.touch()
-    with lock.file_lock(path, timeout=0):
-        with pytest.raises(LockTimeout), lock.file_lock(path, timeout=0):
+    with lock.file_lock(path, timeout=0, level=LockLevel.DATA):
+        with pytest.raises(LockTimeout), lock.file_lock(path, timeout=0, level=LockLevel.DATA):
             pytest.fail("a second handle acquired the already held byte range")
-    with lock.file_lock(path, timeout=0):
+    with lock.file_lock(path, timeout=0, level=LockLevel.DATA):
         assert path.stat().st_size == 0
 
 
@@ -47,7 +47,7 @@ def test_a_writer_closing_out_of_order_leaves_the_other_writer_protected(tmp_pat
         first.close()
         assert holds_lake_lock(lake)
         with pytest.raises(LockTimeout):
-            with lock.file_lock(lock.lake_lock_path(lake), timeout=0):
+            with lock.file_lock(lock.lake_lock_path(lake), timeout=0, level=LockLevel.DATA):
                 pytest.fail("a writable catalog still owns the lock")
     assert not holds_lake_lock(lake)
 
@@ -98,7 +98,10 @@ def test_only_windows_lock_violation_is_treated_as_contention(tmp_path, monkeypa
 
     monkeypatch.setattr(ctypes, "WinError", win_error, raising=False)
     expected = LockTimeout if winerror == 33 else LockIOError
-    with pytest.raises(expected) as error, lock.file_lock(tmp_path / "empty.lock", timeout=0):
+    with (
+        pytest.raises(expected) as error,
+        lock.file_lock(tmp_path / "empty.lock", timeout=0, level=LockLevel.DATA),
+    ):
         pytest.fail("the Windows mock refused acquisition")
     if isinstance(error.value, LockIOError):
         assert error.value.winerror == winerror
