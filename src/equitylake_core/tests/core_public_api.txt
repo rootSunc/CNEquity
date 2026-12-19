@@ -173,6 +173,8 @@ equitylake_core.lock.lake_operation
 equitylake_core.lock.lake_read
 equitylake_core.lock.ordered
 equitylake_core.lock.set_strict_lock_order
+equitylake_core.lock_view.HeldLock
+equitylake_core.lock_view.held_locks
 equitylake_core.market.Adjustment
 equitylake_core.market.AdjustmentUnavailable
 equitylake_core.market.Calendar

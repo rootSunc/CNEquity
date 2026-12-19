@@ -24,6 +24,7 @@
 | `cne doctor` | 无 | 离线检查配置与环境 |
 | `cne import shfe-archive` | 无 | 默认只读预览；--apply 校验本地上期所年度包后写入缺字段的日线行，不覆盖已有主键，保存原包证据 |
 | `cne init` | 条件 | sample 离线；demo/quick/full 取数；layout-only 创建目录 |
+| `cne locks` | 无 | 只读：逐个尝试锁、不等待，列出持有者 |
 | `cne mcp` | 条件 | 默认读湖；--live 可取源数据；--http 监听本地端口 |
 | `cne migrate` | 条件 | 默认预览待执行的迁移；--only 指定迁移；--apply 执行并记录结果。所选迁移可访问来源或清理被取代的数据文件 |
 | `cne profile list` | 无 | 列出内置范围 |

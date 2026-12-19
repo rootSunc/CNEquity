@@ -3454,6 +3454,18 @@ msgstr "离线列出探测源名称，不需要配置。"
 msgid "List profile registry records (machine-readable)."
 msgstr "列出 profile 注册表记录（机器可读）。"
 
+#: cnequity/cli/quality_cmds.py
+msgid ""
+"List the locks held right now and who holds them.\n"
+"\n"
+"The kernel decides: each lock file is tried without waiting, so nothing is\n"
+"blocked and a process that died holds nothing. On macOS the processes shown\n"
+"have the file open, which a waiter does too."
+msgstr ""
+"列出当前被持有的锁及持有者。\n"
+"\n"
+"由内核判断：每个锁文件都只尝试、不等待，所以不会挡住任何人，已经退出的进程也不会显示为持锁。macOS 上列出的是打开了该文件的进程，等待者也会打开它。"
+
 #: cnequity/ops/catalog.py
 msgid "List the steps and schedule groups this version would add to the config. Writes no files."
 msgstr "列出当前版本要补进配置的 step 和调度组，不写文件。"
@@ -3671,6 +3683,10 @@ msgstr "没有致命问题，{warnings} 个警告。"
 #: cnequity/diagnostics/source_health.py
 msgid "No futures daily quote file was fetched for either of the last two weekdays"
 msgstr "最近两个工作日都没有取到期货日行情文件"
+
+#: cnequity/cli/quality_cmds.py
+msgid "No locks are held."
+msgstr "当前没有被持有的锁。"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -4212,6 +4228,10 @@ msgstr "打印生效的配置，并标出哪些是配置文件里设置的。"
 #: cnequity/cli/setup_cmds.py
 msgid "Print the full machine-readable result at the end instead of the summary; the full result is always saved to the log directory too."
 msgstr "结束时输出完整的机器可读结果，而不是摘要；完整结果也总会存到日志目录。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Print the held locks as JSON."
+msgstr "以 JSON 输出被持有的锁。"
 
 #: cnequity/cli/maintain_cmds.py
 msgid "Print the preview and do not ask to delete."
@@ -7092,6 +7112,11 @@ msgstr "有独立替代"
 msgid "has substitutes, but on the failed source's risk-control surface"
 msgstr "有替代，但与故障源同属一个风控面"
 
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "held by: {who}"
+msgstr "持有者进程：{who}"
+
 #: cnequity/diagnostics/packages.py
 msgid "historical backfill of valuation / ST / delisted bars"
 msgstr "估值 / ST / 退市行情的历史回填"
@@ -7099,6 +7124,15 @@ msgstr "估值 / ST / 退市行情的历史回填"
 #: cnequity/cli/quality_cmds.py
 msgid "history too shallow"
 msgstr "历史偏浅"
+
+#: cnequity/cli/quality_cmds.py
+msgid "holder unknown"
+msgstr "持有者未知"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "holder: {holder}"
+msgstr "持有者：{holder}"
 
 #: cnequity/cli/storage_cmds.py
 msgid "in the current snapshot"
@@ -7220,6 +7254,11 @@ msgstr "未探测"
 #: cnequity/diagnostics/packages.py
 msgid "on-demand stock_news sentiment ([sentiment] use_snownlp)"
 msgstr "on-demand stock_news 情绪（[sentiment] use_snownlp）"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "open by: {who}"
+msgstr "打开该文件的进程：{who}"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format

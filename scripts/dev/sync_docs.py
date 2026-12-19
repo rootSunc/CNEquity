@@ -251,6 +251,7 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "derive": ("条件", "写派生数据；adj_factors 等模式可访问源"),
     "doctor": ("无", "离线检查配置与环境"),
     "init": ("条件", "sample 离线；demo/quick/full 取数；layout-only 创建目录"),
+    "locks": ("无", "只读：逐个尝试锁、不等待，列出持有者"),
     "mcp": ("条件", "默认读湖；--live 可取源数据；--http 监听本地端口"),
     "profile list": ("无", "列出内置范围"),
     "profile show": ("无", "显示内置范围"),

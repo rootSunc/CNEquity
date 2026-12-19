@@ -24,6 +24,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne doctor` | none | Checks config and environment offline |
 | `cne import shfe-archive` | none | Read-only preview by default; --apply verifies a local SHFE annual package and writes its partial-field daily rows without overwriting existing keys, keeping the package as evidence |
 | `cne init` | conditional | sample is offline; demo/quick/full fetch data; layout-only creates directories |
+| `cne locks` | none | Read-only: tries each lock without waiting and names the holders |
 | `cne mcp` | conditional | Reads the lake by default; --live may fetch source data; --http listens on a local port |
 | `cne migrate` | conditional | Previews pending migrations by default; --only selects migrations; --apply runs them and records results. Selected migrations can contact sources or remove superseded data files |
 | `cne profile list` | none | Lists built-in scopes |

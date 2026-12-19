@@ -1142,6 +1142,60 @@ def _render_scope(report: dict, default_heading: str, *, all_columns: bool) -> N
         )
 
 
+@cli.command("locks")
+@config_option
+@click.option("--json", "as_json", is_flag=True, help=N_("Print the held locks as JSON."))
+def locks(config_path: str, as_json: bool):
+    """List the locks held right now and who holds them.
+
+    The kernel decides: each lock file is tried without waiting, so nothing is
+    blocked and a process that died holds nothing. On macOS the processes shown
+    have the file open, which a waiter does too.
+    """
+    from equitylake_core.lock_view import held_locks
+
+    cfg = _cfg(config_path)
+    root = Path(cfg.data_root)
+    meta = Path(cfg.meta_root)
+    held = held_locks(
+        [meta, root / "locks"],
+        shallow=[root, root / "lake", root / "duckdb"],
+    )
+
+    def shown(path: Path) -> str:
+        with contextlib.suppress(ValueError):
+            return str(path.relative_to(root))
+        return str(path)
+
+    if as_json:
+        emit_json(
+            [
+                {
+                    "path": shown(lock.path),
+                    "holder": lock.holder,
+                    "processes": list(lock.processes),
+                    "processes_are_holders": lock.exact,
+                    "modified": lock.modified.isoformat() if lock.modified else None,
+                }
+                for lock in held
+            ],
+            ensure_ascii=False,
+        )
+        return
+    if not held:
+        click.echo(_("No locks are held."))
+        return
+    for lock in held:
+        click.echo(shown(lock.path))
+        if lock.holder:
+            click.echo("  " + _("holder: {holder}").format(holder=lock.holder))
+        if lock.processes:
+            label = _("held by: {who}") if lock.exact else _("open by: {who}")
+            click.echo("  " + label.format(who=", ".join(lock.processes)))
+        if not lock.holder and not lock.processes:
+            click.echo("  " + _("holder unknown"))
+
+
 @cli.group("sources")
 def sources_grp():
     """Probe the data sources this lake depends on, and check the related evidence.
