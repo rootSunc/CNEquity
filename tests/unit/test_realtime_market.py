@@ -10,9 +10,15 @@ import pytest
 
 import cnequity
 from cnequity.domain.market_time import SHANGHAI_TZ
-from cnequity.domain.symbols import infer_symbol
+from cnequity.domain.symbols import (
+    infer_symbol,
+    name_may_be_cut,
+    split_name_flag,
+    uncut_name,
+    unflag_names,
+)
 from cnequity.realtime import api
-from cnequity.realtime.market import AShareMarket, session_at, strip_flag
+from cnequity.realtime.market import AShareMarket, session_at
 from cnequity.realtime.search import Hit, parse, request
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 from equitylake_core.source import FetchError
@@ -153,11 +159,28 @@ def test_the_session_follows_the_exchange_clock(clock, state, day):
 
 
 def test_vendor_flags_come_off_the_name():
-    assert strip_flag("XD贵州茅") == ("贵州茅", "XD")
-    assert strip_flag("N华康") == ("华康", "N")
-    assert strip_flag("TCL科技") == ("TCL科技", None)
-    assert strip_flag("*ST天山") == ("*ST天山", None)
-    assert strip_flag(None) == (None, None)
+    assert split_name_flag("XD贵州茅") == ("贵州茅", "XD")
+    assert split_name_flag("N华康") == ("华康", "N")
+    assert split_name_flag("TCL科技") == ("TCL科技", None)
+    assert split_name_flag("*ST天山") == ("*ST天山", None)
+    assert split_name_flag(None) == (None, None)
+
+
+def test_a_cut_name_is_completed_only_behind_a_flag():
+    # Eight GBK bytes: XD + three characters fills the field, N + two does not.
+    assert name_may_be_cut("贵州茅", "XD") and name_may_be_cut("格林达", "C")
+    assert not name_may_be_cut("光伏", "N") and not name_may_be_cut("贵州茅台", None)
+    assert uncut_name("贵州茅", "XD", "贵州茅台") == "贵州茅台"
+    # An unflagged name that got shorter is a rename, and the vendor is right.
+    assert uncut_name("寒武纪", None, "寒武纪-U") == "寒武纪"
+    assert uncut_name("重庆啤", "XD", "贵州茅台") == "重庆啤"
+    assert unflag_names(
+        ["XD贵州茅", "寒武纪", "N光伏"],
+        ["600519.SH", "688256.SH", "562210.SH"],
+        {"600519.SH": "贵州茅台", "688256.SH": "寒武纪-U"},
+    ) == ["贵州茅台", "寒武纪", "光伏"]
+    # A known name that itself still carries the marker completes nothing.
+    assert unflag_names(["XD贵州茅"], ["600519.SH"], {"600519.SH": "XD贵州茅"}) == ["贵州茅"]
 
 
 def test_enrich_fills_names_limits_and_share_based_columns_without_overwriting():
@@ -225,6 +248,42 @@ def test_sample_enrich_keeps_the_vendor_name():
     assert row["origin"] == "realtime"
 
 
+def test_a_cut_name_the_listing_cannot_complete_comes_from_the_search_box():
+    asked: list[str] = []
+
+    def search(query):
+        asked.append(query)
+        return parse(request(query), SEARCH_GZMT)
+
+    # The lake holds the vendor's flagged short name too (as it did on 2026-12-18).
+    lake = {"instruments": LISTING.with_columns(name=pl.lit("XD贵州茅"))}
+    frame = pl.DataFrame(
+        {
+            "symbol": ["600519.SH", "920002.BJ", "000001.SZ"],
+            "name": ["XD贵州茅", "XD万达轴", "平安银行"],
+        }
+    )
+    out = market(search=search, lake=lake).enrich(frame, Session(FRIDAY, "closed"))
+    assert out["name"].to_list() == ["贵州茅台", "万达轴", "平安银行"]
+    assert asked == ["600519"]  # not Beijing (unknown to the box), not an unflagged name
+
+
+def test_cut_name_lookups_are_capped(monkeypatch):
+    import sys
+
+    # ``cnequity.realtime.market`` is the function; the module sits in sys.modules.
+    monkeypatch.setattr(sys.modules[AShareMarket.__module__], "CUT_NAME_LOOKUPS", 2)
+    asked: list[str] = []
+
+    def search(query):
+        asked.append(query)
+        return []
+
+    frame = pl.DataFrame({"symbol": [f"60000{i}.SH" for i in range(5)], "name": ["XD某某某"] * 5})
+    market(search=search).enrich(frame, Session(FRIDAY, "closed"))
+    assert len(asked) == 2
+
+
 def test_boards_come_from_the_lake_or_a_cached_listing(tmp_path):
     m = market(lake={"instruments": LISTING})
     assert m.universe() == ["000001.SZ", "300750.SZ", "600519.SH", "688981.SH", "920002.BJ"]
@@ -236,7 +295,7 @@ def test_boards_come_from_the_lake_or_a_cached_listing(tmp_path):
 
     fetched: list[int] = []
 
-    def listing():
+    def listing(known):
         fetched.append(1)
         return LISTING.drop("list_date", "delist_date")
 
@@ -266,7 +325,20 @@ def test_shared_clients_are_kept_per_lake(tmp_path):
 
 def test_a_demo_lake_does_not_stand_in_for_the_market(tmp_path):
     five = LISTING.filter(pl.col("symbol") == "600519.SH")
-    m = market(lake={"instruments": five}, listing=lambda: LISTING, tmp_path=tmp_path)
+    m = market(lake={"instruments": five}, listing=lambda known: LISTING, tmp_path=tmp_path)
     m.config = SimpleNamespace(lake_profile="demo")
     assert m.universe("main") == ["000001.SZ", "600519.SH"]
     assert m.resolve(["贵州茅台"]) == ["600519.SH"]
+
+
+def test_a_fresh_listing_is_given_the_last_cached_names(tmp_path):
+    LISTING.write_parquet(tmp_path / "instruments-2026-12-17.parquet")
+    given: list[dict] = []
+
+    def listing(known):
+        given.append(known)
+        return LISTING
+
+    market(listing=listing, tmp_path=tmp_path).universe()
+    assert given[0]["600519.SH"] == "贵州茅台"
+    assert [p.name for p in tmp_path.glob("instruments-*")] == ["instruments-2026-12-18.parquet"]

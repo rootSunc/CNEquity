@@ -70,6 +70,22 @@ def test_instruments_survives_one_dropped_market_page(monkeypatch):
     assert calls["SZ"] == 2
 
 
+def test_instruments_names_lose_the_day_marker_and_regain_what_it_cut(monkeypatch):
+    """TDX's eight-byte name field read ``XD贵州茅`` on 600519's 2026-12-18 ex-date."""
+
+    def _securities(market: int, *, fetcher):
+        if market == 0:
+            return [{"code": "000001", "name": "平安银行"}]
+        return [{"code": "600519", "name": "XD贵州茅"}, {"code": "600132", "name": "XD重庆啤"}]
+
+    monkeypatch.setattr(tdx, "_quotes_client", lambda _config=None: object())
+    monkeypatch.setattr(tdx_lists, "securities", _securities)
+
+    df = instruments.fetch_instruments(allow_mock=False, known_names={"600519.SH": "贵州茅台"})
+    names = dict(zip(df["symbol"], df["name"], strict=True))
+    assert names == {"000001.SZ": "平安银行", "600519.SH": "贵州茅台", "600132.SH": "重庆啤"}
+
+
 def test_instruments_raises_without_allow_mock():
     with pytest.raises(tdx.TdxSourceError, match="instruments"):
         instruments.fetch_instruments()

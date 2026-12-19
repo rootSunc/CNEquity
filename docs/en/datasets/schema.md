@@ -33,7 +33,7 @@ Core (`core`) datasets are expanded below by default; other tiers (`extended`, `
 | Column | Type | Description |
 |--------|------|-------|
 | symbol | string | Primary key |
-| name | string |  |
+| name | string | Short name, without the exchange's day markers `XD`, `XR`, `DR`, `N` and `C` |
 | exchange | string | SH/SZ/BJ |
 | asset_type | string | stock/etf/index; the legacy `etf` value also covers some LOFs, so it cannot be used to decide ETF research eligibility |
 | list_date | date | Nullable; for a code its quote source gave no date, filled from the CNINFO IPO calendar or an exchange's published date while `source` stays the row's source; the codes filled are listed in that revision's metadata `listing_dates` |

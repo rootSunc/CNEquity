@@ -33,7 +33,7 @@
 | 列 | 类型 | 说明 |
 |--------|------|-------|
 | symbol | string | 主键 |
-| name | string |  |
+| name | string | 证券简称，不含交易所当天加的 `XD`、`XR`、`DR`、`N`、`C` 前缀 |
 | exchange | string | SH/SZ/BJ |
 | asset_type | string | stock/etf/index；旧 `etf` 值也包含部分 LOF，不可据此判定 ETF 研究资格 |
 | list_date | date | 可空；行情来源没给日期的代码，由巨潮 IPO 日历或交易所公布的日期补上，`source` 仍是整行的来源；补了哪些代码记在该次修订的元数据 `listing_dates` |

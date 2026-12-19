@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
 from datetime import date
 
 import polars as pl
@@ -16,6 +17,7 @@ from cnequity.domain.symbols import (
     is_all_a_symbol,
     is_cdr_symbol,
     is_etf_symbol,
+    unflag_names,
 )
 from cnequity.sources.tdx_protocol.client import (
     _CONNECT_RETRY_ATTEMPTS,
@@ -142,7 +144,14 @@ def fetch_instruments(
     rate_limit: RateLimitSpec | None = None,
     allow_mock: bool = False,
     config: Config | None = None,
+    known_names: Mapping[str, str] | None = None,
 ) -> pl.DataFrame:
+    """The SH and SZ listing; names come without the exchange's day markers.
+
+    A marker can push a name's last character out of the eight-byte field
+    (``XD贵州茅``); *known_names* (symbol to name, e.g. the lake's) completes
+    those, and without it they stay short until the marker goes.
+    """
     if rate_limit is None and config is not None:
         rate_limit = config.tdx_rate_limit_spec()
     if allow_mock:
@@ -191,7 +200,15 @@ def fetch_instruments(
         if not frames:
             reason = "TDX returned no instruments"
             return _fail_or_mock("instruments", reason, allow_mock, _mock_instruments())
-        return pl.concat(frames, how="diagonal_relaxed").unique(subset=["symbol"], keep="last")
+        listing = pl.concat(frames, how="diagonal_relaxed").unique(subset=["symbol"], keep="last")
+        return listing.with_columns(
+            name=pl.Series(
+                unflag_names(
+                    listing["name"].to_list(), listing["symbol"].to_list(), known_names or {}
+                ),
+                dtype=pl.Utf8,
+            )
+        )
     except ImportError:
         reason = "TDX wire client unavailable"
     except Exception as exc:

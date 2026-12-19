@@ -93,7 +93,7 @@ class Client:
 
         search = Search(Fetcher({tencent.SOURCE: tencent.policy(self.config)}))
         self._market = AShareMarket(
-            self.config, search=search, listing=lambda: live_listing(self.config)
+            self.config, search=search, listing=lambda known: live_listing(self.config, known)
         )
         self._client = RealtimeClient(
             self._market, self._sources.sources, self._sources.fetcher, limits=limits

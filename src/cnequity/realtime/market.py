@@ -27,9 +27,8 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -38,7 +37,7 @@ import polars as pl
 from cnequity.config.trial import is_trial_lake
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
-from cnequity.domain.symbols import spell_symbol
+from cnequity.domain.symbols import name_may_be_cut, spell_symbol, split_name_flag, uncut_name
 from cnequity.realtime.search import Hit
 from equitylake_core.files import replace_with_retry
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
@@ -46,9 +45,6 @@ from equitylake_core.source import FetchError
 
 logger = logging.getLogger(__name__)
 
-#: Vendor prefixes on a short name: ex-dividend / ex-rights / both, and a new
-#: listing's first day (N) and following days without limits (C).
-_FLAG = re.compile(r"^(XD|XR|DR|N|C)(?=[^\x00-\x7f])")
 #: Boards :meth:`AShareMarket.universe` knows: which listed securities each takes.
 _STOCK = pl.col("asset_type") == "stock"
 BOARDS: dict[str, pl.Expr] = {
@@ -62,33 +58,14 @@ BOARDS: dict[str, pl.Expr] = {
     "etf": pl.col("asset_type") == "etf",
 }
 
+#: Cut names one :meth:`AShareMarket.enrich` asks the search box for, at most.
+CUT_NAME_LOOKUPS = 20
+
 _OPEN_AUCTION = time(9, 15)
 _PAUSE = time(9, 25)
 _MORNING = (time(9, 30), time(11, 30))
 _AFTERNOON = (time(13, 0), time(14, 57))
 _CLOSE = time(15, 0)
-
-
-def _uncut(name: str | None, flag: str | None, listed: str | None) -> str | None:
-    """The lake's name where the vendor's lost its end to a flag.
-
-    Tencent's names hold four characters, prefix included: ``XD贵州茅`` is
-    贵州茅台 on its ex-dividend day. The vendor's name wins otherwise, as it
-    follows a rename (an ST added or removed) before the lake does.
-    """
-    if flag and name and listed and len(listed) > len(name) and listed.startswith(name):
-        return listed
-    return name
-
-
-def strip_flag(name: str | None) -> tuple[str | None, str | None]:
-    """``("贵州茅", "XD")`` from ``"XD贵州茅"``: the name and its vendor flag."""
-    if not name:
-        return None, None
-    match = _FLAG.match(name)
-    if match is None:
-        return name, None
-    return name[match.end() :], match.group(1)
 
 
 def previous_session(day: date) -> date:
@@ -151,8 +128,9 @@ class AShareMarket:
 
     *config* is the lake's (``None``: no lake). *search* looks a name up
     (``None``: lake only). *listing* fetches the current listing when the lake
-    has none, for :meth:`universe` and partial names; it is kept for the day
-    in *cache_dir*.
+    has none, for :meth:`universe` and partial names, given the names the last
+    cached listing knew (to complete the ones a day marker cut); it is kept
+    for the day in *cache_dir*.
     """
 
     timezone = SHANGHAI_ZONE
@@ -162,7 +140,7 @@ class AShareMarket:
         config=None,
         *,
         search: Callable[[str], list[Hit]] | None = None,
-        listing: Callable[[], pl.DataFrame] | None = None,
+        listing: Callable[[Mapping[str, str]], pl.DataFrame] | None = None,
         cache_dir: Path | None = None,
         clock: Callable[[], datetime] = shanghai_now,
     ):
@@ -264,7 +242,19 @@ class AShareMarket:
                 path.unlink(missing_ok=True)
         if not fetch or self._listing is None:
             return None
-        return store_listing(self._listing(), today, self._cache_dir)
+        return store_listing(self._listing(self._last_cached_names(path)), today, self._cache_dir)
+
+    def _last_cached_names(self, path: Path) -> dict[str, str]:
+        """Symbol to name in the last day's cached listing, if one is left."""
+        for old in sorted(path.parent.glob("instruments-*.parquet"), reverse=True):
+            if old == path:
+                continue
+            try:
+                known = pl.read_parquet(old, columns=["symbol", "name"]).drop_nulls()
+            except (OSError, pl.exceptions.ComputeError):
+                continue
+            return dict(zip(known["symbol"].to_list(), known["name"].to_list(), strict=True))
+        return {}
 
     def universe(self, board: str | None = None) -> list[str]:
         key = board or "all"
@@ -319,16 +309,15 @@ class AShareMarket:
                 _listed_name=pl.lit(None, dtype=pl.Utf8),
                 lake_name=pl.lit(None, dtype=pl.Utf8),
             )
-        flags = [strip_flag(name) for name in frame["name"].to_list()]
-        listed_for_uncut = [None] * len(flags) if sample else frame["_listed_name"].to_list()
+        flags = [split_name_flag(name) for name in frame["name"].to_list()]
+        listed_names = [None] * len(flags) if sample else frame["_listed_name"].to_list()
+        names = [
+            uncut_name(name, flag, split_name_flag(listed)[0])
+            for (name, flag), listed in zip(flags, listed_names, strict=True)
+        ]
+        names = self._complete_cut_names(frame["symbol"].to_list(), names, flags)
         frame = frame.with_columns(
-            name=pl.Series(
-                [
-                    _uncut(name, flag, listed)
-                    for (name, flag), listed in zip(flags, listed_for_uncut, strict=True)
-                ],
-                dtype=pl.Utf8,
-            ),
+            name=pl.Series(names, dtype=pl.Utf8),
             name_flag=pl.Series([flag for _, flag in flags], dtype=pl.Utf8),
             origin=pl.lit("realtime"),
         ).drop("_listed_name")
@@ -349,6 +338,34 @@ class AShareMarket:
             )
             frame = frame.drop("_float", "_total")
         return frame
+
+    def _complete_cut_names(
+        self, symbols: list[str], names: list[str | None], flags: list[tuple]
+    ) -> list[str | None]:
+        """Ask the search box for the full names a day marker cut and the listing could not.
+
+        Only a few at a time (:data:`CUT_NAME_LOOKUPS`), so a board on a busy
+        ex-dividend day does not turn into hundreds of requests; the search
+        box keeps its answers for the process.
+        """
+        if self._search is None:
+            return names
+        out = list(names)
+        asked = 0
+        for i, (symbol, name, (bare, flag)) in enumerate(zip(symbols, names, flags, strict=True)):
+            if name != bare or not name_may_be_cut(bare, flag) or symbol.endswith(".BJ"):
+                continue
+            if asked == CUT_NAME_LOOKUPS:
+                break
+            asked += 1
+            try:
+                hits = self._search(symbol.split(".")[0])
+            except (FetchError, OSError) as exc:
+                logger.info("name search for %s failed: %s", symbol, exc)
+                continue
+            full = next((hit.name for hit in hits if hit.symbol == symbol), None)
+            out[i] = uncut_name(bare, flag, full)
+        return out
 
     def _lake_extras(self, day: date) -> tuple[pl.DataFrame | None, pl.DataFrame | None]:
         with self._lock:
@@ -393,19 +410,22 @@ class AShareMarket:
 
 
 def _with_short_names(frame: pl.DataFrame) -> pl.DataFrame:
-    names = [strip_flag(name)[0] for name in frame["name"].to_list()]
+    names = [split_name_flag(name)[0] for name in frame["name"].to_list()]
     return frame.with_columns(short_name=pl.Series(names, dtype=pl.Utf8))
 
 
-def live_listing(config, *, main: pl.DataFrame | None = None) -> pl.DataFrame:
+def live_listing(
+    config, known_names: Mapping[str, str] | None = None, *, main: pl.DataFrame | None = None
+) -> pl.DataFrame:
     """Today's listing from the vendors, for a user with no lake: TDX (SH, SZ) and the BSE board.
 
+    *known_names* completes the names a day marker cut (see ``fetch_instruments``).
     *main* is the TDX part when the caller already fetched it.
     """
     from cnequity.datasets.instruments.bse import fetch_bse_instruments
     from cnequity.datasets.instruments.tdx import fetch_instruments
 
-    frames = [fetch_instruments(config=config) if main is None else main]
+    frames = [fetch_instruments(config=config, known_names=known_names) if main is None else main]
     try:
         frames.append(fetch_bse_instruments(shanghai_now().date(), config=config))
     except Exception as exc:  # noqa: BLE001 — Beijing is optional here

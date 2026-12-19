@@ -107,7 +107,12 @@ def step_instruments(config: Config, trade_date: date, run_id: str, context: dic
     backfill = backfill_of(config).active
     stage = stage_progress(logger, "instruments", 6 if backfill else 5)
     stage(N_("TDX security list"))
-    df = fetch_instruments(rate_limit=rl, allow_mock=config.tdx_allow_mock, config=config)
+    df = fetch_instruments(
+        rate_limit=rl,
+        allow_mock=config.tdx_allow_mock,
+        config=config,
+        known_names=_known_names(config),
+    )
     df = normalize_with_source(df, "tdx_protocol")
     # Enrichment last, and deliberately: it fills null list_dates from
     # EastMoney, and the two merges below are exactly where the undated rows
@@ -381,6 +386,15 @@ def _require_beijing_instrument_scope(
         "check": "instruments_beijing_coverage",
         "message": "未取得 active BJ 证券；交付已取得的沪深目录，北交所覆盖继续保留为缺口。",
     }
+
+
+def _known_names(config: Config) -> dict[str, str]:
+    """The lake's names, to complete the ones an exchange day marker cut (``XD贵州茅``)."""
+    existing = load_curated_instruments(config)
+    if existing is None or "name" not in existing.columns:
+        return {}
+    named = existing.filter(pl.col("name").is_not_null())
+    return dict(zip(named["symbol"].to_list(), named["name"].to_list(), strict=True))
 
 
 def _carry_lake_facts(config: Config, df: pl.DataFrame) -> pl.DataFrame:

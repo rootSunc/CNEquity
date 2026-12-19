@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 PREFIX_WHITELIST = {
@@ -58,6 +58,53 @@ ETF_PREFIXES = {
 # that sees them vanish invents a delist_date, and they inflate the "delisted"
 # count with noise like ``认购款``. Drop at ingest; purge from curated.
 SUBSCRIPTION_PLACEHOLDER_NAMES = frozenset({"认购款", "申购款"})  # i18n-ignore: vendor names
+
+#: The exchanges' day markers in front of a short name: ex-dividend, ex-rights,
+#: both, a new listing's first day (N) and its next days without limits (C).
+_NAME_FLAG = re.compile(r"^(XD|XR|DR|N|C)(?=[^\x00-\x7f])")
+
+#: The exchanges' short-name field is eight GBK bytes, so a flag can push the
+#: end of a four-character name out of it: ``XD贵州茅`` is 贵州茅台.
+SHORT_NAME_BYTES = 8
+
+
+def split_name_flag(name: str | None) -> tuple[str | None, str | None]:
+    """``("贵州茅", "XD")`` from ``"XD贵州茅"``: the name and its day marker, if any."""
+    if not name:
+        return name, None
+    match = _NAME_FLAG.match(name)
+    if match is None:
+        return name, None
+    return name[match.end() :], match.group(1)
+
+
+def name_may_be_cut(name: str | None, flag: str | None) -> bool:
+    """True when *flag* left no room in the short-name field for another character."""
+    if not flag or not name:
+        return False
+    used = len(flag) + len(name.encode("gbk", errors="replace"))
+    return used > SHORT_NAME_BYTES - 2
+
+
+def uncut_name(name: str | None, flag: str | None, known: str | None) -> str | None:
+    """*known* where *flag* cost *name* its end, else *name*.
+
+    Only a flagged name is completed: an unflagged one that shortened is a
+    rename (``寒武纪-U`` to ``寒武纪``), and the vendor is right about it.
+    """
+    if flag and name and known and len(known) > len(name) and known.startswith(name):
+        return known
+    return name
+
+
+def unflag_names(names: list[str | None], symbols: list[str], known: Mapping[str, str]) -> list:
+    """*names* without their day markers, cut ones completed from *known* (symbol to name)."""
+    out = []
+    for name, symbol in zip(names, symbols, strict=True):
+        bare, flag = split_name_flag(name)
+        out.append(uncut_name(bare, flag, split_name_flag(known.get(symbol))[0]))
+    return out
+
 
 # Numeric bands the exchanges have actually issued equity codes from, as
 # ``(exchange, first, last_exclusive)``. Narrower than PREFIX_WHITELIST, which
