@@ -64,6 +64,12 @@ def wait(client, response):
     return job
 
 
+def completed(job):
+    """*job*, finished; a failure shows the job's own error, not just its status."""
+    assert job["status"] == "complete", job.get("error") or job
+    return job
+
+
 def scheduled(client) -> list[str]:
     """The history the next backfill or daily run would delete (keep 5)."""
     summary = client.get("/api/storage").json()
@@ -407,7 +413,7 @@ def test_execution_drains_reads_and_blocks_new_ones_but_keeps_shell_available(we
         )
     finally:
         gate.leave()
-    assert wait(client, response)["status"] == "complete"
+    completed(wait(client, response))
 
 
 def test_there_is_no_mark_phase_and_a_review_needs_a_selection(web):
@@ -525,7 +531,9 @@ def test_partial_failure_needs_another_web_review_and_confirmation(web, monkeypa
 
     with monkeypatch.context() as patch:
         patch.setattr(Catalog, "execute", fail)
-        assert wait(client, confirm(client, job))["status"] == "error"
+        failed = wait(client, confirm(client, job))
+    assert failed["status"] == "error"
+    assert "injected failure" in failed["error"]
     assert len(store.inspect()["objects"]) == 7
     summary = client.get("/api/storage").json()
     assert summary["unfinished"] == [{"kind": "revisions", "plan_id": job["plan_id"]}]
@@ -534,7 +542,7 @@ def test_partial_failure_needs_another_web_review_and_confirmation(web, monkeypa
     assert retry["status"] == "ready" and retry["resuming"]
     assert retry["objects"] == job["objects"]
     assert confirm(client, retry, confirmed=False).status_code == 409
-    assert wait(client, confirm(client, retry))["status"] == "complete"
+    completed(wait(client, confirm(client, retry)))
     assert len(store.inspect()["objects"]) == 5
 
 
