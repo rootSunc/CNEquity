@@ -1,4 +1,4 @@
-"""`cne quote` and the MCP get_quote / get_market_snapshot / get_intraday tools, on a fake client."""
+"""`cne quote` and the MCP get_quote / get_market_snapshot / get_intraday / get_ticks tools, on a fake client."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from cnequity.cli.main import cli
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.mcp_server import realtime as mcp_realtime
 from cnequity.mcp_server.tools import ToolError
+from cnequity.realtime.minutes import merge_minutes
 from equitylake_core.realtime import (
     RealtimeReceipt,
     RealtimeResult,
@@ -92,8 +93,9 @@ class FakeClient:
     def market_with_receipt(self, **kwargs):
         return self._give("market", **kwargs)
 
-    def intraday_with_receipt(self, symbol, **kwargs):
-        return self._give("intraday", symbol=symbol, **kwargs)
+    def intraday_with_receipt(self, symbol, *, every=1, **kwargs):
+        got = self._give("intraday", symbol=symbol, every=every, **kwargs)
+        return RealtimeResult(merge_minutes(got.frame, every), got.receipt)
 
     def ticks_with_receipt(self, symbol, **kwargs):
         return self._give("ticks", symbol=symbol, **kwargs)
@@ -329,9 +331,19 @@ def test_cli_intraday_prints_the_minute_line(fake):
     fake.answer = series("intraday")
     out = run("600519", "--intraday", "--top", "3")
     assert out.exit_code == 0, out.output
-    assert fake.calls == [("intraday", {"symbol": "600519", "source": "auto"})]
+    assert fake.calls == [("intraday", {"symbol": "600519", "every": 1, "source": "auto"})]
     assert "14:58" in out.output and "15:00" in out.output and "14:57" not in out.output
     assert "600519.SH" in out.output.splitlines()[0]
+
+
+def test_cli_intraday_every(fake):
+    fake.answer = series("intraday")
+    out = run("600519", "--intraday", "--every", "30", "--format", "csv")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1][1]["every"] == 30
+    assert sum(line.startswith("600519.SH,") for line in out.output.splitlines()) == 8
+    assert run("600519", "--every", "5").exit_code == 2
+    assert run("600519", "--intraday", "--every", "7").exit_code == 2
 
 
 def test_cli_ticks_asks_for_the_latest_and_prints_seconds(fake):
@@ -363,7 +375,7 @@ def test_cli_series_refuses_bad_combinations(fake, args):
 def test_mcp_intraday_payload(fake):
     fake.answer = series("intraday")
     body = mcp_realtime.get_intraday(object(), symbol="茅台")
-    assert fake.calls[0] == ("intraday", {"symbol": "茅台"})
+    assert fake.calls[0] == ("intraday", {"symbol": "茅台", "every": 1})
     assert body["columns"] == list(mcp_realtime.INTRADAY_COLUMNS)
     assert body["returned"] == 240 and body["every"] == 1
     assert body["rows"][0][0] == "2026-12-18T09:31:00+08:00"
@@ -396,6 +408,13 @@ def test_mcp_intraday_refusals(fake, kwargs):
 
 
 # --- MCP get_ticks and the cne serve endpoints ------------------------------
+
+
+def test_mcp_lists_every_realtime_tool():
+    from cnequity.mcp_server.catalog import HANDLERS
+
+    for name in ("get_quote", "get_market_snapshot", "get_intraday", "get_ticks"):
+        assert HANDLERS[name] is getattr(mcp_realtime, name)
 
 
 def test_mcp_ticks_payload(fake):

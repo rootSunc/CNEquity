@@ -1,4 +1,4 @@
-"""Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot`` and ``get_intraday``.
+"""Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``, ``get_ticks``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -18,6 +18,7 @@ from typing import Any
 
 from cnequity.config import Config
 from cnequity.mcp_server.tools import ToolError, _scalar, _symbols
+from cnequity.realtime.minutes import EVERY
 from equitylake_core.realtime import (
     DEPTH_COLUMNS,
     Limits,
@@ -88,8 +89,6 @@ TICK_UNITS = (
 )
 #: The most trades one ``get_ticks`` call returns.
 MAX_TICKS = 2000
-#: Minutes a bar of ``get_intraday`` may span: each divides a half-session (120).
-EVERY = (1, 5, 15, 30, 60)
 
 _clients: dict[int, Any] = {}
 _lock = threading.Lock()
@@ -162,8 +161,7 @@ def get_intraday(config: Config, *, symbol: Any, every: int | None = None) -> di
     (one,) = wanted
 
     def ask() -> RealtimeResult:
-        result = _client(config).intraday_with_receipt(one)
-        return RealtimeResult(_bars(result.frame, span), result.receipt)
+        return _client(config).intraday_with_receipt(one, every=span)
 
     out = _answer(ask, depth=False, columns=INTRADAY_COLUMNS, units=INTRADAY_UNITS)
     out["every"] = span
@@ -188,37 +186,6 @@ def get_ticks(config: Config, *, symbol: Any, last: int | None = None) -> dict:
     )
     out["last"] = count
     return out
-
-
-def _bars(frame, span: int):
-    """*frame*'s one-minute bars merged *span* at a time within each half-session.
-
-    A bar takes its last minute's label, price and running average and the sum
-    of its volumes and amounts; an amount the source does not give (Beijing)
-    stays null rather than summing to zero.
-    """
-    import polars as pl
-
-    if span == 1 or not frame.height:
-        return frame
-    afternoon = pl.col("minute").dt.hour() >= 13
-    ranked = frame.with_columns(_half=afternoon).with_columns(
-        _slot=pl.int_range(pl.len()).over("_half") // span
-    )
-    amount = pl.col("amount")
-    return (
-        ranked.group_by("_half", "_slot", maintain_order=True)
-        .agg(
-            pl.col("symbol").last(),
-            pl.col("minute").last(),
-            pl.col("price").last(),
-            pl.col("avg_price").last(),
-            pl.col("volume").sum(),
-            pl.when(amount.is_not_null().any()).then(amount.sum()).alias("amount"),
-            pl.col("source").last(),
-        )
-        .drop("_half", "_slot")
-    )
 
 
 def _answer(ask, depth: bool, *, columns=COLUMNS, units: str = UNITS) -> dict:

@@ -12,12 +12,13 @@ cne.market(board="star", sort="pct_change", top=20)  # the STAR Market's top 20 
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # every row first, then only rows that moved
 cne.intraday("600519")                               # the session's minute line, 240 one-minute bars
+cne.intraday("600519", every=5)                      # merged into five-minute bars
 cne.ticks("600519", last=50)                         # the latest 50 trades
 cne.bars("600519", start="2026-01-01")  # no lake: unadjusted daily bars, fetched now
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake: adjusted bars plus today
 ```
 
-`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, and `get_intraday`, see [MCP](mcp.md#tools).
+`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools).
 
 !!! warning "Outside trading hours you get the last session's prices"
 
@@ -110,10 +111,12 @@ cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("
 ## intraday() {#intraday}
 
 ```python
-cne.intraday(symbol, *, source="auto", config=None) -> polars.DataFrame
+cne.intraday(symbol, *, every=1, source="auto", config=None) -> polars.DataFrame
 ```
 
 One security's minute line for the session: one bar per minute, labelled by the minute it ends, as the lake's `minute_bars`. The 9:31 bar holds the opening call auction and the 15:00 bar the closing one, 240 bars in a full session; during the session it runs to the latest minute, and the last bar may still be forming. On a non-trading day it is the previous session's line. Only Tencent offers it, for stocks, funds, and indexes on Shanghai, Shenzhen, and Beijing.
+
+With `every` of 5, 15, 30, or 60 the one-minute bars merge into larger ones, cut from the open of each half-session so that none spans the lunch break (30-minute bars end at 10:00, 10:30, … 11:30, 13:30, … 15:00). Each bar takes its last minute's time, price, and average price and the sum of the volumes and amounts, as the lake's `minute_bars_5m` and up do (the 48 five-minute bars of 600519.SH on 2026-12-18 match them bar for bar in close and volume). On the command line: `cne quote 600519 --intraday --every 5`.
 
 | Column | Type | Meaning |
 |---|---|---|

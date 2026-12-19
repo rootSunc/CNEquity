@@ -15,6 +15,7 @@ import polars as pl
 import pytest
 
 from cnequity.realtime import tencent_series
+from cnequity.realtime.minutes import merge_minutes
 from cnequity.realtime.tdx import TICKS_PER_PACKET, TdxQuoteSource, tick_request
 from cnequity.realtime.tencent import TencentQuoteSource
 from cnequity.sources import tdx, tencent
@@ -54,6 +55,22 @@ def test_the_minute_line_matches_the_lake_and_the_quote():
     assert first["volume"] == 139_800 and first["amount"] == 208_319_875.0
     assert first["avg_price"] == pytest.approx(1490.1279)
     assert set(line["session_date"]) == {DAY}
+
+
+def test_coarser_bars_stay_inside_each_half_session():
+    # The client hands bars on with a typed minute; the parser leaves it text.
+    line = minutes("sh600519", "600519.SH").with_columns(pl.col("minute").str.to_datetime())
+    five = merge_minutes(line, 5)
+    assert five.height == 48 and five.columns == line.columns
+    stamps = [str(t)[11:16] for t in five["minute"]]
+    assert (stamps[0], stamps[23], stamps[24], stamps[-1]) == ("09:35", "11:30", "13:05", "15:00")
+    assert five["volume"].sum() == 3_347_000
+    assert five.row(0, named=True)["price"] == line.row(4, named=True)["price"]
+    hour = merge_minutes(line, 60)
+    assert [str(t)[11:16] for t in hour["minute"]] == ["10:30", "11:30", "14:00", "15:00"]
+    assert merge_minutes(line, 1) is line
+    with pytest.raises(ValueError, match="every must be one of"):
+        merge_minutes(line, 7)
 
 
 def test_a_beijing_line_has_no_amount_and_an_index_no_average():

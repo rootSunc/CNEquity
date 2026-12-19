@@ -89,6 +89,13 @@ _STATES = {
     help=N_("Show one symbol's minute line for the session instead of its quote."),
 )
 @click.option(
+    "--every",
+    type=click.Choice(("1", "5", "15", "30", "60")),
+    default=None,
+    metavar="MINUTES",
+    help=N_("With --intraday, bars of MINUTES each: 1 (default), 5, 15, 30 or 60."),
+)
+@click.option(
     "--ticks",
     is_flag=True,
     help=N_("Show one symbol's trades for the session, the latest --top (default 30)."),
@@ -126,6 +133,7 @@ def quote_cmd(
     top: int | None,
     depth: bool,
     intraday: bool,
+    every: str | None,
     ticks: bool,
     interval: float | None,
     fmt: str,
@@ -144,6 +152,7 @@ def quote_cmd(
       cne quote 600519 000001 --watch 3
       cne quote --board star --top 20
       cne quote 600519 --intraday
+      cne quote 600519 --intraday --every 5
       cne quote 600519 --ticks --top 50
     """
     from cnequity.realtime import Client
@@ -163,6 +172,8 @@ def quote_cmd(
     if board and interval is not None:
         raise click.UsageError(_("--watch follows symbols, not a whole board"))
     series = "intraday" if intraday else "ticks" if ticks else None
+    if every is not None and not intraday:
+        raise click.UsageError(_("--every goes with --intraday"))
     if series is not None:
         if intraday and ticks:
             raise click.UsageError(_("give --intraday or --ticks, not both"))
@@ -185,7 +196,9 @@ def quote_cmd(
             if series is not None:
                 (symbol,) = wanted
                 if series == "intraday":
-                    result = client.intraday_with_receipt(symbol, source=source)
+                    result = client.intraday_with_receipt(
+                        symbol, every=int(every or 1), source=source
+                    )
                     if top:
                         result = type(result)(result.frame.tail(top), result.receipt)
                 else:

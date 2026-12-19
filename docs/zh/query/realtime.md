@@ -12,12 +12,13 @@ cne.market(board="star", sort="pct_change", top=20)  # 科创板涨幅前 20
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # 第一次是全部行，之后只给有变化的行
 cne.intraday("600519")                               # 当天分时，240 根一分钟线
+cne.intraday("600519", every=5)                      # 合并成 5 分钟线
 cne.ticks("600519", last=50)                         # 最新 50 笔成交
 cne.bars("600519", start="2026-01-01")  # 没有湖：当场取未复权日线
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖：复权日线加上今天
 ```
 
-`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot` 和 `get_intraday`，见 [MCP](mcp.md#tools)。
+`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。
 
 !!! warning "休市时拿到的是最后一个交易日的价格"
 
@@ -110,10 +111,12 @@ cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("
 ## intraday() {#intraday}
 
 ```python
-cne.intraday(symbol, *, source="auto", config=None) -> polars.DataFrame
+cne.intraday(symbol, *, every=1, source="auto", config=None) -> polars.DataFrame
 ```
 
 一只证券当天的分时：每分钟一根，用这一分钟结束的时刻标记，和湖里的 `minute_bars` 一致。9:31 那根包含开盘集合竞价，15:00 那根是收盘集合竞价，一个完整交易日共 240 根；盘中只到最新一分钟，最后一根可能还在变。休市日给出上一个交易日的分时。只有腾讯提供，覆盖沪、深、北交所的股票、基金和指数。
+
+`every` 取 5、15、30 或 60 时，把一分钟线合并成更粗的 K 线：上午、下午各自从开盘起切，不跨午休（30 分钟线是 10:00、10:30……11:30、13:30……15:00），每根用最后一分钟的时刻、价格和均价，量额相加，和湖里的 `minute_bars_5m` 等一致（600519.SH 2026-12-18 的 48 根 5 分钟线收盘价、成交量逐根相同）。命令行是 `cne quote 600519 --intraday --every 5`。
 
 | 列 | 类型 | 说明 |
 |---|---|---|

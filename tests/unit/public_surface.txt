@@ -166,6 +166,7 @@ cne quote --asc
 cne quote --board
 cne quote --config
 cne quote --depth
+cne quote --every
 cne quote --file
 cne quote --format
 cne quote --intraday

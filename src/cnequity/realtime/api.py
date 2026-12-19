@@ -9,6 +9,7 @@
     for frame in cne.watch(["600519", "000001"], interval=3):
         ...                                              # only the rows that moved
     cne.intraday("600519")                               # today's minute line, 240 bars
+    cne.intraday("600519", every=5)                      # in five-minute bars
     cne.ticks("600519", last=50)                         # the latest 50 trades
     cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
 
@@ -35,6 +36,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.realtime.market import AShareMarket, live_listing
+from cnequity.realtime.minutes import check_every, merge_minutes
 from cnequity.realtime.search import Search
 from cnequity.realtime.sources import ORDER, QuoteSources
 from equitylake_core.realtime import Limits, RealtimeClient, RealtimeResult
@@ -152,12 +154,17 @@ class Client:
             source=source,
         )
 
-    def intraday(self, symbol: str, *, source: str = "auto") -> pl.DataFrame:
-        """The session's minute line: one bar per minute, labelled by the minute it ends."""
-        return self.intraday_with_receipt(symbol, source=source).frame
+    def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> pl.DataFrame:
+        """The session's minute line, in bars of *every* minutes (1, 5, 15, 30 or 60),
+        each labelled by the minute it ends."""
+        return self.intraday_with_receipt(symbol, every=every, source=source).frame
 
-    def intraday_with_receipt(self, symbol: str, *, source: str = "auto") -> RealtimeResult:
-        return self._client.intraday(symbol, source=source)
+    def intraday_with_receipt(
+        self, symbol: str, *, every: int = 1, source: str = "auto"
+    ) -> RealtimeResult:
+        check_every(every)
+        result = self._client.intraday(symbol, source=source)
+        return RealtimeResult(merge_minutes(result.frame, every), result.receipt)
 
     def ticks(self, symbol: str, *, last: int | None = None, source: str = "auto") -> pl.DataFrame:
         """The session's trades, oldest first; only the latest *last* when given."""
@@ -331,13 +338,15 @@ def bars(
 load_bars = bars
 
 
-def intraday(symbol: str, *, source: str = "auto", config=None) -> pl.DataFrame:
+def intraday(symbol: str, *, every: int = 1, source: str = "auto", config=None) -> pl.DataFrame:
     """The session's minute line (see :meth:`Client.intraday`)."""
-    return _shared_client(config).intraday(symbol, source=source)
+    return _shared_client(config).intraday(symbol, every=every, source=source)
 
 
-def intraday_with_receipt(symbol: str, *, source: str = "auto", config=None) -> RealtimeResult:
-    return _shared_client(config).intraday_with_receipt(symbol, source=source)
+def intraday_with_receipt(
+    symbol: str, *, every: int = 1, source: str = "auto", config=None
+) -> RealtimeResult:
+    return _shared_client(config).intraday_with_receipt(symbol, every=every, source=source)
 
 
 def ticks(

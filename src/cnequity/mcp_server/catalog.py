@@ -53,7 +53,7 @@ TOOLS: list[dict] = [
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
             "run_sql for aggregation, and get_quote / get_market_snapshot / "
-            "get_intraday for what is trading right now (no lake holds that)."
+            "get_intraday / get_ticks for what is trading right now (no lake holds that)."
         ),
         "inputSchema": {
             "type": "object",
@@ -356,6 +356,34 @@ TOOLS += [
             "required": ["symbol"],
         },
         "handler": realtime.get_intraday,
+    },
+    {
+        "name": "get_ticks",
+        "description": (
+            "One security's latest trades in the current session, fetched now and not "
+            "stored, oldest first: time, price, volume, amount and side (buy, sell or "
+            "neutral, e.g. an auction). Each row is the exchange's roughly three-second "
+            "trade summary, not individual orders. Default the latest 100, cap 2000. Use "
+            "it for 'who is buying X right now' or the closing auction print; SH and SZ "
+            "stocks and funds only (indexes and Beijing have no trades). For earlier days "
+            "use query_dataset on the lake's trade_ticks. Read `session` and `precision`: "
+            "a TDX fallback gives times to the minute and no amount."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "One code or name, e.g. '600519.SH', '茅台'.",
+                },
+                "last": {
+                    "type": "integer",
+                    "description": "How many of the latest trades, default 100, cap 2000.",
+                },
+            },
+            "required": ["symbol"],
+        },
+        "handler": realtime.get_ticks,
     },
 ]
 

@@ -1113,6 +1113,10 @@ msgstr "--dry-run 不能与 --reconcile-runs 同用：对账会修改运行状�
 msgid "--eastmoney-date-repair needs --ex-dates"
 msgstr "--eastmoney-date-repair 需要 --ex-dates"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--every goes with --intraday"
+msgstr "--every 只能与 --intraday 一起用"
+
 #: cnequity/orchestrator/backfill_request.py
 msgid "--exchange / --refresh only apply to derivatives datasets"
 msgstr "--exchange / --refresh 只适用于衍生品采集数据集"
@@ -5617,21 +5621,23 @@ msgid ""
 "  cne quote 600519 000001 --watch 3\n"
 "  cne quote --board star --top 20\n"
 "  cne quote 600519 --intraday\n"
+"  cne quote 600519 --intraday --every 5\n"
 "  cne quote 600519 --ticks --top 50"
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
-"\n"
+"\n"
 "代码可用任意写法：600519、600519.SH、sh600519、贵州茅台、茅台、gzmt。\n"
 "指数需带后缀：000300.SH。没有湖也能用；有湖时由湖补充名称、涨跌停价、\n"
 "市值和换手率。\n"
 "\n"
-"\n"
+"\n"
 "  cne quote 600519 000001 茅台\n"
 "  cne quote 600519 --depth\n"
 "  cne quote 600519 000001 --watch 3\n"
 "  cne quote --board star --top 20\n"
 "  cne quote 600519 --intraday\n"
+"  cne quote 600519 --intraday --every 5\n"
 "  cne quote 600519 --ticks --top 50"
 
 #: cnequity/cli/quality_cmds.py
@@ -7193,6 +7199,10 @@ msgstr "配合 --full：只按质量 error 判门禁；调度新鲜度请另外�
 #: cnequity/cli/run_cmds.py
 msgid "With --groups or --datasets set, the lake-wide --repair-gaps cannot be used"
 msgstr "指定 --groups 或 --datasets 时，不能用 --repair-gaps 修补全湖缺口"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "With --intraday, bars of MINUTES each: 1 (default), 5, 15, 30 or 60."
+msgstr "与 --intraday 一起用：每根 K 线 MINUTES 分钟，取 1（默认）、5、15、30 或 60。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "With --runs: cutoff date YYYY-MM-DD (inclusive)."
