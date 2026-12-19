@@ -37,6 +37,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
@@ -69,6 +70,21 @@ __all__ = [
 ]
 
 Symbols = str | Sequence[str]
+#: A frame as returned: polars, or pandas with ``output="pandas"``.
+Frame = Any
+#: What a frame comes back as: ``output="pandas"`` converts each one.
+OUTPUTS = ("polars", "pandas")
+
+
+def check_output(output: str) -> str:
+    if output not in OUTPUTS:
+        raise ValueError(f"output must be one of {', '.join(OUTPUTS)}, got {output!r}")
+    return output
+
+
+def as_output(frame: pl.DataFrame, output: str):
+    """*frame* as *output* asks: itself, or a ``pandas.DataFrame`` (timestamps keep their zone)."""
+    return frame.to_pandas() if check_output(output) == "pandas" else frame
 
 
 def _config(config):
@@ -91,6 +107,8 @@ class Client:
     *config* is the lake's config or its path; by default the one ``load()``
     would use, and no lake at all when there is none (``config=False`` asks
     for none). *sources* names the sources in the order to prefer them.
+    ``output="pandas"`` returns ``pandas.DataFrame`` frames (the receipt
+    forms keep their polars frame: ``result.frame.to_pandas()``).
     """
 
     def __init__(
@@ -99,7 +117,9 @@ class Client:
         *,
         sources: Sequence[str] = ORDER,
         limits: Limits | None = None,
+        output: str = "polars",
     ):
+        self.output = check_output(output)
         self.config = _config(config)
         self._limits = limits
         self._sources = QuoteSources(self.config, names=tuple(sources))
@@ -118,9 +138,11 @@ class Client:
             self._market, self._sources.sources, self._sources.fetcher, limits=limits
         )
 
-    def quote(self, symbols: Symbols, *, depth: bool = False, source: str = "auto") -> pl.DataFrame:
+    def quote(self, symbols: Symbols, *, depth: bool = False, source: str = "auto") -> Frame:
         """The current quote of each symbol, in the order asked."""
-        return self.quote_with_receipt(symbols, depth=depth, source=source).frame
+        return as_output(
+            self.quote_with_receipt(symbols, depth=depth, source=source).frame, self.output
+        )
 
     def quote_with_receipt(
         self, symbols: Symbols, *, depth: bool = False, source: str = "auto"
@@ -137,10 +159,10 @@ class Client:
         where: pl.Expr | None = None,
         depth: bool = False,
         source: str = "auto",
-    ) -> pl.DataFrame:
+    ) -> Frame:
         """Every listed security on *board* (``all`` stocks, ``sh``, ``sz``, ``bj``,
         ``main``, ``chinext``, ``star``, ``etf``), filtered, sorted and cut to *top*."""
-        return self.market_with_receipt(
+        result = self.market_with_receipt(
             board=board,
             sort=sort,
             descending=descending,
@@ -148,7 +170,8 @@ class Client:
             where=where,
             depth=depth,
             source=source,
-        ).frame
+        )
+        return as_output(result.frame, self.output)
 
     def market_with_receipt(
         self,
@@ -171,10 +194,11 @@ class Client:
             source=source,
         )
 
-    def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> pl.DataFrame:
+    def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> Frame:
         """The session's minute line, in bars of *every* minutes (1, 5, 15, 30 or 60),
         each labelled by the minute it ends."""
-        return self.intraday_with_receipt(symbol, every=every, source=source).frame
+        result = self.intraday_with_receipt(symbol, every=every, source=source)
+        return as_output(result.frame, self.output)
 
     def intraday_with_receipt(
         self, symbol: str, *, every: int = 1, source: str = "auto"
@@ -183,9 +207,11 @@ class Client:
         result = self._client.intraday(symbol, source=source)
         return RealtimeResult(merge_minutes(result.frame, every), result.receipt)
 
-    def ticks(self, symbol: str, *, last: int | None = None, source: str = "auto") -> pl.DataFrame:
+    def ticks(self, symbol: str, *, last: int | None = None, source: str = "auto") -> Frame:
         """The session's trades, oldest first; only the latest *last* when given."""
-        return self.ticks_with_receipt(symbol, last=last, source=source).frame
+        return as_output(
+            self.ticks_with_receipt(symbol, last=last, source=source).frame, self.output
+        )
 
     def ticks_with_receipt(
         self, symbol: str, *, last: int | None = None, source: str = "auto"
@@ -201,7 +227,7 @@ class Client:
         adjust: str | None = None,
         include_now: bool = False,
         freq: str = "1d",
-    ) -> pl.DataFrame:
+    ) -> Frame:
         """Bars of *symbols* (*freq* ``1d``, ``1m`` or ``5m``). With a lake, the lake's;
         with none, daily bars are fetched now.
 
@@ -211,7 +237,7 @@ class Client:
         """
         from cnequity.realtime.bars import bars
 
-        return bars(
+        frame = bars(
             self,
             symbols,
             start=start,
@@ -220,6 +246,7 @@ class Client:
             include_now=include_now,
             freq=freq,
         )
+        return as_output(frame, self.output)
 
     def watch(
         self,
@@ -230,8 +257,8 @@ class Client:
         rounds: int | None = None,
         depth: bool = False,
         source: str = "auto",
-        on_change: Callable[[pl.DataFrame], object] | None = None,
-    ) -> Iterator[pl.DataFrame] | None:
+        on_change: Callable[[Frame], object] | None = None,
+    ) -> Iterator[Frame] | None:
         """Quotes every *interval* seconds (3 at least): all rows first, then the ones that moved.
 
         Ends at *until*, after *rounds*, or when the session closes. With
@@ -241,7 +268,7 @@ class Client:
         rounds_of = self._client.watch(
             symbols, interval=interval, until=until, rounds=rounds, depth=depth, source=source
         )
-        frames = (result.frame for result in rounds_of)
+        frames = (as_output(result.frame, self.output) for result in rounds_of)
         if on_change is None:
             return frames
         for frame in frames:
@@ -264,9 +291,9 @@ class Client:
                 )
             return self._futures
 
-    def futures_quote(self, symbols: Symbols, *, depth: bool = False) -> pl.DataFrame:
+    def futures_quote(self, symbols: Symbols, *, depth: bool = False) -> Frame:
         """The current quote of each futures contract (``RB2705``, ``rb2705.SHFE``, ``SA705``)."""
-        return self.futures_quote_with_receipt(symbols, depth=depth).frame
+        return as_output(self.futures_quote_with_receipt(symbols, depth=depth).frame, self.output)
 
     def futures_quote_with_receipt(
         self, symbols: Symbols, *, depth: bool = False
@@ -282,12 +309,13 @@ class Client:
         top: int | None = None,
         where: pl.Expr | None = None,
         depth: bool = False,
-    ) -> pl.DataFrame:
+    ) -> Frame:
         """Every contract quoted on *board* (``all``; an exchange: ``shf``, ``ine``, ``dce``,
         ``czc``, ``cfe``, ``gfe``; or a product: ``rb``), filtered, sorted and cut to *top*."""
-        return self.futures_market_with_receipt(
+        result = self.futures_market_with_receipt(
             board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
-        ).frame
+        )
+        return as_output(result.frame, self.output)
 
     def futures_market_with_receipt(
         self,
@@ -311,13 +339,13 @@ class Client:
         until: datetime | None = None,
         rounds: int | None = None,
         depth: bool = False,
-        on_change: Callable[[pl.DataFrame], object] | None = None,
-    ) -> Iterator[pl.DataFrame] | None:
+        on_change: Callable[[Frame], object] | None = None,
+    ) -> Iterator[Frame] | None:
         """Futures quotes every *interval* seconds, as :meth:`watch` does for stocks."""
         rounds_of = self._futures_client().watch(
             symbols, interval=interval, until=until, rounds=rounds, depth=depth
         )
-        frames = (result.frame for result in rounds_of)
+        frames = (as_output(result.frame, self.output) for result in rounds_of)
         if on_change is None:
             return frames
         for frame in frames:
@@ -347,12 +375,12 @@ def _key(config) -> tuple:
     return ("config", id(config))
 
 
-def _shared_client(config) -> Client:
-    key = _key(config)
+def _shared_client(config, output: str = "polars") -> Client:
+    key = (*_key(config), check_output(output))
     with _lock:
         client = _shared.get(key)
         if client is None:
-            client = _shared[key] = Client(config)
+            client = _shared[key] = Client(config, output=output)
         return client
 
 
@@ -366,10 +394,15 @@ def _close_shared() -> None:
 
 
 def quote(
-    symbols: Symbols, *, depth: bool = False, source: str = "auto", config=None
-) -> pl.DataFrame:
+    symbols: Symbols,
+    *,
+    depth: bool = False,
+    source: str = "auto",
+    output: str = "polars",
+    config=None,
+) -> Frame:
     """The current quote of each symbol, in the order asked (see the module docstring)."""
-    return _shared_client(config).quote(symbols, depth=depth, source=source)
+    return _shared_client(config, output).quote(symbols, depth=depth, source=source)
 
 
 def quote_with_receipt(
@@ -387,10 +420,11 @@ def market(
     where: pl.Expr | None = None,
     depth: bool = False,
     source: str = "auto",
+    output: str = "polars",
     config=None,
-) -> pl.DataFrame:
+) -> Frame:
     """A whole board's quotes, filtered, sorted and cut (see :meth:`Client.market`)."""
-    return _shared_client(config).market(
+    return _shared_client(config, output).market(
         board=board,
         sort=sort,
         descending=descending,
@@ -431,10 +465,11 @@ def bars(
     adjust: str | None = None,
     include_now: bool = False,
     freq: str = "1d",
+    output: str = "polars",
     config=None,
-) -> pl.DataFrame:
+) -> Frame:
     """Bars: the lake's when one is configured, otherwise daily bars fetched now (see :meth:`Client.bars`)."""
-    return _shared_client(config).bars(
+    return _shared_client(config, output).bars(
         symbols, start=start, end=end, adjust=adjust, include_now=include_now, freq=freq
     )
 
@@ -443,9 +478,11 @@ def bars(
 load_bars = bars
 
 
-def intraday(symbol: str, *, every: int = 1, source: str = "auto", config=None) -> pl.DataFrame:
+def intraday(
+    symbol: str, *, every: int = 1, source: str = "auto", output: str = "polars", config=None
+) -> Frame:
     """The session's minute line (see :meth:`Client.intraday`)."""
-    return _shared_client(config).intraday(symbol, every=every, source=source)
+    return _shared_client(config, output).intraday(symbol, every=every, source=source)
 
 
 def intraday_with_receipt(
@@ -455,10 +492,15 @@ def intraday_with_receipt(
 
 
 def ticks(
-    symbol: str, *, last: int | None = None, source: str = "auto", config=None
-) -> pl.DataFrame:
+    symbol: str,
+    *,
+    last: int | None = None,
+    source: str = "auto",
+    output: str = "polars",
+    config=None,
+) -> Frame:
     """The session's trades (see :meth:`Client.ticks`)."""
-    return _shared_client(config).ticks(symbol, last=last, source=source)
+    return _shared_client(config, output).ticks(symbol, last=last, source=source)
 
 
 def ticks_with_receipt(
@@ -475,11 +517,12 @@ def watch(
     rounds: int | None = None,
     depth: bool = False,
     source: str = "auto",
-    on_change: Callable[[pl.DataFrame], object] | None = None,
+    on_change: Callable[[Frame], object] | None = None,
+    output: str = "polars",
     config=None,
-) -> Iterator[pl.DataFrame] | None:
+) -> Iterator[Frame] | None:
     """Quotes every *interval* seconds; see :meth:`Client.watch`."""
-    return _shared_client(config).watch(
+    return _shared_client(config, output).watch(
         symbols,
         interval=interval,
         until=until,
@@ -490,9 +533,11 @@ def watch(
     )
 
 
-def futures_quote(symbols: Symbols, *, depth: bool = False, config=None) -> pl.DataFrame:
+def futures_quote(
+    symbols: Symbols, *, depth: bool = False, output: str = "polars", config=None
+) -> Frame:
     """The current quote of each futures contract (see :meth:`Client.futures_quote`)."""
-    return _shared_client(config).futures_quote(symbols, depth=depth)
+    return _shared_client(config, output).futures_quote(symbols, depth=depth)
 
 
 def futures_quote_with_receipt(
@@ -509,10 +554,11 @@ def futures_market(
     top: int | None = None,
     where: pl.Expr | None = None,
     depth: bool = False,
+    output: str = "polars",
     config=None,
-) -> pl.DataFrame:
+) -> Frame:
     """Every futures contract on *board* (see :meth:`Client.futures_market`)."""
-    return _shared_client(config).futures_market(
+    return _shared_client(config, output).futures_market(
         board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
     )
 
@@ -539,10 +585,11 @@ def futures_watch(
     until: datetime | None = None,
     rounds: int | None = None,
     depth: bool = False,
-    on_change: Callable[[pl.DataFrame], object] | None = None,
+    on_change: Callable[[Frame], object] | None = None,
+    output: str = "polars",
     config=None,
-) -> Iterator[pl.DataFrame] | None:
+) -> Iterator[Frame] | None:
     """Futures quotes every *interval* seconds (see :meth:`Client.futures_watch`)."""
-    return _shared_client(config).futures_watch(
+    return _shared_client(config, output).futures_watch(
         symbols, interval=interval, until=until, rounds=rounds, depth=depth, on_change=on_change
     )

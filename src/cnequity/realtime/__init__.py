@@ -1,5 +1,6 @@
 """Realtime A-share quotes: ``cne.quote``, ``market``, ``watch``, ``intraday``, ``ticks``, ``bars``,
-and futures quotes (``futures_quote``, ``futures_market``, ``futures_watch``, :mod:`.futures`) (:mod:`.api`).
+and futures quotes (``futures_quote``, ``futures_market``, ``futures_watch``, :mod:`.futures`) (:mod:`.api`);
+their asyncio forms (``aquote``, ``awatch``... and ``AsyncClient``, :mod:`.aio`).
 
 Built on the core's realtime interface (:mod:`equitylake_core.realtime`):
 three sources (:mod:`.tencent`, :mod:`.sina`, :mod:`.tdx`, preferred in that
@@ -7,6 +8,18 @@ order, :mod:`.sources`) and the A-share market (:mod:`.market`). Nothing here
 writes to the lake.
 """
 
+from cnequity.realtime.aio import (
+    AsyncClient,
+    abars,
+    afutures_market,
+    afutures_quote,
+    afutures_watch,
+    aintraday,
+    amarket,
+    aquote,
+    aticks,
+    awatch,
+)
 from cnequity.realtime.api import (
     Client,
     bars,
@@ -39,6 +52,7 @@ from equitylake_core.realtime import (
 )
 
 __all__ = [
+    "AsyncClient",
     "Client",
     "Limits",
     "RealtimeLimitError",
@@ -47,6 +61,15 @@ __all__ = [
     "RealtimeUnavailable",
     "Session",
     "UnknownSymbol",
+    "abars",
+    "afutures_market",
+    "afutures_quote",
+    "afutures_watch",
+    "aintraday",
+    "amarket",
+    "aquote",
+    "aticks",
+    "awatch",
     "bars",
     "load_bars",
     "futures_market",

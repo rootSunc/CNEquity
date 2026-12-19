@@ -66,6 +66,9 @@ class Client:
         ]
         return pl.DataFrame(rows)
 
+    def quote_with_receipt(self, symbols):
+        return SimpleNamespace(frame=self.quote(symbols))
+
 
 def lake_load(dataset, *, start=None, end=None, adjust=None, symbols=None, config=None):
     rows = []

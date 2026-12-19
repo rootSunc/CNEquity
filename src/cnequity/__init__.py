@@ -24,16 +24,31 @@ _REALTIME = (
     "futures_market_with_receipt",
     "futures_watch",
 )
+#: Their asyncio forms (``await cne.aquote(...)``), from :mod:`cnequity.realtime.aio`.
+_REALTIME_ASYNC = (
+    "AsyncClient",
+    "aquote",
+    "amarket",
+    "awatch",
+    "aintraday",
+    "aticks",
+    "abars",
+    "afutures_quote",
+    "afutures_market",
+    "afutures_watch",
+)
 
 
 def __getattr__(name: str):
-    if name in _REALTIME:
-        import importlib
+    import importlib
 
+    if name in _REALTIME:
         api = importlib.import_module("cnequity.realtime.api")
         return api.bars if name == "load_bars" else getattr(api, name)
+    if name in _REALTIME_ASYNC:
+        return getattr(importlib.import_module("cnequity.realtime.aio"), name)
     raise AttributeError(f"module 'cnequity' has no attribute {name!r}")
 
 
 def __dir__() -> list[str]:
-    return sorted([*globals(), *_REALTIME])
+    return sorted([*globals(), *_REALTIME, *_REALTIME_ASYNC])

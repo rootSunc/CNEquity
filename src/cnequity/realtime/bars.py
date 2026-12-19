@@ -146,7 +146,7 @@ def _now_rows(
     client, history: pl.DataFrame, symbols: list[str], *, adjust: str | None, end: date | None
 ) -> tuple[list[dict], dict[str, float | None]]:
     """Each symbol's live session bar the lake lacks, and the ratio its factor moved by."""
-    quotes = client.quote(symbols)
+    quotes = client.quote_with_receipt(symbols).frame
     if not quotes.height:
         return [], {}
     last = (

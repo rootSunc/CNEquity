@@ -302,7 +302,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client`'s `quote`, `market`, `watch`, `intraday`, `ticks`, and their `_with_receipt` forms take the module functions' parameters, without `config`.
+`Client`'s `quote`, `market`, `watch`, `intraday`, `ticks`, `bars`, the `futures_*` calls, and their `_with_receipt` forms take the module functions' parameters, without `config` or `output`.
 
 | `Limits` field | Default | Meaning |
 |---|---|---|
@@ -314,6 +314,29 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `series_ttl` | 3.0 | Seconds a minute line or trade list is reused |
 | `stale_after` | 60.0 | Seconds behind after which a quote in continuous trading is stale (`is_stale`) |
 | `breaker_failures`, `breaker_cooldown` | 3, 30.0 | Failures in a row that rest a source, and for how many seconds |
+
+## pandas output {#pandas}
+
+Frames are `polars.DataFrame` by default. Pass `output="pandas"` to any module function (`cne.quote(..., output="pandas")`), or open `Client(output="pandas")`, to get a `pandas.DataFrame` instead; timestamps keep their `Asia/Shanghai` time zone. Each output has its own shared client per lake. The `_with_receipt` forms keep a polars frame, so convert it with `result.frame.to_pandas()`.
+
+## asyncio {#asyncio}
+
+```python
+import asyncio
+import cnequity as cne
+
+async def main():
+    quotes, futures = await asyncio.gather(
+        cne.aquote(["600519", "000001"]),
+        cne.afutures_quote(["rb2705", "IF2701"]),
+    )
+    async for frame in cne.awatch(["600519"], interval=3):
+        print(frame)
+
+asyncio.run(main())
+```
+
+`aquote`, `amarket`, `aintraday`, `aticks`, `abars`, `afutures_quote`, and `afutures_market` are awaitable versions of the module functions, with the same parameters. `awatch` and `afutures_watch` return async iterators. `AsyncClient` has the same methods as `Client` (`async with AsyncClient() as client: await client.quote(...)`). Each call runs the synchronous client in a worker thread (`asyncio.to_thread`). Concurrent calls overlap their waits but share the same connections and pacing, so they do not add load on the vendors. A watch occupies one thread while it runs; when cancelled, it stops once the current round ends.
 
 ## Recording into the lake {#record}
 

@@ -302,7 +302,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client` 的 `quote`、`market`、`watch`、`intraday`、`ticks` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config`。
+`Client` 的 `quote`、`market`、`watch`、`intraday`、`ticks`、`bars`、`futures_*` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config` 和 `output`。
 
 | `Limits` 字段 | 默认 | 说明 |
 |---|---|---|
@@ -314,6 +314,29 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `series_ttl` | 3.0 | 分时和逐笔复用几秒 |
 | `stale_after` | 60.0 | 连续竞价时行情落后几秒算过期（`is_stale`） |
 | `breaker_failures`、`breaker_cooldown` | 3、30.0 | 一个源连续失败几次后歇几秒 |
+
+## pandas 输出 {#pandas}
+
+默认返回 `polars.DataFrame`。模块函数传 `output="pandas"`（`cne.quote(..., output="pandas")`），或开 `Client(output="pandas")`，就返回 `pandas.DataFrame`，时间戳保留 `Asia/Shanghai` 时区。不同输出各用一个按湖区分的共享客户端。`_with_receipt` 写法里的 frame 仍是 polars，用 `result.frame.to_pandas()` 转换。
+
+## asyncio {#asyncio}
+
+```python
+import asyncio
+import cnequity as cne
+
+async def main():
+    quotes, futures = await asyncio.gather(
+        cne.aquote(["600519", "000001"]),
+        cne.afutures_quote(["rb2705", "IF2701"]),
+    )
+    async for frame in cne.awatch(["600519"], interval=3):
+        print(frame)
+
+asyncio.run(main())
+```
+
+`aquote`、`amarket`、`aintraday`、`aticks`、`abars`、`afutures_quote`、`afutures_market` 是模块函数的 await 版本，参数相同；`awatch`、`afutures_watch` 返回异步迭代器。`AsyncClient` 的方法与 `Client` 一一对应（`async with AsyncClient() as client: await client.quote(...)`）。每次调用都在工作线程里运行同步客户端（`asyncio.to_thread`）：并发调用的等待相互重叠，但共用同一套连接和限速，不会给数据源增加压力。一个 watch 运行期间占用一个线程，取消后在当前这一轮结束时停止。
 
 ## 录制到湖里 {#record}
 
