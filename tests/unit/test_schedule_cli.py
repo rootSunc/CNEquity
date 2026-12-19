@@ -550,6 +550,23 @@ def test_maintain_retries_the_owed_keys_without_failing_on_them(maintain_env, mo
     assert "Outstanding keys: daily_bars" in result.output
 
 
+def test_maintain_leaves_owed_keys_of_a_dataset_the_lake_does_not_keep_current(
+    maintain_env, monkeypatch
+):
+    config, calls, _ = maintain_env
+    monkeypatch.setattr(
+        "cnequity.quality.planned_coverage.owed_cells",
+        lambda cfg, dataset, start, end: [("600000.SH", date(2026, 10, 19))],
+    )
+    # Switched off, or its only source has no working key: nothing fills it unasked.
+    monkeypatch.setattr("cnequity.quality.freshness.kept_current", lambda cfg, dataset: False)
+
+    result = _maintain(config)
+
+    assert result.exit_code == 0, result.output
+    assert not any("--outstanding" in c for c in calls)
+
+
 def test_maintain_skips_outstanding_backfill_on_sample_lake(maintain_env, monkeypatch):
     config, calls, _ = maintain_env
     path = config.config_path

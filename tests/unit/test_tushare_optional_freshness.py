@@ -98,3 +98,22 @@ def test_the_key_check_record_never_holds_the_key(config):
     written = (config.meta_root / "sources" / "key-checks.json").read_text(encoding="utf-8")
     assert "test-token" not in written
     assert last_check(config, "tushare")["state"] == "ok"
+
+
+def test_kept_current_needs_the_switch_the_schedule_and_a_working_key(config):
+    from cnequity.quality.freshness import kept_current
+    from cnequity.storage.key_checks import save_check
+
+    assert kept_current(config, "daily_bars")
+    # An opt-in capture left off owes cells to the planner, not to the lake.
+    config.trade_ticks_enabled = False
+    assert not kept_current(config, "trade_ticks")
+    assert not kept_current(config, "limit_prices")
+    _token(config)
+    config.schedule_groups = {"research": ScheduleGroup(steps=["limit_prices", "compact"])}
+    assert not kept_current(config, "limit_prices")
+    save_check(config, "tushare", "ok", "", "2026-11-09T08:00:00+00:00")
+    # A best-effort dataset also needs the config to opt in.
+    assert not kept_current(config, "limit_prices")
+    config.best_effort_enabled = frozenset({"limit_prices"})
+    assert kept_current(config, "limit_prices")

@@ -73,6 +73,24 @@ def freshness_owed(config, dataset: str) -> bool:
     return True
 
 
+def kept_current(config, dataset: str) -> bool:
+    """Whether this lake keeps *dataset* up to date: enabled, scheduled, its source usable.
+
+    The datasets whose owed cells are worth fetching unasked. A disabled
+    capture, a step the config took out of its schedule, and a Tushare
+    dataset without a working key and a daily opt-in still owe cells to the
+    planner, but nothing on this host is meant to fill them going forward:
+    ``cne backfill`` and a scope job that names them still do.
+    """
+    from cnequity.domain.datasets import is_dataset_enabled, removed_from_schedule
+
+    return (
+        is_dataset_enabled(dataset, config)
+        and not removed_from_schedule(config, dataset)
+        and freshness_owed(config, dataset)
+    )
+
+
 def is_stale(
     dataset: str, mark, anchor, config=None, *, answered: Mapping[str, date] | None = None
 ) -> bool:
