@@ -37,6 +37,9 @@ class StepEntry:
     # runs in the same run is not visible here until compact publishes it;
     # see ``deps.committed_reads_in_run``.
     input_datasets: tuple[str, ...] = ()
+    # Committed datasets the step reads only when they exist (a best-effort
+    # check or repair); a missing one does not stop the step.
+    optional_inputs: tuple[str, ...] = ()
     # Datasets the step writes (staging for curated datasets, a published
     # generation for derived ones). Empty for steps that only check or
     # publish, such as ``compact`` and ``audit``.
@@ -66,6 +69,7 @@ def register_step(
     parallelizable: bool = True,
     requires_workers: bool = False,
     input_datasets: tuple[str, ...] = (),
+    optional_inputs: tuple[str, ...] = (),
     outputs: tuple[str, ...] | None = None,
     retries_by_symbol: bool = False,
     init_prelude: Callable[[Any, str, date, dict], Any] | None = None,
@@ -80,7 +84,9 @@ def register_step(
     """
     resolved_outputs = _default_outputs(name) if outputs is None else tuple(outputs)
     unknown = [
-        dataset for dataset in (*resolved_outputs, *input_datasets) if dataset not in DATASETS
+        dataset
+        for dataset in (*resolved_outputs, *input_datasets, *optional_inputs)
+        if dataset not in DATASETS
     ]
     if unknown:
         raise KeyError(f"step {name!r} names unregistered dataset(s): {', '.join(unknown)}")
@@ -100,6 +106,7 @@ def register_step(
             parallelizable=parallelizable,
             requires_workers=requires_workers,
             input_datasets=input_datasets,
+            optional_inputs=optional_inputs,
             outputs=resolved_outputs,
             retries_by_symbol=retries_by_symbol,
             init_prelude=init_prelude,

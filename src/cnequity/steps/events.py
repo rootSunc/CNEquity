@@ -967,7 +967,11 @@ _XDXR_MAX_LANES = 4
 
 
 @register_step(
-    "corporate_actions", group="core", depends_on=["instruments"], retries_by_symbol=True
+    "corporate_actions",
+    group="core",
+    depends_on=["instruments"],
+    optional_inputs=("daily_bars", "adj_factors"),
+    retries_by_symbol=True,
 )
 def step_corporate_actions(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if run_flags_of(config).ca_payment_repair:

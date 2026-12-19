@@ -125,9 +125,17 @@ def test_undeclared_reads_name_what_a_step_read_beyond_its_declarations():
     from cnequity.orchestrator.deps import undeclared_reads
 
     reads = {
-        # Its own output and the outputs of the steps it depends on are declared.
-        "corporate_actions": ["corporate_actions", "instruments", "trading_calendar"],
+        # Its own output, the outputs of the steps it depends on, its optional
+        # inputs and the planning inputs are declared; news is not.
+        "corporate_actions": [
+            "corporate_actions",
+            "instruments",
+            "trading_calendar",
+            "daily_bars",
+            "news_headlines",
+        ],
+        "derive_industry_index": ["trading_status", "announcement_index", "industry_index"],
         # Compact publishes every dataset: nothing it reads is undeclared.
         "compact": ["daily_bars", "news_headlines"],
     }
-    assert undeclared_reads(reads) == {"corporate_actions": ["trading_calendar"]}
+    assert undeclared_reads(reads) == {"corporate_actions": ["news_headlines"]}

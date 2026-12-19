@@ -110,7 +110,8 @@ def committed_reads_in_run(step_names: list[str]) -> list[tuple[str, str, str]]:
     for consumer in step_names:
         if consumer in deferred:
             continue  # runs after compact: sees this run's publication
-        for dataset in get_step(consumer).input_datasets:
+        entry = get_step(consumer)
+        for dataset in (*entry.input_datasets, *entry.optional_inputs):
             for producer in step_names:
                 if producer == consumer or producer in deferred:
                     continue
@@ -149,16 +150,31 @@ def step_execution_levels(step_names: list[str]) -> list[list[str]]:
     return levels
 
 
+#: What the planner and the universe helpers read for any step: the sessions,
+#: the security master, and halts (status rows and halt notices). Each is read
+#: from the committed lake and skipped when absent.
+PLANNING_INPUTS = frozenset(
+    {"trading_calendar", "instruments", "trading_status", "announcement_index"}
+)
+
+
 def declared_reads(step: str) -> set[str]:
     """The datasets *step* says it may read.
 
-    Its own outputs, its ``input_datasets``, every output of the steps it
-    depends on (transitively), and the ``Coverage.inputs`` of what it writes.
+    ``PLANNING_INPUTS``, its own outputs, its ``input_datasets`` and
+    ``optional_inputs``, every output of the steps it depends on
+    (transitively), and the ``Coverage.inputs`` of what it writes.
     """
     from cnequity.domain.datasets import DATASETS
 
     entry = get_step(step)
-    allowed = {*entry.outputs, step, *entry.input_datasets}
+    allowed = {
+        *PLANNING_INPUTS,
+        *entry.outputs,
+        step,
+        *entry.input_datasets,
+        *entry.optional_inputs,
+    }
     seen: set[str] = set()
     stack = list(entry.depends_on)
     while stack:
