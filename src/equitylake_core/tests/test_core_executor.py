@@ -417,3 +417,162 @@ def test_environments_no_queued_job_will_take_are_swept(tmp_path):
     assert sweep_job_envs(tmp_path, jobs) == 2
     left = sorted(path.stem for path in (tmp_path / "jobs").glob("*.env"))
     assert left == sorted([queued.job_id, "fresh"])
+
+
+# -- jobs that run themselves -----------------------------------------------------------
+
+
+def _conflicts(a: Job, b: Job) -> bool:
+    return Market.conflicts(None, a, b)  # type: ignore[arg-type]
+
+
+def test_a_job_run_here_waits_for_a_conflicting_job_then_runs_in_this_process(lake):
+    from equitylake_core.app.executor import run_here
+
+    jobs, lock_dir, market = lake
+    other = jobs.submit("k", {"sleep": 1.5}, exclusion="x")
+    thread, _result = _in_thread(_executor(jobs, lock_dir, market, idle_exit=1.0))
+    _wait(lambda: jobs.get(other.job_id).state is JobState.RUNNING)
+    heard: list[tuple[list[str], bool]] = []
+    with run_here(
+        jobs,
+        lock_dir,
+        "k",
+        exclusion="x",
+        conflicts=_conflicts,
+        waiting=lambda job, ahead, held: heard.append(([j.job_id for j in ahead], held)),
+        poll=0.05,
+    ) as job:
+        assert jobs.get(other.job_id).state is JobState.DONE
+        assert job.state is JobState.RUNNING and job.runs_itself
+        assert job.worker_pid == os.getpid()
+        jobs.report(job.job_id, {"exit_code": 0})
+    assert heard == [([other.job_id], False)]
+    ended = jobs.get(job.job_id)
+    assert ended.state is JobState.DONE and ended.exit_code == 0
+    thread.join(30)
+
+
+def test_the_executor_holds_back_what_conflicts_with_a_job_run_here(lake):
+    from equitylake_core.app.executor import run_here
+
+    jobs, lock_dir, market = lake
+    thread, _result = _in_thread(_executor(jobs, lock_dir, market, idle_exit=1.0))
+    with run_here(jobs, lock_dir, "k", exclusion="x", conflicts=_conflicts, poll=0.05) as job:
+        later = jobs.submit("k", exclusion="x")
+        free = jobs.submit("k", exclusion="y")
+        _wait(lambda: jobs.get(free.job_id).state is JobState.DONE)
+        assert jobs.get(later.job_id).state is JobState.QUEUED
+        jobs.report(job.job_id, {"exit_code": 0})
+    _wait(lambda: jobs.get(later.job_id).state is JobState.DONE)
+    thread.join(30)
+
+
+def test_a_job_run_here_does_not_pass_an_older_conflicting_job(lake):
+    from equitylake_core.app.executor import run_here
+
+    jobs, lock_dir, market = lake
+    market.blocked_ids.add("older")
+    older = jobs.submit("k", exclusion="x", job_id="older")
+    seen: list[bool] = []
+
+    def waiting(job, ahead, held):
+        seen.append([j.job_id for j in ahead] == [older.job_id])
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        with run_here(jobs, lock_dir, "k", exclusion="x", conflicts=_conflicts, waiting=waiting):
+            raise AssertionError("must not start")
+    assert seen == [True]
+    # Ctrl-C while waiting withdrew it.
+    [mine] = [job for job in jobs.list() if job.runs_itself]
+    assert mine.state is JobState.CANCELLED
+
+
+def test_a_job_run_here_cancelled_while_it_waits_raises(lake):
+    from equitylake_core.app.executor import JobCancelled, run_here
+
+    jobs, lock_dir, _market = lake
+    jobs.submit("k", exclusion="x")
+
+    def waiting(job, ahead, held):
+        jobs.request_cancel(job.job_id, by="console")
+
+    with pytest.raises(JobCancelled):
+        with run_here(jobs, lock_dir, "k", exclusion="x", conflicts=_conflicts, waiting=waiting):
+            raise AssertionError("must not start")
+
+
+def test_a_cancel_request_interrupts_a_job_run_here(lake):
+    from equitylake_core.app.executor import run_here
+
+    jobs, lock_dir, _market = lake
+    with pytest.raises(KeyboardInterrupt):
+        with run_here(jobs, lock_dir, "k", conflicts=_conflicts, poll=0.05) as job:
+            jobs.request_cancel(job.job_id, by="console")
+            time.sleep(10)
+    ended = jobs.get(job.job_id)
+    assert ended.state is JobState.INTERRUPTED and ended.outcome == {"reason": "cancelled"}
+
+
+RUN_HERE = """
+import sys, time
+from equitylake_core.app.executor import run_here
+from equitylake_core.app.jobs import Jobs
+db, lock_dir, phase = sys.argv[1:4]
+jobs = Jobs(db)
+conflicts = lambda a, b: a.exclusion == b.exclusion
+with run_here(jobs, lock_dir, "k", exclusion="x", conflicts=conflicts, poll=0.05) as job:
+    time.sleep(120)
+"""
+
+
+@pytest.mark.parametrize("phase", ["waiting", "running"])
+def test_a_killed_submitter_leaves_nothing_waiting_on_it(lake, phase):
+    from equitylake_core.app.jobs import SELF_RUNNER
+
+    jobs, lock_dir, market = lake
+    if phase == "waiting":
+        market.blocked_ids.add("ahead")
+        jobs.submit("k", exclusion="x", job_id="ahead")
+    process = subprocess.Popen(
+        [sys.executable, "-c", RUN_HERE, str(jobs.path), str(lock_dir), phase]
+    )
+    try:
+        state = JobState.QUEUED if phase == "waiting" else JobState.RUNNING
+        _wait(lambda: any(j.runner == SELF_RUNNER and j.state is state for j in jobs.list()))
+        [mine] = [j for j in jobs.list() if j.runner == SELF_RUNNER]
+        _wait(lambda: job_alive(lock_dir, mine.job_id))
+    finally:
+        process.kill()
+        process.wait(10)
+    assert shown_state(jobs.get(mine.job_id), lock_dir) is (
+        JobState.CANCELLED if phase == "waiting" else JobState.INTERRUPTED
+    )
+    market.blocked_ids.clear()
+    later = jobs.submit("k", exclusion="x")
+    _executor(jobs, lock_dir, market).run()
+    assert jobs.get(later.job_id).state is JobState.DONE
+    ended = jobs.get(mine.job_id)
+    if phase == "waiting":
+        assert ended.state is JobState.CANCELLED and ended.outcome == {"reason": "submitter_gone"}
+    else:
+        assert ended.state is JobState.INTERRUPTED and ended.outcome["reason"] == "worker_exited"
+
+
+def test_a_job_table_from_before_jobs_ran_themselves_is_upgraded(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from equitylake_core.app.jobs import SCHEMA
+
+    path = tmp_path / "jobs.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(SCHEMA.replace(",\n    runner TEXT NOT NULL DEFAULT 'executor'", ""))
+        db.execute(
+            "INSERT INTO jobs (job_id, kind, state, created_at) VALUES ('old', 'k', 'done', 'x')"
+        )
+        db.commit()
+    jobs = Jobs(path)
+    assert jobs.get("old").runner == "executor"
+    assert jobs.submit("k", runner="self").runs_itself

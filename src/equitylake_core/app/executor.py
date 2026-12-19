@@ -36,18 +36,20 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import secrets
 import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Protocol
 
 from equitylake_core.app.jobs import (
     EXECUTOR_LOCK,
+    SELF_RUNNER,
     Job,
     Jobs,
     JobState,
@@ -65,8 +67,10 @@ __all__ = [
     "ensure_executor",
     "Executor",
     "job_session",
+    "JobCancelled",
     "Market",
     "PARENT_PIPE_ENV",
+    "run_here",
     "WorkerLaunch",
 ]
 
@@ -269,7 +273,7 @@ class Executor:
                     busy = bool(self._workers or self._orphans)
                     if not busy and handover is not None:
                         return handover
-                    if busy or self.jobs.queue():
+                    if busy or self._runnable():
                         quiet_since = time.monotonic()
                     elif time.monotonic() - quiet_since >= self.idle_exit:
                         return None
@@ -286,11 +290,19 @@ class Executor:
 
     # -- starting ------------------------------------------------------------------
 
+    def _runnable(self) -> list[Job]:
+        """Queued jobs this executor would start (not the ones that run themselves)."""
+        return [job for job in self.jobs.queue() if not job.runs_itself]
+
     def _dispatch(self) -> None:
         running = [worker.job for worker in self._workers.values()] + list(self._orphans.values())
         waiting: list[Job] = []
         for job in self.jobs.queue():
-            if len(running) >= self.max_workers:
+            if job.runs_itself:
+                # Its submitter starts it; later jobs that conflict wait for it.
+                waiting.append(job)
+                continue
+            if sum(not other.runs_itself for other in running) >= self.max_workers:
                 return
             if (
                 any(self.market.conflicts(job, other) for other in running)
@@ -299,7 +311,12 @@ class Executor:
             ):
                 waiting.append(job)
                 continue
-            if not self.jobs.claim(job.job_id):
+            # Checked again in the claim itself: a job that runs itself may
+            # have started since the list was read.
+            if not self.jobs.claim(
+                job.job_id, conflicts=self.market.conflicts, lock_dir=self.lock_dir
+            ):
+                waiting.append(job)
                 continue
             claimed = self.jobs.get(job.job_id)
             if claimed is None:
@@ -357,15 +374,29 @@ class Executor:
             self._finish(job_id, code, cancelled=worker.terminated_at is not None)
 
     def _adopt(self) -> None:
-        """Follow running jobs this executor did not start, and close the dead ones."""
-        for job in self.jobs.list(states=[JobState.RUNNING], limit=None):
+        """Follow running jobs this executor did not start, and close the dead ones.
+
+        Those are a dead executor's workers, and jobs that run themselves; a
+        job that runs itself whose submitter left while it waited is cancelled.
+        """
+        listed = self.jobs.list(states=[JobState.RUNNING, JobState.QUEUED], limit=None)
+        # A job that runs itself closes its own row; forget it once it has.
+        running = {job.job_id for job in listed if job.state is JobState.RUNNING}
+        for job_id in [job_id for job_id in self._orphans if job_id not in running]:
+            del self._orphans[job_id]
+        for job in listed:
             if job.job_id in self._workers:
+                continue
+            if job.state is JobState.QUEUED:
+                if job.runs_itself and not job_alive(self.lock_dir, job.job_id):
+                    self.jobs.cancel_abandoned(job.job_id)
                 continue
             if job_alive(self.lock_dir, job.job_id):
                 self._orphans[job.job_id] = job
             else:
                 self._orphans.pop(job.job_id, None)
-                self._finish(job.job_id, None, cancelled=False, reason="executor_exited")
+                reason = "worker_exited" if job.runs_itself else "executor_exited"
+                self._finish(job.job_id, None, cancelled=False, reason=reason)
 
     def _finish(
         self, job_id: str, code: int | None, *, cancelled: bool, reason: str = "worker_exited"
@@ -424,7 +455,7 @@ class Executor:
 
     def _handover(self) -> Job | None:
         """The newest queued job, when newer code than ours submitted it."""
-        queue = self.jobs.queue()
+        queue = self._runnable()
         if not queue:
             return None
         newest = max(queue, key=lambda job: job.created_at)
@@ -481,6 +512,143 @@ def _kill(process: subprocess.Popen) -> None:
         return
     with contextlib.suppress(OSError):
         os.killpg(process.pid, signal.SIGKILL)
+
+
+# -- a job its submitter runs ---------------------------------------------------------
+
+
+class JobCancelled(Exception):
+    """A job that was to run here was cancelled while it waited its turn."""
+
+    def __init__(self, job: Job | None):
+        super().__init__(f"job {job.job_id if job else '?'} was cancelled before it started")
+        self.job = job
+
+
+@contextlib.contextmanager
+def run_here(
+    jobs: Jobs,
+    lock_dir: Path | str,
+    kind: str,
+    payload: Mapping[str, object] | None = None,
+    *,
+    conflicts: Callable[[Job, Job], bool],
+    blocked: Callable[[Job], bool] | None = None,
+    waiting: Callable[[Job, list[Job], bool], None] | None = None,
+    exclusion: str = "",
+    priority: int = 0,
+    requested_by: str = "",
+    code_version: str = "",
+    logs: tuple[str | None, str | None] = (None, None),
+    poll: float = 0.5,
+) -> Iterator[Job]:
+    """Queue a job that this process runs, wait for its turn, and yield it running.
+
+    For work a person started in a terminal: it keeps the terminal's output,
+    prompts and environment, and still takes its turn with the executor's
+    jobs by the same rules (:meth:`Market.conflicts`, then *blocked*), in the
+    same queue. The executor never starts it; it only holds back what
+    conflicts with it. *waiting* hears what the job waits for whenever that
+    changes: the jobs ahead of it, and whether *blocked* holds it.
+
+    The job's lock is held from before the row exists until the job is
+    closed, so a submitter that dies (waiting or working) is noticed at once.
+    Ctrl-C while waiting cancels the job and is raised again; a job cancelled
+    by someone else while it waits raises :class:`JobCancelled`. While the
+    body runs, a cancel request interrupts the main thread as Ctrl-C would.
+
+    The body reports its outcome (:meth:`Jobs.report`); the job closes
+    ``done`` with it, or ``interrupted`` when none was reported. Call this
+    from the main thread.
+    """
+    job_id = secrets.token_hex(16)
+    path = job_lock_path(lock_dir, job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.EXECUTOR):
+        jobs.submit(
+            kind,
+            payload,
+            exclusion=exclusion,
+            priority=priority,
+            requested_by=requested_by,
+            code_version=code_version,
+            logs=logs,
+            job_id=job_id,
+            runner=SELF_RUNNER,
+        )
+        try:
+            _wait_turn(jobs, lock_dir, job_id, conflicts, blocked, waiting, poll)
+        except BaseException:
+            jobs.request_cancel(job_id, by="submitter")
+            raise
+        jobs.started(job_id, os.getpid())
+        stop = threading.Event()
+        threading.Thread(
+            target=_watch_job,
+            args=(jobs, job_id, min(poll, 1.0), stop, threading.Event()),
+            name="job-watch",
+            daemon=True,
+        ).start()
+        error: BaseException | None = None
+        try:
+            job = jobs.get(job_id)
+            assert job is not None
+            yield job
+        except BaseException as exc:
+            error = exc
+            raise
+        finally:
+            stop.set()
+            _close_own(jobs, job_id, error)
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+def _wait_turn(
+    jobs: Jobs,
+    lock_dir: Path | str,
+    job_id: str,
+    conflicts: Callable[[Job, Job], bool],
+    blocked: Callable[[Job], bool] | None,
+    waiting: Callable[[Job, list[Job], bool], None] | None,
+    poll: float,
+) -> None:
+    told: tuple | None = None
+    while True:
+        job = jobs.get(job_id)
+        if job is None or job.state is not JobState.QUEUED:
+            raise JobCancelled(job)
+        held = bool(blocked and blocked(job))
+        if not held and jobs.claim(job_id, conflicts=conflicts, lock_dir=lock_dir):
+            return
+        if waiting is not None:
+            ahead = jobs.blockers(job_id, conflicts, lock_dir)
+            if not ahead and not held:
+                continue  # what held it back ended just now; claim again
+            now = (held, tuple(other.job_id for other in ahead))
+            if now != told:
+                waiting(job, ahead, held)
+                told = now
+        time.sleep(poll)
+
+
+def _close_own(jobs: Jobs, job_id: str, error: BaseException | None) -> None:
+    job = jobs.get(job_id)
+    if job is None or job.state is not JobState.RUNNING:
+        return
+    if job.outcome is not None:
+        jobs.close(job_id, JobState.DONE, exit_code=job.outcome.get("exit_code"))
+        return
+    if job.cancel_requested:
+        reason = "cancelled"
+    elif isinstance(error, KeyboardInterrupt):
+        reason = "interrupted"
+    else:
+        reason = "worker_exited"
+    outcome: dict[str, object] = {"reason": reason}
+    if error is not None and not isinstance(error, KeyboardInterrupt):
+        outcome["message"] = f"{type(error).__name__}: {error}"
+    jobs.close(job_id, JobState.INTERRUPTED, outcome=outcome)
 
 
 # -- the worker's side ----------------------------------------------------------------

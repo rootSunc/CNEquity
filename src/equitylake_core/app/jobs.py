@@ -28,7 +28,7 @@ import os
 import secrets
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -46,6 +46,7 @@ __all__ = [
     "job_lock_path",
     "Jobs",
     "JobState",
+    "SELF_RUNNER",
     "shown_state",
     "take_job_env",
     "TERMINAL",
@@ -75,6 +76,9 @@ TERMINAL = frozenset(JobState) - ACTIVE
 #: The executor's lock, in the lake's lock directory.
 EXECUTOR_LOCK = "executor.lock"
 
+#: ``Job.runner`` of a job its submitter runs in its own process.
+SELF_RUNNER = "self"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     job_id TEXT PRIMARY KEY,
@@ -95,7 +99,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     exit_code INTEGER,
     outcome_json TEXT,
     log_out TEXT,
-    log_err TEXT
+    log_err TEXT,
+    runner TEXT NOT NULL DEFAULT 'executor'
 );
 CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs(state, priority, created_at);
 CREATE TABLE IF NOT EXISTS job_runs (
@@ -132,10 +137,18 @@ class Job:
     outcome: Mapping[str, Any] | None
     log_out: str | None
     log_err: str | None
+    #: ``executor`` (its worker is the executor's) or ``self`` (the process
+    #: that submitted it runs it; see :func:`~equitylake_core.app.executor.run_here`).
+    runner: str = "executor"
 
     @property
     def cancel_requested(self) -> bool:
         return self.cancel_requested_at is not None
+
+    @property
+    def runs_itself(self) -> bool:
+        """Run by the process that submitted it, never claimed by the executor."""
+        return self.runner == SELF_RUNNER
 
 
 def _job(row: sqlite3.Row) -> Job:
@@ -160,6 +173,22 @@ def _job(row: sqlite3.Row) -> Job:
         outcome=None if outcome is None else json.loads(outcome),
         log_out=row["log_out"],
         log_err=row["log_err"],
+        runner=row["runner"],
+    )
+
+
+def _cancel_abandoned(db: sqlite3.Connection, job_id: str) -> None:
+    db.execute(
+        "UPDATE jobs SET state = ?, finished_at = ?, outcome_json = ?"
+        " WHERE job_id = ? AND state = ? AND runner = ?",
+        (
+            JobState.CANCELLED.value,
+            _now(),
+            json.dumps({"reason": "submitter_gone"}),
+            job_id,
+            JobState.QUEUED.value,
+            SELF_RUNNER,
+        ),
     )
 
 
@@ -170,6 +199,13 @@ def ensure(db: sqlite3.Connection) -> None:
     ).fetchone()[0]
     if found < 2:
         db.executescript(SCHEMA)
+        return
+    columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+    if "runner" not in columns:
+        # Tables made before jobs could run themselves.
+        with contextlib.suppress(sqlite3.OperationalError):  # another process added it
+            db.execute("ALTER TABLE jobs ADD COLUMN runner TEXT NOT NULL DEFAULT 'executor'")
+            db.commit()
 
 
 class Jobs:
@@ -204,14 +240,20 @@ class Jobs:
         launcher: Sequence[str] = (),
         logs: tuple[str | None, str | None] = (None, None),
         job_id: str | None = None,
+        runner: str = "executor",
     ) -> Job:
-        """Queue a job and return it. Starting an executor is the caller's next step."""
+        """Queue a job and return it. Starting an executor is the caller's next step.
+
+        ``runner="self"`` queues a job the caller will run itself
+        (:func:`~equitylake_core.app.executor.run_here`); the executor only
+        keeps it in mind when deciding what may start.
+        """
         job_id = job_id or secrets.token_hex(16)
         with self._connect() as db:
             db.execute(
                 "INSERT INTO jobs (job_id, kind, payload_json, exclusion, priority, requested_by,"
-                " code_version, launcher_json, state, created_at, log_out, log_err)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " code_version, launcher_json, state, created_at, log_out, log_err, runner)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     job_id,
                     kind,
@@ -225,6 +267,7 @@ class Jobs:
                     _now(),
                     logs[0],
                     logs[1],
+                    runner,
                 ),
             )
         found = self.get(job_id)
@@ -312,14 +355,92 @@ class Jobs:
 
     # -- the executor --------------------------------------------------------------
 
-    def claim(self, job_id: str) -> bool:
-        """Move a queued job to running; False when someone got there first."""
+    def claim(
+        self,
+        job_id: str,
+        *,
+        conflicts: Callable[[Job, Job], bool] | None = None,
+        lock_dir: Path | str | None = None,
+    ) -> bool:
+        """Move a queued job to running; False when someone got there first.
+
+        With *conflicts*, also False while the job conflicts with a running
+        job or with one queued ahead of it, checked in the same transaction
+        as the claim: the executor and a job that runs itself both claim this
+        way, so neither can start beside the other's conflicting job. With
+        *lock_dir*, a job ahead that runs itself and whose submitter is gone
+        (its lock is free) is cancelled rather than waited for.
+        """
         with self._connect() as db:
-            cursor = db.execute(
-                "UPDATE jobs SET state = ?, started_at = ? WHERE job_id = ? AND state = ?",
-                (JobState.RUNNING.value, _now(), job_id, JobState.QUEUED.value),
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM jobs WHERE job_id = ? AND state = ?",
+                (job_id, JobState.QUEUED.value),
+            ).fetchone()
+            if row is None:
+                return False
+            if conflicts is not None and self._blockers(db, _job(row), conflicts, lock_dir):
+                return False
+            db.execute(
+                "UPDATE jobs SET state = ?, started_at = ? WHERE job_id = ?",
+                (JobState.RUNNING.value, _now(), job_id),
             )
-        return cursor.rowcount == 1
+        return True
+
+    def blockers(
+        self,
+        job_id: str,
+        conflicts: Callable[[Job, Job], bool],
+        lock_dir: Path | str | None = None,
+    ) -> list[Job]:
+        """The running and earlier queued jobs *job_id* waits for (see :meth:`claim`)."""
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if row is None:
+                return []
+            return self._blockers(db, _job(row), conflicts, lock_dir)
+
+    @staticmethod
+    def _blockers(
+        db: sqlite3.Connection,
+        job: Job,
+        conflicts: Callable[[Job, Job], bool],
+        lock_dir: Path | str | None,
+    ) -> list[Job]:
+        rows = db.execute(
+            "SELECT * FROM jobs WHERE job_id != ? AND (state = ? OR (state = ? AND"
+            " (priority > ? OR (priority = ? AND (created_at < ? OR (created_at = ? AND"
+            " rowid < (SELECT rowid FROM jobs WHERE job_id = ?)))))))",
+            (
+                job.job_id,
+                JobState.RUNNING.value,
+                JobState.QUEUED.value,
+                job.priority,
+                job.priority,
+                job.created_at,
+                job.created_at,
+                job.job_id,
+            ),
+        ).fetchall()
+        found: list[Job] = []
+        for other in map(_job, rows):
+            if not conflicts(job, other):
+                continue
+            if (
+                lock_dir is not None
+                and other.runs_itself
+                and other.state is JobState.QUEUED
+                and not job_alive(lock_dir, other.job_id)
+            ):
+                _cancel_abandoned(db, other.job_id)
+                continue
+            found.append(other)
+        return found
+
+    def cancel_abandoned(self, job_id: str) -> None:
+        """Cancel a queued job that runs itself, once its submitter is known gone."""
+        with self._connect() as db:
+            _cancel_abandoned(db, job_id)
 
     def started(self, job_id: str, worker_pid: int) -> None:
         with self._connect() as db:
@@ -368,8 +489,8 @@ class Jobs:
                 "INSERT OR IGNORE INTO jobs (job_id, kind, payload_json, exclusion, priority,"
                 " requested_by, code_version, launcher_json, state, created_at, started_at,"
                 " finished_at, cancel_requested_at, cancel_requested_by, worker_pid, exit_code,"
-                " outcome_json, log_out, log_err)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " outcome_json, log_out, log_err, runner)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     job.job_id,
                     job.kind,
@@ -390,6 +511,7 @@ class Jobs:
                     None if job.outcome is None else json.dumps(dict(job.outcome), default=str),
                     job.log_out,
                     job.log_err,
+                    job.runner,
                 ),
             )
             if cursor.rowcount != 1:
@@ -499,4 +621,7 @@ def shown_state(job: Job, lock_dir: Path | str) -> JobState:
     if job.state is JobState.RUNNING and not job_alive(lock_dir, job.job_id):
         if not executor_alive(lock_dir):
             return JobState.INTERRUPTED
+    if job.state is JobState.QUEUED and job.runs_itself and not job_alive(lock_dir, job.job_id):
+        # Its submitter, the only process that would have run it, is gone.
+        return JobState.CANCELLED
     return job.state
