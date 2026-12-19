@@ -14,10 +14,21 @@ from cnequity.steps import sector_bars as rot
 from cnequity.steps.sector_bars import (
     _backfill_sector_bars,
     _sector_bars_completed,
-    clear_sector_bars_backfill_state,
-    commit_sector_bars_staged,
     step_sector_bars,
 )
+from cnequity.storage import resume_units
+
+WINDOW = (date(2025, 6, 9), date(2026, 7, 14))
+
+
+def _publish(cfg, run_id, result):
+    """What compact records once it has published *run_id*'s sector_bars."""
+    findings = (result.get("context_updates") or {}).get("audit_findings") or []
+    resume_units.record(cfg, run_id, findings, {"sector_bars"})
+
+
+def _findings(result, check):
+    return [f for f in result["context_updates"]["audit_findings"] if f["check"] == check]
 
 
 def _patch_history(monkeypatch, *, returns):
@@ -70,11 +81,10 @@ def test_marks_succeeded_boards_and_resumes(tmp_path, monkeypatch):
     _patch_history(monkeypatch, returns=(df, [], ["885611"]))
     result = _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
     assert result["rows_written"] == 1
-    # Staged, not published: only run1's own retry may skip the board.
-    assert _sector_bars_completed(cfg) == set()
-    assert _sector_bars_completed(cfg, run_id="run1") == {"885611"}
-    commit_sector_bars_staged(cfg, "run1")
-    assert _sector_bars_completed(cfg) == {"885611"}
+    # Named for compact, not yet published: nothing to skip.
+    assert _sector_bars_completed(cfg, WINDOW, "run2") == set()
+    _publish(cfg, "run1", result)
+    assert _sector_bars_completed(cfg, WINDOW, "run2") == {"885611"}
 
     captured: dict = {}
 
@@ -110,11 +120,11 @@ def test_failed_boards_not_marked_and_emit_warning(tmp_path, monkeypatch):
     _patch_history(monkeypatch, returns=(df, ["885612", "885613"], ["885611"]))
     result = _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
 
-    assert _sector_bars_completed(cfg, run_id="run1") == {"885611"}
+    _publish(cfg, "run1", result)
+    assert _sector_bars_completed(cfg, WINDOW, "run2") == {"885611"}
     assert result["failed_sectors"] == 2
     assert result["status"] == "warning"
-    finding = result["context_updates"]["audit_findings"][0]
-    assert finding["check"] == "sector_bars_sweep_incomplete"
+    assert _findings(result, "sector_bars_sweep_incomplete")
 
 
 def test_force_clears_checkpoint(tmp_path, monkeypatch):
@@ -138,12 +148,19 @@ def test_force_clears_checkpoint(tmp_path, monkeypatch):
         ]
     )
     _patch_history(monkeypatch, returns=(df, [], ["885611"]))
-    _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
-    commit_sector_bars_staged(cfg, "run1")
-    assert _sector_bars_completed(cfg) == {"885611"}
+    _publish(cfg, "run0", _backfill_sector_bars(cfg, date(2026, 7, 14), "run0"))
+    assert _sector_bars_completed(cfg, WINDOW, "run1") == {"885611"}
 
-    clear_sector_bars_backfill_state(cfg)
-    assert _sector_bars_completed(cfg) == set()
+    # --force asks every board again, published or not.
+    captured: dict = {}
+
+    def fake_sweep(start, end, *, config=None, boards=None, skip_sectors=None, on_batch=None):
+        captured["skip"] = skip_sectors
+        return [], [], [], []
+
+    monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
+    _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
+    assert captured["skip"] == set()
 
 
 def test_narrow_gap_fill_does_not_satisfy_the_full_window(tmp_path, monkeypatch):
@@ -168,14 +185,14 @@ def test_narrow_gap_fill_does_not_satisfy_the_full_window(tmp_path, monkeypatch)
     )
     _patch_history(monkeypatch, returns=(df, [], ["885611"]))
     set_backfill(cfg, start=date(2026, 7, 15), end=date(2026, 7, 21))
-    _backfill_sector_bars(cfg, date(2026, 7, 21), "run1")
-    commit_sector_bars_staged(cfg, "run1")
+    _publish(cfg, "run1", _backfill_sector_bars(cfg, date(2026, 7, 21), "run1"))
 
     narrow = (date(2026, 7, 15), date(2026, 7, 21))
-    assert _sector_bars_completed(cfg, narrow) == {"885611"}
+    assert _sector_bars_completed(cfg, narrow, "run2") == {"885611"}
+    assert _sector_bars_completed(cfg, (date(2026, 7, 16), date(2026, 7, 20)), "run2") == {"885611"}
     # The full backfill window is not covered by that sweep, so the board is
-    # still owed its history — the checkpoint must not claim otherwise.
-    assert _sector_bars_completed(cfg, (date(2025, 6, 16), date(2026, 7, 21))) == set()
+    # still owed its history.
+    assert _sector_bars_completed(cfg, (date(2025, 6, 16), date(2026, 7, 21)), "run2") == set()
 
     # And the wide sweep re-fetches it rather than reporting "already done".
     captured: dict = {}
@@ -224,10 +241,12 @@ def test_a_retired_board_is_checkpointed_and_reported_as_info(tmp_path, monkeypa
     monkeypatch.setattr("cnequity.datasets.sector_bars.ths.sweep_board_bars", fake_sweep)
     result = _backfill_sector_bars(cfg, date(2026, 10, 26), "run1")
 
-    assert _sector_bars_completed(cfg) == {"886109"}
+    _publish(cfg, "run1", result)
+    window = (date(2025, 9, 21), date(2026, 10, 26))
+    assert _sector_bars_completed(cfg, window, "run2") == {"886109"}
     assert "failed_sectors" not in result
     assert result.get("status") != "warning"
-    [finding] = result["context_updates"]["audit_findings"]
+    [finding] = _findings(result, "sector_bars_board_retired")
     assert finding["check"] == "sector_bars_board_retired"
     assert finding["severity"] == "info"
     assert "886109" in finding["message"]
@@ -293,10 +312,11 @@ def test_a_retry_keeps_the_batches_it_skips(tmp_path, monkeypatch):
         _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
 
     seen = _patch_sweep(monkeypatch, codes)
-    _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
+    result = _backfill_sector_bars(cfg, date(2026, 7, 14), "run1")
     assert seen == [set(codes[:3])]
 
-    step_compact(cfg, date(2026, 7, 14), "run1", {})
+    step_compact(cfg, date(2026, 7, 14), "run1", dict(result["context_updates"]))
     published = pl.read_parquet(dataset_files(cfg, "sector_bars"))
     assert sorted(published["sector_code"].unique().to_list()) == codes
-    assert _sector_bars_completed(cfg) == set(codes)
+    # The boards the first attempt staged are named with the retry's own.
+    assert _sector_bars_completed(cfg, WINDOW, "run2") == set(codes)

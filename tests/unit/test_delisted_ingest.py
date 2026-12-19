@@ -15,7 +15,6 @@ from cnequity.orchestrator.engine import JobEngine
 from cnequity.run_scope import set_backfill
 from cnequity.steps.bars.init_recovery import recover_init_delisted_bars
 from cnequity.steps.delisted import (
-    _ingested_symbols,
     backfill_delisted_bars,
     catalog_path,
     delisted_symbols_in_window,
@@ -211,9 +210,7 @@ def test_a_failed_symbol_is_not_marked_done_so_a_rerun_retries_it(tmp_path):
     result = backfill_delisted_bars(cfg, "run-1", _START, fetch=flaky)
 
     assert result["failed_symbols"] == 1
-    assert "600070.SH" not in _ingested_symbols(cfg)
-    assert "600083.SH" in _ingested_symbols(cfg)
-    assert delisted_symbols_in_window(cfg, _START) == ["600070.SH"]
+    assert "600070.SH" in delisted_symbols_in_window(cfg, _START)
 
 
 def test_delisted_sina_retries_transient_rate_limit(tmp_path, monkeypatch):
@@ -273,7 +270,6 @@ def test_empty_fetch_without_terminal_evidence_stays_retryable(tmp_path):
     assert result["usable_result"] is False
     assert result["reason_code"] == "source_unavailable"
     assert result["unresolved_symbols"] == 1
-    assert "600070.SH" not in _ingested_symbols(cfg)
     assert _staged(cfg, "instruments", "run-1").is_empty()
 
 
@@ -290,7 +286,6 @@ def test_empty_fetch_with_pre_window_terminal_is_expected_no_data(tmp_path):
 
     assert result["expected_no_data"] == 1
     assert result["coverage_pending_compact"] is True
-    assert "600070.SH" not in _ingested_symbols(cfg)
 
 
 def test_pre_window_no_data_evidence_is_reused_on_rerun(tmp_path, monkeypatch):

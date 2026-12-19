@@ -10,7 +10,6 @@ from cnequity.config import Config
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.steps.delisted import (
-    _ingested_symbols,
     catalog_path,
     delisted_symbols_in_window,
     publish_delisting_evidence,
@@ -97,15 +96,14 @@ def test_repair_writes_instruments_from_existing_bar_spans(tmp_path):
     assert "600519.SH" in staged["symbol"].to_list()
 
 
-def test_repair_marks_catalogued_symbols_with_bars_as_ingested(tmp_path):
+def test_repair_leaves_only_catalogued_symbols_without_bars_pending(tmp_path):
     cfg = _cfg(tmp_path, {"600070.SH": "2025-04-10", "600071.SH": "2024-01-01"})
     _write_bars(cfg, "600070.SH", date(2016, 3, 1), date(2025, 4, 10))
 
     result = repair_delisted_instruments(cfg, "run-1")
 
-    assert "600070.SH" in _ingested_symbols(cfg)
-    assert "600071.SH" not in _ingested_symbols(cfg)
-    assert delisted_symbols_in_window(cfg, date(2016, 1, 1)) == ["600071.SH"]
+    # The lake holds 600070's history from the window's start; 600071 has none.
+    assert delisted_symbols_in_window(cfg, date(2016, 3, 1)) == ["600071.SH"]
     assert result["still_need_bars"] == ["600071.SH"]
     assert result["status"] == "warning"
 

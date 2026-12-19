@@ -1,4 +1,4 @@
-"""The ``sector_bars`` step: 同花顺 board bars, a rolling window daily, checkpointed backfill.
+"""The ``sector_bars`` step: 同花顺 board bars, a rolling window daily, a resumable backfill.
 
 Also the opt-in re-sourcing onto the licensed 同花顺 endpoint
 (:func:`resource_sector_bars_ths_official`).
@@ -6,10 +6,6 @@ Also the opt-in re-sourcing onto the licensed 同花顺 endpoint
 
 from __future__ import annotations
 
-import contextlib
-import json
-import os
-import tempfile
 import uuid
 from datetime import date, timedelta
 
@@ -19,11 +15,9 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.steps.http_common import write_fetched
-from equitylake_core.files import replace_with_retry
 
 # Board kline history depth for `cne backfill sector_bars` (~1y+ slack).
 _SECTOR_BARS_BACKFILL_DAYS = 400
-_SECTOR_BARS_BACKFILL_STATE = "sector_bars_backfill"
 _SECTOR_BARS_FAILURE_THRESHOLD = 0.5
 
 
@@ -62,130 +56,48 @@ def step_sector_bars(config: Config, trade_date: date, run_id: str, context: dic
     )
 
 
-def _sector_bars_backfill_state_path(config: Config):
-    from cnequity.meta_layout import sector_bars_backfill_path
+def _resume_scope(start: date, end: date) -> str:
+    """The ``_resume_units`` scope of a sweep over ``[start, end]``."""
+    from cnequity.domain.schemas import data_version_for
 
-    return sector_bars_backfill_path(config.meta_root)
-
-
-def _read_sector_bars_checkpoint(config: Config) -> dict:
-    path = _sector_bars_backfill_state_path(config)
-    if not path.exists():
-        return {}
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # A truncated checkpoint must cost a re-sweep, never a silent skip.
-        return {}
+    return f"{data_version_for('sector_bars')}:{start.isoformat()}..{end.isoformat()}"
 
 
-def _checkpoint_covers(data: dict, window: tuple[date, date] | None) -> bool:
-    if window is None:
-        return True
-    stored = data.get("window") or {}
-    try:
-        return (
-            date.fromisoformat(stored["start"]) <= window[0]
-            and date.fromisoformat(stored["end"]) >= window[1]
-        )
-    except (KeyError, TypeError, ValueError):
-        # Pre-window checkpoints carry no provenance — re-sweep rather than
-        # trust them to cover a window they never recorded.
-        return False
+def _sector_bars_completed(config: Config, window: tuple[date, date], run_id: str) -> set[str]:
+    """Boards a sweep over *window* need not ask again.
 
-
-def _sector_bars_completed(
-    config: Config, window: tuple[date, date] | None = None, run_id: str | None = None
-) -> set[str]:
-    """Boards already swept, but only those whose sweep covers ``window``.
-
-    The checkpoint records *which* dates a board was fetched over. Without that,
-    a narrow gap-fill (``--start/--end`` over 4 days) would mark all ~991 boards
-    done and make the next full 400-day backfill a no-op that reports success.
-    A checkpoint therefore licenses skipping only when its window contains the
-    one being asked for now.
-
-    Boards whose rows are only staged count as done for their own ``run_id``
-    alone: that run's staging still holds them, but another run's compact will
-    never publish them.
+    Those a recent backfill over a window containing it published
+    (``_resume_units``, boards that came back empty included): a 4-day
+    gap-fill never stands in for the 400-day history. And those this run has
+    already staged: a retry of the run still holds their rows, which another
+    run's compact would never publish.
     """
-    data = _read_sector_bars_checkpoint(config)
-    if not _checkpoint_covers(data, window):
+    from cnequity.storage import resume_units
+
+    prefix = _resume_scope(*window).split(":", 1)[0] + ":"
+    done: set[str] = set()
+    for scope, units in resume_units.published_by_scope(config, "sector_bars").items():
+        if not scope.startswith(prefix):
+            continue  # another data version
+        first, _, last = scope[len(prefix) :].partition("..")
+        try:
+            if date.fromisoformat(first) <= window[0] and date.fromisoformat(last) >= window[1]:
+                done |= units
+        except ValueError:
+            continue
+    return done | _staged_boards(config, run_id)
+
+
+def _staged_boards(config: Config, run_id: str) -> set[str]:
+    import polars as pl
+
+    from cnequity.storage import StagingWriter
+
+    files = StagingWriter(config.staging_root).list_run_files("sector_bars", run_id)
+    if not files:
         return set()
-    completed = set(data.get("completed", []))
-    if run_id is not None:
-        completed |= set((data.get("staged") or {}).get(run_id, []))
-    return completed
-
-
-def _write_sector_bars_checkpoint(config: Config, payload: dict) -> None:
-    path = _sector_bars_backfill_state_path(config)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-        replace_with_retry(tmp, path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
-def commit_sector_bars_staged(config: Config, run_id: str) -> None:
-    """Promote a run's staged boards to completed once its revision is published."""
-    data = _read_sector_bars_checkpoint(config)
-    staged = data.get("staged") or {}
-    codes = staged.pop(run_id, None)
-    if codes is None:
-        return
-    data["completed"] = sorted(set(data.get("completed", [])) | set(codes))
-    if staged:
-        data["staged"] = staged
-    else:
-        data.pop("staged", None)
-    _write_sector_bars_checkpoint(config, data)
-
-
-def clear_sector_bars_backfill_state(config: Config) -> None:
-    path = _sector_bars_backfill_state_path(config)
-    if path.exists():
-        path.unlink()
-    # Drop hybrid-era split checkpoints so a fresh EM sweep starts clean.
-    for track in ("tdx", "em"):
-        from cnequity.meta_layout import sector_bars_backfill_path
-
-        hybrid = sector_bars_backfill_path(config.meta_root, track)
-        if hybrid.exists():
-            hybrid.unlink()
-
-
-def _mark_sector_bars_completed(
-    config: Config,
-    sector_codes: list[str],
-    window: tuple[date, date] | None = None,
-    *,
-    staged_run_id: str | None = None,
-) -> None:
-    """Record boards as done, or as staged by ``staged_run_id`` until it publishes."""
-    data = _read_sector_bars_checkpoint(config)
-    # Boards carried over only if the stored sweep covers this one; a different
-    # window starts its own tally rather than inheriting unrelated coverage.
-    covers = _checkpoint_covers(data, window)
-    completed = set(data.get("completed", [])) if covers else set()
-    staged = (
-        {run: set(codes) for run, codes in (data.get("staged") or {}).items()} if covers else {}
-    )
-    if staged_run_id is None:
-        completed |= set(sector_codes)
-    else:
-        staged.setdefault(staged_run_id, set()).update(sector_codes)
-    payload: dict = {"completed": sorted(completed)}
-    if staged:
-        payload["staged"] = {run: sorted(codes) for run, codes in sorted(staged.items())}
-    if window is not None:
-        payload["window"] = {"start": window[0].isoformat(), "end": window[1].isoformat()}
-    _write_sector_bars_checkpoint(config, payload)
+    codes = pl.scan_parquet(files).select("sector_code").unique().collect()
+    return set(codes["sector_code"].drop_nulls().to_list())
 
 
 def _sweep_sector_bars(
@@ -208,6 +120,7 @@ def _sweep_sector_bars(
     from cnequity.datasets.sector_bars.ths import sweep_board_bars
 
     window = (start, end)
+    swept: set[str] = set()
     written = {"rows_read": 0, "rows_written": 0}
     batches = 0
     # A retry of this run sweeps again into the same staging directory; a
@@ -228,18 +141,10 @@ def _sweep_sector_bars(
             written["rows_read"] += out["rows_read"]
             written["rows_written"] += out["rows_written"]
             batches += 1
-        # Checkpoint only after the rows are durable — the reverse order would
-        # let a crash mark boards done whose bars were never written. Boards
-        # with rows stay staged until compact publishes this run; boards with
-        # none have nothing to lose and are done now.
+        # Named only after the rows are durable; compact records them once
+        # it has published this run, and a board with no rows along with them.
         if mark_completed:
-            with_rows = {row["sector_code"] for row in rows}
-            staged = [code for code in sector_codes if code in with_rows]
-            empty = [code for code in sector_codes if code not in with_rows]
-            if staged:
-                _mark_sector_bars_completed(config, staged, window, staged_run_id=run_id)
-            if empty:
-                _mark_sector_bars_completed(config, empty, window)
+            swept.update(sector_codes)
 
     _, failed, succeeded, retired = sweep_board_bars(
         start,
@@ -248,12 +153,22 @@ def _sweep_sector_bars(
         skip_sectors=skip_sectors,
         on_batch=on_batch,
     )
+    findings: list[dict] = []
+    if mark_completed:
+        # Boards an earlier attempt of this run staged publish with it too.
+        swept |= _staged_boards(config, run_id)
+    if swept:
+        from cnequity.storage import resume_units
+
+        findings.append(resume_units.finding("sector_bars", swept, _resume_scope(*window)))
     attempted = len(succeeded) + len(failed)
     if attempted == 0 and not retired:
-        return {"rows_read": 0, "rows_written": 0, "note": "all boards already swept"}
+        result: dict = {"rows_read": 0, "rows_written": 0, "note": "all boards already swept"}
+        if findings:
+            result["context_updates"] = {"audit_findings": findings}
+        return result
 
-    result: dict = dict(written)
-    findings: list[dict] = []
+    result = dict(written)
     if retired:
         result["retired_sectors"] = len(retired)
         findings.append(
@@ -291,8 +206,7 @@ def _sweep_sector_bars(
 def _backfill_sector_bars(config: Config, trade_date: date, run_id: str) -> dict:
     """Historical board bars from 同花顺. Partial sweeps surface as an audit finding."""
     redo = backfill_of(config).redo
-    if run_flags_of(config).sector_bars_force or redo == "all":
-        clear_sector_bars_backfill_state(config)
+    fresh = run_flags_of(config).sector_bars_force or redo == "all"
 
     # `--start/--end` narrow the sweep so filling a small hole does not re-fetch
     # the whole window across every board. Default stays the full backfill depth.
@@ -303,9 +217,7 @@ def _backfill_sector_bars(config: Config, trade_date: date, run_id: str) -> dict
         run_id,
         start=start,
         end=end,
-        skip_sectors=set()
-        if redo == "all"
-        else _sector_bars_completed(config, (start, end), run_id=run_id),
+        skip_sectors=set() if fresh else _sector_bars_completed(config, (start, end), run_id),
         mark_completed=True,
     )
 

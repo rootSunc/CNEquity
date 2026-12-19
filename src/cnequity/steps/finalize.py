@@ -272,22 +272,6 @@ def publish_derived_revision(
     }
 
 
-def _settle_published_datasets(
-    config: Config, datasets: set[str], *, run_id: str, fully_selected: set[str]
-) -> None:
-    """Settle what the datasets compact published leave behind outside the lake.
-
-    Runs once per compact after every revision commit, and — when a later
-    commit fails — for the datasets committed before it.
-    """
-    # Coverage is the planner's, read off the published rows and the ledger:
-    # a quarantined day has no published row, so it is simply a gap.
-    if "sector_bars" in datasets and "sector_bars" in fully_selected:
-        from cnequity.steps.sector_bars import commit_sector_bars_staged
-
-        commit_sector_bars_staged(config, run_id)
-
-
 def _record_resume_units(
     config: Config, run_id: str, findings: list[dict], datasets: set[str]
 ) -> list[dict]:
@@ -790,7 +774,6 @@ def _compact_datasets(
                 criticality=_dataset_criticality(ds),
                 rows_written=rows,
             )
-    _settle_published_datasets(config, compacted, run_id=run_id, fully_selected=fully_selected)
     if not catalog_revisions:
         audit_findings.extend(_record_resume_units(config, run_id, findings, resume_datasets))
         audit_findings.extend(_record_answers(config, run_id, findings))

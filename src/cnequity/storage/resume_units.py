@@ -96,21 +96,24 @@ def record(config, run_id: str, findings: Iterable[dict], datasets: Iterable[str
 
 def published(config, dataset: str, scope: str, *, now: datetime | None = None) -> set[str]:
     """Units of *scope* that compact published for *dataset* within ``TTL_DAYS``."""
+    return published_by_scope(config, dataset, now=now).get(scope, set())
+
+
+def published_by_scope(config, dataset: str, *, now: datetime | None = None) -> dict[str, set[str]]:
+    """Per scope, the units compact published for *dataset* within ``TTL_DAYS``."""
     root = lake_root(config)
     if not (root / CATALOG_FILE).exists():
-        return set()
+        return {}
     with reading(root) as catalog:
         if not catalog.has_table(TABLE):
-            return set()
+            return {}
         rows = catalog.records(TABLE)
     cutoff = (now or datetime.now(UTC)) - timedelta(days=TTL_DAYS)
-    return set(
-        rows.filter(
-            (pl.col("dataset") == dataset)
-            & (pl.col("scope") == scope)
-            & (pl.col("published_at") >= cutoff)
-        )["unit"].to_list()
-    )
+    found: dict[str, set[str]] = {}
+    recent = rows.filter((pl.col("dataset") == dataset) & (pl.col("published_at") >= cutoff))
+    for scope, unit in recent.select("scope", "unit").iter_rows():
+        found.setdefault(scope, set()).add(unit)
+    return found
 
 
 def _prepare(catalog: Catalog) -> None:

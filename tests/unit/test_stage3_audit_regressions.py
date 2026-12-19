@@ -395,7 +395,6 @@ def test_redo_modes_respected_by_daily_bars_sector_bars_and_trading_status(tmp_p
     # 1. sector_bars respects redo="all" by clearing completed skip set
     seen_skip: list[set[str]] = []
     monkeypatch.setattr(rotation, "_sector_bars_completed", lambda *a, **k: {"BK0001"})
-    monkeypatch.setattr(rotation, "clear_sector_bars_backfill_state", lambda *a, **k: None)
     monkeypatch.setattr(
         rotation,
         "_sweep_sector_bars",

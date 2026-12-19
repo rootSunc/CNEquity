@@ -38,7 +38,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.symbols import is_cdr_symbol, issued_code_space, parse_symbol
-from cnequity.meta_layout import CHECKPOINTS, SOURCE_CACHE  # noqa: E402
+from cnequity.meta_layout import SOURCE_CACHE  # noqa: E402
 from cnequity.quality.delisted_coverage import (
     _bar_spans as _bar_spans,
 )
@@ -307,7 +307,6 @@ def discover_delisted(
 
 # --- ingest -----------------------------------------------------------------
 
-_INGESTED_STATE = "delisted_ingested"
 _RECOVERY_EVIDENCE_VERSION = 2
 _RECOVERY_CLAIM = "delisted_daily_bars_recovery"
 _IDENTITY_EVIDENCE_VERSION = 1
@@ -320,28 +319,6 @@ def _recovery_symbol_hash(symbols: list[str] | set[str]) -> str:
     return hashlib.sha256(
         json.dumps(sorted(set(symbols)), separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-
-
-def _ingested_symbols(config: Config) -> set[str]:
-    path = config.meta_root / CHECKPOINTS / f"{_INGESTED_STATE}.json"
-    if not path.exists():
-        return set()
-    return set(json.loads(path.read_text(encoding="utf-8")).get("completed", []))
-
-
-def _mark_ingested(config: Config, symbols: list[str]) -> None:
-    path = config.meta_root / CHECKPOINTS / f"{_INGESTED_STATE}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    completed = sorted(_ingested_symbols(config) | set(symbols))
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"completed": completed}, handle, indent=2)
-        replace_with_retry(tmp, path)
-    except Exception:
-        with suppress(OSError):
-            os.unlink(tmp)
-        raise
 
 
 def _asset_type(symbol: str) -> str:
@@ -362,8 +339,8 @@ def delisted_symbols_in_window(config: Config, start: date) -> list[str]:
     backtest over it, so fetching its history would be pure cost.
     """
     catalog = load_delisted_catalog(config)
-    already = _ingested_symbols(config)
-    return sorted(s for s, last in catalog.items() if last >= start and s not in already)
+    in_window = {s for s, last in catalog.items() if last >= start}
+    return sorted(in_window - _history_already_in_the_lake(config, in_window, start))
 
 
 def write_delisted_identity_evidence(config: Config, delisted: pl.DataFrame) -> Path:
@@ -1134,11 +1111,6 @@ def repair_delisted_instruments(
         out = write_fetched(config, run_id, "instruments", instruments, source="sina")
         rows_written = int(out.get("rows_written", 0))
 
-    # Symbols whose bars are already in the lake need no sina re-fetch.
-    already_haved = sorted(s for s in catalog if s in spans)
-    if already_haved:
-        _mark_ingested(config, already_haved)
-
     still_need_bars = sorted(s for s in catalog if s not in spans)
     result = {
         "rows_read": rows_written,
@@ -1148,7 +1120,6 @@ def repair_delisted_instruments(
         "from_orphan_bars": len(retired_orphans),
         "with_bars": len(spans),
         "instruments_spans": len(instrument_spans),
-        "marked_ingested": len(already_haved),
         "still_need_bars": still_need_bars,
     }
     if still_need_bars:
@@ -1433,9 +1404,6 @@ def backfill_delisted_bars(
     else:
         checkpoint.pop("completion_run_id", None)
     checkpoint_path = _write_recovery_checkpoint(config, checkpoint)
-    if recovered_spans:
-        # Compatibility only; v2 checkpoint/receipt above is the authority.
-        _mark_ingested(config, sorted(recovered_spans))
 
     result: dict = {
         "rows_read": rows_written,
