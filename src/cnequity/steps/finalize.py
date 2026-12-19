@@ -130,6 +130,15 @@ def capture_derive_inputs(config: Config, dataset: str, *, trade_date: date | No
     return inputs
 
 
+def _attach_records(run_id: str, records: list[dict]):
+    def attach(write) -> None:
+        from cnequity.quality.planned_coverage import attach_answers
+
+        attach_answers(write, run_id, records)
+
+    return attach
+
+
 def publish_derived_revision(
     config: Config,
     dataset: str,
@@ -140,11 +149,14 @@ def publish_derived_revision(
     input_revisions: dict | None = None,
     coverage_status: str = "unknown",
     factor_findings: list[dict] | None = None,
+    records: list[dict] | None = None,
 ) -> dict | None:
     """Publish what a derivation wrote into *output* as one gated revision.
 
     *output* is the ``DerivedOutput`` the derivation wrote: a checkout of
-    the partitions it changed.
+    the partitions it changed. *records* are findings the ledger keeps
+    (``derived_inputs``): committed with the revision, or alone when the
+    derivation changed nothing.
     """
     from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
     from cnequity.quality.publication import evaluate_publication
@@ -152,6 +164,10 @@ def publish_derived_revision(
     from cnequity.storage.revisions import RevisionStore
 
     if not output.changed():
+        if records:
+            from cnequity.quality.planned_coverage import record_run_answers
+
+            record_run_answers(config, run_id, records)
         return None
     changed = output.changed_files()
     revisions = RevisionStore(config.meta_root, config.curated_root, config.derived_root)
@@ -224,6 +240,7 @@ def publish_derived_revision(
         revision = lake_write.publish(
             {dataset: DatasetPublish(schema_version, fingerprint, metadata)},
             message=f"{dataset} revision from {run_id}",
+            record=None if not records else _attach_records(run_id, records),
         ).get(dataset)
     except InputChanged as exc:
         raise input_changed(exc.dataset) from exc
@@ -1046,12 +1063,36 @@ def step_derive_industry_index(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
     from cnequity.derive.industry_index import derive_industry_index
+    from cnequity.domain.market_time import shanghai_today
+    from cnequity.quality import derived_inputs
+    from cnequity.quality.verify import covered_through
     from cnequity.storage.derived_output import DerivedOutput
+    from cnequity.storage.published import day_digests
 
     try:
         with DerivedOutput(config, "industry_index", run_id) as output:
             inputs = capture_derive_inputs(config, "industry_index", trade_date=trade_date)
+            # Days derived before whose input rows have changed since, and the
+            # new days the derivation adds after its watermark.
+            first = trade_date - timedelta(days=derived_inputs.WINDOW_DAYS)
+            revised = derived_inputs.revised_days(config, "industry_index", first, trade_date)
+            mark = covered_through(config, "industry_index")
+            held = {
+                day
+                for day in day_digests(config, "daily_bars")
+                if (mark is None or day > mark) and day <= shanghai_today()
+            }
+            derived_from = derived_inputs.input_digests(config, "industry_index", {*revised, *held})
             summary = derive_industry_index(config, output=output)
+            if revised:
+                again = derive_industry_index(
+                    config, start=min(revised), end=max(revised), output=output
+                )
+                summary = {
+                    **summary,
+                    "rows": int(summary.get("rows") or 0) + int(again.get("rows") or 0),
+                }
+                summary["revised_days"] = len(revised)
             published_revision = publish_derived_revision(
                 config,
                 "industry_index",
@@ -1059,6 +1100,9 @@ def step_derive_industry_index(
                 trade_date,
                 output,
                 input_revisions=inputs,
+                records=[derived_inputs.finding("industry_index", derived_from)]
+                if derived_from
+                else None,
             )
     except Exception as exc:
         _record_dataset_result(

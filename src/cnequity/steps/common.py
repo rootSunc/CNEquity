@@ -359,6 +359,12 @@ def planned_trade_dates(config: Config, dataset: str, trade_date: date) -> list[
     if watermark is not None and watermark < start:
         start = watermark + timedelta(days=1)
     days = set(owed_days(config, dataset, start, trade_date)) | set(walk(trade_date, trade_date))
+    from cnequity.quality import derived_inputs
+
+    if derived_inputs.tracked(dataset):
+        # Derived days whose input rows changed after they were derived.
+        first = trade_date - timedelta(days=derived_inputs.WINDOW_DAYS)
+        days.update(derived_inputs.revised_days(config, dataset, first, trade_date))
     lookback, mode, _depth = _lookback(config, dataset, trade_date)
     if lookback:
         anchor = min(watermark, trade_date) if watermark is not None else trade_date
@@ -604,6 +610,14 @@ def fetch_incremental_daily(
     )
     answered_empty: list[date] = []
     answered_rows: list[date] = []
+    from cnequity.quality import derived_inputs
+
+    # What each derived day reads, taken before deriving it.
+    derived_from = (
+        derived_inputs.input_digests(config, dataset, fetch_dates)
+        if semantics == "by_date" and derived_inputs.tracked(dataset)
+        else {}
+    )
     # Every day the source answered, rows or none: what a clean sweep walked.
     walked: list[date] = []
 
@@ -676,6 +690,8 @@ def fetch_incremental_daily(
         from cnequity.quality.planned_coverage import answer_finding
 
         findings.append(answer_finding(dataset, answered_empty, datetime.now(UTC)))
+    if derived_from and walked:
+        findings.append(derived_inputs.finding(dataset, {day: derived_from[day] for day in walked}))
     if planned and answered_rows:
         from cnequity.quality.planned_coverage import clean_answer
 

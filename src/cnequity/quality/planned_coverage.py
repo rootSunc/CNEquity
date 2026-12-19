@@ -728,10 +728,17 @@ def _answer_rows(run_id: str, item: dict) -> list[dict]:
 
 
 def attach_answers(write, run_id: str, findings: Iterable[dict]) -> int:
-    """Add the fetch findings that are not on record to this publication."""
+    """Add the fetch findings that are not on record to this publication.
+
+    Derived days' input records (``derived_inputs``) ride along.
+    """
+    from cnequity.quality import derived_inputs
+
+    findings = list(findings)
+    derived = derived_inputs.attach(write, run_id, findings)
     rows = [row for item in findings for row in _answer_rows(run_id, item)]
     if not rows:
-        return 0
+        return derived
     catalog = write.catalog
     frame = pl.DataFrame(rows).unique().cast({"asked_at": pl.Datetime("us", "UTC")})
     cov.prepare(catalog)
@@ -741,7 +748,7 @@ def attach_answers(write, run_id: str, findings: Iterable[dict]) -> int:
     )
     frame = frame.join(seen, on=keys, how="anti")
     write.record_frame(cov.ATTEMPTS, frame)
-    return frame.height
+    return frame.height + derived
 
 
 def record_run_answers(config, run_id: str, findings: Iterable[dict]) -> int:
@@ -749,7 +756,11 @@ def record_run_answers(config, run_id: str, findings: Iterable[dict]) -> int:
     from equitylake_core.write import Write
 
     findings = list(findings)
-    has_answers = any(item.get("check") in {ANSWER_CHECK, RECHECK_CHECK} for item in findings)
+    from cnequity.quality.derived_inputs import CHECK as DERIVED_CHECK
+
+    has_answers = any(
+        item.get("check") in {ANSWER_CHECK, RECHECK_CHECK, DERIVED_CHECK} for item in findings
+    )
     has_refreshes = bool(refreshes(config.manifest_path, run_id=run_id))
     if not has_answers and not has_refreshes:
         return 0

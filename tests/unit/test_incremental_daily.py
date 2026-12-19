@@ -20,9 +20,11 @@ from cnequity.steps.common import (
 
 def _problems(findings: list[dict]) -> list[dict]:
     """What a fetch reported beyond the answers it hands the coverage ledger."""
+    from cnequity.quality.derived_inputs import CHECK as DERIVED_CHECK
     from cnequity.quality.planned_coverage import ANSWER_CHECK, RECHECK_CHECK
 
-    return [item for item in findings if item["check"] not in {ANSWER_CHECK, RECHECK_CHECK}]
+    ledger = {ANSWER_CHECK, RECHECK_CHECK, DERIVED_CHECK}
+    return [item for item in findings if item["check"] not in ledger]
 
 
 def _answered(findings: list[dict], outcome: str) -> set[date]:
