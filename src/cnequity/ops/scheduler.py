@@ -21,7 +21,7 @@ from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
 from cnequity.orchestrator.scheduler_lock import lock_directory
 from equitylake_core.files import replace_with_retry
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 
 def state_dir(config) -> Path:
@@ -391,7 +391,9 @@ class ScheduleService:
         if not acknowledged:
             raise OpsError(_("First confirm the scope the scheduled tasks will run."))
         try:
-            with exclusive_lock(state_dir(self.config) / "control.lock", blocking=False):
+            with exclusive_lock(
+                state_dir(self.config) / "control.lock", blocking=False, level=LockLevel.JOB
+            ):
                 plan = self.previews.pop(token, None)
                 if plan is None or plan["expires"] <= time.monotonic():
                     raise OpsError(_("The schedule settings preview has expired; preview again."))

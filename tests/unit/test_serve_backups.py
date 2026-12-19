@@ -343,7 +343,7 @@ def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
     automation, monkeypatch
 ):
     from cnequity.serve.ops.records import slot_path
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     freeze_children(monkeypatch)
     plan = auto_preview(
@@ -351,7 +351,7 @@ def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
     )
     automation.apply(plan["token"], acknowledged=True, requested_by="test")
     config = automation.config
-    with exclusive_lock(slot_path(config), blocking=False):
+    with exclusive_lock(slot_path(config), blocking=False, level=LockLevel.JOB):
         assert tick(config)["status"] == "waiting"
     assert not marker_path(config.meta_root, "backup", date(2026, 10, 3)).exists()
     with pytest.raises(OpsError, match="范围"):

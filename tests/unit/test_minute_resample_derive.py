@@ -406,6 +406,33 @@ def test_rejected_resample_publication_is_still_pending(tmp_path, monkeypatch, i
     assert stale_sessions(config, dataset) == []
 
 
+def test_reconcile_skips_while_a_manual_derive_holds_the_dataset(tmp_path):
+    """The step runs inside a job holding the lake open, so it never queues."""
+    import threading
+
+    from cnequity.steps import minute_resamples
+    from equitylake_core.runs import run_lock
+
+    config = _lake(tmp_path)
+    held, done = threading.Event(), threading.Event()
+
+    def manual_derive() -> None:
+        with run_lock(config.meta_root, "derive-minute_bars_15m"):
+            held.set()
+            done.wait(10)
+
+    holder = threading.Thread(target=manual_derive)
+    holder.start()
+    try:
+        assert held.wait(5)
+        result = minute_resamples._reconcile(config, NEW, "run-1", {}, dataset="minute_bars_15m")
+    finally:
+        done.set()
+        holder.join(5)
+    assert result["status"] == "skipped"
+    assert "being derived elsewhere" in result["note"]
+
+
 @pytest.mark.usefixtures("chinese_output")
 def test_backlog_reaches_the_panel_and_status(tmp_path):
     from click.testing import CliRunner

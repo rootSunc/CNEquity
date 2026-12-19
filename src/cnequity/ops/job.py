@@ -26,7 +26,7 @@ from cnequity.orchestrator.run_table import RUNS
 from cnequity.orchestrator.scheduler_lock import SchedulerLockError, lock_directory, scheduler_lock
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.terminal_log import configured_log_secrets, redact_log_text
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -384,7 +384,7 @@ def execute(path: Path) -> None:
     )
     with ExitStack() as stack:
         try:
-            stack.enter_context(exclusive_lock(slot, blocking=False))
+            stack.enter_context(exclusive_lock(slot, blocking=False, level=LockLevel.JOB))
         except LockUnavailable:
             _reject(path, _("The dashboard is already running another task."))
             return

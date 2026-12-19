@@ -4,6 +4,9 @@
 wait that lasts, names the holder from a note left beside the lock, and gives
 up after a deadline. :func:`lake_mutation_lock` holds the lake lock for a
 read-modify-write of the lake.
+
+Every lock has a :class:`LockLevel`, and a thread that waits for a lock may
+hold only locks of outer levels (see :func:`ordered`).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from enum import IntEnum
 from functools import cache
 from pathlib import Path
 from typing import IO, BinaryIO
@@ -46,6 +50,10 @@ __all__ = [
     "lake_operation",
     "lake_read",
     "LockBusy",
+    "LockLevel",
+    "LockOrderError",
+    "ordered",
+    "set_strict_lock_order",
     "LockIOError",
     "LockTimeout",
     "LockUnavailable",
@@ -154,6 +162,7 @@ def _reset_after_fork() -> None:
     _HANDLES.clear()
     _HELD.lakes = {}
     _HELD.maintenance = set()
+    _ORDER.held = []
 
 
 if hasattr(os, "register_at_fork"):
@@ -225,6 +234,112 @@ def release_handle(handle: BinaryIO) -> None:
         raise LockIOError(handle.name, exc) from exc
 
 
+class LockLevel(IntEnum):
+    """Where a lock sits in the one order every thread takes locks in.
+
+    A thread that may wait for a lock holds only locks of outer (smaller)
+    levels, so no two threads can each hold what the other waits for. A try
+    that does not wait cannot deadlock and is not checked.
+    """
+
+    #: A named job, run or schedule group, and the scheduler's own state.
+    JOB = 10
+    #: Lake maintenance: shared by managed operations, exclusive for an idle lake.
+    LAKE = 20
+    #: The lake write lock.
+    WRITE = 30
+    #: One file's or cache's read-modify-write; it may wrap the fetch that fills it.
+    DATA = 40
+    #: A source session or host connection held across several requests.
+    SESSION = 50
+    #: A source concurrency slot, held for exactly one request.
+    SLOT = 60
+    #: A small state-file update: nothing is taken inside it.
+    LEAF = 70
+    #: Keeps lake files in place for a reader (``readers.lock``, snapshot locks).
+    #: Outside the order: readers take it shared at any depth, and its
+    #: exclusive side never waits, so it cannot close a cycle.
+    PIN = 100
+
+
+class LockOrderError(RuntimeError):
+    """A thread waited for a lock while holding one of the same or an inner level."""
+
+
+_ORDER = threading.local()
+#: Raise on an out-of-order wait instead of warning once (the test suite does).
+_STRICT_ORDER = False
+_WARNED_ORDER: set[tuple[str, str]] = set()
+
+
+def set_strict_lock_order(strict: bool) -> None:
+    """Make an out-of-order wait raise :class:`LockOrderError`."""
+    global _STRICT_ORDER
+    _STRICT_ORDER = bool(strict)
+
+
+def _order_violation(message: str, pair: tuple[str, str]) -> None:
+    if _STRICT_ORDER:
+        raise LockOrderError(message)
+    if pair not in _WARNED_ORDER:
+        _WARNED_ORDER.add(pair)
+        logger.warning("%s; this order can deadlock", message)
+
+
+def _check_order(key: str, level: LockLevel, shared: bool) -> None:
+    held = getattr(_ORDER, "held", None) or []
+    name = Path(key).name
+    if level == LockLevel.PIN:
+        if not shared:
+            _order_violation(
+                f"{name}: an exclusive pin must not wait (take it with timeout=0)",
+                (key, key),
+            )
+        return
+    if any(held_key == key for _, held_key, _ in held):
+        return  # Re-entry: the thread already holds this lock.
+    for held_level, held_key, held_shared in held:
+        if held_level == LockLevel.PIN:
+            continue
+        if held_level < level or (held_level == level and shared and held_shared):
+            continue
+        _order_violation(
+            f"waiting for {name} ({level.name}) while holding {Path(held_key).name} "
+            f"({held_level.name}); locks are taken in the order "
+            + " > ".join(item.name for item in LockLevel if item != LockLevel.PIN),
+            (Path(held_key).name, name),
+        )
+
+
+@contextmanager
+def ordered(
+    path: str | Path, level: LockLevel, *, shared: bool = False, waits: bool = True
+) -> Iterator[None]:
+    """Record that this thread holds *path* at *level* for the block.
+
+    With *waits*, first check that waiting for it now keeps the lock order.
+    """
+    key = _lock_key(path)
+    if waits:
+        _check_order(key, level, shared)
+    held = getattr(_ORDER, "held", None)
+    if held is None:
+        held = _ORDER.held = []
+    entry = (level, key, shared)
+    held.append(entry)
+    try:
+        yield
+    finally:
+        for index in range(len(held) - 1, -1, -1):
+            if held[index] is entry:
+                del held[index]
+                break
+
+
+def _waits(timeout: float | None) -> bool:
+    return timeout is None or timeout > 0
+
+
 def touch_handle(handle: BinaryIO) -> None:
     """Set the modification time of the file open as *handle* to now.
 
@@ -246,9 +361,17 @@ def touch_handle(handle: BinaryIO) -> None:
 
 @contextmanager
 def file_lock(
-    path: str | Path, *, timeout: float | None = None, shared: bool = False, poll: float = 0.05
+    path: str | Path,
+    *,
+    timeout: float | None = None,
+    shared: bool = False,
+    poll: float = 0.05,
+    level: LockLevel = LockLevel.DATA,
 ) -> Iterator[None]:
-    with open_lock_file(path, shared=shared) as handle:
+    with (
+        ordered(path, level, shared=shared, waits=_waits(timeout)),
+        open_lock_file(path, shared=shared) as handle,
+    ):
         acquire_handle(handle, timeout=timeout, shared=shared, poll=poll)
         try:
             yield
@@ -282,7 +405,7 @@ def lake_operation(root: str | Path, *, timeout: float = LAKE_LOCK_TIMEOUT) -> I
     if path in getattr(_HELD, "maintenance", ()):
         yield
     else:
-        with file_lock(path, timeout=timeout, shared=True):
+        with file_lock(path, timeout=timeout, shared=True, level=LockLevel.LAKE):
             yield
 
 
@@ -303,7 +426,7 @@ def lake_maintenance(root: str | Path, *, timeout: float = 0) -> Iterator[None]:
         yield
         return
     with ExitStack() as stack:
-        stack.enter_context(file_lock(path, timeout=timeout))
+        stack.enter_context(file_lock(path, timeout=timeout, level=LockLevel.LAKE))
         active.add(path)
         try:
             yield
@@ -313,14 +436,19 @@ def lake_maintenance(root: str | Path, *, timeout: float = 0) -> Iterator[None]:
 
 def lake_files(root: str | Path, *, shared: bool, timeout: float = LAKE_LOCK_TIMEOUT):
     """Guard physical file lifetime, independently of catalog publication."""
-    return file_lock(lake_lock_path(root).with_name("readers.lock"), timeout=timeout, shared=shared)
+    return file_lock(
+        lake_lock_path(root).with_name("readers.lock"),
+        timeout=timeout,
+        shared=shared,
+        level=LockLevel.PIN,
+    )
 
 
 def snapshot_lock(
     root: str | Path, snapshot: int, *, shared: bool, timeout: float = LAKE_LOCK_TIMEOUT
 ):
     path = lake_lock_path(root).parent / "snapshot-locks" / f"{int(snapshot)}.lock"
-    return file_lock(path, timeout=timeout, shared=shared)
+    return file_lock(path, timeout=timeout, shared=shared, level=LockLevel.PIN)
 
 
 @contextmanager
@@ -368,6 +496,7 @@ def lake_lock(
         started = time.monotonic()
         with ExitStack() as stack:
             stack.enter_context(lake_operation(root, timeout=timeout))
+            stack.enter_context(ordered(path, LockLevel.WRITE, waits=_waits(timeout)))
             handle = stack.enter_context(open_lock_file(path))
             acquire_handle(
                 handle,
@@ -628,6 +757,7 @@ def exclusive_lock(
     blocking: bool = True,
     timeout: float | None = None,
     record_holder: bool = False,
+    level: LockLevel = LockLevel.DATA,
 ) -> Iterator[IO]:
     """Hold an exclusive lock on *path* for the duration of the block.
 
@@ -637,12 +767,20 @@ def exclusive_lock(
     blocking acquire polls until the deadline and then raises the same error.
     ``record_holder=True`` keeps a holder note beside the lock while it is
     held (see :func:`describe_holder`); leave it off for per-request locks.
+    *level* places the lock in the lock order (see :class:`LockLevel`).
     """
     path = Path(path)
     if _held_count(path):
         # Do not let an accidental nested generic lock deadlock this thread.
         # ``lake_mutation_lock`` handles the one intentional nested case below.
         raise LockUnavailable(str(path))
+    with ordered(path, level, waits=blocking and _waits(timeout)):
+        yield from _exclusive_lock(path, blocking, timeout, record_holder)
+
+
+def _exclusive_lock(
+    path: Path, blocking: bool, timeout: float | None, record_holder: bool
+) -> Iterator[IO]:
     while True:
         with open_lock_file(path) as handle:
             if blocking:

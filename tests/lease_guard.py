@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from equitylake_core import rate_limit
+from equitylake_core import lock, rate_limit
 
 _installed = False
 
@@ -31,6 +31,7 @@ def install() -> None:
         return
     _installed = True
     rate_limit.set_strict_lease_checks(True)
+    lock.set_strict_lock_order(True)
 
     start = threading.Thread.start
     submit = ThreadPoolExecutor.submit

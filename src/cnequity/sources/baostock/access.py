@@ -30,7 +30,7 @@ from pathlib import Path
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.source_routes import source_family
 from equitylake_core.http_policy import SourceCoolingDown
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 from equitylake_core.rate_limit import read_state, state_file_name, write_state
 
 logger = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ def admit_request(config: object | None, *, now: float | None = None) -> None:
     day = _day(now)
     path = root / _LEDGER_NAME
     root.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
         saved = read_state(path)
         requests = saved.get("requests", 0) if saved.get("day") == day else 0
         try:
@@ -164,7 +164,7 @@ def record_blacklist(
 
     path = _circuit_path(root)
     root.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
         state = read_state(path)
         until = state.get("until")
         try:
@@ -276,7 +276,7 @@ def hold_baostock_connection(config: object | None) -> Iterator[None]:
         return
     path = root / _CONNECTION_LOCK
     try:
-        with exclusive_lock(path, timeout=CONNECTION_WAIT_SECONDS):
+        with exclusive_lock(path, timeout=CONNECTION_WAIT_SECONDS, level=LockLevel.SESSION):
             _connection.depth = 1
             try:
                 yield

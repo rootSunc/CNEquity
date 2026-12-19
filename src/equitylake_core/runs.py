@@ -24,6 +24,7 @@ from typing import Literal
 from equitylake_core import hooks
 from equitylake_core.lock import (
     DEFAULT_LOCK_WAIT_SECONDS,
+    LockLevel,
     LockUnavailable,
     _held_count,
     describe_holder,
@@ -116,7 +117,13 @@ def run_lock(
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(
-                exclusive_lock(path, blocking=blocking, timeout=timeout, record_holder=True)
+                exclusive_lock(
+                    path,
+                    blocking=blocking,
+                    timeout=timeout,
+                    record_holder=True,
+                    level=LockLevel.JOB,
+                )
             )
         except LockUnavailable as exc:
             waited = time.monotonic() - started

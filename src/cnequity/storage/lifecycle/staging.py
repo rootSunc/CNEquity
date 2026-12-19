@@ -27,7 +27,7 @@ from cnequity.storage.staging_cleanup import (
     staging_run_paths,
 )
 from equitylake_core.files import replace_with_retry, write_json_atomic
-from equitylake_core.lock import exclusive_lock, lake_maintenance, lake_mutation_lock
+from equitylake_core.lock import LockLevel, exclusive_lock, lake_maintenance, lake_mutation_lock
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +218,11 @@ class StagingRetirement:
                 for obj in plan["objects"]:
                     run_id = obj["object_id"].split("/", 1)[1]
                     locks.enter_context(
-                        exclusive_lock(self.store.meta / "locks" / f"{run_id}.lock", blocking=False)
+                        exclusive_lock(
+                            self.store.meta / "locks" / f"{run_id}.lock",
+                            blocking=False,
+                            level=LockLevel.JOB,
+                        )
                     )
                     if obj["object_id"] in holds or not run_ready_for_staging_cleanup(
                         manifest, run_id

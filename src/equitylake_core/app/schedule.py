@@ -32,7 +32,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from equitylake_core.files import write_json_atomic
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 __all__ = [
     "claim_once",
@@ -89,7 +89,7 @@ def claim_once(path: Path, job: str, key: str) -> bool:
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_name(path.name + ".lock"), timeout=30):
+    with exclusive_lock(path.with_name(path.name + ".lock"), timeout=30, level=LockLevel.LEAF):
         try:
             claimed = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -425,7 +425,7 @@ class Timer:
     def apply(self, enabled: bool, artifact: str) -> None:
         """Install *artifact* (a :meth:`render` result) as the entry, or remove it."""
         try:
-            with exclusive_lock(self.control_lock, blocking=False):
+            with exclusive_lock(self.control_lock, blocking=False, level=LockLevel.JOB):
                 self._apply(enabled, artifact)
         except LockUnavailable as exc:
             raise self._fail("busy") from exc

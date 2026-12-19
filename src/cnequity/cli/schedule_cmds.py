@@ -195,11 +195,13 @@ def _run_due_full_audit(cfg, config_path: str, today) -> int | None:
     from cnequity.meta_layout import SCHEDULER
     from cnequity.ops.records import atomic_write
     from cnequity.orchestrator.run_window import FULL_AUDIT_JOB, marker_path, pending_full_audit
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     if pending_full_audit(cfg, today) is None:
         return None
-    with exclusive_lock(cfg.meta_root / SCHEDULER / "full-audit.lock", blocking=True):
+    with exclusive_lock(
+        cfg.meta_root / SCHEDULER / "full-audit.lock", blocking=True, level=LockLevel.JOB
+    ):
         due = pending_full_audit(cfg, today)
         if due is None:
             return None

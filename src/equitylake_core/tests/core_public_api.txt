@@ -155,6 +155,8 @@ equitylake_core.lock.IS_WINDOWS
 equitylake_core.lock.LAKE_LOCK_TIMEOUT
 equitylake_core.lock.LockBusy
 equitylake_core.lock.LockIOError
+equitylake_core.lock.LockLevel
+equitylake_core.lock.LockOrderError
 equitylake_core.lock.LockTimeout
 equitylake_core.lock.LockUnavailable
 equitylake_core.lock.describe_holder
@@ -169,6 +171,8 @@ equitylake_core.lock.lake_maintenance
 equitylake_core.lock.lake_mutation_lock
 equitylake_core.lock.lake_operation
 equitylake_core.lock.lake_read
+equitylake_core.lock.ordered
+equitylake_core.lock.set_strict_lock_order
 equitylake_core.market.Adjustment
 equitylake_core.market.AdjustmentUnavailable
 equitylake_core.market.Calendar

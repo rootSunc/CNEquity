@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 from equitylake_core.rate_limit import write_state
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def _legacy_state_path(config: Config) -> Path:
 def _locked(config: Config):
     path = _state_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_suffix(".lock"), timeout=60.0):
+    with exclusive_lock(path.with_suffix(".lock"), timeout=60.0, level=LockLevel.LEAF):
         yield path
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import date
 from functools import partial
 
@@ -12,7 +13,7 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.steps.finalize import capture_derive_inputs, publish_derived_revision
 from cnequity.storage.derived_output import DerivedOutput
 from cnequity.storage.revisions import RevisionStore
-from equitylake_core.runs import run_lock
+from equitylake_core.runs import RunLockError, run_lock
 
 MINUTE_RESAMPLE_STEPS = tuple(f"derive_{name}" for name in RESAMPLED_MINUTE_DATASETS)
 
@@ -21,7 +22,15 @@ def _reconcile(
     config: Config, trade_date: date, run_id: str, context: dict, *, dataset: str
 ) -> dict:
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    with run_lock(config.meta_root, f"derive-{dataset}", blocking=True):
+    with ExitStack() as held:
+        # Never wait: the run holds the lake open, and a job lock is only
+        # waited for by a thread holding nothing (see ``LockLevel``). A busy
+        # lock is ``cne maintain derive`` publishing this dataset now; the
+        # next run reconciles whatever it leaves.
+        try:
+            held.enter_context(run_lock(config.meta_root, f"derive-{dataset}"))
+        except RunLockError as exc:
+            return {"status": "skipped", "note": f"{dataset} is being derived elsewhere: {exc}"}
         if store.current_pointer(dataset) is None:
             return {"status": "skipped", "note": f"{dataset} has not been materialized"}
         with DerivedOutput(config, dataset, run_id) as output:

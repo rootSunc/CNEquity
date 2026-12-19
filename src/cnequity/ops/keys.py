@@ -181,7 +181,7 @@ def _edit_config(
     from cnequity.ops.catalog import OpsError
     from cnequity.ops.scheduler import replace_config, state_dir
     from cnequity.ops.settings import _assignment, _backup, _read, _set_assignment
-    from equitylake_core.lock import LockUnavailable, exclusive_lock
+    from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
     path = Path(config_path)
     name = f"{keyed.key}_file"
@@ -191,7 +191,7 @@ def _edit_config(
     except (OSError, ValueError) as exc:
         raise OpsError(_("The config file cannot be read.")) from exc
     try:
-        with exclusive_lock(lock_root / "control.lock", blocking=False):
+        with exclusive_lock(lock_root / "control.lock", blocking=False, level=LockLevel.JOB):
             text = _read(path)
             if literal is not None:
                 edited = _set_assignment(text, table, name, literal)

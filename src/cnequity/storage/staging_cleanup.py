@@ -13,6 +13,7 @@ from cnequity.orchestrator.manifest import Manifest
 from cnequity.storage.lifecycle.resources import resource_holds
 from equitylake_core.lock import (
     IS_WINDOWS,
+    LockLevel,
     LockUnavailable,
     exclusive_lock,
     holder_path,
@@ -141,7 +142,7 @@ def clean_stale_lock_files(
             # the lake lock. A waiter queued on this file re-opens the path
             # once it gets the lock (see ``exclusive_lock``).
             try:
-                with exclusive_lock(path, blocking=False):
+                with exclusive_lock(path, blocking=False, level=LockLevel.JOB):
                     path.unlink(missing_ok=True)
                     # A holder that crashed leaves its note behind; it goes
                     # with its lock.

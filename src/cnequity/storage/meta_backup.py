@@ -197,7 +197,7 @@ def backup_raw(meta_root: Path, backup_dir: Path, *, today: date | None = None) 
     Payloads are already compressed, so the tar is plain. Packing holds the
     same lock: when it is busy the copy waits for the next run.
     """
-    from equitylake_core.lock import LockUnavailable, exclusive_lock
+    from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
     meta_root = Path(meta_root)
     raw_root = meta_root / RAW_BACKUP_DIR
@@ -208,7 +208,7 @@ def backup_raw(meta_root: Path, backup_dir: Path, *, today: date | None = None) 
         return result
     today = today or datetime.now(timezone.utc).date()
     try:
-        with exclusive_lock(meta_root / RAW_LOCK, blocking=False):
+        with exclusive_lock(meta_root / RAW_LOCK, blocking=False, level=LockLevel.JOB):
             for day in _finished_days(raw_root, today):
                 relative = day.relative_to(meta_root)
                 archive = backup_dir / relative.parent / f"{day.name}.tar"

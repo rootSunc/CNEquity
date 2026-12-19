@@ -30,7 +30,7 @@ from cnequity.orchestrator.run_window import (
 )
 from cnequity.terminal_log import diagnostic_formatter
 from equitylake_core.files import raise_open_file_limit
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 
 def _daily_params(saved: dict, session) -> dict:
@@ -93,7 +93,7 @@ def claim_session(config, scheduled: dict) -> None:
     job = scheduled.get("job")
     if job not in {"daily", "maintain", "stale", "backup", "events", FULL_AUDIT_JOB}:
         raise OpsError(_("Invalid scheduled task type."))
-    with exclusive_lock(state_dir(config) / "control.lock", blocking=False):
+    with exclusive_lock(state_dir(config) / "control.lock", blocking=False, level=LockLevel.JOB):
         saved = settings(config)
         if not saved.get(_SETTING.get(job, job)):
             raise OpsError(_("The scheduled task is paused, so no fetch started."))
@@ -189,7 +189,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
     report = {"at": datetime.now(timezone.utc).isoformat(), "status": "idle", "jobs": []}
     directory = state_dir(config)
     try:
-        with exclusive_lock(directory / "tick.lock", blocking=False):
+        with exclusive_lock(directory / "tick.lock", blocking=False, level=LockLevel.JOB):
             try:
                 saved = settings(config)
                 service = OpsService(config, storage_busy=lambda: False)

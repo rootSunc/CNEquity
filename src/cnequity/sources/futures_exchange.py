@@ -189,7 +189,7 @@ def fetch_bytes(
 
     from cnequity.storage.derivative_evidence import read_json
     from equitylake_core.files import write_json_atomic
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     if as_of is not None:
         from cnequity.domain.market_time import shanghai_today
@@ -211,7 +211,9 @@ def fetch_bytes(
     refresh = bool(run_flags_of(config).derivatives_refresh) and key not in refreshed
     # Serialize per origin across processes. Independent origins remain free.
     lock = (
-        exclusive_lock(budget / f"derivatives-http-{host}.lock", timeout=90)
+        exclusive_lock(
+            budget / f"derivatives-http-{host}.lock", timeout=90, level=LockLevel.SESSION
+        )
         if budget
         else nullcontext()
     )

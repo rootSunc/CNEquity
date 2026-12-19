@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from equitylake_core import hooks
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 from equitylake_core.rate_limit import _owner_is_alive, read_state, state_file_name, write_state
 
 __all__ = [
@@ -105,7 +105,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
     path = _path(root, source)
     token = None
     if path.exists():
-        with exclusive_lock(path.with_suffix(".lock")):
+        with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
             state = read_state(path)
             now = time.time()
             if _deadline(state.get("until")) > now:
@@ -127,7 +127,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
         yield
     except BaseException as exc:
         if token is not None:
-            with exclusive_lock(path.with_suffix(".lock")):
+            with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
                 state = read_state(path)
                 if state.get("probe_token") == token and isinstance(
                     exc, (KeyboardInterrupt, SystemExit, GeneratorExit)
@@ -152,7 +152,7 @@ def source_probe_slot(root: Path, source: str) -> Iterator[None]:
         raise
     else:
         if token is not None:
-            with exclusive_lock(path.with_suffix(".lock")):
+            with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
                 state = read_state(path)
                 if state.get("probe_token") == token:
                     state["needs_probe"] = False
@@ -181,7 +181,7 @@ def record_business_refusal(
         return
     path = _path(root, source)
     root.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
         state = read_state(path)
         state.update(
             until=max(_deadline(state.get("until")), time.time() + max(300.0, cooldown_seconds)),
@@ -243,7 +243,7 @@ def record_http_response(
     delay = max(300.0, retry_after_seconds(headers.get("Retry-After", "")))
     path = _path(root, source)
     root.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(path.with_suffix(".lock")):
+    with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.LEAF):
         state = read_state(path)
         until = _deadline(state.get("until"))
         state.update(
@@ -286,7 +286,7 @@ def _record_wire_response(
     name = state_file_name(family)
     path = root / f"wire-{name}.json"
     root.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(root / f"wire-{name}.lock"):
+    with exclusive_lock(root / f"wire-{name}.lock", level=LockLevel.LEAF):
         today = time.strftime("%Y-%m-%d", time.localtime())
         saved = read_state(path)
         if saved.get("policy_day") != today:
@@ -320,7 +320,7 @@ def record_cache_reuse(config: object | None, source: str, cache_name: str) -> N
     path = root / f"reuse-{name}.json"
     try:
         root.mkdir(parents=True, exist_ok=True)
-        with exclusive_lock(root / f"reuse-{name}.lock"):
+        with exclusive_lock(root / f"reuse-{name}.lock", level=LockLevel.LEAF):
             today = time.strftime("%Y-%m-%d", time.localtime())
             saved = read_state(path)
             if saved.get("policy_day") != today:
@@ -354,7 +354,7 @@ def record_request_event(config: object | None, source: str, event: str) -> None
     path = root / f"events-{name}.json"
     try:
         root.mkdir(parents=True, exist_ok=True)
-        with exclusive_lock(root / f"events-{name}.lock"):
+        with exclusive_lock(root / f"events-{name}.lock", level=LockLevel.LEAF):
             today = time.strftime("%Y-%m-%d", time.localtime())
             saved = read_state(path)
             if saved.get("policy_day") != today:

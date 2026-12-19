@@ -19,9 +19,11 @@ from equitylake_core import hooks
 from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import (
     LockBusy,
+    LockLevel,
     acquire_handle,
     exclusive_lock,
     open_lock_file,
+    ordered,
     release_handle,
     touch_handle,
 )
@@ -68,7 +70,7 @@ def record_metered_attempt(state_dir: Path | str, source: str, family: str) -> N
     root.mkdir(parents=True, exist_ok=True)
     name = state_file_name(family)
     path = root / f"meter-{name}.json"
-    with exclusive_lock(root / f"meter-{name}.lock"):
+    with exclusive_lock(root / f"meter-{name}.lock", level=LockLevel.LEAF):
         now = time.time()
         day = _policy_day(now)
         previous = read_state(path)
@@ -157,7 +159,7 @@ class RateLimiter:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         lock_path = self.state_dir / f"{self.name}.lock"
         state_path = self.state_dir / f"{self.name}.json"
-        with exclusive_lock(lock_path, timeout=self.lock_timeout):
+        with exclusive_lock(lock_path, timeout=self.lock_timeout, level=LockLevel.LEAF):
             state = read_state(state_path)
             try:
                 previous_last = float(state.get("last", 0.0))
@@ -185,7 +187,7 @@ class RateLimiter:
         lock_path = self.state_dir / f"{self.name}.lock"
 
         while True:
-            with exclusive_lock(lock_path, timeout=self.lock_timeout):
+            with exclusive_lock(lock_path, timeout=self.lock_timeout, level=LockLevel.LEAF):
                 state = read_state(state_path)
                 try:
                     previous_last = float(state.get("last", 0.0))
@@ -457,7 +459,7 @@ class SourceConcurrencyLimiter:
         saved = payload.get("limit") if payload.get("policy_day") == today else None
         if type(saved) is int and 0 < saved <= self.limit:
             return saved
-        with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
+        with exclusive_lock(self._lock_path, timeout=self.lock_timeout, level=LockLevel.LEAF):
             payload = read_state(self._state_path)
             saved = payload.get("limit") if payload.get("policy_day") == today else None
             if type(saved) is int and 0 < saved <= self.limit:
@@ -574,15 +576,16 @@ class SourceConcurrencyLimiter:
             yield
             return
         _check_nesting(key)
-        token = self.acquire(timeout=timeout, metrics=metrics)
-        active.add(key)
-        try:
-            yield
-        finally:
+        with ordered(self._slot_dir, LockLevel.SLOT, waits=timeout != 0):
+            token = self.acquire(timeout=timeout, metrics=metrics)
+            active.add(key)
             try:
-                self.release(token)
+                yield
             finally:
-                active.discard(key)
+                try:
+                    self.release(token)
+                finally:
+                    active.discard(key)
 
 
 @contextmanager

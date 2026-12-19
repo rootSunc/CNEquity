@@ -36,7 +36,7 @@ __all__ = [
 
 def pack_raw_archive(config, *, apply: bool, today: date | None = None) -> dict[str, Any]:
     """Preview, or with *apply* pack, every day of the archive older than ``pack_after_days``."""
-    from equitylake_core.lock import exclusive_lock
+    from equitylake_core.lock import LockLevel, exclusive_lock
 
     after = int(getattr(config, "raw_archive_pack_after_days", 7) or 0)
     meta = Path(config.meta_root)
@@ -57,7 +57,7 @@ def pack_raw_archive(config, *, apply: bool, today: date | None = None) -> dict[
             report["bytes_before"] += sum(allocated_bytes(p) for p in loose)
         return report
     # One packer at a time; writers never wait on it (see the module docstring).
-    with exclusive_lock(meta / "locks" / "raw-pack.lock", blocking=False):
+    with exclusive_lock(meta / "locks" / "raw-pack.lock", blocking=False, level=LockLevel.JOB):
         for day in days:
             try:
                 done = pack_day(day)

@@ -27,7 +27,7 @@ from cnequity.i18n import N_, _, use_language
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.scheduler import replace_config, state_dir
 from cnequity.serve.display import en, zh
-from equitylake_core.lock import LockUnavailable, exclusive_lock
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 HOME_NOTE = N_(
     "These switches affect all future fetching, including scheduled daily updates and closing catch-up. Saving does not start fetching. Instrument lists, frequencies and exchanges stay in the config file."
@@ -592,7 +592,9 @@ class SettingsService:
         if not acknowledged:
             raise OpsError(_("First confirm these settings will be used for later fetches."))
         try:
-            with exclusive_lock(state_dir(self.config) / "control.lock", blocking=False):
+            with exclusive_lock(
+                state_dir(self.config) / "control.lock", blocking=False, level=LockLevel.JOB
+            ):
                 plan = self.previews.get(token)
                 if plan is None or plan["expires"] <= time.monotonic():
                     self.previews.pop(token, None)

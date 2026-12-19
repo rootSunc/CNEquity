@@ -24,7 +24,13 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from cnequity.config import Config
-from equitylake_core.lock import LockUnavailable, describe_holder, exclusive_lock, is_locked
+from equitylake_core.lock import (
+    LockLevel,
+    LockUnavailable,
+    describe_holder,
+    exclusive_lock,
+    is_locked,
+)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -116,7 +122,9 @@ def scheduler_lock(root: Path, name: str) -> Iterator[None]:
         # Only taking the lock is translated: an error from the job itself
         # passes through untouched.
         try:
-            stack.enter_context(exclusive_lock(path, blocking=False, record_holder=True))
+            stack.enter_context(
+                exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.JOB)
+            )
         except LockUnavailable as exc:
             raise SchedulerLockError(f"调度锁 {name} 正被占用。", code=1) from exc
         except OSError as exc:
