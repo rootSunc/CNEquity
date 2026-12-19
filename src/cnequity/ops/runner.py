@@ -1,46 +1,48 @@
-"""Previews, the one-shot launch token, and the process that runs a job.
+"""Previews, the one-shot launch token, and queueing a job.
 
 The token lives in this process. Restarting serve invalidates every preview,
-which is what a 10-minute confirmation is for. The job record does not: it is
-the file the child keeps updating after this process is gone.
+which is what a 10-minute confirmation is for. A confirmed preview becomes a
+row in the lake's job table; the lake's executor runs it, and keeps doing so
+after this process is gone.
 """
 
 from __future__ import annotations
 
 import os
 import secrets
-import subprocess
-import sys
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 
-from cnequity.i18n import ENV_VAR, _, carry_language, current_language
+from cnequity import __version__
+from cnequity.i18n import _, current_language
+from cnequity.ops import executor
 from cnequity.ops.catalog import OpsError, command_line, config_file, prepared, spec_for
-from cnequity.ops.environment import command_environment
-from cnequity.ops.job import launch_runs, launch_stats, same_job
+from cnequity.ops.job import launch_runs, launch_stats
 from cnequity.ops.plan import describe_backfill
-from cnequity.ops.preflight import blockers, config_drift, drift_blocker, hints, occupancy
+from cnequity.ops.preflight import (
+    blockers,
+    config_drift,
+    drift_blocker,
+    hints,
+    occupancy,
+    waits,
+)
 from cnequity.ops.records import (
-    atomic_write,
-    cancel_path,
-    jobs_dir,
-    list_records,
+    ACTIVE,
+    COMMAND_KIND,
+    check_id,
+    jobs_for,
     logs_dir,
     public_record,
-    read_record,
-    record_path,
-    slot_path,
 )
 
 PREVIEW_SECONDS = 600
-IS_WINDOWS = sys.platform == "win32"
 
 
 class OpsRejected(OpsError):
-    """The child started and then refused the locks. The record says why."""
+    """The job could not start, or its worker refused the locks. The job says why."""
 
 
 @dataclass
@@ -61,14 +63,6 @@ class Preview:
     expires: float
     snapshot_digest: str | None = None
     used: bool = False
-
-
-def _spawn_kwargs() -> dict:
-    if IS_WINDOWS:
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        return {"creationflags": flags}
-    return {"start_new_session": True}
 
 
 class OpsService:
@@ -151,7 +145,8 @@ class OpsService:
             "command": built["command"],
             "params": built["params"],
             "blockers": found,
-            "hints": hints(self.config, spec, built["params"]),
+            "hints": hints(self.config, spec, built["params"])
+            + waits(self.config, built["lock_class"]),
             "acknowledgements": built["acknowledgements"] if not found else [],
             "confirm": built["confirm"],
             "plan": plan,
@@ -207,15 +202,20 @@ class OpsService:
         *,
         requested_by: str,
         scheduled: dict | None = None,
+        wait: float = 5.0,
     ) -> dict:
+        """Queue the previewed job, start the executor, and show the job.
+
+        Waits up to *wait* seconds for the job to leave the queue, so a job
+        refused at once is reported to the caller (:class:`OpsRejected`). A job
+        that waits its turn behind another is shown as queued.
+        """
         preview = self._take(preview_id, token, acknowledged)
         job_id = secrets.token_hex(16)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         out = logs_dir(self.config) / f"cne-serve-job-{stamp}-{job_id}.out.log"
         err = logs_dir(self.config) / f"cne-serve-job-{stamp}-{job_id}.err.log"
-        record = {
-            "schema_version": 1,
-            "job_id": job_id,
+        payload = {
             "op": preview.op,
             "title": preview.title,
             "params": preview.params,
@@ -225,73 +225,49 @@ class OpsService:
             "lock_class": preview.lock_class,
             "result_kind": preview.result_kind,
             "target_run_id": preview.target_run_id,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "requested_by": requested_by,
             "scheduled": scheduled,
             "snapshot_digest": preview.snapshot_digest,
-            "state": "starting",
-            "started_at": None,
-            "finished_at": None,
-            "pid": None,
-            "process_created_at": None,
-            "child_pid": None,
-            "exit_code": None,
-            "outcome": None,
-            "result": None,
-            "slot_lock": str(slot_path(self.config)),
-            "logs": {"out": str(out), "err": str(err)},
+            # The job speaks the language of the page that started it: its
+            # messages, and the `cne` command it runs.
+            "language": current_language(),
+            "cwd": os.getcwd(),
+            "scheduler_lock_dir": os.environ.get("CNE_SCHEDULER_LOCK_DIR"),
         }
-        path = jobs_dir(self.config) / f"{job_id}.json"
-        atomic_write(path, record)
-        env = command_environment()
-        # The job speaks the language of the page that started it: its record
-        # messages, and the `cne` command it runs.
-        env[ENV_VAR] = current_language()
-        env["CNE_LAUNCH_ID"] = job_id
-        out_handle = open(out, "ab")
-        err_handle = open(err, "ab")
-        try:
-            try:
-                child = subprocess.Popen(
-                    [sys.executable, "-m", "cnequity.ops.job", str(path)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=out_handle,
-                    stderr=err_handle,
-                    env=env,
-                    cwd=os.getcwd(),
-                    **_spawn_kwargs(),
-                )
-            except OSError as exc:
-                # The child never started, so it cannot write the record.
-                record.update(
-                    state="rejected",
-                    finished_at=datetime.now(timezone.utc).isoformat(),
-                    outcome={
-                        "kind": "rejected",
-                        "message": _("Could not start the task process ({exc}).").format(exc=exc),
-                    },
-                )
-                atomic_write(path, record)
-                raise OpsError(record["outcome"]["message"]) from exc
-        finally:
-            out_handle.close()
-            err_handle.close()
-        # Reap the job the moment it exits. Unwaited, it lingers as a zombie,
-        # which `kill -0` still reports alive; Linux can tell from /proc, but
-        # macOS cannot, so a cancelled job stayed "running" in the panel until
-        # some unrelated subprocess call happened to trigger Python's cleanup.
-        threading.Thread(target=child.wait, name="ops-reap", daemon=True).start()
-        deadline = time.monotonic() + 5
-        current = read_record(path)
-        while current.get("state") == "starting" and time.monotonic() < deadline:
+        table = jobs_for(self.config)
+        table.submit(
+            COMMAND_KIND,
+            payload,
+            exclusion=preview.lock_class,
+            requested_by=requested_by,
+            code_version=__version__,
+            launcher=executor.launcher(preview.config_path, self._setup_root()),
+            logs=(str(out), str(err)),
+            job_id=job_id,
+        )
+        executor.start(self.config, preview.config_path, self._setup_root())
+        deadline = time.monotonic() + wait
+        shown = self._shown(job_id)
+        while shown["state"] == "queued" and time.monotonic() < deadline:
             time.sleep(0.05)
-            current = read_record(path)
-        shown = public_record(self.config, current)
+            shown = self._shown(job_id)
         if shown["state"] == "rejected":
             message = (shown.get("outcome") or {}).get("message") or _("The task was rejected.")
             raise OpsRejected(message)
         shown["runs"] = launch_runs(self.config, job_id, preview.target_run_id)
         return shown
+
+    def _setup_root(self):
+        if self.config is not None:
+            return None
+        from cnequity.ops.records import default_setup_root
+
+        return default_setup_root()
+
+    def _shown(self, job_id: str) -> dict:
+        job = jobs_for(self.config).get(job_id)
+        if job is None:
+            raise OpsError(_("No such task."))
+        return public_record(self.config, job)
 
     def list_jobs(
         self,
@@ -302,14 +278,19 @@ class OpsService:
         exclude_ops: tuple[str, ...] = (),
     ) -> list[dict]:
         """Newest jobs first. ``since`` keeps jobs created at or after it."""
+        stamp = None
+        if since is not None:
+            if since.tzinfo is None:
+                since = since.replace(tzinfo=timezone.utc)
+            stamp = since.astimezone(timezone.utc).isoformat()
+        filtered = bool(ops or exclude_ops)
+        found = jobs_for(self.config).list(limit=None if filtered else limit, since=stamp)
         chosen = []
-        for record in list_records(self.config):
-            if since is not None and not _created_since(record, since):
-                break
-            op = record.get("op")
+        for job in found:
+            op = job.payload.get("op")
             if (ops and op not in ops) or op in exclude_ops:
                 continue
-            chosen.append(public_record(self.config, record))
+            chosen.append(public_record(self.config, job))
             if len(chosen) >= limit:
                 break
         _attach_run_stats(self.config, chosen)
@@ -317,131 +298,29 @@ class OpsService:
 
     def get_job(self, job_id: str) -> dict:
         try:
-            path = record_path(self.config, job_id)
+            check_id(job_id)
         except KeyError as exc:
             raise OpsError(_("No such task.")) from exc
-        if not path.exists():
-            raise OpsError(_("No such task."))
-        shown = public_record(self.config, read_record(path))
+        shown = self._shown(job_id)
         shown["runs"] = launch_runs(self.config, job_id, shown.get("target_run_id"))
         return shown
 
     def cancel(self, job_id: str, *, requested_by: str) -> dict:
+        """Withdraw a queued job, or ask a running one to stop.
+
+        A running job's worker stops itself as Ctrl-C would; the executor,
+        which holds the worker's process handle, ends it if it does not.
+        """
         shown = self.get_job(job_id)
-        if shown["state"] not in {"starting", "running"}:
+        if shown["state"] not in ACTIVE:
             raise OpsError(_("The task has already finished."))
-        if (
-            IS_WINDOWS
-            and shown.get("pid")
-            and not same_job(int(shown["pid"]), job_id, shown.get("process_created_at"))
-        ):
-            raise OpsError(
-                _(
-                    "Could not verify the task process identity, so no stop signal was sent. Check the system task manager."
-                )
-            )
-
-        cancel = cancel_path(self.config, job_id)
-        atomic_write(cancel, {"at": datetime.now(timezone.utc).isoformat(), "by": requested_by})
-        threading.Thread(
-            target=carry_language(_escalate),
-            args=(job_id, record_path(self.config, job_id)),
-            name="ops-cancel",
-            daemon=True,
-        ).start()
+        jobs_for(self.config).request_cancel(job_id, by=requested_by)
         return self.get_job(job_id)
-
-
-def _escalate(job_id: str, record_file: Path) -> None:
-    """SIGINT, then TERM, then KILL. Windows ends the tree immediately."""
-    pid = None
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        try:
-            current = read_record(record_file)
-        except PermissionError:
-            # Still locked after read_record's retries: keep trying until the
-            # deadline rather than silently dropping the user's cancel.
-            time.sleep(0.1)
-            continue
-        except (OSError, ValueError):
-            return
-        if current.get("state") not in {"starting", "running"}:
-            return
-        if current.get("pid"):
-            pid = int(current["pid"])
-            break
-        time.sleep(0.1)
-    if not pid:
-        return
-    if IS_WINDOWS:
-        from equitylake_core.windows_process import verified_process
-
-        # Hold the handle through taskkill, closing the check-to-kill race.
-        with verified_process(pid, current.get("process_created_at")) as matched:
-            if matched:
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(pid)],
-                    capture_output=True,
-                    check=False,
-                    timeout=10,
-                )
-        return
-    if not same_job(pid, job_id):
-        return
-    import signal
-
-    _signal(pid, signal.SIGINT)
-    if _wait_dead(pid, job_id, 60):
-        return
-    if same_job(pid, job_id):
-        _signal(pid, signal.SIGTERM)
-    if _wait_dead(pid, job_id, 30):
-        return
-    if same_job(pid, job_id):
-        _signal(pid, signal.SIGKILL)
-
-
-def _signal(pid: int, sig: int) -> None:
-    try:
-        os.killpg(pid, sig)
-    except OSError:
-        try:
-            os.kill(pid, sig)
-        except OSError:
-            pass
-
-
-def _wait_dead(pid: int, job_id: str, seconds: float) -> bool:
-    from cnequity.orchestrator.scheduler_lock import pid_alive
-
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if not pid_alive(pid) or not same_job(pid, job_id):
-            return True
-        time.sleep(0.2)
-    return not pid_alive(pid)
 
 
 def requested_by(host: str | None, user_agent: str | None) -> str:
     agent = (user_agent or "").replace("\n", " ")[:160]
     return f"{host or '-'} {agent}".strip()
-
-
-def _created_since(record: dict, since: datetime) -> bool:
-    """Whether a job was created at or after ``since``. An undated record is old."""
-    raw = record.get("created_at")
-    if not raw:
-        return False
-    try:
-        created = datetime.fromisoformat(raw)
-    except ValueError:
-        return False
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    if since.tzinfo is None:
-        since = since.replace(tzinfo=timezone.utc)
-    return created >= since
 
 
 def _attach_run_stats(config, jobs: list[dict]) -> None:

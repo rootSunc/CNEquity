@@ -13,7 +13,7 @@ import re
 
 from cnequity.serve.display import en, zh
 from cnequity.serve.ops import catalog, settings
-from cnequity.serve.ops.records import public_record
+from cnequity.serve.ops.records import atomic_write, jobs_for, legacy_jobs_dir, public_record
 
 _CJK = re.compile(r"[一-鿿]")
 
@@ -78,7 +78,10 @@ def test_cards_carry_both_languages():
 def test_a_record_written_before_english_source_still_shows_english(config):
     spec = catalog.OPS[0]
     legacy = {"job_id": "ab" * 16, "state": "complete", "title": zh(spec.title)}
-    shown = public_record(config, legacy)
+    atomic_write(legacy_jobs_dir(config) / f"{legacy['job_id']}.json", legacy)
+    job = jobs_for(config).get(legacy["job_id"])
+    assert job is not None
+    shown = public_record(config, job)
     assert shown["title"] == zh(spec.title)
     assert shown["title_en"] == spec.title
     assert en(zh(spec.title)) == spec.title

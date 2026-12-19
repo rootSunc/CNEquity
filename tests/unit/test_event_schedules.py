@@ -9,7 +9,7 @@ import pytest
 from cnequity.config import EventSchedule, load_config, validate_config
 from cnequity.serve.ops import event_schedules as es
 from cnequity.serve.ops.records import atomic_write
-from cnequity.serve.ops.scheduled import _start_event_schedule, claim_session
+from cnequity.serve.ops.scheduled import _start_event_schedules, claim_session
 from cnequity.serve.ops.scheduler import state_dir
 
 NEWS = EventSchedule(
@@ -100,12 +100,12 @@ class _Service:
         assert operation == "events.run"
         return {"launch_token": "t", "preview_id": "p", "acknowledgements": [], "params": params}
 
-    def start(self, preview_id, token, acks, *, requested_by, scheduled):
+    def start(self, preview_id, token, acks, *, requested_by, scheduled, wait=5.0):
         self.started.append(scheduled)
         return {"job_id": f"job-{len(self.started)}"}
 
 
-def test_the_timer_starts_the_first_due_schedule_and_claims_it(config):
+def test_the_timer_queues_each_due_schedule_and_claims_it(config):
     config.events_groups = {"news": object()}
     config.event_schedules = [NEWS, ALL]
     directory = state_dir(config)
@@ -113,7 +113,7 @@ def test_the_timer_starts_the_first_due_schedule_and_claims_it(config):
     es.record_attempt(NEWS, directory, datetime.now(timezone.utc))
     service, report = _Service(), {"jobs": [], "status": "idle"}
 
-    assert _start_event_schedule(config, service, None, report)
+    assert _start_event_schedules(config, service, None, report, set())
 
     assert service.started[0]["schedule"] == "all"  # news ran a moment ago
     atomic_write(

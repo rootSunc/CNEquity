@@ -1,9 +1,10 @@
-"""What is already going on, and whether this operation may start.
+"""What is already going on, and whether this operation may be queued.
 
-The answers are advisory. The job process takes the slot and, where the
-operation writes, the scheduler lock; the engine takes its own locks again.
-A check that passed here can still be rejected a moment later, and that
-rejection is the one that counts.
+A job that collides with other work waits in the lake's queue rather than
+being refused; the executor starts it when it can. The answers here are
+advisory: the worker takes the scheduler lock where the operation writes,
+the engine takes its own locks again, and a refusal there is the one that
+counts.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from cnequity.config.keyed_sources import KEYED_SOURCES
 from cnequity.domain.market_time import shanghai_now, shanghai_today
 from cnequity.i18n import N_, _
 from cnequity.ops.catalog import OpSpec
-from cnequity.ops.records import live_holder, slot_path
+from cnequity.ops.records import active_jobs
 from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
@@ -35,7 +36,7 @@ from cnequity.orchestrator.run_window import (
     pending_session,
 )
 from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock_holder
-from cnequity.serve.display import en, local
+from cnequity.serve.display import local
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.key_checks import key_usable, last_check
 from equitylake_core.runs import is_run_locked
@@ -146,24 +147,31 @@ def scheduler_blockers(config, lock_class: str) -> list[str]:
 
 def blockers(config, spec: OpSpec, *, storage_busy: bool, lock_class: str) -> list[str]:
     found: list[str] = []
-    from equitylake_core.lock import is_locked
-
     # The job reads the config file itself; started now it would work on a
     # lake other than the one every check below and the page are looking at.
     drift = config_drift(config)
     if drift:
         found.append(drift_blocker(drift))
-    if is_locked(slot_path(config)):
-        holder = live_holder(config)
-        if holder:
-            title = local(holder.get("title")) or holder.get("op")
-            found.append(_('The dashboard is running "{title}".').format(title=title))
-        else:
-            found.append(_("The dashboard is already running another task."))
-    found.extend(scheduler_blockers(config, lock_class))
-    found.extend(engine_blockers(config, lock_class))
     if storage_busy and lock_class != "read":
         found.append(_("Storage maintenance is running; wait for it to finish before starting."))
+    return found
+
+
+def waits(config, lock_class: str) -> list[str]:
+    """What this job would wait for in the queue: console jobs and terminal commands."""
+    from cnequity.ops.executor import conflicts_between
+
+    found: list[str] = []
+    for job in active_jobs(config):
+        if conflicts_between(lock_class, str(job.get("lock_class") or "")):
+            title = local(job.get("title")) or job.get("op")
+            found.append(
+                _('It waits for "{title}" to finish.').format(title=title)
+                if job["state"] == "running"
+                else _('It waits behind the queued "{title}".').format(title=title)
+            )
+    found.extend(scheduler_blockers(config, lock_class))
+    found.extend(engine_blockers(config, lock_class))
     return found
 
 
@@ -439,7 +447,18 @@ def _settled_state(config, engines: tuple[str, ...]) -> tuple:
 
 
 def occupancy(config, *, storage_busy: bool) -> dict:
-    holder = live_holder(config)
+    jobs = [
+        {
+            "job_id": job.get("job_id"),
+            "op": job.get("op"),
+            "title": job.get("title"),
+            "title_en": job.get("title_en"),
+            "state": job.get("state"),
+            "command": job.get("command"),
+            "lock_class": job.get("lock_class"),
+        }
+        for job in active_jobs(config)
+    ]
     engines = []
     schedulers = []
     if config is not None:
@@ -453,18 +472,10 @@ def occupancy(config, *, storage_busy: bool) -> dict:
     empty, init, schedule = _settled_state(config, tuple(engines))
     notes: list[str] = []
     return {
-        "slot": (
-            {
-                "job_id": holder.get("job_id"),
-                "op": holder.get("op"),
-                "title": holder.get("title"),
-                "title_en": en(holder.get("title")),
-                "state": holder.get("state"),
-                "command": holder.get("command"),
-            }
-            if holder
-            else None
-        ),
+        # The job the page points to first: the newest running one, else the
+        # next to start. ``jobs`` lists every running and queued job.
+        "slot": jobs[0] if jobs else None,
+        "jobs": jobs,
         "engine_locks": engines,
         "scheduler_locks": schedulers,
         "lake_write_locked": config is not None and _lake_locked(config.meta_root),

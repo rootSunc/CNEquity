@@ -214,7 +214,7 @@ export async function renderRuns(ctx) {
   });
   const alerts = [];
   const slot = home?.occupancy?.slot;
-  if (slot && (slot.state === "running" || slot.state === "starting")) {
+  if (slot && (slot.state === "running" || slot.state === "queued")) {
     alerts.push(`<li class="attention-row tone-info"><div class="attention-copy"><strong>${tr("正在执行", "Running")}</strong><p class="attention-detail">${ctx.esc(pick(slot, "title") || slot.op || "")}</p></div><a class="button button-primary" href="#/ops/jobs/${encodeURIComponent(slot.job_id)}">${tr("查看任务", "Open job")}</a></li>`);
   }
   const pending = home?.occupancy?.incomplete_init;
@@ -352,7 +352,7 @@ export async function renderRunDetail(runId, ctx) {
     panelJob = await ctx.api(`/api/ops/jobs/${encodeURIComponent(detail.launch_id)}`).catch(() => null);
     if (!opsIsCurrent(current)) return;
   }
-  const jobLive = Boolean(panelJob && (panelJob.state === "running" || panelJob.state === "starting"));
+  const jobLive = Boolean(panelJob && (panelJob.state === "running" || panelJob.state === "queued"));
   let csrf = home?.csrf_token || "";
   if (jobLive && !csrf) {
     const opsHome = await ctx.api("/api/ops").catch(() => null);

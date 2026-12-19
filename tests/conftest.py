@@ -52,6 +52,9 @@ def _arm_subprocess_network_guard() -> None:
     os.environ["CNE_TEST_NO_NETWORK"] = "1"
     # `cne init` tests must not hold the developer's machine awake.
     os.environ["CNE_ALLOW_SLEEP"] = "1"
+    # A lake's job executor waits ten idle minutes before exiting; a test lake's
+    # should not outlive its test by long.
+    os.environ["CNE_EXECUTOR_IDLE_SECONDS"] = "3"
 
 
 _arm_subprocess_network_guard()

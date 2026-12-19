@@ -16,7 +16,7 @@ from cnequity.i18n import _, use_language
 from cnequity.meta_layout import SCHEDULER_EVENTS_LAST
 from cnequity.notify import available as notify_available
 from cnequity.ops.catalog import OpsError
-from cnequity.ops.records import atomic_write, read_record
+from cnequity.ops.records import active_jobs, atomic_write, read_record
 from cnequity.ops.runner import OpsService
 from cnequity.ops.scheduler import settings, state_dir
 from cnequity.orchestrator.run_window import (
@@ -153,11 +153,44 @@ def claim_session(config, scheduled: dict) -> None:
         mark_done(config.meta_root, job, session)
 
 
-def _start_event_schedule(config, service, now, report) -> bool:
-    """Start the first due ``[[job.events.schedules]]`` entry; True when one started."""
+def _scheduled_active(config) -> set[tuple[str, str | None]]:
+    """``(job, schedule)`` of every timer job still queued or running."""
+    found = set()
+    for job in active_jobs(config):
+        scheduled = job.get("scheduled") or {}
+        if scheduled.get("job"):
+            found.add((str(scheduled["job"]), scheduled.get("schedule")))
+    return found
+
+
+def _submit(service, operation: str, params: dict, scheduled: dict, report: dict) -> bool:
+    """Queue one timer job; False when its preview is refused (the report says why)."""
+    preview = service.preview(operation, params)
+    if not preview["launch_token"]:
+        report.update(status="waiting", message=" ".join(preview["blockers"]))
+        return False
+    record = service.start(
+        preview["preview_id"],
+        preview["launch_token"],
+        [item["id"] for item in preview["acknowledgements"]],
+        requested_by="system-scheduler",
+        scheduled=scheduled,
+        wait=0,
+    )
+    report["jobs"].append(
+        {"job": scheduled["job"], "session": scheduled["session"], "job_id": record["job_id"]}
+    )
+    report["status"] = "started"
+    return True
+
+
+def _start_event_schedules(config, service, now, report, active) -> bool:
+    """Queue every due ``[[job.events.schedules]]`` entry; False when one was refused."""
     from cnequity.ops import event_schedules
 
     for spec in config.event_schedules:
+        if ("events", spec.id) in active:
+            continue
         if not event_schedules.is_due(spec, state_dir(config), now):
             continue
         params = {"group": spec.group} if spec.group else {}
@@ -166,23 +199,9 @@ def _start_event_schedule(config, service, now, report) -> bool:
             "schedule": spec.id,
             "session": (now or datetime.now(timezone.utc)).isoformat(),
         }
-        preview = service.preview("events.run", params)
-        if not preview["launch_token"]:
-            report.update(status="waiting", message=" ".join(preview["blockers"]))
-            return True
-        record = service.start(
-            preview["preview_id"],
-            preview["launch_token"],
-            [item["id"] for item in preview["acknowledgements"]],
-            requested_by="system-scheduler",
-            scheduled=scheduled,
-        )
-        report["jobs"].append(
-            {"job": "events", "session": scheduled["session"], "job_id": record["job_id"]}
-        )
-        report["status"] = "started"
-        return True
-    return False
+        if not _submit(service, "events.run", params, scheduled, report):
+            return False
+    return True
 
 
 def tick(config, *, now: datetime | None = None) -> dict:
@@ -193,9 +212,12 @@ def tick(config, *, now: datetime | None = None) -> dict:
             try:
                 saved = settings(config)
                 service = OpsService(config, storage_busy=lambda: False)
+                # A job still waiting in the queue, or running, is not asked
+                # for again; jobs that collide wait for each other there.
+                active = _scheduled_active(config)
                 for job, operation in (
                     ("daily", "daily.full"),
-                    # After the day's run; waits on its lock while it is going.
+                    # Due once the day's run has started; queues behind it.
                     ("maintain", "daily.maintain"),
                     ("stale", "daily.stale"),
                     ("backup", "snapshot.create"),
@@ -206,9 +228,10 @@ def tick(config, *, now: datetime | None = None) -> dict:
                         continue
                     if job == "events" and config.event_schedules:
                         # Config schedules replace the single dashboard one.
-                        started = _start_event_schedule(config, service, now, report)
-                        if started:
+                        if not _start_event_schedules(config, service, now, report, active):
                             break
+                        continue
+                    if (job, None) in active:
                         continue
                     if job == "events":
                         if not events_due(config, saved, now):
@@ -263,24 +286,9 @@ def tick(config, *, now: datetime | None = None) -> dict:
                             )
                             if params is None:
                                 continue
-                    preview = service.preview(operation, params)
-                    if not preview["launch_token"]:
-                        report.update(status="waiting", message=" ".join(preview["blockers"]))
+                    if not _submit(service, operation, params, scheduled, report):
+                        # A refused preview (the config moved, say) refuses the rest too.
                         break
-                    record = service.start(
-                        preview["preview_id"],
-                        preview["launch_token"],
-                        [item["id"] for item in preview["acknowledgements"]],
-                        requested_by="system-scheduler",
-                        scheduled=scheduled,
-                    )
-                    report["jobs"].append(
-                        {"job": job, "session": scheduled["session"], "job_id": record["job_id"]}
-                    )
-                    report["status"] = "started"
-                    # Wait until the next tick for the late catch-up; the daily
-                    # child may still be running, and owns the same lake slot.
-                    break
             except (OpsError, OSError, ValueError) as exc:
                 report.update(status="error", message=str(exc))
             atomic_write(directory / "last_tick.json", report)

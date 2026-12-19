@@ -1,5 +1,6 @@
 """Exercise real snapshot commands against an isolated lake, never a provider."""
 
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -260,7 +261,7 @@ def test_backup_calendar_and_event_interval_are_independent_of_exchange(automati
 
 
 def freeze_children(monkeypatch):
-    import subprocess
+    from executor_thread import executor_in_thread, frozen_worker
 
     class Frozen(datetime):
         @classmethod
@@ -268,20 +269,14 @@ def freeze_children(monkeypatch):
             return datetime(2026, 10, 3, 14, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr("cnequity.serve.ops.scheduled.datetime", Frozen)
-    real_popen = subprocess.Popen
-    script = (
-        "import sys; from datetime import datetime,timezone; from pathlib import Path; "
-        "import cnequity.serve.ops.scheduled as scheduled; "
-        "scheduled.datetime=type('Frozen',(datetime,),{'now':classmethod(lambda cls,tz=None:datetime(2026,10,3,14,tzinfo=timezone.utc).astimezone(tz))}); "
-        "from cnequity.serve.ops.job import execute; execute(Path(sys.argv[1]))"
+    executor_in_thread(
+        monkeypatch,
+        frozen_worker(
+            "from datetime import datetime,timezone; "
+            "import cnequity.ops.scheduled as scheduled; "
+            "scheduled.datetime=type('Frozen',(datetime,),{'now':classmethod(lambda cls,tz=None:datetime(2026,10,3,14,tzinfo=timezone.utc).astimezone(tz))})"
+        ),
     )
-
-    def spawn(argv, **kwargs):
-        if argv[1:3] == ["-m", "cnequity.ops.job"]:
-            argv = [argv[0], "-c", script, argv[-1]]
-        return real_popen(argv, **kwargs)
-
-    monkeypatch.setattr("cnequity.serve.ops.runner.subprocess.Popen", spawn)
 
 
 def wait_timer(config, report):
@@ -292,7 +287,7 @@ def wait_timer(config, report):
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         job = service.get_job(report["jobs"][0]["job_id"])
-        if job["state"] not in {"starting", "running"}:
+        if job["state"] not in {"queued", "running"}:
             return job
         time.sleep(0.05)
     pytest.fail("timer child did not finish")
@@ -339,11 +334,8 @@ def test_real_events_attempt_is_throttled_even_after_failure(automation, monkeyp
 
 
 @pytest.mark.usefixtures("chinese_output")
-def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
-    automation, monkeypatch
-):
-    from cnequity.serve.ops.records import slot_path
-    from equitylake_core.lock import LockLevel, exclusive_lock
+def test_a_busy_timer_job_waits_queued_unclaimed_and_changed_scope_rejects(automation, monkeypatch):
+    from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
 
     freeze_children(monkeypatch)
     plan = auto_preview(
@@ -351,9 +343,18 @@ def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
     )
     automation.apply(plan["token"], acknowledged=True, requested_by="test")
     config = automation.config
-    with exclusive_lock(slot_path(config), blocking=False, level=LockLevel.JOB):
-        assert tick(config)["status"] == "waiting"
-    assert not marker_path(config.meta_root, "backup", date(2026, 10, 3)).exists()
+    # A terminal daily update holds its lock: the backup waits in the queue,
+    # unclaimed, and a later tick does not queue it twice.
+    with scheduler_lock(lock_directory(config), "daily"):
+        report = tick(config)
+        assert report["status"] == "started", report
+        time.sleep(0.5)
+        service = OpsService(config, storage_busy=lambda: False)
+        assert service.get_job(report["jobs"][0]["job_id"])["state"] == "queued"
+        assert not marker_path(config.meta_root, "backup", date(2026, 10, 3)).exists()
+        assert tick(config)["status"] == "idle"
+    assert wait_timer(config, report)["state"] == "complete"
+    assert marker_path(config.meta_root, "backup", date(2026, 10, 3)).exists()
     with pytest.raises(OpsError, match="范围"):
         claim_session(
             config,
@@ -364,4 +365,3 @@ def test_busy_timer_waits_without_consuming_attempt_and_changed_scope_rejects(
                 "root": settings(config)["backup_root"],
             },
         )
-    assert not marker_path(config.meta_root, "backup", date(2026, 10, 3)).exists()

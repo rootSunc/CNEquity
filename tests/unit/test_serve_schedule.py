@@ -315,29 +315,22 @@ def test_tick_claims_under_child_lock_and_rejects_duplicate_or_pause(scheduler, 
 
 
 def _wait_until_released(config, seconds: float = 20.0) -> None:
-    """Wait until the finished child has also released the slot and scheduler locks.
+    """Wait until the finished job's worker has also released the scheduler locks.
 
-    A job writes its final record a moment before its process exits and the
-    kernel drops its locks. A tick in that window correctly answers "waiting",
-    and the real scheduler simply starts the next job one tick later; a test
-    that ticks straight after the record turns terminal must wait out the same
-    window instead of racing it.
+    The executor closes a job once its worker has exited, but the worker
+    drops the scheduler lock a moment before; the next job queued straight
+    after still sees it for that moment. Waiting keeps the test off the race.
     """
     from cnequity.serve.ops.preflight import scheduler_blockers
-    from cnequity.serve.ops.records import slot_path
-    from equitylake_core.lock import is_locked
 
     deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline and (
-        is_locked(slot_path(config)) or scheduler_blockers(config, "lake-write")
-    ):
+    while time.monotonic() < deadline and scheduler_blockers(config, "lake-write"):
         time.sleep(0.05)
 
 
 def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch):
     # Freeze the exchange window in both parent and a real subprocess. No
     # production clock override or native scheduler installation is needed.
-    import subprocess
 
     class FrozenDateTime(datetime):
         @classmethod
@@ -345,21 +338,17 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
             return datetime(2026, 9, 30, 14, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr("cnequity.orchestrator.run_window.datetime", FrozenDateTime)
-    real_popen = subprocess.Popen
-    script = (
-        "import sys; from datetime import datetime, timezone; "
-        "from pathlib import Path; import cnequity.orchestrator.run_window as window; "
-        "window.datetime=type('Frozen', (datetime,), "
-        "{'now': classmethod(lambda cls, tz=None: datetime(2026,9,30,14,tzinfo=timezone.utc).astimezone(tz))}); "
-        "from cnequity.serve.ops.job import execute; execute(Path(sys.argv[1]))"
+    from executor_thread import executor_in_thread, frozen_worker
+
+    executor_in_thread(
+        monkeypatch,
+        frozen_worker(
+            "from datetime import datetime, timezone; "
+            "import cnequity.orchestrator.run_window as window; "
+            "window.datetime=type('Frozen', (datetime,), "
+            "{'now': classmethod(lambda cls, tz=None: datetime(2026,9,30,14,tzinfo=timezone.utc).astimezone(tz))})"
+        ),
     )
-
-    def spawn(argv, **kwargs):
-        if argv[1:3] == ["-m", "cnequity.ops.job"]:
-            argv = [argv[0], "-c", script, argv[-1]]
-        return real_popen(argv, **kwargs)
-
-    monkeypatch.setattr("cnequity.serve.ops.runner.subprocess.Popen", spawn)
     config = scheduler.config
     path = scheduler.path
     text = edit_times(path.read_text(), "00:00", "00:00")
@@ -385,7 +374,7 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     job = report["jobs"][0]
     deadline = time.monotonic() + 20
     while (
-        service.get_job(job["job_id"])["state"] in {"starting", "running"}
+        service.get_job(job["job_id"])["state"] in {"queued", "running"}
         and time.monotonic() < deadline
     ):
         time.sleep(0.05)
@@ -394,28 +383,23 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     assert record["scheduled"] == {"job": "daily", "session": session.isoformat()}
     assert "中文" in Path(record["logs"]["err"]).read_text(encoding="utf-8")
     assert marker_path(config.meta_root, "daily", session).exists()
-    # Maintenance follows the day's run before the catch-up gets its turn.
+    # Once the day's run is done, maintenance and the catch-up are both due;
+    # one tick queues both, and the catch-up waits behind maintenance.
     _wait_until_released(config)
     after = tick(config)
-    assert after["jobs"][0]["job"] == "maintain", after
-    deadline = time.monotonic() + 20
-    while (
-        service.get_job(after["jobs"][0]["job_id"])["state"] in {"starting", "running"}
-        and time.monotonic() < deadline
-    ):
+    assert [job["job"] for job in after["jobs"]] == ["maintain", "stale"], after
+    ended = {}
+    deadline = time.monotonic() + 40
+    while len(ended) < 2 and time.monotonic() < deadline:
+        for job in after["jobs"]:
+            shown = service.get_job(job["job_id"])
+            if shown["state"] not in {"queued", "running"}:
+                ended.setdefault(job["job"], shown)
         time.sleep(0.05)
-    assert service.get_job(after["jobs"][0]["job_id"])["state"] == "complete"
+    assert ended["maintain"]["state"] == "complete", ended
+    assert ended["stale"]["state"] == "succeeded", ended
+    assert ended["maintain"]["finished_at"] <= ended["stale"]["started_at"]
     assert marker_path(config.meta_root, "maintain", session).exists()
-    _wait_until_released(config)
-    late = tick(config)
-    assert late["jobs"][0]["job"] == "stale", late
-    deadline = time.monotonic() + 20
-    while (
-        service.get_job(late["jobs"][0]["job_id"])["state"] in {"starting", "running"}
-        and time.monotonic() < deadline
-    ):
-        time.sleep(0.05)
-    assert service.get_job(late["jobs"][0]["job_id"])["state"] == "succeeded"
     assert marker_path(config.meta_root, "stale", session).exists()
     _wait_until_released(config)
     assert tick(config)["status"] in {"idle", "waiting"}

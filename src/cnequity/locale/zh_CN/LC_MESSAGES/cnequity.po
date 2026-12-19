@@ -1283,10 +1283,6 @@ msgstr "凭证直接写在配置文件里：%s"
 msgid "A daily update is running (all schedule groups share one ingest lock)."
 msgstr "有日更正在运行（各调度组共用一把采集锁）。"
 
-#: cnequity/ops/records.py
-msgid "A dashboard task is running; wait for it to finish before confirming the deletion."
-msgstr "面板有任务正在执行，请等它结束后再确认删除。"
-
 #: cnequity/serve/ops/routes.py
 msgid "A key can only be entered on this machine (localhost or 127.0.0.1)."
 msgstr "密钥只能在本机（localhost 或 127.0.0.1）填写。"
@@ -1741,6 +1737,10 @@ msgstr "郑商所官网（逐合约日行情）"
 msgid "Calendar day"
 msgstr "自然日"
 
+#: cnequity/ops/records.py
+msgid "Cancelled before it started."
+msgstr "开始前已取消。"
+
 #: cnequity/ops/job.py
 msgid "Cancelled."
 msgstr "已取消。"
@@ -2130,18 +2130,10 @@ msgstr "没能读来源熔断状态。"
 msgid "Could not start the backfill preview ({exc})."
 msgstr "无法启动回填预览（{exc}）。"
 
-#: cnequity/ops/runner.py
+#: cnequity/ops/records.py
 #, python-brace-format
 msgid "Could not start the task process ({exc})."
 msgstr "无法启动任务进程（{exc}）。"
-
-#: cnequity/ops/job.py
-msgid "Could not verify the task process identity, so it did not start."
-msgstr "无法核对任务进程身份，没有开始执行。"
-
-#: cnequity/ops/runner.py
-msgid "Could not verify the task process identity, so no stop signal was sent. Check the system task manager."
-msgstr "无法核对任务进程身份，未发送终止信号。请检查系统任务管理器。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Coverage complete: no repairable gaps."
@@ -3353,6 +3345,16 @@ msgstr "版本编号无效。"
 msgid "It extends the built-in defaults and sets only data.root (an absolute path); add only what you want to change. `cne config show --defaults` lists every setting. Then run: cne init"
 msgstr "它继承内置默认值，只设置了 data.root（绝对路径）；只需加上想改的设置，`cne config show --defaults` 列出全部设置。然后运行：cne init"
 
+#: cnequity/ops/preflight.py
+#, python-brace-format
+msgid "It waits behind the queued \"{title}\"."
+msgstr "排在已排队的「{title}」之后。"
+
+#: cnequity/ops/preflight.py
+#, python-brace-format
+msgid "It waits for \"{title}\" to finish."
+msgstr "等「{title}」结束后开始。"
+
 #: cnequity/diagnostics/report.py
 msgid "It was built before 0.25.0, and this release cannot upgrade it: install cnequity 0.25.x, run `cne upgrade --apply`, then install this release again."
 msgstr "它建于 0.25.0 之前，本版本无法升级：请先安装 cnequity 0.25.x，运行 `cne upgrade --apply`，再装回本版本。"
@@ -4385,6 +4387,10 @@ msgstr "demo 写完之后查询失败：{exc}"
 #: cnequity/cli/demo.py
 msgid "Querying the sample through the public API"
 msgstr "通过公开 API 查询样例"
+
+#: cnequity/ops/records.py
+msgid "Queued"
+msgstr "排队中"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
@@ -5454,10 +5460,6 @@ msgstr ""
 "非回环地址必须带 ``--token``。远程默认不能发起取数，除非同时给 ``--allow-remote-ops``。\n"
 "回环地址同时接受 127.0.0.1 和 localhost。"
 
-#: cnequity/ops/records.py
-msgid "Starting"
-msgstr "启动中"
-
 #: cnequity/cli/maintain_cmds.py
 msgid "Stats are stale; recomputing (time depends on the lake's size)…"
 msgstr "统计表过期，正在重算（耗时取决于湖的大小）…"
@@ -5522,6 +5524,10 @@ msgid ""
 msgstr ""
 "在 {name} 停下（已用时 {took}）：{error}\n"
 "它之前的步骤已完成并记录；这一步没做完的部分保持原样。排除原因后再运行 `cne upgrade --apply`。"
+
+#: cnequity/ops/job.py
+msgid "Stopped because the lake's job executor went away; run it again."
+msgstr "湖的任务执行进程已退出，任务随之停止；请重新运行。"
 
 #: cnequity/cli/_root.py
 msgid "Stopped. Finished batches are kept and the run is recorded as interrupted; run the same command again to continue, and `cne status` shows what it finished."
@@ -5872,15 +5878,6 @@ msgstr "{value} 的当前取值不在可选范围内。"
 msgid "The daily-bar source is limited; the sample symbol has no readable rows, and other available data was kept."
 msgstr "日线来源受限；样例标的没有可读行，已保留其他可用数据。"
 
-#: cnequity/ops/job.py cnequity/ops/preflight.py
-msgid "The dashboard is already running another task."
-msgstr "面板正在执行另一个任务。"
-
-#: cnequity/ops/preflight.py
-#, python-brace-format
-msgid "The dashboard is running \"{title}\"."
-msgstr "面板正在执行「{title}」。"
-
 #: cnequity/ops/records.py
 #, python-brace-format
 msgid "The dashboard is running \"{title}\"; wait for it to finish before confirming the deletion."
@@ -5967,10 +5964,6 @@ msgstr "kline 响应里没有 data 字段"
 #: cnequity/diagnostics/report.py
 msgid "The lake catalog downloads these DuckDB extensions on first publish. If the official DuckDB extension repository is unreachable from your network, first publish or upgrade will fail."
 msgstr "湖目录会在首次发布时下载这些 DuckDB 扩展。若当前网络无法访问 DuckDB 官方扩展源，首次发布或升级将会失败。"
-
-#: cnequity/ops/job.py
-msgid "The lock path in the task record is invalid."
-msgstr "任务记录里的锁路径无效。"
 
 #: cnequity/cli/demo.py
 #, python-brace-format

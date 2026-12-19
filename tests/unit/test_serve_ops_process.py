@@ -1,145 +1,214 @@
-"""Cancellation must verify an identity before sending a termination signal."""
+"""Console jobs through the lake's executor: what may run together, and how jobs end."""
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import os
+import signal
+import sys
+import time
+from pathlib import Path
 
 import pytest
 
-from cnequity.serve.ops import job, runner
-from cnequity.serve.ops.catalog import OpsError
-from cnequity.serve.ops.records import atomic_write, cancel_path
-from equitylake_core import windows_process
+from cnequity.ops import executor as cn_executor
+from cnequity.ops.records import (
+    atomic_write,
+    jobs_for,
+    legacy_jobs_dir,
+    lock_dir,
+    public_record,
+)
+from equitylake_core.app.jobs import JobState, executor_alive
+from equitylake_core.lock import read_holder
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("created,matched", [("old", False), (None, False), ("current", True)])
-def test_windows_taskkill_only_runs_while_verified_handle_is_held(
-    tmp_path, monkeypatch, created, matched
-):
-    record = tmp_path / "job.json"
-    atomic_write(record, {"state": "running", "pid": 123, "process_created_at": created})
-    monkeypatch.setattr(runner, "IS_WINDOWS", True)
-    held = []
-
-    @contextmanager
-    def verify(pid, expected):
-        assert pid == 123
-        assert expected == created
-        held.append(True)
-        try:
-            yield expected == "current"
-        finally:
-            held.pop()
-
-    calls = []
-
-    def taskkill(argv, **kwargs):
-        assert held == [True], "identity must stay pinned during taskkill"
-        assert argv == ["taskkill", "/T", "/F", "/PID", "123"]
-        calls.append(argv)
-
-    monkeypatch.setattr(windows_process, "verified_process", verify)
-    monkeypatch.setattr(runner.subprocess, "run", taskkill)
-    runner._escalate("job", record)
-    assert bool(calls) is matched
-    assert held == []
+@pytest.mark.parametrize(
+    ("a", "b", "apart"),
+    [
+        ("read", "read", False),
+        ("read", "init", False),
+        ("report", "lake-write", False),
+        ("ingest-daily", "ingest-events", False),
+        ("ingest-daily", "ingest-daily", True),
+        ("ingest-events", "ingest-events", True),
+        ("ingest-daily", "lake-write", True),
+        ("ingest-events", "init", True),
+        ("lake-write", "lake-write", True),
+        ("init", "init", True),
+        ("mystery", "ingest-daily", True),
+        ("mystery", "read", False),
+    ],
+)
+def test_lock_classes_decide_what_runs_together(a, b, apart):
+    assert cn_executor.conflicts_between(a, b) is apart
+    assert cn_executor.conflicts_between(b, a) is apart
 
 
-@pytest.mark.usefixtures("chinese_output")
-def test_windows_refuses_cancel_without_identity_and_writes_no_marker(config, monkeypatch):
-    service = runner.OpsService(config, storage_busy=lambda: False)
-    job_id = "ab" * 16
-    monkeypatch.setattr(service, "get_job", lambda _: {"state": "running", "pid": 123})
-    monkeypatch.setattr(runner, "IS_WINDOWS", True)
-    monkeypatch.setattr(runner, "same_job", lambda pid, job_id, created: False)
-    with pytest.raises(OpsError, match="未发送终止信号"):
-        service.cancel(job_id, requested_by="test")
-    assert not cancel_path(config, job_id).exists()
+def test_a_write_waits_while_maintenance_holds_the_lake(config):
+    from cnequity.meta_layout import lake_dir
+    from equitylake_core.lock import lake_maintenance
+
+    table = jobs_for(config)
+    market = cn_executor.CNMarket(config, jobs_path=table.path)
+    write = table.submit("command", {"op": "daily.full"}, exclusion="ingest-daily")
+    read = table.submit("command", {"op": "check.status"}, exclusion="read")
+    assert not market.blocked(write)
+    with lake_maintenance(lake_dir(config.meta_root)):
+        assert market.blocked(write)
+        assert not market.blocked(read)
+    assert not market.blocked(write)
 
 
-def test_posix_cancel_refuses_a_process_with_another_command_line(tmp_path, monkeypatch):
-    record = tmp_path / "job.json"
-    atomic_write(record, {"state": "running", "pid": 123})
-    monkeypatch.setattr(runner, "IS_WINDOWS", False)
-    monkeypatch.setattr(runner, "same_job", lambda pid, job_id: False)
-    signals = []
-    monkeypatch.setattr(runner, "_signal", lambda pid, sig: signals.append(sig))
-    runner._escalate("old-job", record)
-    assert signals == []
+def test_the_worker_runs_with_the_jobs_language_and_launch_id(config):
+    table = jobs_for(config)
+    market = cn_executor.CNMarket(config, jobs_path=table.path)
+    job = table.submit(
+        "command",
+        {"op": "check.status", "language": "zh_CN", "cwd": str(config.data_root)},
+        exclusion="read",
+    )
+    launch = market.worker(job)
+    assert launch.argv[1:3] == ["-m", "cnequity.ops.job"]
+    assert launch.argv[-1] == job.job_id
+    assert launch.env is not None
+    assert launch.env["CNE_LAUNCH_ID"] == job.job_id
+    assert launch.env["CNE_LANG"] == "zh_CN"
+    assert launch.cwd == str(config.data_root)
 
 
-def test_posix_identity_check_handles_exit_during_command_lookup(monkeypatch):
-    from cnequity.orchestrator import scheduler_lock
-
-    monkeypatch.setattr(job, "IS_WINDOWS", False)
-    monkeypatch.setattr(scheduler_lock, "pid_alive", lambda pid: True)
-
-    def exited(pid):
-        raise FileNotFoundError("process exited")
-
-    monkeypatch.setattr(job, "command_line_of", exited)
-    assert job.same_job(123, "job") is False
+def _stub_env(monkeypatch, tmp_path, mode: str) -> Path:
+    monkeypatch.setenv("CNE_OPS_HANDLER", "ops_handler:main")
+    mode_file = tmp_path / "stub-mode"
+    mode_file.write_text(mode, encoding="utf-8")
+    monkeypatch.setenv("CNE_OPS_STUB_MODE_FILE", str(mode_file))
+    current = os.environ.get("PYTHONPATH", "")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(ROOT), current]))
+    return mode_file
 
 
-def test_windows_same_job_needs_a_matching_creation_time(monkeypatch):
-    from cnequity.orchestrator import scheduler_lock
-
-    monkeypatch.setattr(job, "IS_WINDOWS", True)
-    monkeypatch.setattr(scheduler_lock, "pid_alive", lambda pid: True)
-
-    @contextmanager
-    def verify(pid, expected):
-        yield expected == "current"
-
-    monkeypatch.setattr(windows_process, "verified_process", verify)
-    assert job.same_job(123, "job", "current")
-    assert not job.same_job(123, "job", "old")
-    assert not job.same_job(123, "job")
-
-
-def test_record_read_retries_transient_windows_denial(tmp_path, monkeypatch):
-    """The start poll must not 500 when a read lands on the job's replace."""
-    from pathlib import Path
-
-    from cnequity.serve.ops import records
-
-    record = tmp_path / "job.json"
-    atomic_write(record, {"state": "running"})
-    real_read = Path.read_text
-    denials = {"left": 2}
-
-    def flaky_read(self, *args, **kwargs):
-        if self == record and denials["left"]:
-            denials["left"] -= 1
-            raise PermissionError(5, "Access is denied")
-        return real_read(self, *args, **kwargs)
-
-    monkeypatch.setattr(records, "_READ_BACKOFF_SEC", 0.0)
-    monkeypatch.setattr(Path, "read_text", flaky_read)
-    assert records.read_record(record) == {"state": "running"}
-    assert denials["left"] == 0
+def _submit(config, op: str, lock_class: str, argv: list[str] | None = None):
+    table = jobs_for(config)
+    logs = config.data_root / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    job = table.submit(
+        "command",
+        {
+            "op": op,
+            "argv": argv or ["status"],
+            "config_path": str(config.config_path),
+            "lock_class": lock_class,
+            "result_kind": "plain",
+        },
+        exclusion=lock_class,
+        launcher=cn_executor.launcher(str(config.config_path), None),
+        logs=(str(logs / "out.log"), str(logs / "err.log")),
+    )
+    cn_executor.start(config, str(config.config_path))
+    return table, job
 
 
-def test_escalate_keeps_cancel_alive_through_a_locked_record(tmp_path, monkeypatch):
-    """A record that stays locked past one read's retries must not drop the cancel."""
-    record = tmp_path / "job.json"
-    atomic_write(record, {"state": "running", "pid": 123})
-    real_read = runner.read_record
-    denials = {"left": 2}
+def _until(table, job_id: str, predicate, timeout: float = 30):
+    deadline = time.monotonic() + timeout
+    job = table.get(job_id)
+    while not predicate(job) and time.monotonic() < deadline:
+        time.sleep(0.05)
+        job = table.get(job_id)
+    return job
 
-    def locked_then_readable(path):
-        if denials["left"]:
-            denials["left"] -= 1
-            raise PermissionError(5, "Access is denied")
-        return real_read(path)
 
-    monkeypatch.setattr(runner, "read_record", locked_then_readable)
-    monkeypatch.setattr(runner, "IS_WINDOWS", False)
-    monkeypatch.setattr(runner, "same_job", lambda pid, job_id: True)
-    monkeypatch.setattr(runner.time, "sleep", lambda _: None)
-    monkeypatch.setattr(runner, "_wait_dead", lambda pid, job_id, seconds: True)
-    signals = []
-    monkeypatch.setattr(runner, "_signal", lambda pid, sig: signals.append(pid))
-    runner._escalate("job", record)
-    assert denials["left"] == 0
-    assert signals == [123]
+def test_an_executor_killed_outright_leaves_its_job_lost_then_closed(config, monkeypatch, tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("SIGKILL is POSIX; the core suite covers the Windows ending")
+    _stub_env(monkeypatch, tmp_path, "sleep")
+    table, job = _submit(config, "check.status", "read")
+    running = _until(table, job.job_id, lambda j: j.worker_pid is not None)
+    assert running.state is JobState.RUNNING
+    holder = read_holder(lock_dir(config) / "executor.lock")
+    assert holder is not None
+    os.kill(int(holder["pid"]), signal.SIGKILL)
+    # The worker sees its executor's pipe close, stops itself, and the job
+    # reads as lost while no executor is there to close it.
+    gone = _until(
+        table,
+        job.job_id,
+        lambda j: public_record(config, j)["state"] == "lost",
+    )
+    assert public_record(config, gone)["state"] == "lost"
+    assert not executor_alive(lock_dir(config))
+    # The next executor closes it for good.
+    cn_executor.start(config, str(config.config_path))
+    closed = _until(table, job.job_id, lambda j: j.state is not JobState.RUNNING)
+    # It stopped itself in time to say why.
+    assert closed.state is JobState.DONE
+    shown = public_record(config, closed)
+    assert shown["state"] == "interrupted"
+    assert "executor went away" in shown["outcome"]["message"]
+
+
+def test_a_write_waits_for_a_terminal_commands_lock(config, monkeypatch, tmp_path):
+    from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
+
+    _stub_env(monkeypatch, tmp_path, "ok")
+    table = jobs_for(config)
+    with scheduler_lock(lock_directory(config), "daily"):
+        # The executor holds it back while a terminal command has the lock.
+        _, job = _submit(config, "daily.full", "ingest-daily", ["run", "daily"])
+        time.sleep(1.0)
+        assert table.get(job.job_id).state is JobState.QUEUED
+        shown = public_record(config, table.get(job.job_id))
+        assert shown["state"] == "queued"
+    done = _until(table, job.job_id, lambda j: j.state not in {JobState.QUEUED, JobState.RUNNING})
+    assert done.state is JobState.DONE, done
+    assert public_record(config, done)["state"] == "complete"
+
+
+def test_old_json_records_move_in_once(config):
+    directory = legacy_jobs_dir(config)
+    finished = "a" * 32
+    left_running = "b" * 32
+    cancelled = "c" * 32
+    atomic_write(
+        directory / f"{finished}.json",
+        {
+            "job_id": finished,
+            "op": "daily.full",
+            "title": "日更",
+            "state": "partial",
+            "created_at": "2026-12-01T09:00:00+00:00",
+            "finished_at": "2026-12-01T09:30:00+00:00",
+            "outcome": {"kind": "partial", "message": "Partly delivered."},
+            "result": {"status": "partial", "run_ids": ["run-1"]},
+            "lock_class": "ingest-daily",
+            "logs": {"out": "/tmp/out.log", "err": "/tmp/err.log"},
+        },
+    )
+    atomic_write(
+        directory / f"{left_running}.json",
+        {"job_id": left_running, "op": "check.status", "state": "running", "pid": 1},
+    )
+    atomic_write(
+        directory / f"{cancelled}.json",
+        {"job_id": cancelled, "op": "check.status", "state": "running", "pid": 1},
+    )
+    atomic_write(directory / f"{cancelled}.cancel", {"at": "x", "by": "test"})
+
+    table = jobs_for(config)
+    shown = {job.job_id: public_record(config, job) for job in table.list(limit=None)}
+    assert shown[finished]["state"] == "partial"
+    assert shown[finished]["outcome"]["message"] == "Partly delivered."
+    assert shown[finished]["result"]["run_ids"] == ["run-1"]
+    assert shown[finished]["logs"]["out"] == "/tmp/out.log"
+    assert table.runs_of(finished) == ["run-1"]
+    assert shown[left_running]["state"] == "lost"
+    assert shown[cancelled]["state"] == "interrupted"
+    assert (directory / f"{finished}.json").exists()
+    # Once: a record written later by an old process is not picked up again.
+    atomic_write(directory / f"{'d' * 32}.json", {"job_id": "d" * 32, "state": "complete"})
+    from cnequity.ops import records
+
+    records._imported.clear()
+    assert table.get("d" * 32) is None
+    jobs_for(config)
+    assert table.get("d" * 32) is None

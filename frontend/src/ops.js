@@ -142,7 +142,7 @@ function jobStamp(job) {
 
 function jobNextStep(job) {
   const state = job.state;
-  if (state === "running" || state === "starting") return "";
+  if (state === "running" || state === "queued") return "";
   const op = job.op || "";
   const runId = (job.runs || []).find((run) => run.run_id)?.run_id || "";
   const link = (opId, label) => {
@@ -576,7 +576,7 @@ function statusBar(home, escapeHtml) {
   const session = sessionGlance(home.occupancy.schedule || {});
   const sources = sourceGlance(home.occupancy.sources);
   const slot = home.occupancy.slot;
-  const slotLive = slot && (slot.state === "running" || slot.state === "starting");
+  const slotLive = slot && (slot.state === "running" || slot.state === "queued");
   const job = slotLive
     ? `<a href="#/ops/jobs/${encodeURIComponent(slot.job_id)}">${escapeHtml(pick(slot, "title") || slot.op || "")}</a>`
     : escapeHtml(tr("无网页任务", "No dashboard job"));
@@ -1344,7 +1344,7 @@ async function renderJob(ctx, current) {
     `<section class="page-heading">
       <div class="heading-row"><div><h1>${esc(pick(job, "title") || job.op)}</h1><p class="meta-row"><span id="ops-job-state">${esc(pick(job, "label") || job.state)}</span><code>${esc(job.command || "")}</code></p></div>
       <div class="action-row"><a class="button button-ghost" href="#/ops">${tr("返回操作", "Operations")}</a>
-        <button class="button button-danger" id="ops-cancel" type="button" ${job.state === "running" || job.state === "starting" ? "" : "disabled"}>${tr("取消", "Cancel")}</button></div></div></section>
+        <button class="button button-danger" id="ops-cancel" type="button" ${job.state === "running" || job.state === "queued" ? "" : "disabled"}>${tr("取消", "Cancel")}</button></div></div></section>
     <p class="panel-note" id="ops-job-note">${esc(job.outcome?.message || "")}</p>
     <p class="panel-note" id="ops-next" ${jobNextStep(job) ? "" : "hidden"}>${jobNextStep(job)}</p>
     <div id="ops-readiness"></div>
@@ -1356,7 +1356,7 @@ async function renderJob(ctx, current) {
       <ul class="ops-jobs" id="ops-runs-list">${runItems(job.runs)}</ul>
       <div id="ops-run-board"></div>
     </section>
-    <details class="surface-panel report-panel" id="ops-logs" ${job.state === "running" || job.state === "starting" ? "open" : ""}>
+    <details class="surface-panel report-panel" id="ops-logs" ${job.state === "running" || job.state === "queued" ? "open" : ""}>
       <summary>${tr("终端日志", "Terminal logs")}</summary>
       <div class="ops-log-grid">
         <section>
@@ -1415,7 +1415,7 @@ async function renderJob(ctx, current) {
       next.innerHTML = html;
     }
     const cancel = document.getElementById("ops-cancel");
-    if (cancel) cancel.disabled = !(latest.state === "running" || latest.state === "starting");
+    if (cancel) cancel.disabled = !(latest.state === "running" || latest.state === "queued");
     await renderPackFinish(latest, api, home.csrf_token);
     const list = document.getElementById("ops-runs-list");
     if (list && latest.runs?.length) {
@@ -1540,7 +1540,7 @@ function renderWizard(ctx, home, current) {
         body: JSON.stringify({ preview_id: preview.preview_id, launch_token: preview.launch_token, acknowledged: [] }),
       });
       let latest = job;
-      while (latest.state === "starting" || latest.state === "running") {
+      while (latest.state === "queued" || latest.state === "running") {
         note.textContent = tr("体检进行中，结束后才能初始化。", "The environment check is running. Initialization waits until it finishes.");
         await new Promise((resolve) => setTimeout(resolve, 400));
         if (current !== generation) return;

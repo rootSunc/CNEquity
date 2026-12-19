@@ -120,7 +120,7 @@ async function paintMode(opsStatus) {
     }
     const slot = body.occupancy?.slot;
     const meta = document.querySelector(".topbar-meta");
-    if (meta && slot && (slot.state === "running" || slot.state === "starting") && !meta.querySelector(".ops-live")) {
+    if (meta && slot && (slot.state === "running" || slot.state === "queued") && !meta.querySelector(".ops-live")) {
       const link = document.createElement("a");
       link.className = "ops-live";
       link.href = `#/ops/jobs/${encodeURIComponent(slot.job_id)}`;

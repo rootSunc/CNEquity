@@ -358,7 +358,7 @@ def install_ops_routes(app: FastAPI, *, mutations: bool) -> None:
                     yield _frame({"offset": pos, "text": text})
                     continue
                 current = await run_in_threadpool(_service(request).get_job, job_id)
-                if current["state"] not in {"starting", "running"}:
+                if current["state"] not in {"queued", "running"}:
                     yield _frame(
                         {"offset": pos, "text": "", "done": True, "state": current["state"]}
                     )

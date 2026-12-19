@@ -1,9 +1,10 @@
-"""Dashboard operations: a whitelisted command, started out of process."""
+"""Dashboard operations: a whitelisted command, queued and run by the lake's executor."""
 
 from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -47,10 +48,38 @@ def _csrf(client) -> dict:
 def _use_stub(monkeypatch, mode: str = "ok") -> None:
     monkeypatch.setenv("CNE_OPS_HANDLER", "ops_handler:main")
     monkeypatch.setenv("CNE_OPS_STUB_MODE", mode)
+    # The executor keeps the environment it started with; later modes go
+    # through a file its workers read.
+    mode_file = Path(tempfile.mkdtemp(prefix="cne-stub-")) / "mode"
+    mode_file.write_text(mode, encoding="utf-8")
+    monkeypatch.setenv("CNE_OPS_STUB_MODE_FILE", str(mode_file))
     tests = str(ROOT)
     current = os.environ.get("PYTHONPATH", "")
     if tests not in current.split(os.pathsep):
         monkeypatch.setenv("PYTHONPATH", os.pathsep.join([tests, current]) if current else tests)
+
+
+def _stub_mode(mode: str) -> None:
+    Path(os.environ["CNE_OPS_STUB_MODE_FILE"]).write_text(mode, encoding="utf-8")
+
+
+def _wait(client, job: dict, states: set[str], timeout: float = 20) -> dict:
+    deadline = time.monotonic() + timeout
+    while job["state"] in states and time.monotonic() < deadline:
+        time.sleep(0.05)
+        job = client.get(f"/api/ops/jobs/{job['job_id']}").json()
+    return job
+
+
+def _until_sleeping(job: dict, timeout: float = 20) -> None:
+    """Until the stub has read its mode, so a later mode change cannot reach it."""
+    log = Path(job["logs"]["err"])
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if log.exists() and "stub: sleeping" in log.read_text(encoding="utf-8", errors="replace"):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"the stub never slept: {job}")
 
 
 def _preview(client, headers, op: str, params: dict | None = None) -> dict:
@@ -81,12 +110,7 @@ def _launch(
             "job_id": None,
         }
     assert response.status_code == 202, response.text
-    job = response.json()
-    deadline = time.monotonic() + timeout
-    while job["state"] in {"starting", "running"} and time.monotonic() < deadline:
-        time.sleep(0.05)
-        job = client.get(f"/api/ops/jobs/{job['job_id']}").json()
-    return job
+    return _wait(client, response.json(), {"queued", "running"}, timeout)
 
 
 def test_catalog_flags_match_click():
@@ -207,12 +231,13 @@ def test_stale_drawer_lists_displayed_datasets_and_previews_the_selected_scope(c
         assert f"--stale-only --datasets {name} " in preview["command"]
 
     with run_lock(config.meta_root, DAILY_INGESTION_LOCK):
-        assert _preview(client, headers, "daily.stale", {"datasets": ["news_headlines"]})[
-            "launch_token"
-        ]
-        assert not _preview(client, headers, "daily.stale", {"datasets": ["valuation_metrics"]})[
-            "launch_token"
-        ]
+        events = _preview(client, headers, "daily.stale", {"datasets": ["news_headlines"]})
+        assert events["launch_token"]
+        assert not any("daily update is running" in hint for hint in events["hints"])
+        # A daily dataset queues behind the running daily update.
+        daily = _preview(client, headers, "daily.stale", {"datasets": ["valuation_metrics"]})
+        assert daily["launch_token"]
+        assert any("daily update is running" in hint for hint in daily["hints"]), daily["hints"]
 
 
 def test_click_walk_is_isolated_from_the_helper_above(config):
@@ -369,7 +394,7 @@ def test_a_stub_command_reports_success_partial_failure_and_findings(config, mon
     assert done["state"] == "complete", done
     assert done["job_id"]
 
-    monkeypatch.setenv("CNE_OPS_STUB_MODE", "partial")
+    _stub_mode("partial")
     headers = _csrf(client)
     partial = _launch(client, headers, _preview(client, headers, "daily.full"))
     assert partial["state"] == "partial", partial
@@ -384,122 +409,92 @@ def test_a_stub_command_reports_success_partial_failure_and_findings(config, mon
     assert detail.status_code == 200
     assert detail.json()["launch_id"] == partial["job_id"]
 
-    monkeypatch.setenv("CNE_OPS_STUB_MODE", "fail")
+    _stub_mode("fail")
     headers = _csrf(client)
     failed = _launch(client, headers, _preview(client, headers, "check.status"))
     assert failed["state"] == "failed"
 
-    monkeypatch.setenv("CNE_OPS_STUB_MODE", "gate")
+    _stub_mode("gate")
     headers = _csrf(client)
     findings = _launch(client, headers, _preview(client, headers, "check.verify"))
     assert findings["state"] == "findings"
 
-    monkeypatch.setenv("CNE_OPS_STUB_MODE", "click")
+    _stub_mode("click")
     headers = _csrf(client)
     broken = _launch(client, headers, _preview(client, headers, "check.status"))
     assert broken["state"] == "error"
     assert "锁被占用" in broken["outcome"]["message"]
 
-    monkeypatch.setenv("CNE_OPS_STUB_MODE", "boom")
+    _stub_mode("boom")
     headers = _csrf(client)
     crashed = _launch(client, headers, _preview(client, headers, "check.status"))
     assert crashed["state"] == "error"
     assert "RuntimeError" in crashed["outcome"]["message"]
 
 
-def test_one_slot_and_cancel(config, monkeypatch):
-    _use_stub(monkeypatch, "sleep")
-    client = _client(config)
-    headers = _csrf(client)
-    preview = _preview(client, headers, "check.status")
-    queued = _preview(client, headers, "check.verify")
-    first = client.post(
+def _post(client, headers, preview: dict) -> dict:
+    response = client.post(
         "/api/ops/jobs",
         headers=headers,
         json={
             "preview_id": preview["preview_id"],
             "launch_token": preview["launch_token"],
-            "acknowledged": [],
+            "acknowledged": ["confirm"],
         },
     )
-    assert first.status_code == 202, first.text
-    job = first.json()
-    deadline = time.monotonic() + 20
-    while job["state"] == "starting" and time.monotonic() < deadline:
-        time.sleep(0.05)
-        job = client.get(f"/api/ops/jobs/{job['job_id']}").json()
-    assert job["state"] == "running", job
-    # Issued before the slot was taken, so the refusal comes from the child
-    # rather than from the preview. A preview taken now simply has no token.
-    second = _launch(client, headers, queued, acknowledged=[])
-    assert second["state"] == "rejected"
-    blocked = _preview(client, headers, "check.status")
-    assert blocked["launch_token"] is None
-    assert blocked["blockers"]
-    cancelled = client.post(f"/api/ops/jobs/{job['job_id']}/cancel", headers=headers)
-    assert cancelled.status_code == 202, cancelled.text
-    deadline = time.monotonic() + 20
-    while job["state"] in {"starting", "running"} and time.monotonic() < deadline:
-        time.sleep(0.1)
-        job = client.get(f"/api/ops/jobs/{job['job_id']}").json()
-    assert job["state"] == "interrupted", job
+    assert response.status_code == 202, response.text
+    return response.json()
 
 
-def test_a_dead_running_record_is_reported_lost(config):
+def test_jobs_queue_behind_a_conflicting_write_and_cancel(config, monkeypatch):
+    _use_stub(monkeypatch, "sleep")
     client = _client(config)
-    from cnequity.serve.ops.records import atomic_write, jobs_dir, public_record, slot_path
-
-    job_id = "ab" * 16
-    path = jobs_dir(config) / f"{job_id}.json"
-    atomic_write(
-        path,
-        {
-            "schema_version": 1,
-            "job_id": job_id,
-            "op": "check.status",
-            "title": "新鲜度",
-            "state": "running",
-            "pid": 2**31 - 1,
-            "created_at": "2020-01-01T00:00:00+00:00",
-            "slot_lock": str(slot_path(config)),
-            "logs": {},
-        },
+    headers = _csrf(client)
+    first = _wait(
+        client, _post(client, headers, _preview(client, headers, "daily.full")), {"queued"}
     )
-    shown = public_record(config, json.loads(path.read_text(encoding="utf-8")))
+    assert first["state"] == "running", first
+    _until_sleeping(first)
+    # A read runs beside it; a second daily write waits its turn.
+    _stub_mode("ok")
+    read = _launch(client, headers, _preview(client, headers, "check.status"), acknowledged=[])
+    assert read["state"] == "complete", read
+    preview = _preview(client, headers, "daily.full")
+    assert preview["launch_token"], preview
+    assert any("waits for" in hint for hint in preview["hints"]), preview["hints"]
+    second = _post(client, headers, preview)
+    time.sleep(1.0)
+    second = client.get(f"/api/ops/jobs/{second['job_id']}").json()
+    assert second["state"] == "queued", second
+    status = client.get("/api/ops/status").json()["occupancy"]
+    assert [job["state"] for job in status["jobs"]] == ["running", "queued"]
+    assert status["slot"]["job_id"] == first["job_id"]
+
+    # Withdrawn from the queue, it never starts.
+    cancelled = client.post(f"/api/ops/jobs/{second['job_id']}/cancel", headers=headers)
+    assert cancelled.status_code == 202, cancelled.text
+    assert cancelled.json()["state"] == "interrupted"
+    # The running one stops as Ctrl-C would stop it.
+    cancelled = client.post(f"/api/ops/jobs/{first['job_id']}/cancel", headers=headers)
+    assert cancelled.status_code == 202, cancelled.text
+    first = _wait(client, first, {"queued", "running"})
+    assert first["state"] == "interrupted", first
+    again = client.post(f"/api/ops/jobs/{first['job_id']}/cancel", headers=headers)
+    assert again.status_code == 422
+
+
+def test_a_running_job_without_worker_or_executor_is_reported_lost(config):
+    from cnequity.serve.ops.records import jobs_for, public_record
+
+    client = _client(config)
+    table = jobs_for(config)
+    job = table.submit("command", {"op": "check.status", "title": "新鲜度"}, job_id="ab" * 16)
+    assert table.claim(job.job_id)
+    shown = public_record(config, table.get(job.job_id))
     assert shown["state"] == "lost"
-    assert client.get(f"/api/ops/jobs/{job_id}", headers=_csrf(client)).json()["state"] == "lost"
-
-
-@pytest.mark.parametrize(
-    ("child_pid", "state"),
-    [("self", "starting"), (2**31 - 1, "lost"), (None, "lost")],
-)
-def test_a_slow_starting_job_is_lost_only_when_its_child_is_gone(config, child_pid, state):
-    """A loaded machine can keep the child from the slot well past any fixed grace."""
-    from cnequity.serve.ops.records import jobs_dir, public_record
-
-    job_id = "ef" * 16
-    record = {
-        "job_id": job_id,
-        "state": "starting",
-        "pid": None,
-        "child_pid": os.getpid() if child_pid == "self" else child_pid,
-        "created_at": "2020-01-01T00:00:00+00:00",
-    }
-    jobs_dir(config).mkdir(parents=True, exist_ok=True)
-    assert public_record(config, record)["state"] == state
-
-
-def test_a_job_finishing_during_status_read_is_not_reported_lost(config):
-    from cnequity.serve.ops.records import atomic_write, jobs_dir, public_record
-
-    job_id = "cd" * 16
-    stale = {"job_id": job_id, "state": "running", "pid": 2**31 - 1}
-    finished = {**stale, "state": "complete", "finished_at": "2026-10-03T00:00:00+00:00"}
-    atomic_write(jobs_dir(config) / f"{job_id}.json", finished)
-    shown = public_record(config, stale)
-    assert shown["state"] == "complete"
-    assert shown["finished_at"] == finished["finished_at"]
+    assert (
+        client.get(f"/api/ops/jobs/{job.job_id}", headers=_csrf(client)).json()["state"] == "lost"
+    )
 
 
 def test_launch_metadata_and_session_marker(config, monkeypatch):
@@ -706,43 +701,25 @@ def test_failed_group_retries_inherit_the_process_environment():
 
 
 def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
-    """The job is a separate process. A new server reads the same record."""
+    """The executor and its worker outlive the server that queued the job."""
     from cnequity.orchestrator.scheduler_lock import pid_alive
 
     _use_stub(monkeypatch, "sleep")
     first = _client(config)
     headers = _csrf(first)
-    preview = _preview(first, headers, "check.status")
-    started = first.post(
-        "/api/ops/jobs",
-        headers=headers,
-        json={
-            "preview_id": preview["preview_id"],
-            "launch_token": preview["launch_token"],
-            "acknowledged": [],
-        },
-    )
-    assert started.status_code == 202, started.text
-    job = started.json()
-    deadline = time.monotonic() + 20
-    while job["state"] == "starting" and time.monotonic() < deadline:
-        time.sleep(0.05)
-        job = first.get(f"/api/ops/jobs/{job['job_id']}").json()
+    job = _post(first, headers, _preview(first, headers, "check.status"))
+    job = _wait(first, job, {"queued"})
     assert job["state"] == "running", job
     pid = int(job["pid"])
     assert pid_alive(pid)
-    # Drop the first server. The child was started in its own session.
     del first
     again = _client(config)
     seen = again.get(f"/api/ops/jobs/{job['job_id']}", headers=_csrf(again))
     assert seen.status_code == 200, seen.text
     assert seen.json()["state"] == "running"
-    assert pid_alive(pid)
-    cancelled = again.post(
-        f"/api/ops/jobs/{job['job_id']}/cancel",
-        headers=_csrf(again),
-    )
+    cancelled = again.post(f"/api/ops/jobs/{job['job_id']}/cancel", headers=_csrf(again))
     assert cancelled.status_code == 202, cancelled.text
+    assert _wait(again, job, {"running"})["state"] == "interrupted"
     deadline = time.monotonic() + 20
     while pid_alive(pid) and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -1008,37 +985,9 @@ def test_derive_names_are_the_ones_without_apply():
     assert "bse_code_migration" not in DERIVE_NAMES
 
 
-def test_job_record_write_retries_transient_windows_replace_denial(tmp_path, monkeypatch):
-    """The panel polls a record while the job process rewrites it."""
-    import equitylake_core.files as atomic
-    from cnequity.serve.ops.records import atomic_write, read_record, update_record
-
-    real_replace = atomic.os.replace
-    denials = {"left": 0}
-
-    def _flaky_replace(src, dst):
-        if denials["left"]:
-            denials["left"] -= 1
-            raise PermissionError(5, "Access is denied")
-        real_replace(src, dst)
-
-    import equitylake_core.files as file_replace
-
-    monkeypatch.setattr(file_replace, "_REPLACE_BACKOFF_SEC", 0.0)
-    monkeypatch.setattr(atomic.os, "replace", _flaky_replace)
-    path = tmp_path / "jobs" / f"{'a' * 32}.json"
-    atomic_write(path, {"job_id": "a" * 32, "state": "starting", "label": "日线"})
-    denials["left"] = 2
-    update_record(path, state="running")
-
-    assert denials["left"] == 0
-    assert read_record(path)["state"] == "running"
-    assert "日线" in path.read_text(encoding="utf-8")
-    assert not list(path.parent.glob("*.tmp"))
-
-
 def test_job_list_filters_by_time_and_operation(config):
-    from cnequity.serve.ops.records import atomic_write, jobs_dir
+    """Also the one-time move of the JSON records kept before the job table."""
+    from cnequity.serve.ops.records import atomic_write, legacy_jobs_dir
 
     stamps = {
         "a" * 32: ("events.run", "2026-11-08T21:00:00+00:00"),
@@ -1048,7 +997,7 @@ def test_job_list_filters_by_time_and_operation(config):
     }
     for job_id, (op, created) in stamps.items():
         atomic_write(
-            jobs_dir(config) / f"{job_id}.json",
+            legacy_jobs_dir(config) / f"{job_id}.json",
             {"job_id": job_id, "op": op, "state": "complete", "created_at": created},
         )
     client = _client(config)
@@ -1064,7 +1013,7 @@ def test_job_list_filters_by_time_and_operation(config):
 
 def test_job_list_carries_rows_written_and_failed_datasets(config):
     from cnequity.orchestrator.manifest import Manifest
-    from cnequity.serve.ops.records import atomic_write, jobs_dir
+    from cnequity.serve.ops.records import atomic_write, legacy_jobs_dir
 
     manifest = Manifest(config.manifest_path)
     run_id = manifest.start_run("daily:stale")
@@ -1077,7 +1026,7 @@ def test_job_list_carries_rows_written_and_failed_datasets(config):
     manifest.finish_run(run_id, "failed", rows_written=7)
     job_id = "e" * 32
     atomic_write(
-        jobs_dir(config) / f"{job_id}.json",
+        legacy_jobs_dir(config) / f"{job_id}.json",
         {
             "job_id": job_id,
             "op": "daily.stale",

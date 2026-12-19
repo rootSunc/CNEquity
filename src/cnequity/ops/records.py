@@ -1,35 +1,46 @@
-"""Job records on disk. The serve process creates one file and then only reads it.
+"""Console jobs, as rows of the lake's job table.
 
-The job process is the only later writer. A cancel request is a sibling file,
-so the two never rewrite the same bytes. A record left at ``running`` after
-the slot lock is gone is reported as interrupted or lost without being rewritten:
-the process that would have written the ending is already dead.
+A job is queued by whoever asks for it (``cne serve``, the OS timer) and run
+by the lake's one executor (:mod:`cnequity.ops.executor`). The table lives in
+the manifest database; a config-less first-time setup keeps its own beside
+its other temporary files. Whether a running job is still alive is read off
+kernel locks (:func:`equitylake_core.app.jobs.shown_state`), never a pid.
+
+The JSON files under ``meta/serve_jobs`` that held jobs before are imported
+once, on first use, and left where they are.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import sqlite3
 import tempfile
+import threading
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from cnequity.i18n import N_, _
-from cnequity.orchestrator.scheduler_lock import pid_alive
 from cnequity.serve.display import en, local, zh
+from equitylake_core.app.jobs import Job, Jobs, JobState, shown_state
 from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import is_locked
 
-# Windows can deny an open that lands on the instant the job process replaces
-# the record. Retry briefly instead of failing a poll or a cancel.
+logger = logging.getLogger(__name__)
+
+# Windows can deny an open that lands on the instant a writer replaces the
+# file. Retry briefly instead of failing a poll.
 _READ_ATTEMPTS = 5
 _READ_BACKOFF_SEC = 0.05
 
+#: The one kind of console job: run a whitelisted ``cne`` command.
+COMMAND_KIND = "command"
+
 _JOB_ID = re.compile(r"[0-9a-f]{32}")
-ACTIVE = frozenset({"starting", "running"})
+ACTIVE = frozenset({"queued", "running"})
 TERMINAL = frozenset(
     {
         "rejected",
@@ -45,7 +56,7 @@ TERMINAL = frozenset(
     }
 )
 LABELS = {
-    "starting": N_("Starting"),
+    "queued": N_("Queued"),
     "running": N_("Running"),
     "rejected": N_("Rejected"),
     "succeeded": N_("Succeeded"),
@@ -61,58 +72,72 @@ LABELS = {
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _setup_root() -> Path:
+def default_setup_root() -> Path:
     root = Path(tempfile.gettempdir()) / "cnequity-serve" / str(os.getpid())
     root.mkdir(parents=True, exist_ok=True)
     return root
 
 
-def jobs_dir(config) -> Path:
-    if config is None:
-        path = _setup_root() / "jobs"
-    else:
-        path = Path(config.meta_root) / "serve_jobs"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+def legacy_jobs_dir(config) -> Path:
+    """Where job records were kept as JSON files before the job table."""
+    return Path(config.meta_root) / "serve_jobs"
 
 
 def logs_dir(config) -> Path:
     if config is None:
-        path = _setup_root() / "logs"
+        path = default_setup_root() / "logs"
     else:
         path = Path(config.data_root) / "logs"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def slot_path(config) -> Path:
-    """The one panel-wide lock. A config-less setup keeps it beside its own jobs."""
+def lock_dir(config, setup_root: Path | None = None) -> Path:
+    """The executor's lock and the job locks. ``cne locks`` lists them."""
     if config is None:
-        return _setup_root() / "serve_ops.lock"
-    return Path(config.meta_root) / "locks" / "serve_ops.lock"
+        return setup_root or default_setup_root()
+    return Path(config.meta_root) / "locks"
 
 
-def _check_id(job_id: str) -> str:
+def jobs_db(config, setup_root: Path | None = None) -> Path:
+    if config is None:
+        return (setup_root or default_setup_root()) / "jobs.sqlite"
+    return Path(config.manifest_path)
+
+
+_imported: set[Path] = set()
+_import_guard = threading.Lock()
+
+
+def jobs_for(config, setup_root: Path | None = None) -> Jobs:
+    """The job table of *config*'s lake, with the old JSON records moved in."""
+    table = Jobs(jobs_db(config, setup_root))
+    if config is not None:
+        with _import_guard:
+            if table.path not in _imported:
+                from cnequity.orchestrator.manifest import Manifest
+
+                try:
+                    # Creates the manifest in WAL mode, so polling readers
+                    # never wait on the executor's writes.
+                    Manifest(table.path)
+                    if import_legacy(config, table):
+                        _imported.add(table.path)
+                except (OSError, sqlite3.Error):
+                    # A lake mounted read-only: nothing can be queued there.
+                    logger.warning("cannot prepare the job table in %s", table.path, exc_info=True)
+    return table
+
+
+def check_id(job_id: str) -> str:
     if not isinstance(job_id, str) or _JOB_ID.fullmatch(job_id) is None:
         raise KeyError(job_id)
     return job_id
 
 
-def record_path(config, job_id: str) -> Path:
-    return jobs_dir(config) / f"{_check_id(job_id)}.json"
-
-
-def cancel_path(config, job_id: str) -> Path:
-    return jobs_dir(config) / f"{_check_id(job_id)}.cancel"
-
-
 def atomic_write(path: Path, payload: dict) -> None:
-    # The panel polls records while the job process rewrites them; Windows
-    # denies a replace over a file another handle has open, so retry.
+    # Readers poll these files while they are rewritten; Windows denies a
+    # replace over a file another handle has open, so retry.
     write_json_atomic(path, payload, ensure_ascii=False, indent=2)
 
 
@@ -125,131 +150,195 @@ def read_record(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def update_record(path: Path, **changes: Any) -> dict:
-    current = read_record(path)
-    current.update(changes)
-    atomic_write(path, current)
-    return current
+# -- how a job is shown ---------------------------------------------------------------
+
+_PAYLOAD_FIELDS = (
+    "op",
+    "title",
+    "title_en",
+    "params",
+    "argv",
+    "command",
+    "config_path",
+    "lock_class",
+    "result_kind",
+    "target_run_id",
+    "scheduled",
+    "snapshot_digest",
+)
 
 
-def list_records(config) -> list[dict]:
-    directory = jobs_dir(config)
-    records = []
-    for path in directory.glob("*.json"):
-        if path.name.endswith(".tmp"):
-            continue
-        try:
-            records.append(read_record(path))
-        except (OSError, json.JSONDecodeError):
-            continue
-    records.sort(key=lambda record: record.get("created_at") or "", reverse=True)
-    return records
+def _ending(job: Job, state: JobState) -> tuple[str, str | None]:
+    """``(panel state, message)`` for a job the executor has closed, or that is gone."""
+    outcome = dict(job.outcome or {})
+    if state is JobState.DONE:
+        shown = str(outcome.get("state") or "error")
+        return (shown if shown in TERMINAL else "error"), outcome.get("message")
+    if state is JobState.CANCELLED:
+        return "interrupted", _("Cancelled before it started.")
+    if state is JobState.REJECTED:
+        message = outcome.get("message") or _("Could not start the task process ({exc}).").format(
+            exc=outcome.get("error") or outcome.get("reason") or "?"
+        )
+        return "rejected", message
+    # Interrupted: the worker ended without reporting.
+    if job.cancel_requested or outcome.get("reason") == "cancelled":
+        return "interrupted", outcome.get("message") or _(
+            "Cancelled. The process did not wind down on its own."
+        )
+    return "lost", outcome.get("message") or _(
+        "The process is gone. If it was force-stopped, go by the state of the linked run."
+    )
 
 
-def _age_seconds(record: dict) -> float:
-    raw = record.get("created_at")
-    if not raw:
-        return 1e9
-    try:
-        started = datetime.fromisoformat(raw)
-    except ValueError:
-        return 1e9
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - started).total_seconds()
-
-
-def live_holder(config) -> dict | None:
-    """The job that currently holds the panel slot, if its record says so."""
-    if not is_locked(slot_path(config)):
-        return None
-    active = [record for record in list_records(config) if record.get("state") in ACTIVE]
-    alive = [record for record in active if record.get("pid") and pid_alive(int(record["pid"]))]
-    pool = alive or [record for record in active if not record.get("pid")]
-    if not pool:
-        return None
-    return max(pool, key=lambda record: record.get("created_at") or "")
-
-
-def effective(config, record: dict) -> dict:
-    """How *record* should be shown. Does not write it back."""
-    state = record.get("state")
-    if state not in ACTIVE:
-        shown = dict(record)
-        shown["label"] = zh(LABELS.get(state, state))
-        return shown
-    holder = live_holder(config)
-    if holder and holder.get("job_id") == record.get("job_id"):
-        shown = dict(record)
-        shown["label"] = zh(LABELS.get(state, state))
-        return shown
-    # The caller may have read "running" just before the child wrote its
-    # ending and released the slot. Re-read before interpreting the unlocked
-    # slot as a crash, or a fast successful command can briefly look lost.
-    try:
-        latest = read_record(record_path(config, record["job_id"]))
-    except (KeyError, OSError, ValueError):
-        pass
+def public_record(config, job: Job, setup_root: Path | None = None) -> dict:
+    """The dictionary the console shows for *job*."""
+    payload = dict(job.payload)
+    shown: dict[str, Any] = {field: payload.get(field) for field in _PAYLOAD_FIELDS}
+    state = shown_state(job, lock_dir(config, setup_root))
+    outcome = dict(job.outcome or {})
+    if state is JobState.QUEUED:
+        panel, message = "queued", None
+    elif state is JobState.RUNNING:
+        panel, message = "running", None
     else:
-        if latest.get("state") in TERMINAL:
-            return effective(config, latest)
-    # The child records its pid as soon as it runs, then loads the config and
-    # takes the slot; on a loaded machine that can outlast any fixed grace.
-    # The grace only covers interpreter startup, before the child can write.
-    child = record.get("child_pid")
-    if (
-        state == "starting"
-        and not record.get("pid")
-        and ((child and pid_alive(int(child))) or (not child and _age_seconds(record) < 60))
-    ):
-        shown = dict(record)
-        shown["label"] = zh(LABELS["starting"])
-        return shown
-    shown = dict(record)
-    try:
-        cancelled = cancel_path(config, record["job_id"]).exists()
-    except KeyError:
-        cancelled = False
-    shown["state"] = "interrupted" if cancelled else "lost"
-    shown["label"] = zh(LABELS[shown["state"]])
-    shown["finished_at"] = shown.get("finished_at") or _now()
-    if not shown.get("outcome"):
-        shown["outcome"] = {
-            "kind": shown["state"],
-            "message": (
-                _("Cancelled. The process did not wind down on its own.")
-                if cancelled
-                else _(
-                    "The process is gone. If it was force-stopped, go by the state of the linked run."
-                )
-            ),
-        }
-    return shown
-
-
-def public_record(config, record: dict) -> dict:
-    shown = effective(config, record)
-    state = shown.get("state")
-    shown["label"] = zh(LABELS.get(state, state))
-    shown["label_en"] = LABELS.get(state, state)
-    # Older records predate title_en and store only the Chinese catalog title,
+        panel, message = _ending(job, state)
+    shown.update(
+        job_id=job.job_id,
+        state=panel,
+        label=zh(LABELS.get(panel, panel)),
+        label_en=LABELS.get(panel, panel),
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        requested_by=job.requested_by,
+        cancel_requested=job.cancel_requested,
+        pid=job.worker_pid,
+        exit_code=outcome.get("exit_code", job.exit_code),
+        outcome=None if message is None else {"kind": panel, "message": message},
+        result=outcome.get("result"),
+        effective_config=outcome.get("effective_config"),
+        logs={"out": job.log_out, "err": job.log_err},
+    )
+    # Records from before title_en store only the Chinese catalog title,
     # which `en` maps back to its English source.
     shown["title_en"] = shown.get("title_en") or en(shown.get("title"))
     return shown
 
 
+def active_jobs(config, setup_root: Path | None = None) -> list[dict]:
+    """Running jobs first (newest first), then queued ones in the order they will start."""
+    table = jobs_for(config, setup_root)
+    try:
+        running = table.list(states=[JobState.RUNNING], limit=None)
+        queued = table.queue()
+    except (OSError, sqlite3.Error):
+        logger.warning("cannot read the job table in %s", table.path, exc_info=True)
+        return []
+    shown = [public_record(config, job, setup_root) for job in running + queued]
+    return [job for job in shown if job["state"] in ACTIVE]
+
+
 def purge_blocked_reason(config) -> str | None:
-    """Why a storage purge must wait, or None when the slot is free of writers."""
-    if not is_locked(slot_path(config)):
-        return None
-    holder = live_holder(config)
-    if holder is None:
-        return _(
-            "A dashboard task is running; wait for it to finish before confirming the deletion."
-        )
-    if holder.get("lock_class") in WRITE_CLASSES:
-        title = local(holder.get("title")) or holder.get("op") or _("write")
-        return _(
-            'The dashboard is running "{title}"; wait for it to finish before confirming the deletion.'
-        ).format(title=title)
+    """Why a storage purge must wait, or None when no console job is writing."""
+    for job in active_jobs(config):
+        if job["state"] == "running" and job.get("lock_class") in WRITE_CLASSES:
+            title = local(job.get("title")) or job.get("op") or _("write")
+            return _(
+                'The dashboard is running "{title}"; wait for it to finish before confirming the deletion.'
+            ).format(title=title)
     return None
+
+
+# -- the JSON records kept before the job table ---------------------------------------
+
+_IMPORTED_MARK = ".imported"
+
+
+def _legacy_job(record: dict, cancelled: bool) -> Job | None:
+    job_id = record.get("job_id")
+    if not isinstance(job_id, str) or _JOB_ID.fullmatch(job_id) is None:
+        return None
+    state = record.get("state")
+    outcome = record.get("outcome") or {}
+    created = record.get("created_at") or ""
+    finished = record.get("finished_at") or record.get("started_at") or created
+    reported: dict[str, Any] = {
+        "state": state,
+        "message": outcome.get("message"),
+        "result": record.get("result"),
+        "effective_config": record.get("effective_config"),
+        "exit_code": record.get("exit_code"),
+    }
+    if state == "rejected":
+        core = JobState.REJECTED
+    elif state in TERMINAL:
+        core = JobState.DONE
+    else:
+        # Left starting or running by a process that is gone.
+        core = JobState.INTERRUPTED
+        reported = {"reason": "cancelled" if cancelled else "worker_exited"}
+    payload = {
+        field: record.get(field)
+        for field in _PAYLOAD_FIELDS
+        if field != "title_en" or record.get(field)
+    }
+    logs = record.get("logs") or {}
+    return Job(
+        job_id=job_id,
+        kind=COMMAND_KIND,
+        payload=payload,
+        exclusion=str(record.get("lock_class") or ""),
+        priority=0,
+        requested_by=str(record.get("requested_by") or ""),
+        code_version="",
+        launcher=(),
+        state=core,
+        created_at=created,
+        started_at=record.get("started_at"),
+        finished_at=finished,
+        cancel_requested_at=finished if cancelled else None,
+        cancel_requested_by="" if cancelled else None,
+        worker_pid=record.get("pid"),
+        exit_code=record.get("exit_code"),
+        outcome=reported,
+        log_out=logs.get("out"),
+        log_err=logs.get("err"),
+    )
+
+
+def import_legacy(config, table: Jobs) -> bool:
+    """Move the JSON job records into *table* once; True when that is done.
+
+    Waits (returns False) while a job started by an older ``cne`` still holds
+    the old console slot: its record is not finished yet.
+    """
+    directory = legacy_jobs_dir(config)
+    if not directory.is_dir() or (directory / _IMPORTED_MARK).exists():
+        return True
+    if is_locked(Path(config.meta_root) / "locks" / "serve_ops.lock"):
+        return False
+    count = 0
+    for path in sorted(directory.glob("*.json")):
+        try:
+            record = read_record(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        cancelled = path.with_suffix(".cancel").exists()
+        job = _legacy_job(record, cancelled)
+        if job is None:
+            continue
+        result = record.get("result")
+        listed = result.get("run_ids") if isinstance(result, dict) else None
+        run_ids = [run_id for run_id in listed or [] if isinstance(run_id, str) and run_id]
+        try:
+            if table.import_job(job, run_ids):
+                count += 1
+        except ValueError:
+            continue
+    atomic_write(directory / _IMPORTED_MARK, {"imported": count, "into": str(table.path)})
+    if count:
+        logger.info("moved %d console job records into %s", count, table.path)
+    return True

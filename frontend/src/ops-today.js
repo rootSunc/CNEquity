@@ -14,7 +14,7 @@ const DAY_MINUTES = 1440;
 export function jobTone(state) {
   if (state === "succeeded" || state === "complete") return "ok";
   if (state === "partial" || state === "findings") return "warn";
-  if (state === "running" || state === "starting") return "live";
+  if (state === "running" || state === "queued") return "live";
   if (["failed", "lost", "cancelled", "error", "interrupted", "rejected"].includes(state)) return "bad";
   return "muted";
 }
