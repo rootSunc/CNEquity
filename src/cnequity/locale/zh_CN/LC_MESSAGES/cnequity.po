@@ -2820,6 +2820,11 @@ msgstr "先完成首次配置。"
 msgid "Finish the first-time setup first."
 msgstr "先完成首次配置。"
 
+#: cnequity/cli/backfill_cmds.py
+#, python-brace-format
+msgid "Finishing downstream derivation an earlier command did not complete: {kind}, {count:,} symbols, owed since {since}"
+msgstr "先补做之前的命令没做完的下游派生：{kind}，{count:,} 只，自 {since} 起欠下"
+
 #: cnequity/serve/storage.py
 msgid "First confirm that external queries, services and schedules have stopped."
 msgstr "请先确认外部查询、服务和调度已停止。"
@@ -4073,6 +4078,15 @@ msgstr "覆盖已有的配置文件。"
 #, python-brace-format
 msgid "Owed daily bars: {status}"
 msgstr "欠着的日线：{status}"
+
+#: cnequity/cli/schedule_cmds.py
+msgid "Owed derivations"
+msgstr "欠下的派生"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "Owed derivations: failed ({error})"
+msgstr "欠下的派生：失败（{error}）"
 
 #: cnequity/diagnostics/source_health.py
 msgid "PBOC Survey and Statistics Department (total social financing)"
@@ -7298,6 +7312,10 @@ msgstr "未启用"
 msgid "not probed"
 msgstr "未探测"
 
+#: cnequity/cli/schedule_cmds.py
+msgid "nothing owed"
+msgstr "没有欠下的派生"
+
 #: cnequity/diagnostics/packages.py
 msgid "on-demand stock_news sentiment ([sentiment] use_snownlp)"
 msgstr "on-demand stock_news 情绪（[sentiment] use_snownlp）"
@@ -7612,6 +7630,16 @@ msgstr "共 {total:.1f} GB，可用 {free:.1f} GB。"
 #, python-brace-format
 msgid "{height} 1-minute bars covering {height2} symbol×session pairs; {full}/{height2} are complete at {expected} bars per day"
 msgstr "{height} 根 1 分钟线，覆盖 {height2} 个 标的×交易日；其中 {full}/{height2} 是完整的 {expected} 根/日"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{kind}: {count:,} symbols derived (owed since {since})"
+msgstr "{kind}：已派生 {count:,} 只（自 {since} 起欠下）"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{kind}: {count:,} symbols still owed (since {since}); retried next time"
+msgstr "{kind}：仍欠 {count:,} 只（自 {since} 起），下次再试"
 
 #: cnequity/ops/catalog.py
 #, python-brace-format

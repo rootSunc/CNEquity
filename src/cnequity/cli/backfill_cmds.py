@@ -241,7 +241,10 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         cfg.margin_trading_source = request.source
     if request.outstanding:
         attach_log_file(cfg, f"backfill-{dataset}")
+        owed = settle_owed_derivations(cfg)
         result = _repair_outstanding(cfg, dataset, request.workers)
+        if owed:
+            result["owed_derivations"] = owed
         emit_json(result, indent=2, default=str)
         if _fetched_nothing(result):
             _explain_fetched_nothing()
@@ -280,6 +283,9 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         emit_json(payload, indent=2, default=str, ensure_ascii=False)
         return
     attach_log_file(cfg, f"backfill-{dataset}")
+    # First what an interrupted earlier backfill still owes: its rerun may find
+    # nothing left to fetch, and so nothing to derive from.
+    owed = settle_owed_derivations(cfg)
     if dataset == "trading_status":
         # The per-run bound exists so `cne init` is not held behind baostock's
         # pacing for ten hours. Asking for this backfill by name *is* asking to
@@ -336,6 +342,8 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
     if bars_before is not None and result.get("status") != "failed" and not fetched_nothing:
         _follow_lineage(result, lambda: _after_daily_bars(cfg, bars_before, bar_window, result))
     _explain_watermark_pullback(cfg, dataset, watermark_before, result)
+    if owed:
+        result["owed_derivations"] = owed
     emit_json(result, indent=2, default=str)
     if fetched_nothing:
         _explain_fetched_nothing()
@@ -482,6 +490,15 @@ def _after_corporate_actions(cfg, before, result: dict) -> dict:
             err=True,
         )
         return {"affected_symbols": 0, "synchronized": True}
+    from cnequity.derive import owed
+
+    with owed.owe(cfg, "corporate_actions", affected) as debt:
+        summary = _action_derives(cfg, affected)
+        debt.settled = True
+    return summary
+
+
+def _action_derives(cfg, affected: list[str]) -> dict:
     return _sync_adj_factors(
         cfg,
         affected,
@@ -527,7 +544,6 @@ def _bar_lineage(
     One factor sync covers every span: its cost is mostly fixed, so a repair
     that changed bars in twelve separate months must not pay it twelve times.
     """
-    from cnequity.steps.reference import DERIVE_TAIL_DAYS
 
     click.echo(_("\nDaily bars backfill finished"), err=True)
     click.echo(
@@ -551,6 +567,21 @@ def _bar_lineage(
         _("  Months changed:     {first:%Y-%m} .. {last:%Y-%m}").format(first=first, last=last),
         err=True,
     )
+    from cnequity.derive import owed
+
+    # Written down before deriving: a command that dies from here on leaves the
+    # scope for the next one (see `cnequity.derive.owed`).
+    with owed.owe(cfg, "daily_bars", affected, spans) as debt:
+        debt.settled = _bar_derives(cfg, result, affected, spans)
+    return {"affected_symbols": len(affected), "status": result.get("status")}
+
+
+def _bar_derives(
+    cfg, result: dict, affected: list[str], spans: list[tuple[date, date, date]]
+) -> bool:
+    """Realign factors and re-derive suspensions; True when each one ran to the end."""
+    from cnequity.steps.reference import DERIVE_TAIL_DAYS
+
     result["adj_factors_sync"] = _follow_lineage(
         result,
         lambda: _sync_adj_factors(
@@ -568,7 +599,50 @@ def _bar_lineage(
     result["trading_status_derive"] = (
         derives[0] if len(derives) == 1 else {"windows": derives, "status": result.get("status")}
     )
-    return {"affected_symbols": len(affected), "status": result.get("status")}
+    # A derive that raised did not run to the end; a degraded one did.
+    return not any("error" in summary for summary in [result["adj_factors_sync"], *derives])
+
+
+def settle_owed_derivations(cfg) -> list[dict]:
+    """Run the downstream derivations an earlier command recorded and did not finish.
+
+    Only records whose owner is gone (see `cnequity.derive.owed`). Each one is
+    removed once its derivation ran to the end; one that fails stays for the
+    next command.
+    """
+    from cnequity.derive import owed
+
+    if getattr(cfg, "meta_root", None) is None:
+        return []
+    outcomes: list[dict] = []
+    for found in owed.abandoned(cfg):
+        with owed.claim(found) as debt:
+            if debt is None:
+                continue
+            click.echo(
+                _(
+                    "Finishing downstream derivation an earlier command did not complete: "
+                    "{kind}, {count:,} symbols, owed since {since}"
+                ).format(kind=debt.kind, count=len(debt.symbols), since=debt.created_at[:19]),
+                err=True,
+            )
+            result: dict = {"status": "success"}
+            if debt.kind == "daily_bars":
+                debt.settled = _bar_derives(cfg, result, debt.symbols, debt.spans)
+            else:
+                summary = _follow_lineage(result, lambda d=debt: _action_derives(cfg, d.symbols))
+                result["adj_factors_sync"] = summary
+                debt.settled = "error" not in summary
+            outcomes.append(
+                {
+                    "kind": debt.kind,
+                    "symbols": len(debt.symbols),
+                    "owed_since": debt.created_at,
+                    "settled": debt.settled,
+                    "status": result.get("status"),
+                }
+            )
+    return outcomes
 
 
 def _suspension_windows(

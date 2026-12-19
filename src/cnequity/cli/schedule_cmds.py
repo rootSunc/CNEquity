@@ -279,6 +279,29 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
         argv = _cne("sync", "--datasets", dataset, "--outstanding", "--config", path)
         if _maintenance_check(_("Outstanding keys: {dataset}").format(dataset=dataset), argv):
             notes.append(_("Outstanding keys: {dataset}").format(dataset=dataset))
+    # Derivations a killed backfill recorded and did not finish; the audit
+    # below sees the factors they bring up to date.
+    from cnequity.cli.backfill_cmds import settle_owed_derivations
+
+    click.echo("--- " + _("Owed derivations") + " ---", err=True)
+    try:
+        owed = settle_owed_derivations(cfg)
+    except Exception as exc:  # noqa: BLE001 — reported; the record stays for next time
+        owed = []
+        line = _("Owed derivations: failed ({error})").format(error=f"{type(exc).__name__}: {exc}")
+        notes.append(line)
+        click.echo(f"  {line}", err=True)
+    for item in owed:
+        line = (
+            _("{kind}: {count:,} symbols derived (owed since {since})")
+            if item["settled"]
+            else _("{kind}: {count:,} symbols still owed (since {since}); retried next time")
+        ).format(kind=item["kind"], count=item["symbols"], since=item["owed_since"][:19])
+        if not item["settled"]:
+            notes.append(line)
+        click.echo(f"  {line}", err=True)
+    if not owed:
+        click.echo("  " + _("nothing owed"), err=True)
     # Repairs whose need the lake itself proves; the audit below sees their rows.
     from cnequity.storage.repairs.routine import run_routine_repairs
 
