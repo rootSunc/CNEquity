@@ -204,9 +204,8 @@ def _stray(lake, name: str, *, days_old: float) -> Path:
 def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    from cnequity.storage.catalog_bridge import catalog_retention
+    from cnequity.storage import catalog_bridge
     from cnequity.storage.lifecycle import LifecycleStore
-    from equitylake_core import lock as file_lock
     from equitylake_core.records import revision_snapshot
 
     config = Config(data_root=tmp_path, revision_keep_generations=1)
@@ -223,7 +222,7 @@ def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypa
             "holds": {},
         }
     )
-    lock = file_lock.lake_mutation_lock
+    lock = catalog_bridge.lake_mutation_lock
 
     @contextmanager
     def hold_before_retention_acquires(*args, **kwargs):
@@ -231,8 +230,10 @@ def test_retention_reads_holds_after_entering_the_writer_lock(tmp_path, monkeypa
         with lock(*args, **kwargs):
             yield
 
-    monkeypatch.setattr(file_lock, "lake_mutation_lock", hold_before_retention_acquires)
-    catalog_retention(config, apply=True)
+    # Patched where retention uses it: a module first imported while the lock
+    # module itself is patched would keep this stand-in for later tests.
+    monkeypatch.setattr(catalog_bridge, "lake_mutation_lock", hold_before_retention_acquires)
+    catalog_bridge.catalog_retention(config, apply=True)
     with Catalog(lake_root(config), read_only=True) as catalog:
         version, _ = revision_snapshot(catalog, "daily_bars", older.revision_id)
         assert catalog.execute(

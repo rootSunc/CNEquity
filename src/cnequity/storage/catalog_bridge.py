@@ -21,7 +21,7 @@ from equitylake_core.catalog import (
     quote_identifier,
     quote_literal,
 )
-from equitylake_core.lock import LockTimeout, lake_files, lake_read
+from equitylake_core.lock import LockTimeout, lake_files, lake_mutation_lock, lake_read
 from equitylake_core.records import (
     current_revision_id,
 )
@@ -231,7 +231,6 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
     # One day while the disk is low on space ([storage.free_space].warn_gb).
     keep_days = effective_keep_days(config, revision_keep_days(config))
     apply = apply and keep > 0
-    from equitylake_core.lock import lake_mutation_lock
 
     orphans = 0
     # Expiring snapshots and deleting files change the lake: the whole of it
