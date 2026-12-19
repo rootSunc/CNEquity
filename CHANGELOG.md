@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 新增：`equitylake_core.coverage.span(grain, period)` 列入公开接口：给出一个格（交易日、周、月、季、年）的第一天和最后一天。
 - 变更：`cne backfill sector_bars` 中断后续跑，改由湖目录里的 `_resume_units` 记录已发布的板块（7 天内有效，窗口包含本次窗口的记录才算数），本次运行已暂存的板块从暂存文件里认出；不再写 `meta/checkpoints/sector_bars_backfill.json`。`cne delisted status` 的「尚未入湖」改为按湖里已有的日线判断，不再读 `meta/checkpoints/delisted_ingested.json`（它把空结果也记成已完成）。这两个旧文件不再使用，可以删除。
 - 变更：日更组和事件流组的 `at` 不再写在示例配置和文档里。它本来就不起作用：所有日更组都在 `[job.daily] run_at` 一起跑，事件流按 `[[job.events.schedules]]` 跑。配置里还写着 `at` 的照常加载，只提示一次可以删除；组只用来开关一组数据集（`steps`、`cadence`）。
 - 变更：湖的任务队列按优先级取任务：当天的日更和事件流最先，其次 `run maintain`、`run retry`、`run compact`，再次 `sync`、`derive`，回补、修复、存储维护等最后；同一优先级仍按提交先后。原先所有任务同一优先级，17:30 的日更可能排在刚提交的回补后面。正在运行的任务不会被打断。

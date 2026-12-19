@@ -121,6 +121,7 @@ equitylake_core.coverage.label
 equitylake_core.coverage.partial
 equitylake_core.coverage.prepare
 equitylake_core.coverage.record
+equitylake_core.coverage.span
 equitylake_core.extensions.CATALOG_EXTENSIONS
 equitylake_core.extensions.Connection
 equitylake_core.extensions.ExtensionUnavailableError

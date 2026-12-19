@@ -44,6 +44,7 @@ __all__ = [
     "partial",
     "prepare",
     "record",
+    "span",
 ]
 
 Grain = Literal["session", "day", "week", "month", "quarter", "year"]
