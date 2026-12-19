@@ -12,6 +12,7 @@
     cne.intraday("600519", every=5)                      # in five-minute bars
     cne.ticks("600519", last=50)                         # the latest 50 trades
     cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
+    cne.bars("600519", start="2026-12-14", freq="5m", include_now=True)     # minute bars too
     cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures, any spelling
     cne.futures_market(board="shf", sort="volume", top=10)
 
@@ -199,15 +200,26 @@ class Client:
         end=None,
         adjust: str | None = None,
         include_now: bool = False,
+        freq: str = "1d",
     ) -> pl.DataFrame:
-        """Daily bars of *symbols*. With a lake, the lake's; with none, fetched now.
+        """Bars of *symbols* (*freq* ``1d``, ``1m`` or ``5m``). With a lake, the lake's;
+        with none, daily bars are fetched now.
 
-        With *include_now*, the live session's bar is added. ``adjust=`` needs a
-        lake. See :mod:`cnequity.realtime.bars` and :mod:`cnequity.realtime.live_bars`.
+        With *include_now*, the live session's bars are added. ``adjust=`` and the
+        minute bars need a lake. See :mod:`cnequity.realtime.bars` and
+        :mod:`cnequity.realtime.live_bars`.
         """
         from cnequity.realtime.bars import bars
 
-        return bars(self, symbols, start=start, end=end, adjust=adjust, include_now=include_now)
+        return bars(
+            self,
+            symbols,
+            start=start,
+            end=end,
+            adjust=adjust,
+            include_now=include_now,
+            freq=freq,
+        )
 
     def watch(
         self,
@@ -418,11 +430,12 @@ def bars(
     end=None,
     adjust: str | None = None,
     include_now: bool = False,
+    freq: str = "1d",
     config=None,
 ) -> pl.DataFrame:
-    """Daily bars: the lake's when one is configured, otherwise fetched now (see :meth:`Client.bars`)."""
+    """Bars: the lake's when one is configured, otherwise daily bars fetched now (see :meth:`Client.bars`)."""
     return _shared_client(config).bars(
-        symbols, start=start, end=end, adjust=adjust, include_now=include_now
+        symbols, start=start, end=end, adjust=adjust, include_now=include_now, freq=freq
     )
 
 

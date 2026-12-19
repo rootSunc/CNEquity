@@ -9,12 +9,15 @@ factor 9.035495 (from 8.882513), and every qfq price re-anchored on it.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
 
 import cnequity.query as query
+import cnequity.realtime.bars as bars_module
 from cnequity.realtime.bars import bars
+from equitylake_core.realtime import Session
 
 D15, D16, D17, D18 = (date(2026, 12, day) for day in (15, 16, 17, 18))
 #: 600519.SH in the lake, 12-15 to 12-17, and its hfq factor.
@@ -35,6 +38,9 @@ QUOTES = {
 class Market:
     def resolve(self, queries, *, kind=None):
         return [{"茅台": "600519.SH"}.get(query, query) for query in queries]
+
+    def session(self, now):
+        return Session(D18, "continuous")
 
 
 class Client:
@@ -66,6 +72,8 @@ def lake_load(dataset, *, start=None, end=None, adjust=None, symbols=None, confi
     for symbol in symbols:
         history = LAKE[symbol]
         for day, close in history:
+            if dataset.startswith("minute") and day != D17:
+                continue
             row = {
                 "symbol": symbol,
                 "trade_date": day,
@@ -85,6 +93,19 @@ def lake_load(dataset, *, start=None, end=None, adjust=None, symbols=None, confi
                 for column in ("open", "high", "low", "close"):
                     row[f"adj_{column}"] = close * factor
                 row["adj_is_exact"] = True
+            if dataset.startswith("minute"):
+                # Two bars of the lake's last session, the second at its close.
+                for minute, price in (
+                    (datetime(2026, 12, 17, 14, 59), close - 1),
+                    (datetime(2026, 12, 17, 15, 0), close),
+                ):
+                    bar = {**row, "bar_time": minute, "frequency": "1m"}
+                    for column in ("open", "high", "low", "close"):
+                        bar[column] = price
+                        if adjust:
+                            bar[f"adj_{column}"] = price * (row["adj_close"] / close)
+                    rows.append(bar)
+                continue
             rows.append(row)
     return pl.DataFrame(rows)
 
@@ -198,6 +219,66 @@ def test_bars_without_a_lake_fetch_live(monkeypatch):
     assert frame["origin"].to_list() == ["live"]
 
 
+# --- minute bars (freq="1m", include_now=True) -------------------------------
+
+
+def live_minutes(client, symbols, freq, sessions):
+    """What TDX gives for the session: two one-minute bars a symbol."""
+    rows = []
+    for symbol in symbols:
+        base = QUOTES[symbol]["last"]
+        for minute, price in (
+            (datetime(2026, 12, 18, 9, 31), base - 2),
+            (datetime(2026, 12, 18, 9, 32), base),
+        ):
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "trade_date": sessions[symbol],
+                    "bar_time": minute,
+                    "frequency": freq,
+                    **dict.fromkeys(("open", "high", "low", "close"), price),
+                    "volume": 100,
+                    "amount": price * 100,
+                    "source": "tdx_protocol",
+                    "origin": "realtime",
+                }
+            )
+    return pl.DataFrame(rows)
+
+
+@pytest.fixture
+def minutes(monkeypatch):
+    monkeypatch.setattr(bars_module, "live_minute_bars", live_minutes)
+
+
+def test_minute_bars_add_the_live_sessions_with_the_derived_factor(minutes):
+    frame = bars(Client(), "600519.SH", freq="1m", adjust="hfq", include_now=True)
+    assert frame["origin"].to_list() == ["lake", "lake", "realtime", "realtime"]
+    now = frame.filter(pl.col("origin") == "realtime")
+    assert now["close"].to_list() == [1514.44, 1516.44]
+    factor = 8.882513 * 1512.0 / 1486.4  # the ex-date's derived hfq factor
+    assert now["adj_close"].to_list() == pytest.approx([1514.44 * factor, 1516.44 * factor])
+    assert now["adj_is_exact"].to_list() == [False, False]
+
+
+def test_minute_bars_qfq_re_anchor_the_lakes_minutes(minutes):
+    frame = bars(Client(), "600519.SH", freq="1m", adjust="qfq", include_now=True)
+    lake = frame.filter(pl.col("origin") == "lake")
+    assert lake["adj_close"].to_list()[-1] == pytest.approx(1486.4)  # 1512 on the new anchor
+    now = frame.filter(pl.col("origin") == "realtime")
+    assert now["adj_close"].to_list() == pytest.approx(now["close"].to_list())
+
+
+def test_minute_bars_skip_a_session_the_lake_holds_and_refuse_indices(minutes):
+    frame = bars(Client(day=D17), "600519.SH", freq="5m", include_now=True)
+    assert frame["origin"].unique().to_list() == ["lake"]
+    with pytest.raises(ValueError, match="no minute bars of indices"):
+        bars(Client(), "000300.SH", freq="1m")
+    with pytest.raises(ValueError, match="freq must be"):
+        bars(Client(), "600519.SH", freq="2m")
+
+
 # --- MCP query_bars(include_now=True) ---------------------------------------
 
 
@@ -234,7 +315,7 @@ def test_query_bars_without_include_now_has_no_realtime(mcp):
 @pytest.mark.parametrize(
     "kwargs, message",
     [
-        ({"dataset": "minute_bars", "symbols": ["600519.SH"]}, "daily_bars or index_bars"),
+        ({"dataset": "minute_bars_15m", "symbols": ["600519.SH"]}, "minute_bars_5m only"),
         ({"symbols": ["600519.SH"], "universe": "all_a"}, "universe"),
         ({}, "needs symbols"),
     ],
@@ -242,3 +323,18 @@ def test_query_bars_without_include_now_has_no_realtime(mcp):
 def test_query_bars_include_now_refusals(mcp, kwargs, message):
     with pytest.raises(mcp.ToolError, match=message):
         mcp.query_bars(object(), include_now=True, **kwargs)
+
+
+def test_query_bars_appends_live_minutes(mcp, minutes):
+    payload = mcp.query_bars(
+        object(), dataset="minute_bars", symbols=["600519.SH"], adjust="hfq", include_now=True
+    )
+    rows = [dict(zip(payload["columns"], row, strict=True)) for row in payload["rows"]]
+    assert [row["origin"] for row in rows] == ["lake", "lake", "realtime", "realtime"]
+    assert payload["realtime_rows"] == 2 and "TDX" in payload["realtime_note"]
+
+
+def test_minute_bars_without_a_lake_say_what_works_instead():
+    client = SimpleNamespace(config=None)
+    with pytest.raises(ValueError, match="intraday"):
+        bars(client, "600519", freq="5m")

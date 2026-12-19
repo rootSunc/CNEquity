@@ -73,7 +73,7 @@ In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no s
 
 The semantics are in the responses, not only in these docs:
 
-- `query_bars` warns when `adjust` is missing and, when it is present, reports how many rows have `adj_is_exact=false`; responses echo `adjust` and `universe`. `include_now=true` (`daily_bars` and `index_bars`, with symbols) appends today's session so far from the live quote, as a row with `origin=realtime` whose close is the latest price and whose volume and amount are running totals.
+- `query_bars` warns when `adjust` is missing and, when it is present, reports how many rows have `adj_is_exact=false`; responses echo `adjust` and `universe`. `include_now=true` (`daily_bars` and `index_bars`, with symbols) appends today's session so far from the live quote, as a row with `origin=realtime` whose close is the latest price and whose volume and amount are running totals; for `minute_bars` and `minute_bars_5m` it appends the session's minute bars from TDX.
 - `query_fundamentals` refuses a call without `as_of`: defaulting to today would answer a historical question with today's information. When a strict query is empty but backfilled rows exist, `note` says so.
 - Every response carries `total`, `returned`, and `truncated`. When a result is truncated, aggregate with `run_sql` instead of averaging the truncated rows.
 - Provenance is summarized by source in `sources`; pass `include_provenance: true` for per-row provenance.

@@ -148,9 +148,10 @@ TOOLS: list[dict] = [
                 "include_provenance": _PROVENANCE,
                 "include_now": {
                     "type": "boolean",
-                    "description": "daily_bars/index_bars with symbols: append today's "
-                    "session so far from the live quote (origin='realtime'), adjusted "
-                    "the way the lake will adjust it. Not with universe.",
+                    "description": "daily_bars/index_bars/minute_bars/minute_bars_5m with "
+                    "symbols: append today's session so far (origin='realtime'): the daily "
+                    "bar from the live quote, minute bars from TDX, adjusted the way the "
+                    "lake will adjust them. Not with universe.",
                 },
             },
         },

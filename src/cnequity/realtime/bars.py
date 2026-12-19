@@ -1,4 +1,4 @@
-"""``cne.bars``: the lake's daily bars, with the current session's bar from the live quote.
+"""``cne.bars``: the lake's bars, with the current session's from the live quote or minute line.
 
 The lake holds a session's bar once the daily update has run; until then, and
 during the session, ``include_now=True`` adds one more row per symbol, made
@@ -27,6 +27,15 @@ So:
 * a lake that misses the session before (the daily update is behind) cannot
   say what the previous close follows; the factor carries over, inexact.
 
+**Minute bars** (``freq="1m"`` or ``"5m"``) come from ``minute_bars`` and
+``minute_bars_5m``; with ``include_now`` the session the lake does not hold
+yet is added from TDX's minute K-lines, the source those datasets are written
+from, so the bars are the same OHLC the daily update will store (the forming
+bar keeps moving until its minute ends). They take the session's factor as
+the daily row would (above), and ``qfq`` re-anchors the lake's minutes the
+same way. Stocks and funds only: the lake keeps no minute bars of indices,
+and TDX serves none for Beijing.
+
 Index levels are not adjusted. An index's volume is converted to the lake's
 ``index_bars`` unit, the quote's number over 100 (checked on 000001.SH,
 399001.SZ and 000300.SH on 2026-12-18; 399006.SZ's lake bar and quote count
@@ -36,7 +45,7 @@ differently, 6% apart in volume and 1% in amount).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, date
+from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
 
@@ -45,6 +54,10 @@ from cnequity.realtime.market import previous_session
 
 #: The adjusted columns ``load()`` adds to ``daily_bars``.
 ADJUSTED = ("open", "high", "low", "close")
+#: ``freq`` -> the lake's dataset of those bars.
+DATASETS = {"1d": "daily_bars", "1m": "minute_bars", "5m": "minute_bars_5m"}
+#: Calendar days of daily bars read to find the factor the live session follows.
+FACTOR_LOOKBACK_DAYS = 31
 #: How many quote units make one unit of ``index_bars`` volume.
 INDEX_VOLUME_DIVISOR = 100
 _STOCKS = frozenset({"stock", "b_stock"})
@@ -58,15 +71,23 @@ def bars(
     end=None,
     adjust: str | None = None,
     include_now: bool = False,
+    freq: str = "1d",
 ) -> pl.DataFrame:
-    """Daily bars of *symbols* from the lake, plus the live session's when *include_now*.
+    """Bars of *symbols* from the lake, plus the live session's when *include_now*.
 
-    With no lake, unadjusted bars are fetched from the vendors and cached for
-    the day. ``adjust=`` still needs a lake.
+    With no lake, unadjusted daily bars are fetched from the vendors and cached
+    for the day. ``adjust=`` and minute bars still need a lake.
     """
     from cnequity.query import load
 
+    if freq not in DATASETS:
+        raise ValueError(f"freq must be one of {', '.join(DATASETS)}, got {freq!r}")
     if client.config is None:
+        if freq != "1d":
+            raise ValueError(
+                f"freq={freq!r} reads the lake's minute bars and no lake config was found; "
+                "intraday() fetches the current session's minute line without one"
+            )
         from cnequity.realtime.live_bars import live_bars
 
         return live_bars(
@@ -74,6 +95,10 @@ def bars(
         )
     queries = [symbols] if isinstance(symbols, str) else list(symbols)
     resolved = list(dict.fromkeys(client._market.resolve(queries)))
+    if freq != "1d":
+        return minute_bars(
+            client, resolved, freq, start=start, end=end, adjust=adjust, include_now=include_now
+        )
     indices = [symbol for symbol in resolved if asset(symbol) == "index"]
     securities = [symbol for symbol in resolved if symbol not in indices]
     end_day = _day(end)
@@ -108,9 +133,22 @@ def _day(value) -> date | None:
 def _with_now(
     client, history: pl.DataFrame, symbols: list[str], *, adjust: str | None, end: date | None
 ) -> pl.DataFrame:
+    rows, ratios = _now_rows(client, history, symbols, adjust=adjust, end=end)
+    if not rows:
+        return history
+    now = pl.DataFrame(rows, infer_schema_length=None)
+    if adjust == "qfq" and history.height:
+        history = _reanchored(history, ratios)
+    return pl.concat([history, now], how="diagonal_relaxed")
+
+
+def _now_rows(
+    client, history: pl.DataFrame, symbols: list[str], *, adjust: str | None, end: date | None
+) -> tuple[list[dict], dict[str, float | None]]:
+    """Each symbol's live session bar the lake lacks, and the ratio its factor moved by."""
     quotes = client.quote(symbols)
     if not quotes.height:
-        return history
+        return [], {}
     last = (
         history.sort("trade_date").group_by("symbol").last()
         if history.height
@@ -128,12 +166,134 @@ def _with_now(
         row, ratio = _now_row(quote, before, adjust)
         rows.append(row)
         ratios[symbol] = ratio
-    if not rows:
+    return rows, ratios
+
+
+def minute_bars(
+    client,
+    symbols: list[str],
+    freq: str,
+    *,
+    start=None,
+    end=None,
+    adjust: str | None = None,
+    include_now: bool = False,
+) -> pl.DataFrame:
+    """The lake's *freq* minute bars of *symbols*, plus the live session's when *include_now*."""
+    from cnequity.query import load
+
+    indices = [symbol for symbol in symbols if asset(symbol) == "index"]
+    if indices:
+        raise ValueError(f"the lake keeps no minute bars of indices: {', '.join(indices)}")
+    history = load(
+        DATASETS[freq],
+        start=start,
+        end=end,
+        adjust=adjust,  # type: ignore[arg-type]
+        symbols=symbols,
+        config=client.config,
+    ).with_columns(origin=pl.lit("lake"))
+    if include_now:
+        history = with_minutes_now(client, history, symbols, freq, adjust=adjust, end=_day(end))
+    if not history.height:
         return history
-    now = pl.DataFrame(rows, infer_schema_length=None)
-    if adjust == "qfq" and history.height:
-        history = _reanchored(history, ratios)
-    return pl.concat([history, now], how="diagonal_relaxed")
+    return history.sort("symbol", "bar_time", maintain_order=True)
+
+
+def with_minutes_now(
+    client,
+    history: pl.DataFrame,
+    symbols: list[str],
+    freq: str,
+    *,
+    adjust: str | None,
+    end: date | None,
+) -> pl.DataFrame:
+    """*history* (minute bars, ``origin`` set) plus the live session's minute bars the lake lacks."""
+    from cnequity.query import load
+
+    wanted = [symbol for symbol in symbols if not symbol.endswith(".BJ")]
+    if not wanted:
+        return history
+    # The daily row the live session would get says which session it is and
+    # which factor it takes.
+    today = client._market.session(datetime.now(UTC)).date
+    daily = load(
+        "daily_bars",
+        start=today - timedelta(days=FACTOR_LOOKBACK_DAYS),
+        end=end,
+        adjust=adjust,  # type: ignore[arg-type]
+        symbols=wanted,
+        config=client.config,
+    )
+    rows, ratios = _now_rows(client, daily, wanted, adjust=adjust, end=end)
+    sessions = {row["symbol"]: row for row in rows}
+    held = (
+        dict(history.group_by("symbol").agg(pl.col("trade_date").max()).iter_rows())
+        if history.height
+        else {}
+    )
+    asked = [
+        symbol
+        for symbol, row in sessions.items()
+        if held.get(symbol) is None or row["trade_date"] > held[symbol]
+    ]
+    live = live_minute_bars(client, asked, freq, {s: sessions[s]["trade_date"] for s in asked})
+    if not live.height:
+        return history
+    if adjust is not None:
+        factor = pl.col("symbol").replace_strict(
+            {s: _own_factor(sessions[s]) for s in asked}, default=None, return_dtype=pl.Float64
+        )
+        exact = pl.col("symbol").replace_strict(
+            {s: bool(sessions[s].get("adj_is_exact")) for s in asked},
+            default=False,
+            return_dtype=pl.Boolean,
+        )
+        live = live.with_columns(
+            *((pl.col(column) * factor).alias(f"adj_{column}") for column in ADJUSTED),
+            adj_is_exact=exact,
+        )
+        if adjust == "qfq" and history.height:
+            history = _reanchored(history, {s: ratios.get(s) for s in asked})
+    return pl.concat([history, live], how="diagonal_relaxed")
+
+
+def _own_factor(row: dict) -> float | None:
+    """The factor the live daily row was adjusted by."""
+    close, adjusted = row.get("close"), row.get("adj_close")
+    return adjusted / close if close and adjusted is not None else None
+
+
+def live_minute_bars(
+    client, symbols: list[str], freq: str, sessions: dict[str, date]
+) -> pl.DataFrame:
+    """*symbols*' *freq* bars of their live session, from TDX's minute K-lines."""
+    from cnequity.datasets.minute_bars.source import _rows_to_dicts, page_request, records
+    from cnequity.sources import tdx
+    from equitylake_core.source import Fetcher, FetchError
+
+    if not symbols:
+        return pl.DataFrame()
+    dataset = DATASETS[freq]
+    requests = [page_request(dataset, symbol, freq, 0) for symbol in symbols]
+    fetcher = Fetcher({tdx.SOURCE: client._sources.tdx_policy})
+    fetched_at = datetime.now(UTC)
+    out: list[dict] = []
+    for symbol, request, body in zip(symbols, requests, fetcher.fetch_all(requests), strict=True):
+        if isinstance(body, FetchError):
+            continue
+        try:
+            rows = records(request, body)
+        except FetchError:
+            continue
+        day = sessions[symbol]
+        out.extend(_rows_to_dicts(rows, symbol, freq, day, day)[0])
+    if not out:
+        return pl.DataFrame()
+    return pl.DataFrame(out, infer_schema_length=None).with_columns(
+        source=pl.lit(tdx.SOURCE), fetched_at=pl.lit(fetched_at), origin=pl.lit("realtime")
+    )
 
 
 def _now_row(quote: dict, before: dict | None, adjust: str | None) -> tuple[dict, float | None]:

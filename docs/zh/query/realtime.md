@@ -157,7 +157,7 @@ cne.ticks(symbol, *, last=None, source="auto", config=None) -> polars.DataFrame
 ```python
 cne.bars(
     symbols, *, start=None, end=None, adjust=None,
-    include_now=False, config=None,
+    include_now=False, freq="1d", config=None,
 ) -> polars.DataFrame
 ```
 
@@ -174,6 +174,8 @@ cne.bars(
 - 湖缺了前一个交易日（日更落后）时，因子沿用并标 `adj_is_exact=False`。
 
 指数不复权，`adj_*` 列为空。指数成交量换算成湖里 `index_bars` 的单位（行情的数值 ÷ 100）；个别指数（如 399006.SZ）湖里的日线和行情统计口径不同，当天的量额与日更写入的会有差别。
+
+`freq="1m"` 或 `"5m"` 改读湖里的 `minute_bars`、`minute_bars_5m` 分钟线，按 `bar_time` 排序。`include_now=True` 时，湖里还没有的交易日取通达信的分钟 K 线，也就是日更写这两个数据集的来源，开高低收与之后入湖的一致；最新一根在这一分钟结束前还会变。复权因子与这一天的日线行相同（见上文），`qfq` 同样把湖里的分钟线改锚到这一天。以 2026-12-18 实测（把这一天从湖里隐去）：600519.SH（除息日）和 510300.SH 共 480 根一分钟线，收盘价、成交量和后复权价与湖里完全一致。只支持股票和基金：湖里没有指数的分钟线，通达信也没有北交所的。
 
 ## 期货 {#futures}
 

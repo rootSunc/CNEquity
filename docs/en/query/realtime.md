@@ -157,7 +157,7 @@ Tencent hands out 70 trades a page, and an active stock has fifty or sixty pages
 ```python
 cne.bars(
     symbols, *, start=None, end=None, adjust=None,
-    include_now=False, config=None,
+    include_now=False, freq="1d", config=None,
 ) -> polars.DataFrame
 ```
 
@@ -174,6 +174,8 @@ When adjusting, the lake has no factor for the session yet, so it is derived fro
 - A lake that misses the previous session (the daily update is behind) carries the factor over with `adj_is_exact=False`.
 
 Indexes are not adjusted, and their `adj_*` columns are null. An index's volume is converted to the lake's `index_bars` unit (the quote's number ÷ 100); for some indexes (399006.SZ, for example) the lake's bar and the quote count differently, so the session's volume and amount will differ from what the daily update writes.
+
+`freq="1m"` or `"5m"` reads minute bars from `minute_bars` or `minute_bars_5m` instead, sorted by `bar_time`. With `include_now=True`, a session the lake does not hold yet comes from TDX's minute bars, the same source the daily update writes these datasets from, so they carry the OHLC the lake will store; the latest bar keeps moving until its minute ends. Adjustment uses the factor the session's daily row would get (see above), and `qfq` re-anchors the lake's minutes in the same way. Checked against 2026-12-18, with that session hidden from the lake: 600519.SH (an ex-dividend day) and 510300.SH, 480 one-minute bars, matched the lake's close, volume, and `hfq` prices exactly. Stocks and funds only: the lake keeps no minute bars for indexes, and TDX has none for Beijing.
 
 ## Futures {#futures}
 

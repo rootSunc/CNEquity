@@ -34,10 +34,12 @@ class QuoteSources:
         self._tdx = tdx.Session(config)
         self._sina_http = httpx.Client(timeout=10.0, headers=SINA_HEADERS)
         self._tencent_http = httpx.Client(timeout=tencent.TIMEOUT_SECONDS, headers=tencent.HEADERS)
+        #: TDX's policy, also what the live session's minute bars are asked under.
+        self.tdx_policy = self._tdx.policy()
         #: Sina's policy, also what futures quotes are sent under (one pacing lane).
         self.sina_policy = sina.policy(config, self._sina_http, headers=SINA_HEADERS)
         built: dict[str, tuple[QuoteSource, Policy]] = {
-            tdx.SOURCE: (TdxQuoteSource(), self._tdx.policy()),
+            tdx.SOURCE: (TdxQuoteSource(), self.tdx_policy),
             sina.SOURCE: (SinaQuoteSource(), self.sina_policy),
             tencent.SOURCE: (TencentQuoteSource(), tencent.policy(config, self._tencent_http)),
         }
