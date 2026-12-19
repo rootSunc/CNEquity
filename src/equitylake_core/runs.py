@@ -14,6 +14,7 @@ still there (:func:`run_state`).
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 import time
 from collections.abc import Iterator
@@ -31,6 +32,7 @@ from equitylake_core.lock import (
     exclusive_lock,
     is_locked,
 )
+from equitylake_core.lock_domain import overlapping_kernels, record_kernel
 
 __all__ = [
     "held_elsewhere",
@@ -136,7 +138,35 @@ def run_lock(
             if holder:
                 message += f" Held by {holder}."
             raise RunLockError(message) from exc
-        yield
+        _note_kernel(path.parent)
+        try:
+            yield
+        finally:
+            record_kernel(path.parent)
+
+
+logger = logging.getLogger(__name__)
+_WARNED_KERNELS: set[str] = set()
+
+
+def _note_kernel(lock_dir: Path) -> None:
+    """Record this kernel's use of *lock_dir*; warn once if another overlaps."""
+    record_kernel(lock_dir)
+    others = overlapping_kernels(lock_dir)
+    if not others or str(lock_dir) in _WARNED_KERNELS:
+        return
+    _WARNED_KERNELS.add(str(lock_dir))
+    seen = "; ".join(
+        f"{use.host} ({use.platform}) {use.first_seen:%Y-%m-%d %H:%M}–{use.last_seen:%Y-%m-%d %H:%M} UTC"
+        for use in others
+    )
+    logger.warning(
+        "This data root has been used from more than one machine or VM in the same period (%s). "
+        "File locks only keep processes apart within one kernel, unless the filesystem "
+        "passes locks on (NFSv4 between Linux hosts does; Docker Desktop and OrbStack "
+        "host mounts and SMB do not). Run every process that writes it on one side.",
+        seen,
+    )
 
 
 def _stalled_message(run_id: str, path: Path, waited: float) -> str:

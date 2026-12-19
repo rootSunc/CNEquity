@@ -287,6 +287,69 @@ def _check_data_root(data_root: Path, findings: list[Finding]) -> None:
         )
 
 
+def _check_locks(meta_root: Path, findings: list[Finding]) -> None:
+    """File locks must work where the lake lives, and only one kernel may use it."""
+    from equitylake_core.lock_domain import (
+        SHARED_FILESYSTEMS,
+        filesystem_type,
+        overlapping_kernels,
+        self_test,
+    )
+
+    lock_dir = meta_root / "locks"
+    probe_dir = lock_dir if lock_dir.is_dir() else meta_root
+    if not probe_dir.is_dir():
+        return
+    result = self_test(probe_dir)
+    if not result.ok:
+        findings.append(
+            Finding(
+                severity=Severity.ERROR,
+                title=Message(N_("File locks do not work under %s"), probe_dir),
+                detail=Message(
+                    N_(
+                        "%s. Two cne processes could then write the lake at once. Move data.root to a local disk."
+                    ),
+                    result.problem,
+                ),
+                fix=N_("Set data.root to a directory on a local disk"),
+            )
+        )
+    kind = filesystem_type(probe_dir)
+    if kind in SHARED_FILESYSTEMS:
+        findings.append(
+            Finding(
+                severity=Severity.WARN,
+                title=Message(N_("data.root is on a shared filesystem (%s)"), kind),
+                detail=N_(
+                    "Locks there keep apart only the processes on this machine or VM. A cne on the other side of the mount (the host of a Docker container, another computer) may not see them."
+                ),
+                fix=N_(
+                    "Run every cne that writes this lake on the same machine, or in the same Docker VM"
+                ),
+            )
+        )
+    others = overlapping_kernels(lock_dir)
+    if others:
+        findings.append(
+            Finding(
+                severity=Severity.WARN,
+                title=N_(
+                    "This lake has been written from more than one machine or VM in the same period"
+                ),
+                detail=Message(
+                    N_(
+                        "Seen from: %s. File locks keep processes apart only within one kernel unless the filesystem passes them on (NFSv4 between Linux hosts does; Docker Desktop and OrbStack host mounts and SMB do not)."
+                    ),
+                    "; ".join(f"{use.host} ({use.platform})" for use in others),
+                ),
+                fix=N_(
+                    "Run every cne that writes this lake on one side, e.g. only in the container"
+                ),
+            )
+        )
+
+
 def _check_duckdb_extensions(findings: list[Finding]) -> None:
     """Report offline whether DuckDB already has the lake catalog extensions installed."""
     import os
@@ -352,6 +415,7 @@ def build_report(config=None, config_path: Path | None = None) -> Report:
         )
     else:
         _check_data_root(Path(config.data_root), findings)
+        _check_locks(Path(getattr(config, "meta_root", Path(config.data_root) / "meta")), findings)
         _check_credentials(config, findings)
         _check_migrations(config, findings)
         _check_tushare(config, findings)

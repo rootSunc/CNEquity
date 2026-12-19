@@ -25,6 +25,7 @@
 |---|---|
 | `skipped`，`reason_code` 为 `locked` | 同类任务正在运行。等它结束；多个独立定时任务撞锁时只会跳过，应由一个调度入口顺序运行 |
 | `RunLockError` 或等待湖锁超时 | 用 `cne locks` 查看谁持有哪把锁。锁由操作系统持有，进程退出即释放；锁文件存在不代表仍有人持锁 |
+| `cne doctor` 提示数据目录在共享文件系统，或有多台机器、虚拟机写过这个湖 | 文件锁只在同一个内核内生效。Docker Desktop、OrbStack 的宿主机挂载和 SMB 不会把锁转发到另一侧，宿主机和容器里的 cne 可能同时拿到同一把锁。所有写这个湖的 cne 都放在同一侧运行（比如全在容器里）；Linux 主机之间的 NFSv4 会转发锁 |
 | Windows 上报本地文件锁错误 | 检查湖目录的权限和占用；错误里有锁路径和原始系统错误 |
 | `cne status` 显示有卡在 `running` 的运行 | 进程被杀或内存不足退出。下一次 `cne run daily` 或 `cne run retry` 会核对并恢复；要立即清理用 `cne run clean --reconcile-runs`，仍持锁的运行会被跳过 |
 | 日志里 `worker pool broke` | 子进程退出（常见于内存不足），未完成的批次会串行重试 |

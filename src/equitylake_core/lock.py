@@ -641,6 +641,7 @@ def _write_holder(path: Path) -> None:
         "command": _command_line(),
         "activity": activity,
         "thread": threading.current_thread().name,
+        "kernel": _kernel_id(),
         "acquired_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     target = holder_path(path)
@@ -651,6 +652,41 @@ def _write_holder(path: Path) -> None:
         target.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except OSError:
         logger.debug("could not write holder note %s", target, exc_info=True)
+
+
+def _kernel_id() -> str:
+    from equitylake_core.lock_domain import kernel_id
+
+    return kernel_id()
+
+
+def _warn_foreign_holder(path: Path) -> None:
+    """A note left under another kernel means its writer may still hold the lock.
+
+    Notes are removed on release, and a lock is only seen within the kernel
+    that granted it, so taking a lock whose note names another kernel's live
+    holder is the sign of two machines sharing a filesystem that passes no
+    locks (a Docker Desktop host mount, SMB). Ours cannot tell for sure: a
+    holder there that crashed leaves its note too.
+    """
+    try:
+        record = json.loads(holder_path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    kernel = record.get("kernel") if isinstance(record, dict) else None
+    if not isinstance(kernel, str) or kernel == _kernel_id():
+        return
+    logger.warning(
+        "Took %s, but its holder note names a process under another kernel "
+        "(pid %s on %s, since %s) that has not released it. File locks are not "
+        "shared between that machine or VM and this one, so both may now hold "
+        "it. Run every process that writes this data root on one side; if that "
+        "process crashed, ignore this.",
+        path,
+        record.get("pid"),
+        record.get("host"),
+        record.get("acquired_at"),
+    )
 
 
 def _clear_holder(path: Path) -> None:
@@ -843,6 +879,7 @@ def _exclusive_lock(
                 continue
             _mark_held(path)
             if record_holder:
+                _warn_foreign_holder(path)
                 _write_holder(path)
             try:
                 yield handle

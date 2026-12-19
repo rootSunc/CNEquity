@@ -187,3 +187,31 @@ def test_explicit_missing_or_malformed_config_is_an_error(tmp_path, content):
     result = CliRunner().invoke(cli, ["doctor", "--config", str(path), "--json"])
     assert result.exit_code == 1
     assert json.loads(result.stdout)["ok"] is False
+
+
+# --- file locks --------------------------------------------------------------
+
+
+def _lock_findings(report):
+    return [
+        f for f in report.findings if "lock" in str(f.title).lower() or "machine" in str(f.title)
+    ]
+
+
+def test_locks_on_a_local_disk_raise_nothing(tmp_path):
+    (tmp_path / "meta" / "locks").mkdir(parents=True)
+    assert _lock_findings(build_report(config=_config(tmp_path))) == []
+
+
+def test_two_kernels_writing_in_one_period_warn(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from equitylake_core import lock_domain
+
+    locks = tmp_path / "meta" / "locks"
+    start = datetime.now(timezone.utc) - timedelta(hours=3)
+    for kernel, hours in (("host", 0), ("container", 1), ("host", 2)):
+        monkeypatch.setattr(lock_domain, "kernel_id", lambda kernel=kernel: kernel)
+        lock_domain.record_kernel(locks, now=start + timedelta(hours=hours))
+    [finding] = _lock_findings(build_report(config=_config(tmp_path)))
+    assert finding.severity is Severity.WARN

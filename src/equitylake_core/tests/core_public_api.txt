@@ -173,6 +173,14 @@ equitylake_core.lock.lake_operation
 equitylake_core.lock.lake_read
 equitylake_core.lock.ordered
 equitylake_core.lock.set_strict_lock_order
+equitylake_core.lock_domain.KernelUse
+equitylake_core.lock_domain.SHARED_FILESYSTEMS
+equitylake_core.lock_domain.SelfTest
+equitylake_core.lock_domain.filesystem_type
+equitylake_core.lock_domain.kernel_id
+equitylake_core.lock_domain.overlapping_kernels
+equitylake_core.lock_domain.record_kernel
+equitylake_core.lock_domain.self_test
 equitylake_core.lock_view.HeldLock
 equitylake_core.lock_view.held_locks
 equitylake_core.market.Adjustment

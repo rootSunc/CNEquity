@@ -872,6 +872,11 @@ msgstr "%s 无公告返回"
 msgid "%s returned no quotes"
 msgstr "%s 无行情返回"
 
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "%s. Two cne processes could then write the lake at once. Move data.root to a local disk."
+msgstr "%s。这样两个 cne 进程可能同时写湖。请把 data.root 移到本地磁盘。"
+
 #: cnequity/steps/bars/worker_pool.py
 #, python-format
 msgid "%s: %d batch(es) in flight; %s last reported progress %s ago (%s)"
@@ -2684,6 +2689,11 @@ msgstr "取官方成分和权重文件；默认离线回放。"
 msgid "Fetching the full symbol list, then keeping only the {value} demo symbols…"
 msgstr "拉取完整标的清单，然后只保留 {value} 只 demo 标的…"
 
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "File locks do not work under %s"
+msgstr "%s 下的文件锁不起作用"
+
 #: cnequity/cli/storage_cmds.py
 msgid "Files"
 msgstr "文件数"
@@ -3486,6 +3496,10 @@ msgstr "新文件加载后的设置与旧文件相同。"
 #, python-brace-format
 msgid "Local file lock failed: {exc}"
 msgstr "本地文件锁操作失败：{exc}"
+
+#: cnequity/diagnostics/report.py
+msgid "Locks there keep apart only the processes on this machine or VM. A cne on the other side of the mount (the host of a Docker container, another computer) may not see them."
+msgstr "这里的锁只能隔开本机或同一虚拟机里的进程；挂载另一侧的 cne（Docker 容器的宿主机、另一台电脑）可能看不到这些锁。"
 
 #: cnequity/cli/_shared.py
 #, python-brace-format
@@ -4896,6 +4910,14 @@ msgstr "把能补的缺口跑一遍回填，按数据集从新到旧。"
 msgid "Run event streams"
 msgstr "跑事件流"
 
+#: cnequity/diagnostics/report.py
+msgid "Run every cne that writes this lake on one side, e.g. only in the container"
+msgstr "所有写这个湖的 cne 都放在同一侧运行，比如只在容器里运行"
+
+#: cnequity/diagnostics/report.py
+msgid "Run every cne that writes this lake on the same machine, or in the same Docker VM"
+msgstr "所有写这个湖的 cne 都在同一台机器或同一个 Docker 虚拟机里运行"
+
 #: cnequity/ops/catalog.py
 msgid "Run every daily-update schedule group in config order, then the event streams. Continues if a group fails."
 msgstr "按配置顺序跑全部日更调度组，再跑事件流。某组失败也继续。"
@@ -5141,6 +5163,11 @@ msgstr "日更覆盖的证券"
 msgid "Securities per staging batch."
 msgstr "每个 staging 批次放多少只证券。"
 
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "Seen from: %s. File locks keep processes apart only within one kernel unless the filesystem passes them on (NFSv4 between Linux hosts does; Docker Desktop and OrbStack host mounts and SMB do not)."
+msgstr "使用过的一方：%s。文件锁只在同一个内核内隔开进程，除非文件系统会转发锁（Linux 主机之间的 NFSv4 会；Docker Desktop、OrbStack 的宿主机挂载和 SMB 不会）。"
+
 #: cnequity/serve/storage.py
 msgid "Select 1 to 200 distinct historical versions."
 msgstr "请选择 1 到 200 个不重复的历史版本。"
@@ -5172,6 +5199,10 @@ msgstr "服务起点。"
 #: cnequity/cli/setup_cmds.py
 msgid "Set [data].root (defaults to ./data/cnequity resolved to an absolute path)."
 msgstr "设置 [data].root（默认 ./data/cnequity，解析为绝对路径）。"
+
+#: cnequity/diagnostics/report.py
+msgid "Set data.root to a directory on a local disk"
+msgstr "把 data.root 设为本地磁盘上的目录"
 
 #: cnequity/cli/_shared.py
 msgid "Shanghai and Shenzhen A shares (config excludes Beijing)"
@@ -6160,6 +6191,10 @@ msgstr "这个目录里已经有数据湖，生成配置后会接管它，不会
 msgid "This full audit is no longer due."
 msgstr "本次全湖审计已完成或尚未到期。"
 
+#: cnequity/diagnostics/report.py
+msgid "This lake has been written from more than one machine or VM in the same period"
+msgstr "同一时段内有多台机器或虚拟机写过这个湖"
+
 #: cnequity/cli/storage_cmds.py
 msgid "This lake has no lake catalog."
 msgstr "这个湖没有湖目录。"
@@ -6965,6 +7000,11 @@ msgstr "data.root 是相对路径: %s"
 #, python-format
 msgid "data.root is not writable: %s"
 msgstr "data.root 不可写: %s"
+
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "data.root is on a shared filesystem (%s)"
+msgstr "data.root 位于共享文件系统（%s）"
 
 #: cnequity/diagnostics/source_health.py
 #, python-format

@@ -25,6 +25,7 @@ Look up causes and fixes by symptom: find the scope of the failure with the comm
 |---|---|
 | `skipped` with `reason_code` `locked` | A job of the same kind is running. Wait for it to finish; independent timers that collide only skip, so run groups in order from one scheduler entry |
 | `RunLockError` or a timeout waiting for the lake lock | Run `cne locks` to see who holds which lock. The operating system holds locks and releases them when the process exits; a lock file on disk does not mean anyone holds it |
+| `cne doctor` says data.root is on a shared filesystem, or that more than one machine or VM wrote the lake | File locks work within one kernel. Docker Desktop and OrbStack host mounts and SMB do not pass locks to the other side, so a cne on the host and one in a container can both take the same lock. Run every cne that writes the lake on one side (for example all in the container); NFSv4 between Linux hosts does pass locks |
 | A local file lock error on Windows | Check permissions on the lake directory and what has it open; the error includes the lock path and the original system error |
 | `cne status` shows runs stuck in `running` | The process was killed or ran out of memory. The next `cne run daily` or `cne run retry` reconciles and recovers them; to clean up now, run `cne run clean --reconcile-runs`, which skips runs that still hold their lock |
 | `worker pool broke` in the log | A child process exited (often from running out of memory); unfinished batches are retried serially |
