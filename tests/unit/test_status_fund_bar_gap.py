@@ -89,3 +89,17 @@ def test_apply_keeps_stock_halts_and_first_hand_fund_rows(lake):
         ("501006.SH", D2, "exchange"),
     ]
     assert repair_status_fund_bar_gap(lake)["rows"] == 0
+
+
+def test_apply_archives_the_rows_it_removes(lake):
+    assert repair_status_fund_bar_gap(lake, apply=True)["applied"] is True
+
+    latest = RevisionStore(lake.meta_root, lake.curated_root, lake.derived_root).latest(
+        "trading_status"
+    )
+    assert latest.metadata["removed_rows"] == 1
+    archived = pl.read_parquet(latest.metadata["removed_rows_archive"])
+    assert archived.select("symbol", "trade_date", "source", "status").rows() == [
+        ("501006.SH", D1, "derived_bar_gap", "suspended")
+    ]
+    assert set(archived.columns) == set(DATASET_SCHEMAS["trading_status"])

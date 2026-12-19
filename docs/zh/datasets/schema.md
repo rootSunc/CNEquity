@@ -36,7 +36,7 @@
 | name | string |  |
 | exchange | string | SH/SZ/BJ |
 | asset_type | string | stock/etf/index；旧 `etf` 值也包含部分 LOF，不可据此判定 ETF 研究资格 |
-| list_date | date | 可空 |
+| list_date | date | 可空；行情来源没给日期的代码，由巨潮 IPO 日历或交易所公布的日期补上，`source` 仍是整行的来源；补了哪些代码记在该次修订的元数据 `listing_dates` |
 | delist_date | date | 可空；最后一个上市交易日（含当天，停牌占位也算），即摘牌日的前一个交易日 |
 | prev_symbol | string | 可空 |
 | source | string |  |
@@ -502,7 +502,7 @@
 | allotment_ratio | float64 | **每股**（配股：每持有 1 股可配股数），可空 |
 | allotment_price | float64 | 配股价（元/股），**不是**比率，可空 |
 | reference_price | float64 | 仅 `reorg_transfer` 和 `exchange_reference`：除权（息）参考价（元/股）；其他类型必须为空 |
-| source | string |  |
+| source | string | `<来源>_redated`：来源记录的日期差几天，修复按两家复权因子同日跳变挪到了跳变那天；原日期记在该次修订的元数据 `moved_rows` |
 | data_version | string |  |
 | fetched_at | timestamp |  |
 

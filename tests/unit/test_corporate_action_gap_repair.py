@@ -175,11 +175,21 @@ def test_apply_moves_misdated_rows_and_adds_only_fitting_gaps(lake, settle):
     rows = load("corporate_actions", config=lake).sort("symbol", "ex_date")
     keys = rows.select("symbol", "ex_date", "action_type", "source").rows()
     assert keys == [
-        ("600001.SH", date(2024, 1, 15), "cash_dividend", "tdx_protocol"),
+        # A moved row says so, and keeps the vendor's name.
+        ("600001.SH", date(2024, 1, 15), "cash_dividend", "tdx_protocol_redated"),
         ("600002.SH", date(2024, 1, 16), "cash_dividend", "baostock"),
         # A share-count row that cannot explain a 10% step stays where it is.
         ("600003.SH", date(2024, 1, 18), "bonus", "tdx_protocol"),
         ("600003.SH", date(2024, 6, 3), "cash_dividend", "tdx_protocol"),
+    ]
+    assert report["moved_rows"] == [
+        {
+            "symbol": "600001.SH",
+            "action_type": "cash_dividend",
+            "from": "2024-01-12",
+            "to": "2024-01-15",
+            "source": "tdx_protocol",
+        }
     ]
     # The previous generation stays readable by revision.
     old = load("corporate_actions", config=lake, revision=1)

@@ -179,29 +179,73 @@ def publish_repair(
     is deleted, and the result passes the publication gate before one
     revision is committed. A repair that changes nothing raises, so a no-op is
     never mistaken for a fix.
+
+    Every row a partition loses is written to :func:`removed_rows_path` before
+    the commit, so undoing a repair does not depend on how long retention keeps
+    the previous revision.
     """
     run_id = f"{reason}-{dataset}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
-    with PartitionRewrite(config, store, dataset, run_id=run_id, apply=True) as rewrite:
-        for label in rewrite.labels():
-            frame = rewrite.rows(label)
-            if frame is None:
-                continue
-            kept = keep(frame)
-            if kept is frame or (kept.height == frame.height and kept.equals(frame)):
-                continue
-            rewrite.replace(label, kept)
-        published = rewrite.publish(
-            {"reason": reason, **metadata, "partitions_emptied": rewrite.emptied}
-        )
+    archive = removed_rows_path(config, run_id, dataset)
+    removed: list[pl.DataFrame] = []
+    try:
+        with PartitionRewrite(config, store, dataset, run_id=run_id, apply=True) as rewrite:
+            for label in rewrite.labels():
+                frame = rewrite.rows(label)
+                if frame is None:
+                    continue
+                kept = keep(frame)
+                if kept is frame or (kept.height == frame.height and kept.equals(frame)):
+                    continue
+                gone = frame.join(
+                    kept.select(frame.columns), on=frame.columns, how="anti", nulls_equal=True
+                )
+                if not gone.is_empty():
+                    removed.append(gone)
+                rewrite.replace(label, kept)
+            archived = _write_removed(archive, removed)
+            published = rewrite.publish(
+                {
+                    "reason": reason,
+                    **metadata,
+                    "partitions_emptied": rewrite.emptied,
+                    "removed_rows": archived,
+                    **({"removed_rows_archive": str(archive)} if archived else {}),
+                }
+            )
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
     if published is None:
+        archive.unlink(missing_ok=True)
         raise RuntimeError(f"{dataset}: {reason} produced no revision; nothing published")
     logger.info("%s: %s published revision %s", dataset, reason, published["revision"])
     return {
         "revision": published["revision"],
         "partitions_rewritten": rewrite.rewritten,
         "partitions_emptied": rewrite.emptied,
+        "removed_rows": archived,
         "publication_audit": published["publication_audit"],
     }
+
+
+def removed_rows_path(config: Config, run_id: str, dataset: str) -> Path:
+    """Where :func:`publish_repair` keeps the rows run *run_id* removed from *dataset*.
+
+    Under ``meta/``, so the daily metadata backup carries it.
+    """
+    return config.meta_root / "repairs" / "removed" / dataset / f"{run_id}.parquet"
+
+
+def _write_removed(path: Path, removed: list[pl.DataFrame]) -> int:
+    """Write *removed* to *path* atomically; the number of rows, 0 writing nothing."""
+    if not removed:
+        return 0
+    rows = pl.concat(removed, how="diagonal_relaxed")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".parquet.partial")
+    rows.write_parquet(partial)
+    partial.replace(path)
+    return rows.height
 
 
 def publish_staged(

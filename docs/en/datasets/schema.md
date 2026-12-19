@@ -36,7 +36,7 @@ Core (`core`) datasets are expanded below by default; other tiers (`extended`, `
 | name | string |  |
 | exchange | string | SH/SZ/BJ |
 | asset_type | string | stock/etf/index; the legacy `etf` value also covers some LOFs, so it cannot be used to decide ETF research eligibility |
-| list_date | date | Nullable |
+| list_date | date | Nullable; for a code its quote source gave no date, filled from the CNINFO IPO calendar or an exchange's published date while `source` stays the row's source; the codes filled are listed in that revision's metadata `listing_dates` |
 | delist_date | date | Nullable; the last listed session (inclusive, halt placeholders count), i.e. the session before the removal date |
 | prev_symbol | string | Nullable |
 | source | string |  |
@@ -509,7 +509,7 @@ Daily update: `macro_risk` group. History: `cne backfill commodity_bars [--start
 | allotment_ratio | float64 | **Per share** (rights issue: shares offered per 1 share held); nullable |
 | allotment_price | float64 | Rights issue price (CNY/share), **not** a ratio; nullable |
 | reference_price | float64 | `reorg_transfer` and `exchange_reference` only: the ex-rights (ex-dividend) reference price (CNY/share); must be null for other types |
-| source | string |  |
+| source | string | `<source>_redated`: the source dated the event a few days off and a repair moved it to the session where both factor vendors step; the original date is in that revision's metadata `moved_rows` |
 | data_version | string |  |
 | fetched_at | timestamp |  |
 

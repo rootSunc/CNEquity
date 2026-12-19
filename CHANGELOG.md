@@ -12,6 +12,9 @@
 - 新增：湖引擎 `equitylake-core` 升到 0.2.0，新增只读网页控制台 `equitylake_core.app.serve`：数据集与分组、每月行数热图（标出应有而缺的单元）、分区、来源占比、行浏览、运行记录和检查报告，供市场包用自己的分组、覆盖计划和检查报告组装。所有接口只读，默认只接受本机访问；FastAPI 和 uvicorn 只随可选的 `serve` 扩展安装（`pip install 'equitylake-core[serve]'`）。`cne serve` 不变。
 
 - 修复：`trading_status` 回补现在也覆盖北交所：对范围内的北交所代码，逐日重放日更当天保留的北交所行情板（只读本地存档，不联网），没有保留板的日子不动。此前 Baostock 不提供北交所数据、湖里已有行情板的行又被当成已覆盖，北交所的历史状态判错了（如 0.29.0 修复前把零行情的停牌行记成正常交易）也没有命令能改；现在用 `cne sync --datasets trading_status --start … --end … --symbols … --redo all` 即可重写。
+- 变更：`corporate_actions` 中被修复挪过日期的行（来源记录的除权日差几天，按新浪和 Baostock 复权因子同日跳变挪到跳变那天），`source` 改为 `<来源>_redated`（如 `tdx_protocol_redated`），挪动前后的日期逐行记在该次修订的元数据 `moved_rows` 里。原先这类行保留原来源名、只改日期，看不出是修正过的。现存的 2 行（000931.SZ 2001-08-21、600382.SH 2002-05-29）已补标；复权因子不受影响。
+- 变更：按规则删除已存行的修复（如估值步骤清理从未交易代码的估值行）在发布前把被删的行导出到 `meta/repairs/removed/<数据集>/<运行号>.parquet`，条数和路径记在修订元数据里，随每日元数据备份保存。原先被删的行只留在旧修订里，保留期过后就无法还原。
+- 文档：`instruments.list_date` 注明行情来源没给日期的代码由巨潮 IPO 日历或交易所公布的日期补上，这时 `source` 仍是整行的来源；`corporate_actions.source` 注明 `_redated` 的含义。
 
 ## [0.29.0] — 2026-12-13 · cne sync 一条命令管日更与回补，湖引擎拆为独立包
 

@@ -5,7 +5,8 @@ step but the lake records no action. Two causes, repaired differently:
 
 * **Misdated rows.** The lake holds the same event a few days off (TDX dates
   on a Saturday, or a day early), on a date where neither factor steps. When
-  that row's own terms explain the step, it is moved to the step date.
+  that row's own terms explain the step, it is moved to the step date and its
+  source becomes ``<vendor>_redated``; the revision lists every move.
 * **Missing rows.** Nothing nearby: Baostock's dividend endpoint is asked for
   that symbol and year only, and a row is added only when its ex-date is the
   step date and its terms explain the step.
@@ -44,6 +45,20 @@ _FIT_RELATIVE = 0.1
 _FIT_ABSOLUTE = 5e-4
 
 Fetch = Callable[..., tuple[pl.DataFrame, list[str]]]
+
+#: Suffix on the source of a row this repair moved to another ex-date. It keeps
+#: the vendor's name, so the vendor's terms still apply (``<vendor>_<detail>``),
+#: and lets a reader exclude moved rows.
+REDATED_SUFFIX = "_redated"
+
+
+def redated_source(source: pl.Expr) -> pl.Expr:
+    """*source* marked as moved by this repair; a label already marked stays as it is."""
+    return (
+        pl.when(source.str.ends_with(REDATED_SUFFIX))
+        .then(source)
+        .otherwise(source + pl.lit(REDATED_SUFFIX))
+    )
 
 
 def latest_arbitration_evidence(config: Config) -> Path:
@@ -422,11 +437,22 @@ def _publish(
         baostock_failed_sample=failed[:20],
     )
     moved_keys = moves.rename({"d0": "ex_date"})
-    moved = (
-        current.join(moved_keys, on=["symbol", "ex_date"], how="inner")
-        .with_columns(pl.col("step_date").alias("ex_date"))
-        .drop("step_date")
-    )
+    moved = current.join(moved_keys, on=["symbol", "ex_date"], how="inner")
+    # The vendor's row is not stored under its own label at a date the vendor
+    # never gave: the label says it was redated, and the revision lists each move.
+    report["moved_rows"] = [
+        {
+            "symbol": row["symbol"],
+            "action_type": row["action_type"],
+            "from": str(row["ex_date"]),
+            "to": str(row["step_date"]),
+            "source": row["source"],
+        }
+        for row in moved.sort("symbol", "ex_date", "action_type").iter_rows(named=True)
+    ]
+    moved = moved.with_columns(
+        pl.col("step_date").alias("ex_date"), redated_source(pl.col("source")).alias("source")
+    ).drop("step_date")
     kept = current.join(
         moved_keys.select("symbol", "ex_date"), on=["symbol", "ex_date"], how="anti"
     )
@@ -463,6 +489,7 @@ def _publish(
                 "reason": "corporate_action_gap_repair",
                 "evidence": str(evidence),
                 "moves": moves.height,
+                "moved_rows": report["moved_rows"],
                 "added_rows": report["added_rows"],
             },
             symbols=affected_symbols,
