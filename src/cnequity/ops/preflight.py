@@ -162,6 +162,8 @@ def waits(config, lock_class: str, ahead=None) -> list[str]:
 
     *ahead*, the core's own list of the jobs it waits for, replaces the guess
     from every active job (which would include the job itself once queued).
+    The legacy schedule and run locks are named only when no job is ahead:
+    a queued job's own worker holds them, and naming both says it twice.
     """
     from cnequity.ops.executor import conflicts_between
 
@@ -179,8 +181,9 @@ def waits(config, lock_class: str, ahead=None) -> list[str]:
         else _('It waits behind the queued "{title}".').format(title=_job_title(job))
         for job in shown
     ]
-    found.extend(scheduler_blockers(config, lock_class))
-    found.extend(engine_blockers(config, lock_class))
+    if ahead is None or not found:
+        found.extend(scheduler_blockers(config, lock_class))
+        found.extend(engine_blockers(config, lock_class))
     return found
 
 

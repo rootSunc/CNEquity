@@ -178,3 +178,17 @@ def test_a_terminal_daily_run_still_counts_as_the_days_run(config, monkeypatch):
     monkeypatch.setenv(terminal.LAUNCH_SOURCE_ENV, "terminal")
     manifest.start_run("daily:core", {"trade_date": "2026-12-15"})
     assert _ran_in_manifest(config, "daily", __import__("datetime").date(2026, 12, 15))
+
+
+def test_the_wait_names_jobs_ahead_and_legacy_locks_only_without_them(queued):
+    from cnequity.ops.preflight import waits
+    from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
+
+    config = queued
+    table = jobs_for(config)
+    ahead = table.submit("command", {"title": "the backfill"}, exclusion="lake-write")
+    with scheduler_lock(lock_directory(config), "daily"):
+        named = waits(config, "lake-write", [ahead])
+        bare = waits(config, "lake-write", [])
+    assert named == ['It waits behind the queued "the backfill".']
+    assert bare and "the backfill" not in " ".join(bare)
