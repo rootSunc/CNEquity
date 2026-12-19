@@ -830,3 +830,17 @@ def test_a_step_stopped_before_its_first_batch_runs_again_on_resume(cfg, monkeyp
     assert "daily_bars" in calls
     assert "compact" in calls
     assert result["status"] == "success"
+
+
+def test_whether_a_failure_stops_init_is_the_steps_own_rule():
+    from cnequity.orchestrator.init_phases import INIT_PHASE_STEPS, blocks_init
+
+    assert not blocks_init("phase2a_corporate_actions", [])
+    assert not blocks_init("phase3_index_and_status", ["index_bars", "trading_status"])
+    assert blocks_init("phase4_finalize", [])
+    assert not blocks_init("phase4_finalize", ["audit", "derive_adj_factors"])
+    assert blocks_init("phase5_derive_and_publish", ["compact"])
+    # The same step judges the same way in any phase that holds it.
+    for phase, steps in INIT_PHASE_STEPS.items():
+        for step in steps:
+            assert blocks_init(phase, [step]) == blocks_init("any", [step])
