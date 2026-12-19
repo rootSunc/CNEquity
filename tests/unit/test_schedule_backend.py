@@ -38,8 +38,6 @@ def _as_linux_cron(backend) -> None:
         "cnequity.serve.ops.scheduled",
         "--config",
         "/tmp/中文 & 50% config.toml",
-        "--scheduler-lock-dir",
-        "/tmp/cne-locks",
     ]
 
 
@@ -182,15 +180,6 @@ def test_corrupt_plist_is_reported_without_mutation(backend, monkeypatch):
     backend.plist.write_text("<plist><dict>not closed")
     report = backend.observe()
     assert report["error"] and report["installed"] is None
-
-
-def test_explicit_scheduler_lock_directory_is_in_timer_arguments(tmp_path):
-    backend = SchedulerBackend(
-        tmp_path / "config.toml",
-        tmp_path / "meta",
-        scheduler_lock_dir=str(tmp_path / "shared-locks"),
-    )
-    assert backend.argv[-2:] == ["--scheduler-lock-dir", str(tmp_path / "shared-locks")]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Task Scheduler COM schema")

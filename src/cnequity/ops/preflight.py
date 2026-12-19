@@ -20,14 +20,9 @@ import duckdb
 
 from cnequity.config.keyed_sources import KEYED_SOURCES
 from cnequity.domain.market_time import shanghai_now, shanghai_today
-from cnequity.i18n import N_, _
+from cnequity.i18n import _
 from cnequity.ops.catalog import OpSpec
 from cnequity.ops.records import active_jobs, public_record
-from cnequity.orchestrator.run_lock import (
-    DAILY_INGESTION_LOCK,
-    EVENTS_INGESTION_LOCK,
-    INIT_JOB_LOCK,
-)
 from cnequity.orchestrator.run_window import (
     due_session,
     is_done,
@@ -35,26 +30,12 @@ from cnequity.orchestrator.run_window import (
     parse_run_at,
     pending_session,
 )
-from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock_holder
 from cnequity.serve.display import local
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.key_checks import key_usable, last_check
 from equitylake_core.runs import is_run_locked
 
 logger = logging.getLogger(__name__)
-
-# Only an older cne still running beside this one holds these, except the
-# event sweep's (see cnequity.orchestrator.run_lock); jobs wait for a holder.
-ENGINE_TEXT = {
-    DAILY_INGESTION_LOCK: N_("An older version of cne is running a daily update."),
-    EVENTS_INGESTION_LOCK: N_("An event sweep is running."),
-    INIT_JOB_LOCK: N_("An older version of cne is running an init."),
-}
-SCHEDULER_TEXT = {
-    "daily": N_("An older version of cne is running a scheduled daily update or closing catch-up."),
-    "events": N_("An older version of cne is running a scheduled event stream."),
-}
-
 
 _TOML_AT = re.compile(r"\s*\(at line (\d+), column (\d+)\)\s*$")
 
@@ -102,49 +83,6 @@ def drift_blocker(drift: dict) -> str:
     )
 
 
-def engine_names(lock_class: str) -> tuple[str, ...]:
-    if lock_class == "ingest-daily":
-        return (DAILY_INGESTION_LOCK, INIT_JOB_LOCK)
-    if lock_class == "ingest-events":
-        return (EVENTS_INGESTION_LOCK, INIT_JOB_LOCK)
-    if lock_class in {"lake-write", "init"}:
-        return (DAILY_INGESTION_LOCK, EVENTS_INGESTION_LOCK, INIT_JOB_LOCK)
-    return ()
-
-
-def scheduler_names(lock_class: str) -> tuple[str, ...]:
-    if lock_class == "ingest-daily":
-        return ("daily",)
-    if lock_class == "ingest-events":
-        return ("events",)
-    if lock_class in {"lake-write", "init"}:
-        return ("daily", "events")
-    return ()
-
-
-def engine_blockers(config, lock_class: str) -> list[str]:
-    if config is None:
-        return []
-    return [
-        _(ENGINE_TEXT[name])
-        for name in engine_names(lock_class)
-        if is_run_locked(config.meta_root, name)
-    ]
-
-
-def scheduler_blockers(config, lock_class: str) -> list[str]:
-    if config is None:
-        return []
-    root = lock_directory(config)
-    found = []
-    for name in scheduler_names(lock_class):
-        holder = scheduler_lock_holder(root, name)
-        if holder:
-            text = _(SCHEDULER_TEXT[name])
-            found.append(text if holder == "held" else f"{text} ({holder})")
-    return found
-
-
 def blockers(config, spec: OpSpec, *, storage_busy: bool, lock_class: str) -> list[str]:
     found: list[str] = []
     # The job reads the config file itself; started now it would work on a
@@ -162,8 +100,6 @@ def waits(config, lock_class: str, ahead=None) -> list[str]:
 
     *ahead*, the core's own list of the jobs it waits for, replaces the guess
     from every active job (which would include the job itself once queued).
-    The legacy schedule and run locks are named only when no job is ahead:
-    a queued job's own worker holds them, and naming both says it twice.
     """
     from cnequity.ops.executor import conflicts_between
 
@@ -175,16 +111,12 @@ def waits(config, lock_class: str, ahead=None) -> list[str]:
         ]
     else:
         shown = [public_record(config, job) for job in ahead]
-    found = [
+    return [
         _('It waits for "{title}" to finish.').format(title=_job_title(job))
         if job["state"] == "running"
         else _('It waits behind the queued "{title}".').format(title=_job_title(job))
         for job in shown
     ]
-    if ahead is None or not found:
-        found.extend(scheduler_blockers(config, lock_class))
-        found.extend(engine_blockers(config, lock_class))
-    return found
 
 
 def _job_title(job: dict) -> str:
@@ -421,13 +353,13 @@ _settled_lock = threading.Lock()
 _settled: dict[str, tuple[tuple, tuple]] = {}
 
 
-def _settled_state(config, engines: tuple[str, ...]) -> tuple:
+def _settled_state(config) -> tuple:
     """``lake_empty``, ``incomplete_init`` and ``schedule_view``, kept per lake version.
 
     Each reads the catalog, the manifest or the trading calendar, about a
     second together, and every dashboard page asks for them. They change only
-    when the lake moves, an engine starts or stops, or the clock ticks over a
-    minute (the daily window), so that is the key.
+    when the lake moves or the clock ticks over a minute (the daily window),
+    so that is the key.
     """
     key: tuple | None = None
     if config is not None:
@@ -441,7 +373,6 @@ def _settled_state(config, engines: tuple[str, ...]) -> tuple:
                 config.daily_run_at,
                 config.stale_run_at,
                 version,
-                engines,
                 int(time.time() // 60),
             )
             with _settled_lock:
@@ -475,25 +406,13 @@ def occupancy(config, *, storage_busy: bool) -> dict:
         }
         for job in active_jobs(config)
     ]
-    engines = []
-    schedulers = []
-    if config is not None:
-        engines = [
-            name
-            for name in (DAILY_INGESTION_LOCK, EVENTS_INGESTION_LOCK, INIT_JOB_LOCK)
-            if is_run_locked(config.meta_root, name)
-        ]
-        root = lock_directory(config)
-        schedulers = [name for name in ("daily", "events") if scheduler_lock_holder(root, name)]
-    empty, init, schedule = _settled_state(config, tuple(engines))
+    empty, init, schedule = _settled_state(config)
     notes: list[str] = []
     return {
         # The job the page points to first: the newest running one, else the
         # next to start. ``jobs`` lists every running and queued job.
         "slot": jobs[0] if jobs else None,
         "jobs": jobs,
-        "engine_locks": engines,
-        "scheduler_locks": schedulers,
         "lake_write_locked": config is not None and _lake_locked(config.meta_root),
         "storage_busy": storage_busy,
         "incomplete_init": init,

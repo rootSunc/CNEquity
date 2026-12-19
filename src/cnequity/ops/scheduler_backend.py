@@ -61,7 +61,6 @@ class SchedulerBackend(Timer):
         meta_root: Path,
         *,
         working_directory: str | None = None,
-        scheduler_lock_dir: str | None = None,
     ):
         name = timer_name("com.cnequity.web", meta_root)
         # This process's python until apply() pins one; observe() adopts the installed one.
@@ -73,8 +72,6 @@ class SchedulerBackend(Timer):
             "cnequity.serve.ops.scheduled",
             "--config",
             str(config_path),
-            "--scheduler-lock-dir",
-            scheduler_lock_dir or str(meta_root.parent / "locks"),
         ]
         super().__init__(
             name,

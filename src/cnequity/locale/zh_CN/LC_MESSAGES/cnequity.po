@@ -1474,10 +1474,6 @@ msgid "Also run this event-stream group (announcements, news) on its own interva
 msgstr "另按自己的间隔运行这个事件流组（公告、资讯）。"
 
 #: cnequity/ops/preflight.py
-msgid "An event sweep is running."
-msgstr "一次事件流扫描正在运行。"
-
-#: cnequity/ops/preflight.py
 #, python-brace-format
 msgid "An init did not finish ({run_id}). Continuing init from the dashboard resumes it; this operation can still go ahead."
 msgstr "有一次初始化没跑完（{run_id}）。从面板继续初始化会续跑它；这次操作仍可进行。"
@@ -1486,22 +1482,6 @@ msgstr "有一次初始化没跑完（{run_id}）。从面板继续初始化会�
 #, python-brace-format
 msgid "An init is already running (run {run_id}). Wait for it to finish, or stop it before starting a new one."
 msgstr "已经有一个 init 在跑（run {run_id}）。等它跑完，或者先停掉它再开新的。"
-
-#: cnequity/ops/preflight.py
-msgid "An older version of cne is running a daily update."
-msgstr "旧版 cne 正在运行日更。"
-
-#: cnequity/ops/preflight.py
-msgid "An older version of cne is running a scheduled daily update or closing catch-up."
-msgstr "旧版 cne 正在运行定时日更或收盘补跑。"
-
-#: cnequity/ops/preflight.py
-msgid "An older version of cne is running a scheduled event stream."
-msgstr "旧版 cne 正在运行定时事件流。"
-
-#: cnequity/ops/preflight.py
-msgid "An older version of cne is running an init."
-msgstr "旧版 cne 正在运行初始化。"
 
 #: cnequity/ops/settings.py
 msgid "Announcements and regulatory filings. When off, CNINFO is no longer requested."

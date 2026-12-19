@@ -178,13 +178,13 @@ def test_a_killed_workers_runs_close_with_its_job(config, monkeypatch, tmp_path)
     assert (run["status"], run["execution_status"]) == ("failed", "interrupted")
 
 
-def test_a_write_waits_for_a_terminal_commands_lock(config, monkeypatch, tmp_path):
-    from legacy_locks import old_scheduler_lock
+def test_a_write_waits_for_storage_maintenance(config, monkeypatch, tmp_path):
+    from maintenance_hold import storage_maintenance
 
     _stub_env(monkeypatch, tmp_path, "ok")
     table = jobs_for(config)
-    with old_scheduler_lock(config, "daily"):
-        # The executor holds it back while a terminal command has the lock.
+    with storage_maintenance(config):
+        # The executor holds it back while maintenance has the lake.
         _, job = _submit(config, "daily.full", "ingest-daily", ["run", "daily"])
         time.sleep(1.0)
         assert table.get(job.job_id).state is JobState.QUEUED

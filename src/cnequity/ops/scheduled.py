@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -300,15 +299,10 @@ def tick(config, *, now: datetime | None = None) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--scheduler-lock-dir", type=Path)
     args = parser.parse_args()
     # launchd starts this at a 256-descriptor soft limit; the jobs it spawns
     # inherit whatever this process holds.
     raise_open_file_limit()
-    if args.scheduler_lock_dir is not None:
-        if not args.scheduler_lock_dir.is_absolute():
-            parser.error("--scheduler-lock-dir must be absolute")
-        os.environ["CNE_SCHEDULER_LOCK_DIR"] = str(args.scheduler_lock_dir)
     try:
         config = load_config(args.config)
     except (OSError, ValueError) as exc:

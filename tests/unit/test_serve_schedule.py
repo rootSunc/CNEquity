@@ -186,24 +186,6 @@ def test_renamed_lake_or_other_config_cannot_be_taken_over(scheduler):
         scheduler.home()
 
 
-def test_timer_main_restores_shared_scheduler_lock_directory(config, monkeypatch):
-    from cnequity.serve.ops.scheduled import main
-
-    root = Path(config.data_root) / "shared-locks"
-    monkeypatch.setattr(
-        "sys.argv",
-        ["scheduled", "--config", str(config.config_path), "--scheduler-lock-dir", str(root)],
-    )
-    seen = []
-    monkeypatch.setattr(
-        "cnequity.serve.ops.scheduled.tick",
-        lambda _config: seen.append(os.environ["CNE_SCHEDULER_LOCK_DIR"]) or {"status": "idle"},
-    )
-    monkeypatch.setenv("CNE_SCHEDULER_LOCK_DIR", "old-value")
-    assert main() == 0
-    assert seen == [str(root)]
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -314,20 +296,6 @@ def test_tick_claims_under_child_lock_and_rejects_duplicate_or_pause(scheduler, 
     assert tick(config)["status"] == "idle"
 
 
-def _wait_until_released(config, seconds: float = 20.0) -> None:
-    """Wait until the finished job's worker has also released the scheduler locks.
-
-    The executor closes a job once its worker has exited, but the worker
-    drops the scheduler lock a moment before; the next job queued straight
-    after still sees it for that moment. Waiting keeps the test off the race.
-    """
-    from cnequity.serve.ops.preflight import scheduler_blockers
-
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline and scheduler_blockers(config, "lake-write"):
-        time.sleep(0.05)
-
-
 def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch):
     # Freeze the exchange window in both parent and a real subprocess. No
     # production clock override or native scheduler installation is needed.
@@ -385,7 +353,6 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     assert marker_path(config.meta_root, "daily", session).exists()
     # Once the day's run is done, maintenance and the catch-up are both due;
     # one tick queues both, and the catch-up waits behind maintenance.
-    _wait_until_released(config)
     after = tick(config)
     assert [job["job"] for job in after["jobs"]] == ["maintain", "stale"], after
     ended = {}
@@ -401,7 +368,6 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     assert ended["maintain"]["finished_at"] <= ended["stale"]["started_at"]
     assert marker_path(config.meta_root, "maintain", session).exists()
     assert marker_path(config.meta_root, "stale", session).exists()
-    _wait_until_released(config)
     assert tick(config)["status"] in {"idle", "waiting"}
     assert read_record(state_dir(config) / "last_tick.json")["status"] in {"idle", "waiting"}
 

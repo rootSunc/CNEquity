@@ -76,15 +76,7 @@ class CNMarket:
     def blocked(self, job: Job) -> bool:
         if self.config is None or job.exclusion not in WRITE_CLASSES:
             return False
-        if _maintenance_held(Path(self.config.meta_root)):
-            return True
-        from cnequity.ops.preflight import engine_blockers, scheduler_blockers
-
-        # A terminal command outside the queue; the worker would refuse to start.
-        return bool(
-            engine_blockers(self.config, job.exclusion)
-            or scheduler_blockers(self.config, job.exclusion)
-        )
+        return _maintenance_held(Path(self.config.meta_root))
 
     def ended(self, job: Job) -> None:
         """Close the runs *job*'s dead worker left ``running``, without the usual grace."""

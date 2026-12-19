@@ -154,7 +154,6 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 | `CNE_LOG_DIR` | 命令日志目录，默认 `{data.root}/logs`。日志文件名为 `cne-<命令>-<UTC 时间>-<进程号>.log` |
 | `CNE_RATE_LIMIT_ROOT` | 共享限速、冷却和预算账本的目录 |
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
-| `CNE_SCHEDULER_LOCK_DIR`、`CNE_LOCK_DIR` | 旧版 cne 的调度锁目录，默认 `{data.root}/locks`；新版只读取 |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |
 
 ## 已不起作用的设置 {#retired}

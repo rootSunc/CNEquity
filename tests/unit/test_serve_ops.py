@@ -193,8 +193,7 @@ def test_stale_drawer_lists_displayed_datasets_and_previews_the_selected_scope(c
     import polars as pl
     from tests.catalog_seed import publish_rows
 
-    from cnequity.orchestrator.run_lock import DAILY_INGESTION_LOCK
-    from equitylake_core.runs import run_lock
+    from cnequity.ops.records import jobs_for
 
     config.best_effort_enabled = frozenset({"news_headlines"})
     anchor = date(2026, 11, 6)
@@ -230,15 +229,18 @@ def test_stale_drawer_lists_displayed_datasets_and_previews_the_selected_scope(c
         assert preview["launch_token"]
         assert f"--stale-only --datasets {name} " in preview["command"]
 
-    # An older cne's daily update, holding the lock this version only reads.
-    with run_lock(config.meta_root, DAILY_INGESTION_LOCK):
-        events = _preview(client, headers, "daily.stale", {"datasets": ["news_headlines"]})
-        assert events["launch_token"]
-        assert not any("running a daily update" in hint for hint in events["hints"])
-        # A daily dataset queues behind the running daily update.
-        daily = _preview(client, headers, "daily.stale", {"datasets": ["valuation_metrics"]})
-        assert daily["launch_token"]
-        assert any("running a daily update" in hint for hint in daily["hints"]), daily["hints"]
+    # A daily update queued ahead: only a daily dataset waits behind it.
+    jobs_for(config).submit(
+        "command",
+        {"title": "the daily update", "lock_class": "ingest-daily"},
+        exclusion="ingest-daily",
+    )
+    events = _preview(client, headers, "daily.stale", {"datasets": ["news_headlines"]})
+    assert events["launch_token"]
+    assert not any("the daily update" in hint for hint in events["hints"]), events["hints"]
+    daily = _preview(client, headers, "daily.stale", {"datasets": ["valuation_metrics"]})
+    assert daily["launch_token"]
+    assert any("the daily update" in hint for hint in daily["hints"]), daily["hints"]
 
 
 def test_click_walk_is_isolated_from_the_helper_above(config):

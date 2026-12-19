@@ -109,7 +109,6 @@ For long-term reproduction, keep a research snapshot (`cne snapshot create --res
 | Write lock (`lake/write.lock`) | Held while committing revisions |
 | Maintenance lock (`lake/maintenance.lock`) | Shared by managed readers and writers; held exclusively by operations that need an idle lake, such as upgrades |
 | File locks (`lake/readers.lock`, `snapshot-locks/`) | Shared by readers; retention deletes files only when no reader holds them |
-| Scheduler locks (`locks/`) | Used by older cne versions; this version only reads them and waits while an older process holds one |
 | Source slots (`rate_limits/concurrency-<source>/`) | One lock file per slot, held for exactly one request |
 
 Every lock is taken in one order: job → lake maintenance → write → data file → source session → source cache → source slot → state file. A thread waits for a lock only while holding outer ones, so no two threads can wait on each other; a try that does not wait is exempt. Reader file locks stay outside the order, because their exclusive side never waits.

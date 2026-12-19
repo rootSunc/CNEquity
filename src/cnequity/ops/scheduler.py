@@ -19,7 +19,6 @@ from cnequity.ops import scheduler_backend
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
-from cnequity.orchestrator.scheduler_lock import lock_directory
 from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
@@ -152,7 +151,6 @@ class ScheduleService:
             path,
             Path(config.meta_root),
             working_directory=saved.get("working_directory"),
-            scheduler_lock_dir=str(lock_directory(config)),
         )
         self.previews: dict[str, dict] = {}
 

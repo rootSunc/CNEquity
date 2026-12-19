@@ -581,12 +581,10 @@ function statusBar(home, escapeHtml) {
     ? `<a href="#/ops/jobs/${encodeURIComponent(slot.job_id)}">${escapeHtml(pick(slot, "title") || slot.op || "")}</a>`
     : escapeHtml(tr("无网页任务", "No dashboard job"));
   const writing = home.occupancy.lake_write_locked;
-  const otherActivity = home.occupancy.engine_locks?.length || home.occupancy.scheduler_locks?.length;
   const lake = home.occupancy.storage_busy ? tr("存储维护中", "Storage maintenance")
     : writing ? tr("湖写锁占用", "Lake write lock held")
-    : otherActivity ? tr("采集或调度进行中", "Ingestion or scheduling active")
     : tr("未检测到写入占用", "No write lock detected");
-  const active = slotLive || writing || otherActivity || home.occupancy.storage_busy;
+  const active = slotLive || writing || home.occupancy.storage_busy;
   const tabs = [
     ["today", tr("今日", "Today")],
     ["checks", tr("巡检", "Checks")],

@@ -154,7 +154,6 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 | `CNE_LOG_DIR` | Command log directory, default `{data.root}/logs`. Log files are named `cne-<command>-<UTC time>-<pid>.log` |
 | `CNE_RATE_LIMIT_ROOT` | Directory of the shared pacing, cooldown, and budget ledgers |
 | `CNE_SOURCE_VANTAGE` | Override `[source_health].vantage` for one run |
-| `CNE_SCHEDULER_LOCK_DIR`, `CNE_LOCK_DIR` | Scheduler lock directory of older cne versions, default `{data.root}/locks`; this version only reads it |
 | `EQUITYLAKE_EXTENSION_DIR`, `EQUITYLAKE_EXTENSION_MIRROR` | A local directory or mirror for the DuckDB extensions the catalog needs, when the official extension site is unreachable |
 
 ## Settings with no effect {#retired}

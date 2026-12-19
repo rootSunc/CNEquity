@@ -562,15 +562,6 @@ steps = [
     "audit",
 ]
 
-# Group start times. Every `daily*` job takes the same non-blocking
-# `daily_ingestion` lock, so a group that is still running when the next one
-# fires does not queue — the next one aborts and that group is simply missing
-# for the day. Spacing therefore has to cover the *slowest* plausible run, not
-# the typical one.
-#
-# Use observed runtimes from your own scope/cache/route to size schedules.
-# Prefer one scheduler sequencing the required groups; do not assume a region
-# or worker count guarantees a particular runtime.
 # When the scheduled jobs run, in Beijing time — whatever the host timezone.
 # The system timer checks every minute; each job runs after its configured run_at.
 [job.daily]
@@ -708,8 +699,8 @@ steps = ["corporate_actions_sweep", "compact"]
 
 # 7x24 event streams. Disclosures and news are published on weekends and
 # holidays too, so these groups belong to their own job: `cne run events`
-# ignores the trading calendar and takes the `events_ingestion` lock, which the
-# evening batch does not hold. Only calendar-scoped datasets may be scheduled
+# ignores the trading calendar and runs beside the evening batch in the job
+# queue. Only calendar-scoped datasets may be scheduled
 # here, and a step may not also appear under [job.daily] (`cne validate` checks
 # both) — the two jobs would otherwise ingest it twice, concurrently.
 #

@@ -335,7 +335,7 @@ def test_real_events_attempt_is_throttled_even_after_failure(automation, monkeyp
 
 @pytest.mark.usefixtures("chinese_output")
 def test_a_busy_timer_job_waits_queued_unclaimed_and_changed_scope_rejects(automation, monkeypatch):
-    from legacy_locks import old_scheduler_lock
+    from maintenance_hold import storage_maintenance
 
     freeze_children(monkeypatch)
     plan = auto_preview(
@@ -343,9 +343,9 @@ def test_a_busy_timer_job_waits_queued_unclaimed_and_changed_scope_rejects(autom
     )
     automation.apply(plan["token"], acknowledged=True, requested_by="test")
     config = automation.config
-    # A terminal daily update holds its lock: the backup waits in the queue,
+    # Storage maintenance holds the lake: the backup waits in the queue,
     # unclaimed, and a later tick does not queue it twice.
-    with old_scheduler_lock(config, "daily"):
+    with storage_maintenance(config):
         report = tick(config)
         assert report["status"] == "started", report
         time.sleep(0.5)
