@@ -482,6 +482,18 @@ def gap_days(config, dataset: str, trade_date: date) -> list[date]:
     )
 
 
+def owed_days(config, dataset: str, start: date, end: date) -> list[date]:
+    """The days in [*start*, *end*] *dataset* owes and does not have: gaps, and blocked days.
+
+    A blocked day is owed by a derived dataset whose inputs the lake does not
+    hold yet; a run that derives it after fetching them asks for it all the same.
+    """
+    with ledger(config) as catalog:
+        cells = planned(config, catalog, Scope(start, end), [dataset])[dataset].cells
+    owed = cells.filter(pl.col("state").is_in(["gap", "blocked"]))["period"].unique()
+    return sorted(date.fromisoformat(period) for period in owed.to_list())
+
+
 def gap_keys(config, dataset: str, trade_date: date) -> list[tuple[str, date]]:
     """The (entity, day) cells *dataset* owes per entity, over the last ``SYNC_DAYS``.
 

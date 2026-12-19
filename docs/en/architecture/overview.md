@@ -72,6 +72,8 @@ A dataset's time is cut into cells (sessions, days, weeks, months, quarters, or 
 
 Building a lake, the daily update, backfill, and repair all ask the same question: which cells in this range are expected and not yet there? The planner reads the lake and sends no requests; it hands the gaps to the sources. That is why rerunning an interrupted command continues where it stopped, and why `cne backfill` skips days that are covered or confirmed empty by default.
 
+In the daily update, datasets stored as rows per session or calendar day, and not per security, also take their days from the planner alone. It looks back 45 days, or to the last day held when the lake has been idle longer. Only two kinds of day are asked again: the run day, which may be held only in part or whose derived rows may come from inputs this run just changed; and, for sources that revise data in the days after publishing it, the last few days held.
+
 ## Quality {#quality}
 
 Three layers each do one job:

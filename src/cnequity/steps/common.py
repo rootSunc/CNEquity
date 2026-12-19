@@ -170,6 +170,48 @@ def reconciliation_depth(config: Config, dataset: str, trade_date: date) -> str 
     return _reconciliation_depth(config, dataset, trade_date)
 
 
+def _lookback(config: Config, dataset: str, trade_date: date) -> tuple[int, str, str | None]:
+    """How many days this run of *dataset* asks again, their unit, and the tier.
+
+    0 for a dataset that never re-reads settled days.
+    """
+    spec = DATASETS.get(dataset)
+    lookback = max(int(getattr(_reconcile(spec), "reconciliation_lookback_days", 0) or 0), 0)
+    shallow = max(int(getattr(_reconcile(spec), "shallow_reconciliation_lookback_days", 0) or 0), 0)
+    depth = _reconciliation_depth(config, dataset, trade_date) if shallow else None
+    mode = getattr(_reconcile(spec), "reconciliation_lookback_mode", "calendar")
+    if depth == "tip":
+        # Tail already walked today: the run day alone.
+        lookback = 1
+    elif depth == "tail":
+        # The deep tail is swept once a week (see `_deep_reconciliation_due`);
+        # every other run walks the near tail only. Coverage over a week is
+        # unchanged — a late-indexed record is picked up by the next deep sweep
+        # instead of the next run — while the per-run page count drops with the
+        # window.
+        lookback = shallow
+    return lookback, mode, depth
+
+
+def _count_back(config: Config, anchor: date, lookback: int, mode: str) -> date:
+    """The first of the *lookback* sessions (or calendar days) ending at *anchor*."""
+    if mode != "trading_day":
+        return anchor - timedelta(days=lookback - 1)
+    # Probe a generously padded calendar interval. The calendar helper itself
+    # excludes weekends, exchange holidays, and any curated holiday overrides,
+    # so the returned count is a true session count rather than a weekday
+    # approximation.
+    probe_days = max(lookback * 4 + 14, lookback + 7)
+    sessions = [
+        day
+        for day in list_trading_dates(config, anchor - timedelta(days=probe_days), anchor)
+        if day <= anchor
+    ]
+    if sessions:
+        return sessions[max(0, len(sessions) - lookback)]
+    return anchor - timedelta(days=lookback - 1)
+
+
 def incremental_window(config: Config, dataset: str, trade_date: date) -> date:
     """Return the start of a dataset's incremental reconciliation window.
 
@@ -188,10 +230,8 @@ def incremental_window(config: Config, dataset: str, trade_date: date) -> date:
 
     watermark = covered_through(config, dataset)
     spec = DATASETS.get(dataset)
-    lookback = max(int(getattr(_reconcile(spec), "reconciliation_lookback_days", 0) or 0), 0)
     shallow = max(int(getattr(_reconcile(spec), "shallow_reconciliation_lookback_days", 0) or 0), 0)
-    depth = _reconciliation_depth(config, dataset, trade_date) if shallow else None
-    mode = getattr(_reconcile(spec), "reconciliation_lookback_mode", "calendar")
+    lookback, mode, depth = _lookback(config, dataset, trade_date)
     if depth in {"tail", "tip"} and shallow == 1 and mode == "trading_day":
         # A one-session tier means the tip alone (daily_bars: a settled session
         # is not re-read daily — its tail is the weekly deep sweep). Counting
@@ -200,36 +240,9 @@ def incremental_window(config: Config, dataset: str, trade_date: date) -> date:
         if watermark is not None:
             return min(watermark + timedelta(days=1), trade_date)
         return trade_date
-    if depth == "tip":
-        # Tail already walked today: from the watermark day to the run day.
-        lookback = 1
-    elif depth == "tail":
-        # The deep tail is swept once a week (see `_deep_reconciliation_due`);
-        # every other run walks the near tail only. Coverage over a week is
-        # unchanged — a late-indexed record is picked up by the next deep sweep
-        # instead of the next run — while the per-run page count drops with the
-        # window.
-        lookback = shallow
-
     if lookback:
         anchor = min(watermark, trade_date) if watermark is not None else trade_date
-        if mode == "trading_day":
-            # Probe a generously padded calendar interval.  The calendar
-            # helper itself excludes weekends, exchange holidays, and any
-            # curated holiday overrides, so the returned count is a true
-            # session count rather than a weekday approximation.
-            probe_days = max(lookback * 4 + 14, lookback + 7)
-            probe_start = anchor - timedelta(days=probe_days)
-            sessions = [
-                day for day in list_trading_dates(config, probe_start, anchor) if day <= anchor
-            ]
-            if sessions:
-                start = sessions[max(0, len(sessions) - lookback)]
-            else:
-                start = anchor - timedelta(days=lookback - 1)
-        else:
-            start = anchor - timedelta(days=lookback - 1)
-        return min(start, trade_date)
+        return min(_count_back(config, anchor, lookback, mode), trade_date)
 
     if watermark is not None:
         return min(watermark + timedelta(days=1), trade_date)
@@ -286,6 +299,8 @@ def incremental_trade_dates(config: Config, dataset: str, trade_date: date) -> l
     every weekend into a warning for a lake whose news sweep runs on weekdays,
     which says nothing about the day being fetched.
     """
+    if fetch_semantics(dataset) == "by_date" and planner_decides(config, dataset, trade_date):
+        return planned_trade_dates(config, dataset, trade_date)
     start = incremental_window(config, dataset, trade_date)
     if walks_calendar_days(dataset):
         current = [
@@ -300,6 +315,55 @@ def incremental_trade_dates(config: Config, dataset: str, trade_date: date) -> l
         # simply still a gap).
         return sorted(set(current) | set(gap_days(config, dataset, trade_date)))
     return current
+
+
+def planner_decides(config: Config, dataset: str, trade_date: date) -> bool:
+    """Whether the planner alone decides which days a daily run of *dataset* asks for.
+
+    So far: a dataset stored as rows per session or calendar day, not per
+    security. The others still walk from their watermark.
+    """
+    from cnequity.quality.planned_coverage import coverage_of
+
+    spec = DATASETS.get(dataset)
+    if spec is None:
+        return False
+    coverage = coverage_of(spec, trade_date, config)
+    return (
+        coverage.by == "rows" and coverage.entity is None and coverage.grain in ("session", "day")
+    )
+
+
+def planned_trade_dates(config: Config, dataset: str, trade_date: date) -> list[date]:
+    """The days a daily run of *dataset* asks for: what the planner says it owes, and two redos.
+
+    The planner looks back ``SYNC_DAYS``, or to the watermark when the lake
+    has been idle longer than that. Asked again whatever the lake holds:
+
+    - the run day: the lake may hold only part of it, or a derived day made
+      from inputs this run has changed since;
+    - for a source that revises the days after it publishes them
+      (``Reconcile``), the last few days stored, counted back from the
+      watermark: the newest rows were the ones fetched soonest after their day.
+    """
+    from cnequity.quality.planned_coverage import SYNC_DAYS, owed_days
+    from cnequity.quality.verify import covered_through
+
+    def walk(first: date, last: date) -> list[date]:
+        if walks_calendar_days(dataset):
+            return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+        return list_trading_dates(config, first, last)
+
+    start = trade_date - timedelta(days=SYNC_DAYS)
+    watermark = covered_through(config, dataset)
+    if watermark is not None and watermark < start:
+        start = watermark + timedelta(days=1)
+    days = set(owed_days(config, dataset, start, trade_date)) | set(walk(trade_date, trade_date))
+    lookback, mode, _depth = _lookback(config, dataset, trade_date)
+    if lookback:
+        anchor = min(watermark, trade_date) if watermark is not None else trade_date
+        days.update(walk(_count_back(config, anchor, lookback, mode), anchor))
+    return sorted(days)
 
 
 #: How far back :func:`last_session_on_or_before` will look. The longest CN

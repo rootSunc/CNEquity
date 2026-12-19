@@ -45,7 +45,7 @@ def _no_state(cfg, dataset="margin_trading") -> bool:
 
 
 def test_a_dataset_fetches_the_planner_s_days_and_reads_no_state(tmp_path, monkeypatch):
-    monkeypatch.setattr(planned_coverage, "gap_days", lambda config, dataset, day: [LATE])
+    monkeypatch.setattr(planned_coverage, "owed_days", lambda config, dataset, start, end: [LATE])
     # No reconcile tail: the run day, and the day the planner owes.
     assert incremental_trade_dates(_alone(tmp_path), "margin_trading", DAY) == [LATE, DAY]
 
@@ -53,7 +53,7 @@ def test_a_dataset_fetches_the_planner_s_days_and_reads_no_state(tmp_path, monke
 def test_a_fetch_writes_no_state_and_records_its_answers(tmp_path, monkeypatch):
     from cnequity.orchestrator.outcomes import SourceUnavailableError
 
-    monkeypatch.setattr(planned_coverage, "gap_days", lambda config, dataset, day: [LATE])
+    monkeypatch.setattr(planned_coverage, "owed_days", lambda config, dataset, start, end: [LATE])
     cfg = _alone(tmp_path)
 
     def fetch(day):
@@ -72,7 +72,7 @@ def test_a_fetch_writes_no_state_and_records_its_answers(tmp_path, monkeypatch):
 def test_a_clean_tiered_sweep_is_recorded_as_a_recheck(tmp_path, monkeypatch):
     from cnequity.steps import common
 
-    monkeypatch.setattr(planned_coverage, "gap_days", lambda config, dataset, day: [])
+    monkeypatch.setattr(planned_coverage, "owed_days", lambda config, dataset, start, end: [])
     monkeypatch.setattr(common, "_reconciliation_depth", lambda config, dataset, day: "tail")
     cfg = _alone(tmp_path, "announcement_index")
 
@@ -249,3 +249,21 @@ def test_the_retired_planner_switches_load_and_say_so(tmp_path, caplog):
     said = " ".join(record.getMessage() for record in caplog.records)
     assert "[datasets] planned no longer does anything" in said
     assert "[datasets] planner_only no longer does anything" in said
+
+
+def test_the_planner_reaches_back_to_the_watermark_only_after_a_long_idle(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from cnequity.quality import verify
+
+    starts: list[date] = []
+    monkeypatch.setattr(
+        planned_coverage,
+        "owed_days",
+        lambda config, dataset, start, end: starts.append(start) or [],
+    )
+    for mark in (date(2025, 10, 1), date(2025, 6, 30)):
+        monkeypatch.setattr(verify, "covered_through", lambda config, dataset, mark=mark: mark)
+        incremental_trade_dates(_alone(tmp_path), "margin_trading", DAY)
+    # Owed days after the watermark come from the planner, never from walking it.
+    assert starts == [DAY - timedelta(days=planned_coverage.SYNC_DAYS), date(2025, 7, 1)]

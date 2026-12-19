@@ -135,7 +135,7 @@ def test_the_deep_tail_is_walked_once_per_deep_day(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     _deep_done(cfg)
     # This is about the window; the planner's own gaps are another test's.
-    monkeypatch.setattr("cnequity.quality.planned_coverage.gap_days", lambda *a: [])
+    monkeypatch.setattr("cnequity.quality.planned_coverage.owed_days", lambda *a: [])
     asked: list[date] = []
 
     def _fetch(d):
@@ -173,7 +173,7 @@ def test_the_near_tail_is_walked_once_a_day_then_only_the_tip(tmp_path, monkeypa
     cfg = _cfg(tmp_path)
     _deep_done(cfg)
     # This is about the window; the planner's own gaps are another test's.
-    monkeypatch.setattr("cnequity.quality.planned_coverage.gap_days", lambda *a: [])
+    monkeypatch.setattr("cnequity.quality.planned_coverage.owed_days", lambda *a: [])
     asked: list[date] = []
 
     def _fetch(d):
