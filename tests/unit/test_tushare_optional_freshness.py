@@ -42,9 +42,7 @@ def test_scheduling_the_step_makes_it_due_once_the_key_passed(config):
     from cnequity.storage.key_checks import save_check
 
     _token(config)
-    config.schedule_groups = {
-        "research": ScheduleGroup(at="18:00", steps=["limit_prices", "compact"])
-    }
+    config.schedule_groups = {"research": ScheduleGroup(steps=["limit_prices", "compact"])}
     assert daily_freshness_owed(config, "limit_prices")
     # A key nobody has confirmed cannot be counted on to update anything.
     assert freshness_state("limit_prices", _OLD, _ANCHOR, config) == "n/a"
@@ -55,7 +53,7 @@ def test_scheduling_the_step_makes_it_due_once_the_key_passed(config):
 
 def test_an_eastmoney_dataset_with_a_tushare_backfill_stays_due(config):
     _token(config)
-    config.schedule_groups = {"capital": ScheduleGroup(at="16:30", steps=["fund_flow"])}
+    config.schedule_groups = {"capital": ScheduleGroup(steps=["fund_flow"])}
     assert daily_freshness_owed(config, "fund_flow")
     assert freshness_state("fund_flow", _OLD, _ANCHOR, config) == "stale"
 
@@ -78,9 +76,7 @@ def test_a_rejected_key_takes_a_scheduled_dataset_off_the_stale_list(config):
     from cnequity.storage.key_checks import last_check, save_check
 
     _token(config)
-    config.schedule_groups = {
-        "research": ScheduleGroup(at="18:00", steps=["limit_prices", "compact"])
-    }
+    config.schedule_groups = {"research": ScheduleGroup(steps=["limit_prices", "compact"])}
     save_check(config, "tushare", "rejected", "token 不对", "2026-11-09T08:00:00+00:00")
     assert daily_freshness_owed(config, "limit_prices"), "the registry rule alone"
     assert not freshness_owed(config, "limit_prices")

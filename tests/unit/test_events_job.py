@@ -85,7 +85,7 @@ def test_two_event_sweeps_do_not_overlap_each_other(tmp_path, monkeypatch):
 def test_a_session_dataset_cannot_be_scheduled_as_an_event_stream(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     cfg.daily_waves = [WaveConfig(name="reference", parallel=True, steps=["instruments"])]
-    cfg.events_groups = {"bad": ScheduleGroup(at="20:00", steps=["daily_bars", "compact"])}
+    cfg.events_groups = {"bad": ScheduleGroup(steps=["daily_bars", "compact"])}
 
     errors = [e for e in validate_config(cfg) if "events group" in e]
 
@@ -97,12 +97,8 @@ def test_a_feed_cannot_be_scheduled_in_both_jobs(tmp_path):
     """Different locks, so both jobs could ingest it into the same run window."""
     cfg = Config(data_root=tmp_path / "data")
     cfg.daily_waves = [WaveConfig(name="reference", parallel=True, steps=["instruments"])]
-    cfg.schedule_groups = {
-        "capital": ScheduleGroup(at="17:00", steps=["announcement_index", "compact"])
-    }
-    cfg.events_groups = {
-        "disclosures": ScheduleGroup(at="20:00", steps=["announcement_index", "compact"])
-    }
+    cfg.schedule_groups = {"capital": ScheduleGroup(steps=["announcement_index", "compact"])}
+    cfg.events_groups = {"disclosures": ScheduleGroup(steps=["announcement_index", "compact"])}
 
     errors = [e for e in validate_config(cfg) if "events group" in e]
 

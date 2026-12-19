@@ -2092,7 +2092,7 @@ def test_group_ownership_includes_derived_outputs(tmp_path):
         data_root=tmp_path,
         schedule_groups={
             "core": ScheduleGroup(
-                at="16:00", steps=["daily_bars", "derive_adj_factors", "derive_industry_index"]
+                steps=["daily_bars", "derive_adj_factors", "derive_industry_index"]
             )
         },
     )

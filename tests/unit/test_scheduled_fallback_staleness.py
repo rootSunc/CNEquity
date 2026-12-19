@@ -9,7 +9,7 @@ from cnequity.quality.freshness import is_stale
 
 
 def _with_groups(config, steps):
-    config.schedule_groups = {"capital": ScheduleGroup(at="16:30", steps=list(steps))}
+    config.schedule_groups = {"capital": ScheduleGroup(steps=list(steps))}
     return config
 
 

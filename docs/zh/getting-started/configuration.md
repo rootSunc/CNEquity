@@ -89,7 +89,7 @@ Tushare 默认只用于按需回填（`[sources.tushare].daily = false`）。设
 | 段 | 说明 |
 |---|---|
 | `[[job.daily.waves]]` | 日更的骨干依赖顺序 |
-| `[job.daily.groups.<名称>]` | 日更调度组：`steps`、`at`（参考时间）、`cadence`（`daily` 或 `weekly`）、`weekday`。每周组只让能按日期补的数据集休息；快照类数据集照常每天跑，因为漏掉的一天补不回来 |
+| `[job.daily.groups.<名称>]` | 日更调度组：`steps`、`cadence`（`daily` 或 `weekly`）、`weekday`。每周组只让能按日期补的数据集休息；快照类数据集照常每天跑，因为漏掉的一天补不回来。所有组都在 `[job.daily] run_at` 一起跑；组的 `at` 已不起作用，配置里还有时只提示一次，请删除 |
 | `[job.daily]`、`[job.stale]` | `run_at`：北京时间，日更默认 17:30，补抓快照类默认 21:00。系统定时任务每个交易日过了这个时间各跑一次，与本机时区无关 |
 | `[job.events.groups.<名称>]` | 事件流组（公告、监管事件、新闻）：不看交易日历，用另一把运行锁，可以和日更并行 |
 | `[[job.events.schedules]]` | `cne schedule install --events` 安装的定时任务按这里运行：`group`、`every_minutes`、`jitter_seconds`、`quiet_hours`、`quiet_every_minutes` |

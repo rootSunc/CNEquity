@@ -89,7 +89,7 @@ Tushare is used only for on-demand backfill by default (`[sources.tushare].daily
 | Section | Meaning |
 |---|---|
 | `[[job.daily.waves]]` | The dependency order of the daily backbone |
-| `[job.daily.groups.<name>]` | Daily schedule groups: `steps`, `at` (reference time), `cadence` (`daily` or `weekly`), `weekday`. A weekly group rests only datasets that can catch up by date; snapshot datasets still run every session, because a missed day cannot be recovered |
+| `[job.daily.groups.<name>]` | Daily schedule groups: `steps`, `cadence` (`daily` or `weekly`), `weekday`. A weekly group rests only datasets that can catch up by date; snapshot datasets still run every session, because a missed day cannot be recovered. Every group runs together at `[job.daily] run_at`; a group's `at` does nothing, and a config that still sets it gets one warning to remove it |
 | `[job.daily]`, `[job.stale]` | `run_at` in Beijing time: 17:30 for the daily update and 21:00 for the snapshot catch-up by default. The system timer runs each once per trading day after that time, regardless of the machine's time zone |
 | `[job.events.groups.<name>]` | Event stream groups (announcements, regulatory events, news): they ignore the trading calendar and use a separate run lock, so they can run alongside the daily update |
 | `[[job.events.schedules]]` | The timer installed by `cne schedule install --events` follows these: `group`, `every_minutes`, `jitter_seconds`, `quiet_hours`, `quiet_every_minutes` |

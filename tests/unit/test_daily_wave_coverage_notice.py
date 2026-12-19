@@ -16,11 +16,10 @@ class _Cfg:
     def __init__(self, waves, groups, events=None):
         self.daily_waves = [WaveConfig(name="w", parallel=True, steps=list(waves))]
         self.schedule_groups = {
-            name: ScheduleGroup(at="16:00", steps=list(steps)) for name, steps in groups.items()
+            name: ScheduleGroup(steps=list(steps)) for name, steps in groups.items()
         }
         self.events_groups = {
-            name: ScheduleGroup(at="16:00", steps=list(steps))
-            for name, steps in (events or {}).items()
+            name: ScheduleGroup(steps=list(steps)) for name, steps in (events or {}).items()
         }
 
 

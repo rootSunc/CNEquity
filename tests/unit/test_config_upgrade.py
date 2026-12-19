@@ -111,13 +111,12 @@ def test_upgrade_adds_minute_resamples_to_explicit_intraday_steps(tmp_path):
 
 
 def test_operator_settings_survive(tmp_path):
-    text = example_toml_text().replace('at = "17:00"', 'at = "17:05"  # my slot')
+    text = example_toml_text().replace("soft_fail_max_days = 3", "soft_fail_max_days = 5  # mine")
     path = _old_config(tmp_path, text)
 
     plan = plan_upgrade(path)
 
-    assert 'at = "17:05"  # my slot' in plan.text
-    assert tomllib.loads(plan.text)["job"]["daily"]["groups"]["capital"]["at"] == "17:05"
+    assert "soft_fail_max_days = 5  # mine" in plan.text
 
 
 @pytest.mark.usefixtures("chinese_output")

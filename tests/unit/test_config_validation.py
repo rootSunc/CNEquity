@@ -26,7 +26,7 @@ def test_validate_config_rejects_unknown_group_step(tmp_path):
         data_root=tmp_path / "data",
         daily_waves=[WaveConfig(name="core", parallel=True, steps=["instruments"])],
         schedule_groups={
-            "capital": ScheduleGroup(at="16:30", steps=["not_a_dataset_step"]),
+            "capital": ScheduleGroup(steps=["not_a_dataset_step"]),
         },
     )
     errors = validate_config(cfg)
@@ -504,3 +504,19 @@ def test_ths_official_is_absent_by_default(tmp_path):
     cfg = load_config(str(_write_config(tmp_path, "")))
     assert cfg.ths_official_api_key is None
     assert "ths_official" not in cfg.sources
+
+
+def test_a_group_at_loads_and_is_flagged_once(tmp_path, caplog, monkeypatch):
+    from cnequity.config import loader
+
+    monkeypatch.setattr(loader, "_WARNED_RENAMES", set())
+    path = tmp_path / "cnequity.toml"
+    path.write_text(
+        '[job.daily.groups.core]\nat = "16:00"\nsteps = ["instruments"]\n'
+        '[job.daily.groups.capital]\nat = "17:00"\nsteps = ["margin_trading"]\n',
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="cnequity.config.loader"):
+        cfg = load_config(path)
+    assert cfg.schedule_groups["core"].steps == ["instruments"]
+    assert sum("at no longer does anything" in r.message for r in caplog.records) == 1

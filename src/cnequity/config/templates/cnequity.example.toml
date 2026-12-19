@@ -618,7 +618,6 @@ soft_fail_max_days = 3
 # Nothing here reads Tushare: it is a temporary source for filling history
 # (`cne backfill <dataset>`), never a daily route. `name_history` is one of them.
 [job.daily.groups.core]
-at = "16:00"
 parallel = true
 # financial_statement_items and share_structure are core datasets and run here,
 # daily: a weekly group would leave new filings and share changes out of the
@@ -632,7 +631,6 @@ steps = [
 ]
 
 [job.daily.groups.capital]
-at = "17:00"
 parallel = true
 steps = [
   "fund_flow", "northbound_holdings", "margin_trading",
@@ -641,12 +639,10 @@ steps = [
 ]
 
 [job.daily.groups.signals]
-at = "17:20"
 parallel = true
 steps = ["dragon_tiger", "block_trades", "compact"]
 
 [job.daily.groups.fundamentals]
-at = "17:35"
 parallel = true
 # shareholder_counts is quarterly data, but filings trickle in over the weeks
 # after each period end, so a daily re-sweep of the two most recent periods is
@@ -662,12 +658,10 @@ steps = [
 ]
 
 [job.daily.groups.macro_risk]
-at = "17:55"
 parallel = true
 steps = ["macro_indicators", "market_breadth", "share_unlock_schedule", "commodity_bars", "compact"]
 
 [job.daily.groups.research]
-at = "18:15"
 parallel = true
 # Rotation / headlines before sentiment so batch can score lake news without HTTP.
 # `sentiment_scores` reads committed announcements and headlines out of the
@@ -682,7 +676,6 @@ steps = ["etf_profiles", "institutional_holdings", "analyst_consensus",
 # After macro_risk because the exchanges publish their files in the late
 # afternoon.
 [job.daily.groups.derivatives]
-at = "18:30"
 parallel = true
 steps = [
   "futures_bars", "option_bars", "futures_contracts", "option_contracts",
@@ -692,7 +685,6 @@ steps = [
 # Enable [minute_bars] to schedule capture. After compact, keep already-stored
 # resamples current. Each frequency is first created explicitly with cne derive.
 [job.daily.groups.intraday]
-at = "18:45"
 parallel = true
 steps = [
   "minute_bars", "minute_bars_5m", "compact",
@@ -702,7 +694,6 @@ steps = [
 # Ticks have their own group, so enabling minute bars cannot enable transaction
 # capture. Enable [trade_ticks] to schedule it.
 [job.daily.groups.ticks]
-at = "19:00"
 parallel = true
 steps = ["trade_ticks", "compact"]
 
@@ -711,7 +702,6 @@ steps = ["trade_ticks", "compact"]
 # events from the exchange's adjusted previous close and misses a cash dividend
 # under half a tick, or a day it did not run.
 [job.daily.groups.actions_sweep]
-at = "19:30"
 cadence = "weekly"
 parallel = false
 steps = ["corporate_actions_sweep", "compact"]
@@ -731,7 +721,6 @@ steps = ["corporate_actions_sweep", "compact"]
 #   0 20 * * *   cne run events --group disclosures
 #   */30 9-22 * * *   cne run events --group news_wire
 [job.events.groups.disclosures]
-at = "20:00"
 parallel = true
 steps = ["announcement_index", "compact"]
 
@@ -740,12 +729,10 @@ steps = ["announcement_index", "compact"]
 # needs the compact above to have published them. `cne run events` runs the
 # groups in the order they appear here.
 [job.events.groups.regulatory]
-at = "20:20"
 parallel = true
 steps = ["regulatory_events", "compact"]
 
 [job.events.groups.news_wire]
-at = "21:00"
 parallel = true
 steps = ["news_headlines", "flash_news_wire", "compact"]
 

@@ -144,8 +144,8 @@ def test_stale_plan_cannot_escape_explicit_host_groups(monkeypatch, tmp_path):
     cfg = Config(
         data_root=tmp_path,
         schedule_groups={
-            "core": ScheduleGroup(at="16:00", steps=["daily_bars", "compact"]),
-            "capital": ScheduleGroup(at="16:30", steps=["fund_flow", "compact"]),
+            "core": ScheduleGroup(steps=["daily_bars", "compact"]),
+            "capital": ScheduleGroup(steps=["fund_flow", "compact"]),
         },
     )
     rows = pl.DataFrame(

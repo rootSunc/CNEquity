@@ -249,7 +249,7 @@ def test_snapshot_history_finishes_with_configured_collection_command(tmp_path, 
 
     cfg = Config(
         data_root=tmp_path / "data",
-        schedule_groups={"capital": ScheduleGroup(at="16:00", steps=["fund_flow"])},
+        schedule_groups={"capital": ScheduleGroup(steps=["fund_flow"])},
     )
     _entries(
         monkeypatch,

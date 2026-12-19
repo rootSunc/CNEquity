@@ -474,7 +474,7 @@ def grouped(config, monkeypatch):
     from cnequity.config.loader import ScheduleGroup
 
     config.schedule_groups = {
-        name: ScheduleGroup(at="16:00", steps=["compact"]) for name in ("core", "fundamentals")
+        name: ScheduleGroup(steps=["compact"]) for name in ("core", "fundamentals")
     }
     config.maintenance_gate_groups = ("core",)
     config.maintenance_soft_fail_max_days = 3

@@ -98,9 +98,7 @@ def test_a_feed_the_events_job_owns_is_left_to_that_job(lake):
 
     assert "announcement_index" in stale_fetch_steps(lake, ANCHOR)
 
-    lake.events_groups = {
-        "disclosures": ScheduleGroup(at="20:00", steps=["announcement_index", "compact"])
-    }
+    lake.events_groups = {"disclosures": ScheduleGroup(steps=["announcement_index", "compact"])}
     assert "announcement_index" not in stale_fetch_steps(lake, ANCHOR)
 
 
@@ -123,8 +121,8 @@ def test_snapshot_pass_catches_up_a_missed_weekly_run(lake):
 
     # ANCHOR (Friday 7-31) is the weekly group's due session; dragon_tiger stopped 7-29.
     lake.schedule_groups = {
-        "signals": ScheduleGroup(at="17:00", steps=["dragon_tiger"], cadence="weekly"),
-        "core": ScheduleGroup(at="16:00", steps=["block_trades"]),
+        "signals": ScheduleGroup(steps=["dragon_tiger"], cadence="weekly"),
+        "core": ScheduleGroup(steps=["block_trades"]),
     }
     for name in ("dragon_tiger", "block_trades"):
         _write(lake, name, BEHIND)
@@ -183,7 +181,6 @@ def test_scoped_retry_derives_core_outputs_after_compaction(config, monkeypatch)
 
     config.schedule_groups = {
         "core": ScheduleGroup(
-            at="16:00",
             steps=["daily_bars", "compact", "derive_adj_factors", "derive_industry_index"],
         )
     }
@@ -232,12 +229,11 @@ def test_explicit_stale_datasets_control_executed_steps(
 
     config.best_effort_enabled = frozenset({"news_headlines", "flash_news_wire"})
     config.schedule_groups = {
-        "core": ScheduleGroup(at="16:00", steps=["daily_bars", "compact", "derive_adj_factors"])
+        "core": ScheduleGroup(steps=["daily_bars", "compact", "derive_adj_factors"])
     }
     if configured_events:
         config.events_groups = {
             "news": ScheduleGroup(
-                at="21:00",
                 steps=["news_headlines", "flash_news_wire", "announcement_index", "compact"],
             )
         }

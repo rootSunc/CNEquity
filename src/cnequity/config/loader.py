@@ -64,7 +64,6 @@ class WaveConfig:
 
 @dataclass
 class ScheduleGroup:
-    at: str
     steps: list[str]
     # Groups use the same dependency DAG as configured waves.  The default is
     # parallel so a group invocation does not silently discard independent
@@ -973,6 +972,17 @@ def _warn_retired_dataset_keys(datasets_raw: Mapping) -> None:
             )
 
 
+def _warn_group_at(group: Mapping, where: str) -> None:
+    """A group's ``at`` never set when it ran; say so once, and ignore it."""
+    if "at" in group and ("group_at", "") not in _WARNED_RENAMES:
+        _WARNED_RENAMES.add(("group_at", ""))
+        logger.warning(
+            "[%s] at no longer does anything: every daily group runs at [job.daily] run_at, "
+            "and event groups follow [[job.events.schedules]]; remove the key.",
+            where,
+        )
+
+
 def _without_retired_steps(steps: list[str], where: str) -> list[str]:
     from cnequity.domain.datasets import RETIRED_STEPS
 
@@ -1208,8 +1218,8 @@ def load_config(path: str | Path) -> Config:
     )
     groups_raw = raw.get("job", {}).get("daily", {}).get("groups", {})
     for name, group in groups_raw.items():
+        _warn_group_at(group, f"job.daily.groups.{name}")
         schedule_groups[name] = ScheduleGroup(
-            at=group.get("at", "16:00"),
             steps=_without_retired_steps(list(group.get("steps", [])), f"group {name}"),
             parallel=bool(group.get("parallel", True)),
             cadence=str(group.get("cadence", "daily")).strip().lower(),
@@ -1220,14 +1230,14 @@ def load_config(path: str | Path) -> Config:
         # The user's switch, not a default: the group runs only while the
         # Tushare key passes its check (see `cadence.group_is_runnable`).
         schedule_groups[TUSHARE_DAILY_GROUP] = ScheduleGroup(
-            at=daily_run_at, steps=tushare_daily_steps(), parallel=True
+            steps=tushare_daily_steps(), parallel=True
         )
 
     events_groups: dict[str, ScheduleGroup] = {}
     events_raw = raw.get("job", {}).get("events", {}).get("groups", {})
     for name, group in events_raw.items():
+        _warn_group_at(group, f"job.events.groups.{name}")
         events_groups[name] = ScheduleGroup(
-            at=group.get("at", "08:00"),
             steps=list(group.get("steps", [])),
             parallel=bool(group.get("parallel", True)),
         )

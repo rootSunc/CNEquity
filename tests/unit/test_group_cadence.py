@@ -13,7 +13,7 @@ from cnequity.config.loader import ScheduleGroup, validate_config
 from cnequity.orchestrator.cadence import due_steps, freshness_anchor, group_due, last_due_date
 from cnequity.quality.freshness import is_stale
 
-_WEEKLY = ScheduleGroup(at="17:30", steps=[], cadence="weekly")
+_WEEKLY = ScheduleGroup(steps=[], cadence="weekly")
 
 
 @pytest.mark.parametrize(
@@ -33,11 +33,11 @@ def test_a_weekly_group_is_due_on_the_last_session_of_its_week(day, due):
 
 
 def test_a_daily_group_is_always_due():
-    assert group_due(ScheduleGroup(at="16:00", steps=[]), date(2026, 9, 17))
+    assert group_due(ScheduleGroup(steps=[]), date(2026, 9, 17))
 
 
 def test_weekday_moves_the_due_session_earlier():
-    wednesday = ScheduleGroup(at="17:30", steps=[], cadence="weekly", weekday=3)
+    wednesday = ScheduleGroup(steps=[], cadence="weekly", weekday=3)
     assert group_due(wednesday, date(2026, 9, 16))
     assert not group_due(wednesday, date(2026, 9, 18))
 
@@ -49,7 +49,6 @@ def test_last_due_date_walks_back_to_the_previous_run():
 
 def test_off_days_keep_only_snapshots_and_their_dependencies():
     core = ScheduleGroup(
-        at="16:00",
         steps=[
             "instruments",
             "trading_calendar",
@@ -67,9 +66,7 @@ def test_off_days_keep_only_snapshots_and_their_dependencies():
 
 
 def test_an_all_history_group_runs_nothing_on_its_off_days():
-    signals = ScheduleGroup(
-        at="17:00", steps=["dragon_tiger", "block_trades", "compact"], cadence="weekly"
-    )
+    signals = ScheduleGroup(steps=["dragon_tiger", "block_trades", "compact"], cadence="weekly")
     assert due_steps(signals, date(2026, 9, 17)) == []
 
 
@@ -80,9 +77,7 @@ def _cfg(tmp_path, groups: dict[str, ScheduleGroup]) -> Config:
 
 
 def test_a_weekly_history_dataset_is_not_stale_between_runs(tmp_path):
-    cfg = _cfg(
-        tmp_path, {"signals": ScheduleGroup(at="17:00", steps=["dragon_tiger"], cadence="weekly")}
-    )
+    cfg = _cfg(tmp_path, {"signals": ScheduleGroup(steps=["dragon_tiger"], cadence="weekly")})
     # Fetched through Friday 9-18; on Wednesday 9-23 it is due through 9-18 only.
     assert freshness_anchor(cfg, "dragon_tiger", date(2026, 9, 23)) == date(2026, 9, 18)
     assert not is_stale("dragon_tiger", date(2026, 9, 18), date(2026, 9, 23), cfg)
@@ -96,17 +91,15 @@ def test_a_dataset_also_in_a_daily_group_keeps_the_daily_anchor(tmp_path):
     cfg = _cfg(
         tmp_path,
         {
-            "weekly": ScheduleGroup(at="17:00", steps=["dragon_tiger"], cadence="weekly"),
-            "daily": ScheduleGroup(at="16:00", steps=["dragon_tiger"]),
+            "weekly": ScheduleGroup(steps=["dragon_tiger"], cadence="weekly"),
+            "daily": ScheduleGroup(steps=["dragon_tiger"]),
         },
     )
     assert freshness_anchor(cfg, "dragon_tiger", date(2026, 9, 23)) == date(2026, 9, 23)
 
 
 def test_a_snapshot_in_a_weekly_group_keeps_the_daily_anchor(tmp_path):
-    cfg = _cfg(
-        tmp_path, {"capital": ScheduleGroup(at="16:30", steps=["fund_flow"], cadence="weekly")}
-    )
+    cfg = _cfg(tmp_path, {"capital": ScheduleGroup(steps=["fund_flow"], cadence="weekly")})
     assert freshness_anchor(cfg, "fund_flow", date(2026, 9, 23)) == date(2026, 9, 23)
 
 

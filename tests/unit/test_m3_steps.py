@@ -476,7 +476,7 @@ def test_validate_config_accepts_capital_group(tmp_path):
         workers=1,
         daily_waves=[WaveConfig(name="core", parallel=True, steps=["instruments"])],
         schedule_groups={
-            "capital": ScheduleGroup(at="16:30", steps=["fund_flow", "margin_trading"]),
+            "capital": ScheduleGroup(steps=["fund_flow", "margin_trading"]),
         },
     )
     assert validate_config(cfg) == []
