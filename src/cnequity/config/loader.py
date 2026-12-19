@@ -898,6 +898,8 @@ class RenamedKey:
     #: The new key, or an earlier old spelling, already sets the value: the
     #: old key is ignored and only needs deleting.
     shadowed: bool
+    #: Nothing replaces the key: it does nothing now and only needs deleting.
+    retired: bool = False
 
 
 def renamed_keys(raw: Mapping) -> list[RenamedKey]:
@@ -926,6 +928,26 @@ def renamed_keys(raw: Mapping) -> list[RenamedKey]:
             )
             claimed.add((new, new_key))
             found.append(RenamedKey(old, old_key, new, new_key, shadowed))
+    return found
+
+
+def retired_keys(raw: Mapping) -> list[RenamedKey]:
+    """Each key *raw* still sets that does nothing now: a group's ``at``, the 0.25 planner switches."""
+    found: list[RenamedKey] = []
+    job = raw.get("job")
+    for scope in ("daily", "events"):
+        groups = _dotted_table(job, f"{scope}.groups") if isinstance(job, Mapping) else None
+        if not isinstance(groups, Mapping):
+            continue
+        for name, group in groups.items():
+            if isinstance(group, Mapping) and "at" in group:
+                table = f"job.{scope}.groups.{name}"
+                found.append(RenamedKey(table, "at", table, "at", True, retired=True))
+    datasets = raw.get("datasets")
+    if isinstance(datasets, Mapping):
+        for key in RETIRED_DATASET_KEYS:
+            if key in datasets:
+                found.append(RenamedKey("datasets", key, "datasets", key, True, retired=True))
     return found
 
 

@@ -325,9 +325,9 @@ def plan_upgrade(config_path: Path | str) -> UpgradePlan:
         else:
             plan.text, plan.pinned_root = pinned, legacy
 
-    from cnequity.config.loader import renamed_keys
+    from cnequity.config.loader import renamed_keys, retired_keys
 
-    for item in renamed_keys(mine):
+    for item in [*renamed_keys(mine), *retired_keys(mine)]:
         renamed = _rename_key(plan.text, item)
         if renamed is None:
             plan.manual_steps.append(f"[{item.old_table}] {item.old_key}")

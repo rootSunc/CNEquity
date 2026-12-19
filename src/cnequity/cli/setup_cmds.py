@@ -971,7 +971,13 @@ def _config_upgrade(path: Path, *, dry_run: bool) -> None:
         )
         return
     for item in plan.renamed_keys:
-        if item.shadowed:
+        if item.retired:
+            click.echo(
+                _("Remove [{table}] {key} (it no longer does anything)").format(
+                    table=item.old_table, key=item.old_key
+                )
+            )
+        elif item.shadowed:
             click.echo(
                 _("Remove [{table}] {key} (ignored: [{new_table}] {new_key} is set)").format(
                     table=item.old_table,

@@ -27,7 +27,6 @@ from cnequity.i18n import N_, _
 from cnequity.serve.display import en, local, zh
 from equitylake_core.app.jobs import Job, Jobs, JobState, shown_state
 from equitylake_core.files import write_json_atomic
-from equitylake_core.lock import is_locked
 
 logger = logging.getLogger(__name__)
 
@@ -336,16 +335,10 @@ def _legacy_job(record: dict, cancelled: bool) -> Job | None:
 
 
 def import_legacy(config, table: Jobs) -> bool:
-    """Move the JSON job records into *table* once; True when that is done.
-
-    Waits (returns False) while a job started by an older ``cne`` still holds
-    the old console slot: its record is not finished yet.
-    """
+    """Move the JSON job records into *table* once; True when that is done."""
     directory = legacy_jobs_dir(config)
     if not directory.is_dir() or (directory / _IMPORTED_MARK).exists():
         return True
-    if is_locked(Path(config.meta_root) / "locks" / "serve_ops.lock"):
-        return False
     count = 0
     for path in sorted(directory.glob("*.json")):
         try:

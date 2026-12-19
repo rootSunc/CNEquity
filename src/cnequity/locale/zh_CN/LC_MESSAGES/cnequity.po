@@ -4644,6 +4644,11 @@ msgstr "远程访问默认不能从面板发起操作。启动时加上 --allow-
 msgid "Remove [{table}] {key} (ignored: [{new_table}] {new_key} is set)"
 msgstr "删除 [{table}] {key}（不起作用：已写了 [{new_table}] {new_key}）"
 
+#: cnequity/cli/setup_cmds.py
+#, python-brace-format
+msgid "Remove [{table}] {key} (it no longer does anything)"
+msgstr "删除 [{table}] {key}（已不起作用）"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Remove the scheduled update for this lake?"
 msgstr "移除这个湖的定时更新吗？"
