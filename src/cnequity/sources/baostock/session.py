@@ -203,6 +203,10 @@ def _session_call(operation, *, config, label: str, deadline: float):
 
 
 def _login(bs, *, sleep=time.sleep, config=None) -> None:
+    # Every path that logs in gets sockets that time out, not only the sweep
+    # driver: a direct query on a half-dead connection otherwise waits in recv
+    # forever (a daily run hung 22 hours in the instruments step).
+    _install_socket_timeout()
     last_msg = "unknown"
     for attempt in range(_LOGIN_RETRIES):
         try:
@@ -296,9 +300,70 @@ class _TimedSocketModule:
         return getattr(socket, name)
 
     def socket(self, *args, **kwargs) -> socket.socket:
-        sock = socket.socket(*args, **kwargs)
+        sock = _TimedSocket(*args, **kwargs)
         sock.settimeout(self._timeout)
         return sock
+
+
+class _TimedSocket(socket.socket):
+    """A socket that remembers a failed read or write.
+
+    The SDK's ``send_msg`` catches every exception, prints it and returns
+    None, and ``ResultData.next`` reads None as "no more pages". A timeout in
+    the middle of paging would end a query early and look like a complete
+    result. The failure kept here lets :func:`raise_if_socket_failed` tell.
+    """
+
+    failure: OSError | None = None
+
+    def recv(self, *args, **kwargs):
+        try:
+            return super().recv(*args, **kwargs)
+        except OSError as exc:
+            self.failure = exc
+            raise
+
+    def send(self, *args, **kwargs):
+        try:
+            return super().send(*args, **kwargs)
+        except OSError as exc:
+            self.failure = exc
+            raise
+
+    def sendall(self, *args, **kwargs):
+        try:
+            return super().sendall(*args, **kwargs)
+        except OSError as exc:
+            self.failure = exc
+            raise
+
+
+def _live_socket():
+    try:
+        import baostock.common.context as bctx  # noqa: PLC0415 — optional dep, lazy
+    except ImportError:  # pragma: no cover
+        return None
+    return getattr(bctx, "default_socket", None)
+
+
+def clear_socket_failure() -> None:
+    """Forget an earlier failure before a query, so the check sees only its own."""
+    sock = _live_socket()
+    if sock is not None and getattr(sock, "failure", None) is not None:
+        sock.failure = None
+
+
+def raise_if_socket_failed() -> None:
+    """Raise when the connection failed during the query the SDK just finished.
+
+    The SDK swallows the error and reports a short result; this turns that
+    back into a failure the caller retries instead of publishing.
+    """
+    sock = _live_socket()
+    failure = getattr(sock, "failure", None)
+    if sock is not None and failure is not None:
+        sock.failure = None
+        raise ConnectionError(f"baostock connection failed mid-query: {failure}") from failure
 
 
 def _install_socket_timeout(timeout: float = _SOCKET_TIMEOUT_SECONDS) -> None:
@@ -561,10 +626,14 @@ def fetch_per_symbol(
                     try:
 
                         def invoke(symbol: str = symbol):
+                            clear_socket_failure()
                             if request_managed or config is None:
-                                return fetch_one(bs, symbol, start, end)
-                            with _request_context(config):
-                                return fetch_one(bs, symbol, start, end)
+                                got = fetch_one(bs, symbol, start, end)
+                            else:
+                                with _request_context(config):
+                                    got = fetch_one(bs, symbol, start, end)
+                            raise_if_socket_failed()
+                            return got
 
                         got = _fetch_with_deadline(
                             invoke,

@@ -31,10 +31,15 @@ from cnequity.domain.symbols import (
 )
 from cnequity.sources.baostock.access import hold_baostock_connection
 from cnequity.sources.baostock.session import (
+    _fetch_with_deadline,
+    _FetchDeadline,
     _finish_session,
+    _force_close_baostock_socket,
     _login,
     check_result,
+    clear_socket_failure,
     import_baostock,
+    raise_if_socket_failed,
 )
 from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.rate_limit import source_request
@@ -42,6 +47,10 @@ from equitylake_core.rate_limit import source_request
 logger = logging.getLogger(__name__)
 
 __all__ = ["fetch_instrument_basics"]
+
+#: The whole listing, every page. A full market takes about 90 seconds; past
+#: this the connection is closed and the query fails instead of waiting on.
+_BASICS_DEADLINE_SECONDS = 300.0
 
 # query_stock_basic response columns, in order.
 _FIELDS = "code,code_name,ipoDate,outDate,type,status"
@@ -101,7 +110,10 @@ def fetch_instrument_basics(*, bs=None, sleep=time.sleep, config=None) -> pl.Dat
     blacklisted = False
     with hold_baostock_connection(config):
         _login(bs, sleep=sleep, config=config)
-        try:
+
+        def query_all() -> None:
+            nonlocal skipped_market, skipped_type
+            clear_socket_failure()
             with source_request(config, "baostock"):
                 rs = check_result(bs.query_stock_basic(), config=config)
             error_code = getattr(rs, "error_code", "0")
@@ -135,6 +147,17 @@ def fetch_instrument_basics(*, bs=None, sleep=time.sleep, config=None) -> pl.Dat
                         "prev_symbol": None,
                     }
                 )
+            # A timeout while paging ends the SDK's loop as if the list were
+            # complete; a short instruments list must fail, not publish.
+            raise_if_socket_failed()
+
+        try:
+            try:
+                _fetch_with_deadline(
+                    query_all, _BASICS_DEADLINE_SECONDS, _force_close_baostock_socket
+                )
+            except _FetchDeadline as exc:
+                raise ConnectionError(f"baostock query_stock_basic: {exc}") from exc
         except SourceCoolingDown:
             blacklisted = True
             raise
