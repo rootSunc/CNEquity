@@ -1,4 +1,4 @@
-"""``cne serve``'s realtime endpoints: quotes, a board, the minute line, trades, and a stream.
+"""``cne serve``'s realtime endpoints: quotes, a board, the minute line, trades, futures, a stream.
 
 They answer what the MCP tools answer (same payloads, same limits), fetched
 from the vendors on request and never written to the lake. The stream polls
@@ -80,6 +80,27 @@ def install_realtime_routes(app: FastAPI) -> None:
         last: Annotated[int, Query(ge=1, le=rt.MAX_TICKS)] = 100,
     ) -> dict:
         return _call(rt.get_ticks, _config(request), symbol=symbol, last=last)
+
+    @app.get("/api/realtime/futures")
+    def realtime_futures(
+        request: Request,
+        symbols: Annotated[str | None, Query(description="Comma-separated contracts.")] = None,
+        board: str | None = None,
+        sort: str = "volume",
+        descending: bool = True,
+        top: Annotated[int, Query(ge=1, le=rt.MAX_TOP)] = rt.DEFAULT_TOP,
+        depth: bool = False,
+    ) -> dict:
+        return _call(
+            rt.get_futures_quote,
+            _config(request),
+            symbols=_split(symbols) if symbols else None,
+            board=board,
+            sort=sort,
+            descending=descending,
+            top=top,
+            depth=depth,
+        )
 
     @app.get("/api/stream/realtime", include_in_schema=False)
     async def realtime_stream(

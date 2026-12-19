@@ -12,10 +12,14 @@
     cne.intraday("600519", every=5)                      # in five-minute bars
     cne.ticks("600519", last=50)                         # the latest 50 trades
     cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
+    cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures, any spelling
+    cne.futures_market(board="shf", sort="volume", top=10)
 
 Quotes come in the columns of :func:`equitylake_core.realtime.quote_schema`,
 plus ``name_flag`` (the vendor's XD / XR / DR / N / C prefix); minute lines
-and trades in those of ``intraday_schema`` and ``tick_schema``. The ``*_with_receipt`` forms return
+and trades in those of ``intraday_schema`` and ``tick_schema``. Futures
+quotes add ``open_interest``, ``settle``, ``pre_settle``, ``product`` and
+``exchange`` (:mod:`cnequity.realtime.futures`). The ``*_with_receipt`` forms return
 the frame with its receipt: which source answered each symbol, which symbols
 none did and why, and whether the session was live.
 
@@ -35,6 +39,7 @@ from pathlib import Path
 
 import polars as pl
 
+from cnequity.realtime.futures import FuturesMarket, SinaFuturesSource, listed_contracts
 from cnequity.realtime.market import AShareMarket, live_bond_listing, live_listing
 from cnequity.realtime.minutes import check_every, merge_minutes
 from cnequity.realtime.search import Search
@@ -46,6 +51,11 @@ __all__ = [
     "Client",
     "bars",
     "load_bars",
+    "futures_market",
+    "futures_market_with_receipt",
+    "futures_quote",
+    "futures_quote_with_receipt",
+    "futures_watch",
     "intraday",
     "intraday_with_receipt",
     "market",
@@ -90,7 +100,10 @@ class Client:
         limits: Limits | None = None,
     ):
         self.config = _config(config)
+        self._limits = limits
         self._sources = QuoteSources(self.config, names=tuple(sources))
+        self._futures: RealtimeClient | None = None
+        self._futures_lock = threading.Lock()
         from cnequity.sources import tencent
 
         search = Search(Fetcher({tencent.SOURCE: tencent.policy(self.config)}))
@@ -215,6 +228,82 @@ class Client:
         """
         rounds_of = self._client.watch(
             symbols, interval=interval, until=until, rounds=rounds, depth=depth, source=source
+        )
+        frames = (result.frame for result in rounds_of)
+        if on_change is None:
+            return frames
+        for frame in frames:
+            on_change(frame)
+        return None
+
+    # --- futures --------------------------------------------------------
+
+    def _futures_client(self) -> RealtimeClient:
+        with self._futures_lock:
+            if self._futures is None:
+                fetcher = Fetcher({SinaFuturesSource.name: self._sources.sina_policy})
+                limits = self._limits or Limits()
+                market = FuturesMarket(
+                    listing=lambda symbols: listed_contracts(fetcher, symbols),
+                    stale_after=limits.stale_after,
+                )
+                self._futures = RealtimeClient(
+                    market, [SinaFuturesSource()], fetcher, limits=limits
+                )
+            return self._futures
+
+    def futures_quote(self, symbols: Symbols, *, depth: bool = False) -> pl.DataFrame:
+        """The current quote of each futures contract (``RB2705``, ``rb2705.SHFE``, ``SA705``)."""
+        return self.futures_quote_with_receipt(symbols, depth=depth).frame
+
+    def futures_quote_with_receipt(
+        self, symbols: Symbols, *, depth: bool = False
+    ) -> RealtimeResult:
+        return self._futures_client().quote(symbols, depth=depth)
+
+    def futures_market(
+        self,
+        *,
+        board: str | None = None,
+        sort: str | None = None,
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+        depth: bool = False,
+    ) -> pl.DataFrame:
+        """Every contract quoted on *board* (``all``; an exchange: ``shf``, ``ine``, ``dce``,
+        ``czc``, ``cfe``, ``gfe``; or a product: ``rb``), filtered, sorted and cut to *top*."""
+        return self.futures_market_with_receipt(
+            board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
+        ).frame
+
+    def futures_market_with_receipt(
+        self,
+        *,
+        board: str | None = None,
+        sort: str | None = None,
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+        depth: bool = False,
+    ) -> RealtimeResult:
+        return self._futures_client().market(
+            board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
+        )
+
+    def futures_watch(
+        self,
+        symbols: Symbols,
+        *,
+        interval: float | None = None,
+        until: datetime | None = None,
+        rounds: int | None = None,
+        depth: bool = False,
+        on_change: Callable[[pl.DataFrame], object] | None = None,
+    ) -> Iterator[pl.DataFrame] | None:
+        """Futures quotes every *interval* seconds, as :meth:`watch` does for stocks."""
+        rounds_of = self._futures_client().watch(
+            symbols, interval=interval, until=until, rounds=rounds, depth=depth
         )
         frames = (result.frame for result in rounds_of)
         if on_change is None:
@@ -385,4 +474,62 @@ def watch(
         depth=depth,
         source=source,
         on_change=on_change,
+    )
+
+
+def futures_quote(symbols: Symbols, *, depth: bool = False, config=None) -> pl.DataFrame:
+    """The current quote of each futures contract (see :meth:`Client.futures_quote`)."""
+    return _shared_client(config).futures_quote(symbols, depth=depth)
+
+
+def futures_quote_with_receipt(
+    symbols: Symbols, *, depth: bool = False, config=None
+) -> RealtimeResult:
+    return _shared_client(config).futures_quote_with_receipt(symbols, depth=depth)
+
+
+def futures_market(
+    *,
+    board: str | None = None,
+    sort: str | None = None,
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    depth: bool = False,
+    config=None,
+) -> pl.DataFrame:
+    """Every futures contract on *board* (see :meth:`Client.futures_market`)."""
+    return _shared_client(config).futures_market(
+        board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
+    )
+
+
+def futures_market_with_receipt(
+    *,
+    board: str | None = None,
+    sort: str | None = None,
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    depth: bool = False,
+    config=None,
+) -> RealtimeResult:
+    return _shared_client(config).futures_market_with_receipt(
+        board=board, sort=sort, descending=descending, top=top, where=where, depth=depth
+    )
+
+
+def futures_watch(
+    symbols: Symbols,
+    *,
+    interval: float | None = None,
+    until: datetime | None = None,
+    rounds: int | None = None,
+    depth: bool = False,
+    on_change: Callable[[pl.DataFrame], object] | None = None,
+    config=None,
+) -> Iterator[pl.DataFrame] | None:
+    """Futures quotes every *interval* seconds (see :meth:`Client.futures_watch`)."""
+    return _shared_client(config).futures_watch(
+        symbols, interval=interval, until=until, rounds=rounds, depth=depth, on_change=on_change
     )

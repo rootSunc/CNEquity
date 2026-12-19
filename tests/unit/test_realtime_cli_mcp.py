@@ -100,6 +100,12 @@ class FakeClient:
     def ticks_with_receipt(self, symbol, **kwargs):
         return self._give("ticks", symbol=symbol, **kwargs)
 
+    def futures_quote_with_receipt(self, symbols, **kwargs):
+        return self._give("futures_quote", symbols=list(symbols), **kwargs)
+
+    def futures_market_with_receipt(self, **kwargs):
+        return self._give("futures_market", **kwargs)
+
 
 def series(kind: str, *, symbol: str = "600519.SH", state: str = "closed") -> RealtimeResult:
     """A minute line of 240 one-lot bars, or four trades, in the contract's columns."""
@@ -413,7 +419,13 @@ def test_mcp_intraday_refusals(fake, kwargs):
 def test_mcp_lists_every_realtime_tool():
     from cnequity.mcp_server.catalog import HANDLERS
 
-    for name in ("get_quote", "get_market_snapshot", "get_intraday", "get_ticks"):
+    for name in (
+        "get_quote",
+        "get_market_snapshot",
+        "get_intraday",
+        "get_ticks",
+        "get_futures_quote",
+    ):
         assert HANDLERS[name] is getattr(mcp_realtime, name)
 
 
@@ -497,3 +509,67 @@ def test_serve_stream_sends_only_changes(served, fake, monkeypatch):
     frames = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
     assert [frame["returned"] for frame in frames[:2]] == [2, 1]
     assert frames[1]["rows"][0][0] == "000001.SZ"
+
+
+# --- futures ------------------------------------------------------------------
+
+
+def test_cli_sends_futures_codes_to_the_futures_quote(fake):
+    fake.answer = result(["RB2705.SHF", "IF2701.CFE"], [-0.54, 0.11])
+    out = run("rb2705", "IF2701", "SA705")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == (
+        "futures_quote",
+        {"symbols": ["rb2705", "IF2701", "SA705"], "depth": False},
+    )
+    assert "turnover_rate" not in out.output  # the futures table drops it for open_interest
+
+
+def test_cli_exchange_board_is_a_futures_board(fake):
+    fake.answer = result(["RB2705.SHF"], [-0.54])
+    out = run("--board", "shf", "--sort", "volume", "--top", "5")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == (
+        "futures_market",
+        {"board": "shf", "sort": "volume", "descending": True, "top": 5, "depth": False},
+    )
+    out = run("--futures", "--board", "all")
+    assert fake.calls[-1][0] == "futures_market" and fake.calls[-1][1]["board"] == "all"
+
+
+@pytest.mark.parametrize("args", [("rb2705", "--intraday"), ("rb2705", "--source", "tencent")])
+def test_cli_futures_take_quotes_only(fake, args):
+    out = run(*args)
+    assert out.exit_code != 0 and "futures take quotes only" in out.output
+    assert fake.calls == []
+
+
+def test_mcp_futures_quote_symbols_and_board(fake):
+    fake.answer = result(["RB2705.SHF"], [-0.54])
+    out = mcp_realtime.get_futures_quote("lake-config", symbols=["RB2705"])
+    assert out["columns"][:3] == ["symbol", "name", "last"]
+    assert "settlement" in out["units"]
+    assert fake.calls[-1] == ("futures_quote", {"symbols": ["RB2705"], "depth": False})
+    out = mcp_realtime.get_futures_quote("lake-config", board="CFE", top=999)
+    assert out["board"] == "cfe"
+    assert fake.calls[-1][1] == {"board": "cfe", "sort": "volume", "descending": True, "top": 200}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"symbols": ["RB2705"], "board": "shf"}, {"board": "shf", "sort": "name"}, {"board": "!"}],
+)
+def test_mcp_futures_refusals(fake, kwargs):
+    with pytest.raises(ToolError):
+        mcp_realtime.get_futures_quote(object(), **kwargs)
+    assert fake.calls == []
+
+
+def test_serve_futures(served, fake):
+    fake.answer = result(["RB2705.SHF"], [-0.54])
+    body = served.get("/api/realtime/futures", params={"symbols": "RB2705,IF2701"}).json()
+    assert body["origin"] == "realtime"
+    assert fake.calls[-1][1]["symbols"] == ["RB2705", "IF2701"]
+    body = served.get("/api/realtime/futures", params={"board": "dce", "top": 3}).json()
+    assert body["board"] == "dce"
+    assert served.get("/api/realtime/futures").status_code == 400

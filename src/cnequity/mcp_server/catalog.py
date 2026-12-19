@@ -53,7 +53,8 @@ TOOLS: list[dict] = [
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
             "run_sql for aggregation, and get_quote / get_market_snapshot / "
-            "get_intraday / get_ticks for what is trading right now (no lake holds that)."
+            "get_intraday / get_ticks / get_futures_quote for what is trading right now (no "
+            "lake holds that)."
         ),
         "inputSchema": {
             "type": "object",
@@ -386,6 +387,47 @@ TOOLS += [
             "required": ["symbol"],
         },
         "handler": realtime.get_ticks,
+    },
+    {
+        "name": "get_futures_quote",
+        "description": (
+            "Current quotes of China's futures (SHFE, INE, DCE, CZCE, CFFEX, GFEX), fetched "
+            "from Sina now and not stored: of up to 80 contracts named ('RB2705', 'rb2705', "
+            "'IF2701.CFE', 'SA705', '螺纹钢2705'), or of a whole board ranked by `sort` "
+            "(all, an exchange: shf ine dce czc cfe gfe, or a product such as 'rb'), cut to "
+            "`top` (default 20, cap 200). Last price, change against the previous "
+            "settlement, open/high/low, settle, volume and open interest (lots, one side), "
+            "amount, VWAP, CFFEX price limits. Each row's session_state is its own "
+            "product's: night sessions differ by product. For history use query_bars on "
+            "futures_bars."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Contracts, at most 80, e.g. ['RB2705', 'IF2701'].",
+                },
+                "board": {
+                    "type": "string",
+                    "description": "Instead of symbols: all, shf, ine, dce, czc, cfe, gfe, or "
+                    "a product code (rb).",
+                },
+                "sort": {
+                    "type": "string",
+                    "description": "With board: volume (default), open_interest, pct_change, "
+                    "amount...",
+                },
+                "descending": {"type": "boolean", "description": "Largest first (default)."},
+                "top": {"type": "integer", "description": "With board: rows, default 20, cap 200."},
+                "depth": {
+                    "type": "boolean",
+                    "description": "With symbols: add the five-level order book.",
+                },
+            },
+        },
+        "handler": realtime.get_futures_quote,
     },
 ]
 

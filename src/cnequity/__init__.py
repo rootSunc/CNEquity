@@ -18,6 +18,11 @@ _REALTIME = (
     "ticks_with_receipt",
     "bars",
     "load_bars",
+    "futures_quote",
+    "futures_quote_with_receipt",
+    "futures_market",
+    "futures_market_with_receipt",
+    "futures_watch",
 )
 
 

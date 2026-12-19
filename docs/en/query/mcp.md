@@ -69,6 +69,7 @@ In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no s
 | `get_market_snapshot` | Realtime quotes for a whole board (all, sh, sz, bj, main, chinext, star, etf, cb), ranked by one column and cut to the first `top` rows (default 20, at most 200) |
 | `get_intraday` | One security's minute line for the session, one bar per minute (240 in all); `every` of 5, 15, 30, or 60 merges them into larger bars |
 | `get_ticks` | One security's latest trades in the session (default 100, at most 2,000): time, price, volume and amount, and the aggressor side; Shanghai and Shenzhen stocks and funds only, not indexes or Beijing |
+| `get_futures_quote` | Realtime futures quotes (all six exchanges, from Sina): up to 80 contracts such as `RB2705` or `SA705`, or a board (all, an exchange, or a product) ranked by `sort`; `prev_close` is the previous settlement, and each row carries its own product's `session_state` |
 
 The semantics are in the responses, not only in these docs:
 
@@ -76,7 +77,7 @@ The semantics are in the responses, not only in these docs:
 - `query_fundamentals` refuses a call without `as_of`: defaulting to today would answer a historical question with today's information. When a strict query is empty but backfilled rows exist, `note` says so.
 - Every response carries `total`, `returned`, and `truncated`. When a result is truncated, aggregate with `run_sql` instead of averaging the truncated rows.
 - Provenance is summarized by source in `sources`; pass `include_provenance: true` for per-row provenance.
-- The four realtime tools fetch from Tencent, Sina, and TDX on the spot, write nothing to the lake, and do not need `--live`. Responses carry `origin: realtime` and the trading day and phase in `session`; on a non-trading day, before the open, or after the close, `live` is false and `warning` says these are that session's last prices.
+- The five realtime tools fetch from Tencent, Sina, and TDX on the spot, write nothing to the lake, and do not need `--live`. Responses carry `origin: realtime` and the trading day and phase in `session`; on a non-trading day, before the open, or after the close, `live` is false and `warning` says these are that session's last prices.
 
 `query_dataset` and dashboard browsing share one row limit, `[query].scan_budget_rows` (default 4,000,000 rows selected before paging). A request over the limit that names more than 20 symbols, or none, is refused with the latest date window that fits.
 

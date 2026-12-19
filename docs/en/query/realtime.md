@@ -16,9 +16,10 @@ cne.intraday("600519", every=5)                      # merged into five-minute b
 cne.ticks("600519", last=50)                         # the latest 50 trades
 cne.bars("600519", start="2026-01-01")  # no lake: unadjusted daily bars, fetched now
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake: adjusted bars plus today
+cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures contracts
 ```
 
-`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools).
+`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools). Futures have their own calls, see [Futures](#futures).
 
 !!! warning "Outside trading hours you get the last session's prices"
 
@@ -174,6 +175,28 @@ When adjusting, the lake has no factor for the session yet, so it is derived fro
 
 Indexes are not adjusted, and their `adj_*` columns are null. An index's volume is converted to the lake's `index_bars` unit (the quote's number ÷ 100); for some indexes (399006.SZ, for example) the lake's bar and the quote count differently, so the session's volume and amount will differ from what the daily update writes.
 
+## Futures {#futures}
+
+```python
+cne.futures_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
+cne.futures_market(*, board=None, sort=None, descending=True, top=None, where=None, depth=False, config=None)
+cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=False, on_change=None, config=None)
+```
+
+Quotes for the futures of all six exchanges (SHFE, INE, DCE, CZCE, CFFEX, GFEX), from Sina, with `*_with_receipt` forms as for stocks. Symbols are spelled as in the lake's `futures_bars` (`RB2705.SHF`, `SA2705.CZC`, `IF2701.CFE`). `rb2705`, `RB2705.SHFE`, CZCE's own three digits `SA705`, and `螺纹钢2705` all resolve; the exchange is found from the product. A board is `all`, an exchange (`shf`, `ine`, `dce`, `czc`, `cfe`, `gfe`; `shfe` and the like also work), or a product (`rb`). The day's contract list is found by asking Sina for every month of every product, and is kept for the day: about five requests on the first board call. Contracts that have never traded are not on it, because Sina does not quote them (54 on 2026-12-18).
+
+The columns are the stock quote's, plus `open_interest`, `settle` (null until the exchange settles), `pre_settle`, `product`, and `exchange`. Differences from stocks:
+
+- `prev_close` is the **previous settlement**, which is what the exchanges measure a change against, so `change` and `pct_change` match their screens.
+- `volume` and `open_interest` are lots counted one side, as in `futures_bars`. On 2026-12-18 the volumes of AP2705, IF2701, LC2701, LH2701, and T2703 matched the lake exactly.
+- `amount` is exact for CFFEX. Sina gives no turnover for the commodity exchanges, so there it is VWAP × volume × multiplier, which the receipt's `precision` notes (AP2705: 1.9495e10 against the lake's 1.9497e10). `avg_price` is the VWAP. Only CFFEX sends `limit_up` and `limit_down`.
+- Each row's `session_state` is its own product's. Day sessions are 9:00–10:15, 10:30–11:30, and 13:30–15:00 for commodities, 9:30–11:30 and 13:00–15:00 for CFFEX index futures, and until 15:15 for treasury futures. Night sessions start at 21:00 and end at 23:00, 1:00, or 2:30 depending on the product (as measured from Sina's timestamps on 2026-12-18 and 19); some products have none. A night session counts toward the next trading day, so `session_date` for Friday night's quotes is Monday. Between Friday's night session and Monday's open, a product with a night session is in `break`; one without is in `non_trading_day`. No night session is held on the eve of a holiday.
+- `is_stale` marks a row that is behind its product's session, or one whose product is trading but which has gone quiet for longer than `stale_after`.
+
+`receipt.session` is the most active session of any product, so on Friday night it says `continuous` even though CFFEX is closed. Use each row's `session_state` instead. Futures have no minute line or trades here.
+
+On the command line, `cne quote rb2705 IF2701` switches to futures by itself when every symbol is a contract; `--board shf` (or any exchange) and `--futures` do too. Agents use `get_futures_quote`.
+
 ## Columns {#columns}
 
 | Column | Type | Meaning |
@@ -316,6 +339,7 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 | `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | A board ranking, `top` up to 200 |
 | `GET /api/realtime/intraday/{symbol}?every=1` | The minute line, `every` 1, 5, 15, 30 or 60 minutes |
 | `GET /api/realtime/ticks/{symbol}?last=100` | The latest trades, up to 2,000 |
+| `GET /api/realtime/futures?symbols=RB2705,IF2701` or `?board=shf&sort=volume&top=20` | Futures quotes: up to 80 contracts, or a board ranking |
 | `GET /api/stream/realtime?symbols=…&interval=3` | Server-sent events. The first frame has every row, later frames only rows that changed. The stream continues through the lunch break and sends an `end` event after the close. The interval is at least 3 seconds |
 
 A bad argument, or no source answering, returns 400. With `--token` set, a token is required here too.

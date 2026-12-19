@@ -16,9 +16,10 @@ cne.intraday("600519", every=5)                      # 合并成 5 分钟线
 cne.ticks("600519", last=50)                         # 最新 50 笔成交
 cne.bars("600519", start="2026-01-01")  # 没有湖：当场取未复权日线
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖：复权日线加上今天
+cne.futures_quote(["rb2705", "IF2701", "SA705"])    # 期货合约
 ```
 
-`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。
+`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。期货另有一组调用，见[期货](#futures)。
 
 !!! warning "休市时拿到的是最后一个交易日的价格"
 
@@ -174,6 +175,28 @@ cne.bars(
 
 指数不复权，`adj_*` 列为空。指数成交量换算成湖里 `index_bars` 的单位（行情的数值 ÷ 100）；个别指数（如 399006.SZ）湖里的日线和行情统计口径不同，当天的量额与日更写入的会有差别。
 
+## 期货 {#futures}
+
+```python
+cne.futures_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
+cne.futures_market(*, board=None, sort=None, descending=True, top=None, where=None, depth=False, config=None)
+cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=False, on_change=None, config=None)
+```
+
+六家交易所（上期所、上期能源、大商所、郑商所、中金所、广期所）的期货行情，取自新浪；和股票一样有 `*_with_receipt` 写法。代码与湖里的 `futures_bars` 一致（`RB2705.SHF`、`SA2705.CZC`、`IF2701.CFE`）。`rb2705`、`RB2705.SHFE`、郑商所自己的三位写法 `SA705` 和 `螺纹钢2705` 都能识别，交易所由品种推出。板块可以是 `all`、一家交易所（`shf`、`ine`、`dce`、`czc`、`cfe`、`gfe`，也认 `shfe` 等写法）或一个品种（`rb`）。当天的合约清单靠向新浪逐个询问每个品种的各个月份得到，当天内复用：第一次查板块约 5 个请求。从没成交过的合约不在清单里，因为新浪不给它们报价（2026-12-18 有 54 个）。
+
+列与股票行情相同，另加 `open_interest`（持仓量）、`settle`（交易所结算前为空）、`pre_settle`、`product` 和 `exchange`。与股票不同的地方：
+
+- `prev_close` 是**昨结算价**，交易所按它计算涨跌，所以 `change` 和 `pct_change` 与行情软件一致。
+- `volume` 和 `open_interest` 是单边手数，与 `futures_bars` 相同。2026-12-18 AP2705、IF2701、LC2701、LH2701、T2703 的成交量与湖里完全一致。
+- 中金所的 `amount` 是精确值。商品交易所新浪不给成交额，用均价 × 成交量 × 合约乘数算出，凭证的 `precision` 会注明（AP2705：1.9495e10，湖里是 1.9497e10）。`avg_price` 是均价。只有中金所给出 `limit_up` 和 `limit_down`。
+- 每一行的 `session_state` 按它自己的品种算。日盘：商品 9:00–10:15、10:30–11:30、13:30–15:00；中金所股指期货 9:30–11:30、13:00–15:00；国债期货到 15:15。夜盘 21:00 开始，按品种在 23:00、1:00 或 2:30 结束（据 2026-12-18、19 新浪的时间戳实测），也有品种没有夜盘。夜盘算作下一个交易日，所以周五夜盘行情的 `session_date` 是周一。周五夜盘之后到周一开盘前，有夜盘的品种处于 `break`，没有的处于 `non_trading_day`。节假日前一晚没有夜盘。
+- `is_stale` 标出落后于本品种交易时段的行，以及品种正在交易、但超过 `stale_after` 没有更新的行。
+
+`receipt.session` 取所有品种里最活跃的那个时段，所以周五夜里它是 `continuous`，哪怕中金所已经收盘。请看每一行的 `session_state`。期货暂不提供分时和逐笔。
+
+命令行里，`cne quote rb2705 IF2701` 在所有代码都是期货合约时自动切换到期货；`--board shf`（或任一交易所）和 `--futures` 也会切换。AI agent 用 `get_futures_quote`。
+
 ## 返回的列 {#columns}
 
 | 列 | 类型 | 说明 |
@@ -316,6 +339,7 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 | `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | 板块排行，`top` 最多 200 |
 | `GET /api/realtime/intraday/{symbol}?every=1` | 分时，`every` 为 1、5、15、30、60 分钟 |
 | `GET /api/realtime/ticks/{symbol}?last=100` | 最新逐笔，最多 2000 笔 |
+| `GET /api/realtime/futures?symbols=RB2705,IF2701` 或 `?board=shf&sort=volume&top=20` | 期货行情：最多 80 个合约，或一个板块的排行 |
 | `GET /api/stream/realtime?symbols=…&interval=3` | 服务器推送事件：第一帧是全部行，之后只推有变化的行；午休时继续，收盘后发 `end` 事件并结束；间隔至少 3 秒 |
 
 参数有误或没有源给出行情时返回 400。设置了 `--token` 时同样需要令牌。

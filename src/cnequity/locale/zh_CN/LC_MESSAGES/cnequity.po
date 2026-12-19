@@ -4670,6 +4670,10 @@ msgstr "已排队，任务号 {job_id}。输出：{out}（日志：{err}）；`c
 msgid "Quote a whole board instead of symbols, ranked by --sort."
 msgstr "查询整个板块而不是指定代码，按 --sort 排序。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Quote futures contracts (RB2705, rb2705, SA705); implied when every symbol is one, or by an exchange board (shf, ine, dce, czc, cfe, gfe)."
+msgstr "查询期货合约（RB2705、rb2705、SA705）；所有代码都是期货合约，或板块是交易所（shf、ine、dce、czc、cfe、gfe）时自动启用。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
 msgstr "原文存档备份"
@@ -5622,7 +5626,9 @@ msgid ""
 "  cne quote --board star --top 20\n"
 "  cne quote 600519 --intraday\n"
 "  cne quote 600519 --intraday --every 5\n"
-"  cne quote 600519 --ticks --top 50"
+"  cne quote 600519 --ticks --top 50\n"
+"  cne quote rb2705 IF2701 SA705\n"
+"  cne quote --board shf --sort volume --top 10"
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
@@ -5638,7 +5644,9 @@ msgstr ""
 "  cne quote --board star --top 20\n"
 "  cne quote 600519 --intraday\n"
 "  cne quote 600519 --intraday --every 5\n"
-"  cne quote 600519 --ticks --top 50"
+"  cne quote 600519 --ticks --top 50\n"
+"  cne quote rb2705 IF2701 SA705\n"
+"  cne quote --board shf --sort volume --top 10"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Show shared cooldowns, egress budgets, recent request telemetry and debt-resume entry points, offline."
@@ -7639,6 +7647,10 @@ msgstr "新鲜度或覆盖不合格"
 #: cnequity/steps/reference.py
 msgid "fund listing dates"
 msgstr "基金上市日期"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "futures take quotes only, from Sina"
+msgstr "期货只提供行情快照，来源为新浪"
 
 #: cnequity/cli/maintain_cmds.py
 msgid "futures_continuous must be recomputed in full and does not support --start / --end"

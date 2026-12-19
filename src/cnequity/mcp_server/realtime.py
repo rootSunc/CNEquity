@@ -1,4 +1,5 @@
-"""Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``, ``get_ticks``.
+"""Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``,
+``get_ticks``, and ``get_futures_quote``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -88,6 +89,39 @@ TICK_UNITS = (
     "none), side buy, sell or neutral. time is to the second (Tencent) or the minute "
     "(TDX; see precision)."
 )
+FUTURES_COLUMNS = (
+    "symbol",
+    "name",
+    "last",
+    "change",
+    "pct_change",
+    "open",
+    "high",
+    "low",
+    "prev_close",
+    "settle",
+    "avg_price",
+    "volume",
+    "amount",
+    "open_interest",
+    "limit_up",
+    "limit_down",
+    "quote_time",
+    "session_date",
+    "session_state",
+    "is_stale",
+)
+FUTURES_UNITS = (
+    "Fetched from Sina just now; not stored in the lake. Prices in the contract's quote unit "
+    "(yuan per ton, per gram, index points...). prev_close is the previous settlement, so "
+    "change and pct_change follow the exchanges' convention. volume and open_interest in "
+    "lots counted one side, as the lake's futures_bars; amount in yuan (outside CFFEX "
+    "derived from the VWAP, see precision). settle is null until the exchange settles. "
+    "Products keep different hours (night sessions end 23:00, 01:00 or 02:30, or there is "
+    "none): each row's session_state and session_date are its own product's; a night "
+    "belongs to the next trading day."
+)
+FUTURES_BOARDS = ("all", "shf", "ine", "dce", "czc", "cfe", "gfe")
 #: The most trades one ``get_ticks`` call returns.
 MAX_TICKS = 2000
 
@@ -186,6 +220,52 @@ def get_ticks(config: Config, *, symbol: Any, last: int | None = None) -> dict:
         units=TICK_UNITS,
     )
     out["last"] = count
+    return out
+
+
+def get_futures_quote(
+    config: Config,
+    *,
+    symbols: Any = None,
+    board: str | None = None,
+    sort: str = "volume",
+    descending: bool = True,
+    top: int | None = None,
+    depth: bool = False,
+) -> dict:
+    """Futures quotes: of the contracts named, or of a board ranked by *sort*."""
+    wanted = _symbols(symbols) if symbols else []
+    if bool(wanted) == bool(board):
+        raise ToolError("give symbols (e.g. ['RB2705', 'IF2701']) or a board, not both")
+    client = _client(config)
+    if wanted:
+        if len(wanted) > MAX_SYMBOLS:
+            raise ToolError(f"at most {MAX_SYMBOLS} symbols per call, got {len(wanted)}")
+        return _answer(
+            lambda: client.futures_quote_with_receipt(wanted, depth=bool(depth)),
+            bool(depth),
+            columns=FUTURES_COLUMNS,
+            units=FUTURES_UNITS,
+        )
+    key = str(board).lower()
+    if key not in FUTURES_BOARDS and not key.isalpha():
+        raise ToolError(f"board must be one of {', '.join(FUTURES_BOARDS)} or a product code")
+    if sort not in FUTURES_COLUMNS or sort in ("symbol", "name", "session_state", "is_stale"):
+        raise ToolError(f"sort must be a numeric column such as volume or pct_change, got {sort!r}")
+    try:
+        cut = DEFAULT_TOP if top is None else max(1, min(int(top), MAX_TOP))
+    except (TypeError, ValueError):
+        raise ToolError(f"top must be an integer, got {top!r}") from None
+    out = _answer(
+        lambda: client.futures_market_with_receipt(
+            board=key, sort=sort, descending=bool(descending), top=cut
+        ),
+        False,
+        columns=FUTURES_COLUMNS,
+        units=FUTURES_UNITS,
+    )
+    out["board"] = key
+    out["sort"] = {"column": sort, "descending": bool(descending)}
     return out
 
 
