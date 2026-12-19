@@ -66,6 +66,37 @@ def test_is_locked_reports_holder_state(tmp_path):
     assert is_locked(path) is False
 
 
+@pytest.mark.parametrize("take", ["exclusive", "probe", "lake"])
+def test_a_try_outlasts_a_status_probe(tmp_path, monkeypatch, take):
+    """A probe holds the lock for an instant; a try that meets one is not refused."""
+    real = file_lock._try_lock
+    refusals = [False]
+
+    def probed_once(handle, *, shared):
+        return refusals.pop() if refusals else real(handle, shared=shared)
+
+    path = tmp_path / "run.lock"
+    path.touch()
+    monkeypatch.setattr(file_lock, "_try_lock", probed_once)
+    if take == "exclusive":
+        with exclusive_lock(path, blocking=False):
+            pass
+    elif take == "probe":
+        assert is_locked(path) is False
+    else:
+        with lake_mutation_lock(tmp_path / "lake", blocking=False):
+            pass
+    assert refusals == []
+
+
+def test_a_try_on_a_held_lock_is_refused_as_busy(tmp_path):
+    path = tmp_path / "run.lock"
+    with file_lock.file_lock(path):
+        with pytest.raises(file_lock.LockBusy):
+            with exclusive_lock(path, blocking=False):
+                pass
+
+
 def test_a_writable_catalog_and_the_mutation_lock_are_one_lock(tmp_path):
     """Compact, retention and every writable catalog connection contend on one lock."""
     from equitylake_core.catalog import Catalog

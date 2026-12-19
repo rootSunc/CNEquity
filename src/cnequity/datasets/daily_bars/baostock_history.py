@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 from cnequity.sources.baostock.session import check_result
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import record_cache_reuse
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import LockLevel, exclusive_lock
 from equitylake_core.rate_limit import source_request
 
 FIELDS = "date,code,open,high,low,close,volume,amount,turn,tradestatus,peTTM,pbMRQ,psTTM,isST"
@@ -100,7 +100,8 @@ def query_history(
             / "baostock"
             / (f"{code.replace('.', '-')}-{year}-daily-unadjusted.json")
         )
-        with exclusive_lock(path.with_suffix(".lock")):
+        # Every caller holds the Baostock session already, so this lock is inside it.
+        with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.CACHE):
             year_rows = _fresh(path, year, code)
             if year_rows is not None:
                 record_cache_reuse(config, "baostock", "wide_year")

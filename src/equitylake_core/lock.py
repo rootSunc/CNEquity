@@ -190,6 +190,13 @@ def open_lock_file(path: str | Path, *, shared: bool = False) -> Iterator[Binary
                 _HANDLES.discard(handle)
 
 
+#: How long a try that does not wait outlasts a status probe. :func:`is_locked`
+#: can only ask by taking the lock for a moment, so a single try could meet a
+#: probe and report a free lock as held.
+PROBE_GRACE_SECONDS = 0.01
+_PROBE_POLL_SECONDS = 0.001
+
+
 def acquire_handle(
     handle: BinaryIO,
     *,
@@ -199,7 +206,16 @@ def acquire_handle(
     poll: float = 0.05,
     on_wait: Callable[[], None] | None = None,
 ) -> None:
-    deadline = None if timeout is None else time.monotonic() + max(0, timeout)
+    """Lock *handle*: once with ``blocking=False``, else until *timeout*.
+
+    ``timeout=0`` does not queue, but outlasts a status probe
+    (``PROBE_GRACE_SECONDS``).
+    """
+    if timeout is not None and timeout <= 0:
+        timeout, poll, on_wait = 0, _PROBE_POLL_SECONDS, None
+        deadline = time.monotonic() + PROBE_GRACE_SECONDS
+    else:
+        deadline = None if timeout is None else time.monotonic() + timeout
     announced = False
     while True:
         try:
@@ -252,6 +268,8 @@ class LockLevel(IntEnum):
     DATA = 40
     #: A source session or host connection held across several requests.
     SESSION = 50
+    #: A cached source answer, read or filled inside the session that fetches it.
+    CACHE = 55
     #: A source concurrency slot, held for exactly one request.
     SLOT = 60
     #: A small state-file update: nothing is taken inside it.
@@ -870,7 +888,10 @@ def _exclusive_lock(
                             _hms(time.monotonic() - queued_at),
                         )
             else:
-                acquire_handle(handle, blocking=blocking, timeout=timeout)
+                try:
+                    acquire_handle(handle, timeout=0)
+                except LockTimeout as exc:
+                    raise LockBusy(f"{handle.name}: lock is held") from exc
             if not _still_at(handle, path):
                 # The stale-lock sweep unlinked this file while we waited on it.
                 # A lock on a nameless inode excludes nobody: the next opener

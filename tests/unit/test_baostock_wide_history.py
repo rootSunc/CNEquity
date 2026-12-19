@@ -9,6 +9,7 @@ import pytest
 
 from cnequity.config import Config
 from cnequity.datasets.daily_bars.baostock_history import FIELDS, query_history
+from cnequity.sources.baostock.access import hold_baostock_connection
 from equitylake_core.http_policy import SourceCoolingDown, cooldown_status
 
 
@@ -77,6 +78,13 @@ def test_wide_year_is_reused_for_valuation_status_and_bars(tmp_path):
     }
     _read(bs, cfg, "date,code,isST", year="2025")
     assert len(calls) == 2
+
+
+def test_the_year_cache_keeps_the_lock_order_inside_a_session(tmp_path):
+    """Strict lock order is on in tests, so an out-of-order wait would raise."""
+    cfg = Config(data_root=tmp_path / "data", source_intervals={"baostock": 0.0})
+    with hold_baostock_connection(cfg):
+        assert _read(_module([]), cfg, "date,code,isST")
 
 
 def test_concurrent_consumers_singleflight_the_same_year(tmp_path):
