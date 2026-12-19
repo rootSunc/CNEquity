@@ -258,6 +258,9 @@ class LockLevel(IntEnum):
     that does not wait cannot deadlock and is not checked.
     """
 
+    #: The lake's one executor, and each job it runs (held by the job's worker
+    #: for its whole life, around every lock the job's own work takes).
+    EXECUTOR = 5
     #: A named job, run or schedule group, and the scheduler's own state.
     JOB = 10
     #: Lake maintenance: shared by managed operations, exclusive for an idle lake.

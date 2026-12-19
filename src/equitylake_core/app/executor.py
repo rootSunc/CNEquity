@@ -1,0 +1,539 @@
+"""The lake's one executor: it runs the queued jobs, one worker process each.
+
+Whoever wants work done queues a job (:meth:`~equitylake_core.app.jobs.Jobs.submit`)
+and makes sure an executor is running (:func:`ensure_executor`). The executor
+is the process that holds ``<lock_dir>/executor.lock``; a second one finds the
+lock taken and returns at once, so there is never more than one per lake.
+
+It claims queued jobs in order (higher ``priority`` first, then oldest) and
+starts a worker process for each, up to ``max_workers`` at a time. A job waits
+while it conflicts with a running one (:meth:`Market.conflicts`), or with an
+older job still waiting, so a job that needs the lake to itself is not passed
+over forever. The worker holds the job's own lock for its whole life
+(:func:`job_session`); the executor reads a job as finished when that worker
+is gone, and closes it ``done`` when the worker reported an outcome,
+``interrupted`` when it did not.
+
+Nothing here judges a process by its pid. The executor holds each worker's
+process handle, so it signals the process it started and no other; a worker
+it did not start (left by an executor that died) is followed by the job's
+lock alone. A worker learns its executor is gone when the pipe on its stdin
+closes, and stops itself.
+
+Cancelling a running job is asked on its row (:meth:`Jobs.request_cancel`);
+the worker sees it and interrupts itself. A worker that has not stopped after
+``cancel_grace`` seconds is terminated, and killed ``kill_grace`` seconds
+after that.
+
+An executor leaves when nothing has been queued or running for ``idle_exit``
+seconds. When the newest queued job was submitted by different code
+(``code_version``), it stops starting jobs, lets its workers finish, and hands
+over: it exits and starts the newer submitter's executor (``launcher``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Protocol
+
+from equitylake_core.app.jobs import (
+    EXECUTOR_LOCK,
+    Job,
+    Jobs,
+    JobState,
+    executor_alive,
+    job_alive,
+    job_lock_path,
+)
+from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
+from equitylake_core.lock_domain import record_kernel
+
+__all__ = [
+    "detached",
+    "ensure_executor",
+    "Executor",
+    "job_session",
+    "Market",
+    "PARENT_PIPE_ENV",
+    "WorkerLaunch",
+]
+
+logger = logging.getLogger(__name__)
+
+IS_WINDOWS = sys.platform == "win32"
+
+#: Set in a worker's environment when its stdin is the pipe from its executor.
+PARENT_PIPE_ENV = "EQUITYLAKE_PARENT_PIPE"
+
+#: How long a worker whose executor is gone keeps going after interrupting
+#: itself, before it exits outright. A job left running with no executor would
+#: otherwise hold the next executor's conflicting jobs back for as long as it
+#: takes.
+ORPHAN_GRACE_SECONDS = 120.0
+
+
+@dataclass(frozen=True)
+class WorkerLaunch:
+    """How to start the worker for one job."""
+
+    argv: Sequence[str]
+    #: The worker's whole environment; ``None`` inherits the executor's.
+    env: Mapping[str, str] | None = None
+    cwd: str | None = None
+
+
+class Market(Protocol):
+    """What the executor asks the market about its jobs."""
+
+    def conflicts(self, a: Job, b: Job) -> bool:
+        """Whether *a* and *b* must not run at the same time (symmetric)."""
+        ...
+
+    def blocked(self, job: Job) -> bool:
+        """Whether *job* must wait now for something outside the queue."""
+        ...
+
+    def worker(self, job: Job) -> WorkerLaunch:
+        """The command that does *job*; it enters :func:`job_session` first."""
+        ...
+
+
+def detached() -> dict:
+    """``Popen`` arguments for a process that outlives its parent's terminal."""
+    if IS_WINDOWS:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
+def ensure_executor(
+    lock_dir: Path | str,
+    launcher: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: str | None = None,
+    log: Path | str | None = None,
+) -> bool:
+    """Start an executor with *launcher* unless one is running; True when one was started.
+
+    Two callers may both start one; the second finds the lock taken and exits.
+    """
+    if executor_alive(lock_dir):
+        return False
+    return _spawn_executor(launcher, env=env, cwd=cwd, log=log)
+
+
+def _spawn_executor(
+    launcher: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: str | None = None,
+    log: Path | str | None = None,
+) -> bool:
+    if not launcher:
+        return False
+    with contextlib.ExitStack() as stack:
+        out: int | IO = subprocess.DEVNULL
+        if log is not None:
+            Path(log).parent.mkdir(parents=True, exist_ok=True)
+            out = stack.enter_context(open(log, "ab"))
+        try:
+            process = subprocess.Popen(
+                list(launcher),
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=out,
+                env=None if env is None else dict(env),
+                cwd=cwd,
+                **detached(),
+            )
+        except OSError:
+            logger.exception("could not start an executor: %s", list(launcher))
+            return False
+    # Reap it when it exits, so it is never left a zombie under a long-lived caller.
+    threading.Thread(target=process.wait, name="executor-reap", daemon=True).start()
+    return True
+
+
+@dataclass
+class _Worker:
+    job: Job
+    process: subprocess.Popen
+    handles: list[IO] = field(default_factory=list)
+    terminated_at: float | None = None
+    killed: bool = False
+
+
+class Executor:
+    """Run *jobs*' queue for one lake until it has been idle for ``idle_exit`` seconds."""
+
+    def __init__(
+        self,
+        jobs: Jobs,
+        lock_dir: Path | str,
+        market: Market,
+        *,
+        code_version: str = "",
+        max_workers: int = 3,
+        idle_exit: float = 600.0,
+        poll: float = 0.25,
+        cancel_grace: float = 60.0,
+        kill_grace: float = 30.0,
+    ):
+        if max_workers < 1:
+            raise ValueError("max_workers must be at least 1")
+        self.jobs = jobs
+        self.lock_dir = Path(lock_dir)
+        self.market = market
+        self.code_version = code_version
+        self.max_workers = max_workers
+        self.idle_exit = idle_exit
+        self.poll = poll
+        self.cancel_grace = cancel_grace
+        self.kill_grace = kill_grace
+        self._workers: dict[str, _Worker] = {}
+        #: Running jobs whose worker this executor did not start.
+        self._orphans: dict[str, Job] = {}
+
+    # -- the loop ------------------------------------------------------------------
+
+    def run(self) -> str:
+        """Work until idle; ``"busy"`` when another executor holds the lock.
+
+        Returns ``"idle"`` or ``"handover"`` otherwise. Handing over starts the
+        newer executor after this one's lock is released.
+        """
+        self.lock_dir.mkdir(parents=True, exist_ok=True)
+        handover: Job | None = None
+        try:
+            with exclusive_lock(
+                self.lock_dir / EXECUTOR_LOCK,
+                blocking=False,
+                record_holder=True,
+                level=LockLevel.EXECUTOR,
+            ):
+                record_kernel(self.lock_dir)
+                handover = self._work()
+        except LockUnavailable:
+            return "busy"
+        if handover is None:
+            return "idle"
+        logger.info(
+            "handing over to the executor of %s (job %s)", handover.code_version, handover.job_id
+        )
+        _spawn_executor(handover.launcher)
+        return "handover"
+
+    def _work(self) -> Job | None:
+        self._adopt()
+        quiet_since = time.monotonic()
+        try:
+            while True:
+                try:
+                    self._reap()
+                    self._adopt()
+                    self._stop_cancelled()
+                    handover = self._handover()
+                    if handover is None:
+                        self._dispatch()
+                    busy = bool(self._workers or self._orphans)
+                    if not busy and handover is not None:
+                        return handover
+                    if busy or self.jobs.queue():
+                        quiet_since = time.monotonic()
+                    elif time.monotonic() - quiet_since >= self.idle_exit:
+                        return None
+                except Exception:  # noqa: BLE001
+                    # A database that stays busy past its timeout must not end
+                    # the executor: its workers would stop with it.
+                    logger.exception("executor pass failed; trying again")
+                    quiet_since = time.monotonic()
+                time.sleep(self.poll)
+        finally:
+            for worker in self._workers.values():
+                # Our workers see their stdin close and stop themselves.
+                self._close_handles(worker)
+
+    # -- starting ------------------------------------------------------------------
+
+    def _dispatch(self) -> None:
+        running = [worker.job for worker in self._workers.values()] + list(self._orphans.values())
+        waiting: list[Job] = []
+        for job in self.jobs.queue():
+            if len(running) >= self.max_workers:
+                return
+            if (
+                any(self.market.conflicts(job, other) for other in running)
+                or any(self.market.conflicts(job, other) for other in waiting)
+                or self.market.blocked(job)
+            ):
+                waiting.append(job)
+                continue
+            if not self.jobs.claim(job.job_id):
+                continue
+            claimed = self.jobs.get(job.job_id)
+            if claimed is None:
+                continue
+            if self._start(claimed):
+                running.append(claimed)
+
+    def _start(self, job: Job) -> bool:
+        try:
+            launch = self.market.worker(job)
+        except Exception as exc:  # noqa: BLE001 — a bad job must not stop the executor
+            logger.exception("job %s: could not prepare its worker", job.job_id)
+            self.jobs.close(job.job_id, JobState.REJECTED, outcome=_reason("prepare_failed", exc))
+            return False
+        handles: list[IO] = []
+        try:
+            out = _log_handle(job.log_out, handles)
+            err = _log_handle(job.log_err, handles) if job.log_err != job.log_out else out
+            env = dict(os.environ if launch.env is None else launch.env)
+            env[PARENT_PIPE_ENV] = "stdin"
+            process = subprocess.Popen(
+                list(launch.argv),
+                stdin=subprocess.PIPE,
+                stdout=out,
+                stderr=err,
+                env=env,
+                cwd=launch.cwd,
+                **detached(),
+            )
+        except OSError as exc:
+            for handle in handles:
+                handle.close()
+            logger.error("job %s: could not start its worker: %s", job.job_id, exc)
+            self.jobs.close(job.job_id, JobState.REJECTED, outcome=_reason("start_failed", exc))
+            return False
+        self.jobs.started(job.job_id, process.pid)
+        self._workers[job.job_id] = _Worker(job, process, handles)
+        logger.info("job %s (%s): worker %s started", job.job_id, job.kind, process.pid)
+        return True
+
+    # -- ending --------------------------------------------------------------------
+
+    def _reap(self) -> None:
+        for job_id, worker in list(self._workers.items()):
+            code = worker.process.poll()
+            if code is None:
+                continue
+            self._close_handles(worker)
+            del self._workers[job_id]
+            self._finish(job_id, code, cancelled=worker.terminated_at is not None)
+
+    def _adopt(self) -> None:
+        """Follow running jobs this executor did not start, and close the dead ones."""
+        for job in self.jobs.list(states=[JobState.RUNNING], limit=None):
+            if job.job_id in self._workers:
+                continue
+            if job_alive(self.lock_dir, job.job_id):
+                self._orphans[job.job_id] = job
+            else:
+                self._orphans.pop(job.job_id, None)
+                self._finish(job.job_id, None, cancelled=False, reason="executor_exited")
+
+    def _finish(
+        self, job_id: str, code: int | None, *, cancelled: bool, reason: str = "worker_exited"
+    ) -> None:
+        job = self.jobs.get(job_id)
+        if job is None or job.state is not JobState.RUNNING:
+            return
+        if job.outcome is not None:
+            self.jobs.close(job_id, JobState.DONE, exit_code=code)
+        else:
+            why = "cancelled" if cancelled or job.cancel_requested else reason
+            self.jobs.close(
+                job_id,
+                JobState.INTERRUPTED,
+                exit_code=code,
+                outcome={"reason": why, "exit_code": code},
+            )
+        logger.info("job %s ended (exit %s)", job_id, code)
+
+    @staticmethod
+    def _close_handles(worker: _Worker) -> None:
+        with contextlib.suppress(OSError):
+            if worker.process.stdin is not None:
+                worker.process.stdin.close()
+        for handle in worker.handles:
+            handle.close()
+        worker.handles.clear()
+
+    # -- cancelling ----------------------------------------------------------------
+
+    def _stop_cancelled(self) -> None:
+        if not self._workers:
+            return
+        now = time.monotonic()
+        for job_id, worker in self._workers.items():
+            job = self.jobs.get(job_id)
+            if job is None or not job.cancel_requested:
+                continue
+            if worker.terminated_at is None:
+                # The worker interrupts itself on seeing the request; give it time.
+                requested = _age_seconds(job.cancel_requested_at)
+                if requested >= self.cancel_grace:
+                    _terminate(worker.process)
+                    worker.terminated_at = now
+            elif not worker.killed and now - worker.terminated_at >= self.kill_grace:
+                _kill(worker.process)
+                worker.killed = True
+
+    # -- handing over --------------------------------------------------------------
+
+    def _handover(self) -> Job | None:
+        """The newest queued job, when newer code than ours submitted it."""
+        queue = self.jobs.queue()
+        if not queue:
+            return None
+        newest = max(queue, key=lambda job: job.created_at)
+        if newest.code_version and newest.code_version != self.code_version and newest.launcher:
+            return newest
+        return None
+
+
+def _reason(reason: str, exc: BaseException) -> dict:
+    return {"reason": reason, "message": f"{type(exc).__name__}: {exc}"}
+
+
+def _log_handle(path: str | None, handles: list[IO]) -> int | IO:
+    if not path:
+        return subprocess.DEVNULL
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "ab")
+    handles.append(handle)
+    return handle
+
+
+def _age_seconds(stamp: str | None) -> float:
+    from datetime import UTC, datetime
+
+    if not stamp:
+        return 0.0
+    try:
+        then = datetime.fromisoformat(stamp)
+    except ValueError:
+        return 0.0
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - then).total_seconds()
+
+
+def _terminate(process: subprocess.Popen) -> None:
+    """End a worker and what it started; it is ours and unreaped, so its pid is its own."""
+    if IS_WINDOWS:
+        # Windows has no graceful step for a console-less process group: end the tree.
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGTERM)
+
+
+def _kill(process: subprocess.Popen) -> None:
+    if IS_WINDOWS:
+        _terminate(process)
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+# -- the worker's side ----------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def job_session(
+    jobs: Jobs, lock_dir: Path | str, job_id: str, *, poll: float = 1.0
+) -> Iterator[None]:
+    """Hold *job_id*'s lock while the worker works, and stop on a cancel or a lost executor.
+
+    Raises :class:`~equitylake_core.lock.LockUnavailable` when another worker
+    already holds the job. A cancel request, or the executor's pipe closing,
+    interrupts the main thread (as Ctrl-C would). A worker whose executor is
+    gone exits outright :data:`ORPHAN_GRACE_SECONDS` after that.
+    """
+    path = job_lock_path(lock_dir, job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    with exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.EXECUTOR):
+        parent_gone = threading.Event()
+        if os.environ.get(PARENT_PIPE_ENV) == "stdin":
+            threading.Thread(
+                target=_watch_parent, args=(parent_gone,), name="executor-pipe", daemon=True
+            ).start()
+        threading.Thread(
+            target=_watch_job,
+            args=(jobs, job_id, poll, stop, parent_gone),
+            name="job-watch",
+            daemon=True,
+        ).start()
+        try:
+            yield
+        finally:
+            stop.set()
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+def _watch_parent(gone: threading.Event) -> None:
+    # The raw descriptor, not ``sys.stdin.buffer``: a daemon thread blocked in
+    # the buffered reader holds its lock, and the interpreter aborts at exit
+    # when it cannot take that lock back.
+    try:
+        while os.read(0, 65536):
+            pass
+    except OSError:
+        pass
+    gone.set()
+
+
+def _watch_job(
+    jobs: Jobs, job_id: str, poll: float, stop: threading.Event, parent_gone: threading.Event
+) -> None:
+    while not stop.wait(poll):
+        if parent_gone.is_set():
+            logger.warning("job %s: its executor is gone; stopping", job_id)
+            _interrupt_main()
+            if not stop.wait(ORPHAN_GRACE_SECONDS):
+                os._exit(130)
+            return
+        try:
+            job = jobs.get(job_id)
+        except Exception:  # noqa: BLE001 — a busy database is asked again next poll
+            continue
+        if job is not None and job.cancel_requested:
+            logger.info("job %s: cancel requested by %s", job_id, job.cancel_requested_by or "?")
+            _interrupt_main()
+            return
+
+
+def _interrupt_main() -> None:
+    """Ctrl-C for the main thread, waking it from a blocking call.
+
+    ``_thread.interrupt_main`` only sets the flag: a main thread asleep in a
+    read or a sleep would not notice until that call returned. On POSIX a real
+    SIGINT sent to the main thread interrupts the call. Windows has no
+    per-thread signal; raising SIGINT runs the C handler, which also sets the
+    event Python's sleeps wait on. A call it cannot wake is ended by the
+    executor's terminate step.
+    """
+    if hasattr(signal, "pthread_kill"):
+        main = threading.main_thread().ident
+        if main is not None:
+            signal.pthread_kill(main, signal.SIGINT)
+    else:
+        signal.raise_signal(signal.SIGINT)

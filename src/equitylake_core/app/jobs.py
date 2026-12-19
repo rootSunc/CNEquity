@@ -1,0 +1,429 @@
+"""The job queue: what was asked of a lake, by whom, and how it ended.
+
+Every piece of work a terminal, a timer or a console asks of a lake is a row
+in ``jobs``, inserted ``queued`` by whoever asks (:meth:`Jobs.submit`). The
+lake's one executor (:mod:`equitylake_core.app.executor`) is the only writer
+of a job's lifecycle after that: it claims a queued job (``running``), starts
+a worker for it, and closes it when the worker is gone. The worker reports
+what it did (:meth:`Jobs.report`) but does not decide how the job ended.
+
+The tables live in a SQLite file the market picks, usually the database that
+already holds its runs; they are found by name, never by ``user_version``,
+which stays the market's. The market's database should be in WAL mode, so a
+reader never waits for the executor's writes.
+
+A job's ``kind`` and ``payload`` are the market's: the core stores them and
+hands them back. ``exclusion`` is the market's word for what the job may not
+run beside (see :class:`~equitylake_core.app.executor.Market`).
+
+Whether a ``running`` job is really running is never read off the row: its
+worker holds the job's lock for as long as it lives (:func:`job_alive`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import secrets
+import sqlite3
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from equitylake_core.lock import is_locked
+
+__all__ = [
+    "ACTIVE",
+    "executor_alive",
+    "EXECUTOR_LOCK",
+    "Job",
+    "job_alive",
+    "job_lock_path",
+    "Jobs",
+    "JobState",
+    "shown_state",
+    "TERMINAL",
+]
+
+
+class JobState(StrEnum):
+    #: Waiting for the executor.
+    QUEUED = "queued"
+    #: Claimed by the executor; its worker is starting or working.
+    RUNNING = "running"
+    #: The worker reported an outcome and exited.
+    DONE = "done"
+    #: The worker ended without reporting (killed, crashed, cancelled while
+    #: working, or its executor went away).
+    INTERRUPTED = "interrupted"
+    #: Cancelled before it started.
+    CANCELLED = "cancelled"
+    #: The executor could not start a worker for it.
+    REJECTED = "rejected"
+
+
+ACTIVE = frozenset({JobState.QUEUED, JobState.RUNNING})
+TERMINAL = frozenset(JobState) - ACTIVE
+
+#: The executor's lock, in the lake's lock directory.
+EXECUTOR_LOCK = "executor.lock"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    exclusion TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0,
+    requested_by TEXT NOT NULL DEFAULT '',
+    code_version TEXT NOT NULL DEFAULT '',
+    launcher_json TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    cancel_requested_at TEXT,
+    cancel_requested_by TEXT,
+    worker_pid INTEGER,
+    exit_code INTEGER,
+    outcome_json TEXT,
+    log_out TEXT,
+    log_err TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs(state, priority, created_at);
+CREATE TABLE IF NOT EXISTS job_runs (
+    job_id TEXT NOT NULL REFERENCES jobs(job_id),
+    run_id TEXT NOT NULL,
+    PRIMARY KEY (job_id, run_id)
+);
+"""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@dataclass(frozen=True)
+class Job:
+    job_id: str
+    kind: str
+    payload: Mapping[str, Any]
+    exclusion: str
+    priority: int
+    requested_by: str
+    code_version: str
+    #: The command that starts an executor of the submitter's code.
+    launcher: tuple[str, ...]
+    state: JobState
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    cancel_requested_at: str | None
+    cancel_requested_by: str | None
+    worker_pid: int | None
+    exit_code: int | None
+    outcome: Mapping[str, Any] | None
+    log_out: str | None
+    log_err: str | None
+
+    @property
+    def cancel_requested(self) -> bool:
+        return self.cancel_requested_at is not None
+
+
+def _job(row: sqlite3.Row) -> Job:
+    outcome = row["outcome_json"]
+    return Job(
+        job_id=row["job_id"],
+        kind=row["kind"],
+        payload=json.loads(row["payload_json"] or "{}"),
+        exclusion=row["exclusion"],
+        priority=int(row["priority"]),
+        requested_by=row["requested_by"],
+        code_version=row["code_version"],
+        launcher=tuple(json.loads(row["launcher_json"] or "[]")),
+        state=JobState(row["state"]),
+        created_at=row["created_at"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        cancel_requested_at=row["cancel_requested_at"],
+        cancel_requested_by=row["cancel_requested_by"],
+        worker_pid=row["worker_pid"],
+        exit_code=row["exit_code"],
+        outcome=None if outcome is None else json.loads(outcome),
+        log_out=row["log_out"],
+        log_err=row["log_err"],
+    )
+
+
+def ensure(db: sqlite3.Connection) -> None:
+    """Create the job tables in *db* if they are not there."""
+    found = db.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('jobs', 'job_runs')"
+    ).fetchone()[0]
+    if found < 2:
+        db.executescript(SCHEMA)
+
+
+class Jobs:
+    """The job tables in the SQLite file at *path*."""
+
+    def __init__(self, path: Path | str):
+        self.path = Path(path)
+
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.row_factory = sqlite3.Row
+        try:
+            ensure(connection)
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    # -- asking --------------------------------------------------------------------
+
+    def submit(
+        self,
+        kind: str,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        exclusion: str = "",
+        priority: int = 0,
+        requested_by: str = "",
+        code_version: str = "",
+        launcher: Sequence[str] = (),
+        logs: tuple[str | None, str | None] = (None, None),
+        job_id: str | None = None,
+    ) -> Job:
+        """Queue a job and return it. Starting an executor is the caller's next step."""
+        job_id = job_id or secrets.token_hex(16)
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO jobs (job_id, kind, payload_json, exclusion, priority, requested_by,"
+                " code_version, launcher_json, state, created_at, log_out, log_err)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    job_id,
+                    kind,
+                    json.dumps(dict(payload or {}), default=str),
+                    exclusion,
+                    int(priority),
+                    requested_by,
+                    code_version,
+                    json.dumps([str(part) for part in launcher]),
+                    JobState.QUEUED.value,
+                    _now(),
+                    logs[0],
+                    logs[1],
+                ),
+            )
+        found = self.get(job_id)
+        assert found is not None
+        return found
+
+    def request_cancel(self, job_id: str, *, by: str = "") -> Job | None:
+        """Cancel a queued job now; ask a running one to stop. ``None`` for no such job."""
+        now = _now()
+        with self._connect() as db:
+            db.execute(
+                "UPDATE jobs SET state = ?, finished_at = ?, cancel_requested_at = ?,"
+                " cancel_requested_by = ? WHERE job_id = ? AND state = ?",
+                (JobState.CANCELLED.value, now, now, by, job_id, JobState.QUEUED.value),
+            )
+            db.execute(
+                "UPDATE jobs SET cancel_requested_at = ?, cancel_requested_by = ?"
+                " WHERE job_id = ? AND state = ? AND cancel_requested_at IS NULL",
+                (now, by, job_id, JobState.RUNNING.value),
+            )
+        return self.get(job_id)
+
+    # -- reading -------------------------------------------------------------------
+
+    def get(self, job_id: str) -> Job | None:
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+        return None if row is None else _job(row)
+
+    def list(
+        self,
+        *,
+        limit: int | None = 50,
+        states: Iterable[JobState | str] | None = None,
+        since: str | None = None,
+    ) -> list[Job]:
+        """Newest first. *since* is an ISO time: jobs created at or after it."""
+        clauses, args = [], []
+        if states is not None:
+            wanted = [JobState(state).value for state in states]
+            clauses.append(f"state IN ({', '.join('?' * len(wanted))})")
+            args += wanted
+        if since is not None:
+            clauses.append("created_at >= ?")
+            args.append(since)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        tail = "" if limit is None else f" LIMIT {int(limit)}"
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT * FROM jobs{where} ORDER BY created_at DESC, rowid DESC{tail}", args
+            ).fetchall()
+        return [_job(row) for row in rows]
+
+    def queue(self) -> list[Job]:
+        """Queued jobs in the order the executor considers them."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM jobs WHERE state = ? ORDER BY priority DESC, created_at, rowid",
+                (JobState.QUEUED.value,),
+            ).fetchall()
+        return [_job(row) for row in rows]
+
+    def runs_of(self, job_id: str) -> list[str]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT run_id FROM job_runs WHERE job_id = ? ORDER BY rowid", (job_id,)
+            ).fetchall()
+        return [row["run_id"] for row in rows]
+
+    # -- the worker ----------------------------------------------------------------
+
+    def report(self, job_id: str, outcome: Mapping[str, Any]) -> None:
+        """The worker's account of what it did. The executor closes the job."""
+        with self._connect() as db:
+            db.execute(
+                "UPDATE jobs SET outcome_json = ? WHERE job_id = ? AND state = ?",
+                (json.dumps(dict(outcome), default=str), job_id, JobState.RUNNING.value),
+            )
+
+    def link_run(self, job_id: str, run_id: str) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO job_runs (job_id, run_id) VALUES (?, ?)", (job_id, run_id)
+            )
+
+    # -- the executor --------------------------------------------------------------
+
+    def claim(self, job_id: str) -> bool:
+        """Move a queued job to running; False when someone got there first."""
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE jobs SET state = ?, started_at = ? WHERE job_id = ? AND state = ?",
+                (JobState.RUNNING.value, _now(), job_id, JobState.QUEUED.value),
+            )
+        return cursor.rowcount == 1
+
+    def started(self, job_id: str, worker_pid: int) -> None:
+        with self._connect() as db:
+            db.execute("UPDATE jobs SET worker_pid = ? WHERE job_id = ?", (worker_pid, job_id))
+
+    def close(
+        self,
+        job_id: str,
+        state: JobState,
+        *,
+        exit_code: int | None = None,
+        outcome: Mapping[str, Any] | None = None,
+    ) -> None:
+        """End an active job. A reported outcome is kept unless *outcome* replaces it."""
+        if state not in TERMINAL:
+            raise ValueError(f"{state} is not an ending")
+        with self._connect() as db:
+            if outcome is None:
+                db.execute(
+                    "UPDATE jobs SET state = ?, finished_at = ?, exit_code = ?"
+                    " WHERE job_id = ? AND state IN (?, ?)",
+                    (state.value, _now(), exit_code, job_id, *sorted(s.value for s in ACTIVE)),
+                )
+            else:
+                db.execute(
+                    "UPDATE jobs SET state = ?, finished_at = ?, exit_code = ?, outcome_json = ?"
+                    " WHERE job_id = ? AND state IN (?, ?)",
+                    (
+                        state.value,
+                        _now(),
+                        exit_code,
+                        json.dumps(dict(outcome), default=str),
+                        job_id,
+                        *sorted(s.value for s in ACTIVE),
+                    ),
+                )
+
+    # -- moving older records in -----------------------------------------------------
+
+    def import_job(self, job: Job, run_ids: Sequence[str] = ()) -> bool:
+        """Insert a finished job kept elsewhere before; False when its id is taken."""
+        if job.state in ACTIVE:
+            raise ValueError("only finished jobs are imported")
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO jobs (job_id, kind, payload_json, exclusion, priority,"
+                " requested_by, code_version, launcher_json, state, created_at, started_at,"
+                " finished_at, cancel_requested_at, cancel_requested_by, worker_pid, exit_code,"
+                " outcome_json, log_out, log_err)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    job.job_id,
+                    job.kind,
+                    json.dumps(dict(job.payload), default=str),
+                    job.exclusion,
+                    job.priority,
+                    job.requested_by,
+                    job.code_version,
+                    json.dumps(list(job.launcher)),
+                    job.state.value,
+                    job.created_at,
+                    job.started_at,
+                    job.finished_at,
+                    job.cancel_requested_at,
+                    job.cancel_requested_by,
+                    job.worker_pid,
+                    job.exit_code,
+                    None if job.outcome is None else json.dumps(dict(job.outcome), default=str),
+                    job.log_out,
+                    job.log_err,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return False
+            db.executemany(
+                "INSERT OR IGNORE INTO job_runs (job_id, run_id) VALUES (?, ?)",
+                [(job.job_id, run_id) for run_id in run_ids],
+            )
+        return True
+
+
+# -- liveness, read by anyone --------------------------------------------------------
+
+
+def job_lock_path(lock_dir: Path | str, job_id: str) -> Path:
+    if not job_id or not all(c.isalnum() or c in "-_" for c in job_id):
+        raise ValueError(f"invalid job id {job_id!r}")
+    return Path(lock_dir) / "jobs" / f"{job_id}.lock"
+
+
+def executor_alive(lock_dir: Path | str) -> bool:
+    """Whether the lake's executor is running: its lock is held."""
+    return is_locked(Path(lock_dir) / EXECUTOR_LOCK)
+
+
+def job_alive(lock_dir: Path | str, job_id: str) -> bool:
+    """Whether a worker is working on *job_id*: it holds the job's lock."""
+    return is_locked(job_lock_path(lock_dir, job_id))
+
+
+def shown_state(job: Job, lock_dir: Path | str) -> JobState:
+    """The state to show for *job*.
+
+    A ``running`` row whose worker is gone and whose executor is gone too will
+    be closed as interrupted by the next executor; show it that way now. While
+    an executor runs, it closes such rows itself within a poll.
+    """
+    if job.state is JobState.RUNNING and not job_alive(lock_dir, job.job_id):
+        if not executor_alive(lock_dir):
+            return JobState.INTERRUPTED
+    return job.state
