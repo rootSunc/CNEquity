@@ -181,19 +181,29 @@ def test_futures_probe_reads_only_futures_and_at_most_two_sessions(config):
 def test_bse_probe_only_requests_landing_and_first_page(config, monkeypatch):
     import httpx
 
+    from cnequity.sources import bse
+
     calls = []
-    original_client = httpx.Client
 
-    def respond(request):
-        calls.append((request.method, request.url.path))
-        if request.method == "GET":
-            return httpx.Response(200, text="landing")
-        return httpx.Response(200, json=[{"content": [{"hqzqdm": "920571"}], "totalElements": 580}])
+    class Session:
+        """The adapter's Chrome-impersonating session, answered offline."""
 
-    def client_with_mock(*args, **kwargs):
-        return original_client(*args, transport=httpx.MockTransport(respond), **kwargs)
+        def __enter__(self):
+            return self
 
-    monkeypatch.setattr(httpx, "Client", client_with_mock)
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url):
+            calls.append(("GET", url))
+            return httpx.Response(302, request=httpx.Request("GET", url))
+
+        def post(self, url, data):
+            calls.append(("POST", url))
+            body = [{"content": [{"hqzqdm": "920571"}], "totalElements": 580}]
+            return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(bse, "session", Session)
     detail = sh._probe_bse(config)
     assert "remaining pages not checked" in detail
     assert len(calls) == 2

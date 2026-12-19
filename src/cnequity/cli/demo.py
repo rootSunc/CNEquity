@@ -29,7 +29,7 @@ from cnequity.cli._shared import (
     star_hint_once,
 )
 from cnequity.config import Config, WaveConfig
-from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.market_time import shanghai_now, shanghai_today
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.i18n import _
 from cnequity.orchestrator.engine import JobEngine
@@ -250,10 +250,10 @@ def _keep_market_listing(cfg: Config, listing: pl.DataFrame) -> None:
 
     Fetching it again took the Quotes page about a minute. A failure costs only that.
     """
-    from cnequity.realtime.market import live_listing, store_listing
+    from cnequity.realtime.market import live_listing, session_at, store_listing
 
     try:
-        store_listing(live_listing(cfg, main=listing), shanghai_today())
+        store_listing(live_listing(cfg, main=listing), session_at(shanghai_now()).date)
     except (OSError, pl.exceptions.PolarsError) as exc:
         logger.info("the market listing was not kept: %s", exc)
 

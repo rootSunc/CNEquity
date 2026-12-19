@@ -11,7 +11,6 @@ import math
 from datetime import date
 from typing import Any
 
-import httpx
 import polars as pl
 
 from cnequity.domain.numeric import finite_int64
@@ -66,7 +65,7 @@ def fetch_daily_quotes(
     trade_date: date,
     *,
     symbols: list[str] | set[str] | None = None,
-    client: httpx.Client | None = None,
+    client=None,
     config=None,
 ) -> pl.DataFrame:
     """Fetch the BSE end-of-day quote snapshot for *trade_date*.

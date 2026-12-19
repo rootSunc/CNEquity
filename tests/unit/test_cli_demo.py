@@ -90,8 +90,8 @@ def test_cne_demo_offline(tmp_path, monkeypatch):
         lambda **kwargs: _inst_frame(symbols),
     )
     monkeypatch.setattr(
-        "cnequity.datasets.instruments.bse.fetch_bse_instruments",
-        lambda *_a, **_k: _inst_frame(["920002.BJ"]),
+        "cnequity.datasets.trading_status.bse.latest_board_names",
+        lambda *_a, **_k: {"920002.BJ": "万达轴承"},
     )
     monkeypatch.setattr(
         "cnequity.domain.schemas.normalize_with_source",
@@ -775,8 +775,8 @@ def test_cne_demo_intraday_offline(tmp_path, monkeypatch):
         lambda **kwargs: _inst_frame(symbols),
     )
     monkeypatch.setattr(
-        "cnequity.datasets.instruments.bse.fetch_bse_instruments",
-        lambda *_a, **_k: _inst_frame(["920002.BJ"]),
+        "cnequity.datasets.trading_status.bse.latest_board_names",
+        lambda *_a, **_k: {"920002.BJ": "万达轴承"},
     )
     monkeypatch.setattr(
         "cnequity.domain.schemas.normalize_with_source",
@@ -1159,8 +1159,8 @@ def test_demo_keeps_the_full_listing_for_the_market_ranking(tmp_path, monkeypatc
     from cnequity.realtime.market import AShareMarket
 
     monkeypatch.setattr(
-        "cnequity.datasets.instruments.bse.fetch_bse_instruments",
-        lambda *_a, **_k: _inst_frame(["920002.BJ"]),
+        "cnequity.datasets.trading_status.bse.latest_board_names",
+        lambda *_a, **_k: {"920002.BJ": "万达轴承"},
     )
     cfg = Config(data_root=tmp_path / "demo", lake_profile="demo")
     _keep_market_listing(cfg, _inst_frame(["600519.SH", "688981.SH"]))

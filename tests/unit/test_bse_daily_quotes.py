@@ -194,12 +194,12 @@ def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypat
     cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
     clients = []
 
-    def client(**_kwargs):
+    def client():
         fake = _Client({0: _jsonp([{**_row(), "hqzqjc": "中裕科技"}], total=1)})
         clients.append(fake)
         return fake
 
-    monkeypatch.setattr(board.httpx, "Client", client)
+    monkeypatch.setattr(board, "session", client)
     day = date(2026, 8, 21)
     assert fetch_daily_quotes(day, config=cfg).height == 1
     assert fetch_bse_instruments(day, config=cfg).height == 1
@@ -232,17 +232,13 @@ def test_a_past_session_is_replayed_only_from_its_kept_board(tmp_path, monkeypat
         "hqzqjc": "*ST田野",
         **{field: "0" for field in ("hqjrkp", "hqzgcj", "hqzdcj", "hqcjsl")},
     }
-    monkeypatch.setattr(
-        board.httpx,
-        "Client",
-        lambda **_kwargs: _Client({0: _jsonp([halted], total=1)}),
-    )
+    monkeypatch.setattr(board, "session", lambda: _Client({0: _jsonp([halted], total=1)}))
     fetch_trading_status_bse(["920023.BJ"], day, config=cfg)  # the daily run keeps it
 
-    def no_walk(**_kwargs):
+    def no_walk():
         raise AssertionError("a replay must not read the live board")
 
-    monkeypatch.setattr(board.httpx, "Client", no_walk)
+    monkeypatch.setattr(board, "session", no_walk)
     replayed = fetch_trading_status_bse(["920023.BJ"], day, config=cfg, replay=True)
     row = replayed.rows.row(0, named=True)
     assert (row["is_trading"], row["status"], row["risk_warning"]) == (False, "suspended", True)
@@ -298,3 +294,15 @@ def test_the_status_backfill_replays_beijing_boards_and_skips_days_without_one(
 
     monkeypatch.setattr(reference, "list_trading_dates", lambda *_a: [missing])
     assert reference._replay_bse_boards(cfg, "run", ["920023.BJ"], missing, missing) is None
+
+
+def test_the_latest_board_lists_beijing_whatever_session_it_shows():
+    """No lake on a Sunday: the board still shows Friday, and that is the listing."""
+    from cnequity.datasets.trading_status.bse import latest_board_names
+
+    rows = [{**_row("920002", "20261218"), "hqzqjc": "万达轴承"}, _row("920571", "20261217")]
+    assert latest_board_names(client=_Client({0: _jsonp(rows, total=2)})) == {
+        "920002.BJ": "万达轴承"
+    }
+    with pytest.raises(BseMarketDataError, match="incomplete"):
+        latest_board_names(client=_Client({0: _jsonp(rows, total=3), 1: _jsonp([], total=3)}))

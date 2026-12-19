@@ -29,6 +29,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -107,7 +108,7 @@ def _listing_path(cache_dir: Path, day: date) -> Path:
 
 
 def store_listing(frame: pl.DataFrame, day: date, cache_dir: Path | None = None) -> pl.DataFrame:
-    """Keep *frame* as *day*'s market listing and drop the older ones; returns what was kept."""
+    """Keep *frame* as the market listing of session *day* and drop the older ones; returns what was kept."""
     for column in ("list_date", "delist_date"):
         if column not in frame.columns:
             frame = frame.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
@@ -205,14 +206,14 @@ class AShareMarket:
 
     def directory(self, *, fetch: bool = True) -> pl.DataFrame | None:
         """``symbol, name, short_name, asset_type, list_date, delist_date``: the lake's
-        listing, else today's cached one, else (with *fetch*) a fresh one."""
+        listing, else the session's cached one, else (with *fetch*) a fresh one."""
         today = self._clock().date()
         with self._lock:
             if self._directory is not None and self._directory[0] == today:
                 return self._directory[1]
         frame = self._lake_listing()
         if frame is None:
-            frame = self._cached_listing(today, fetch=fetch)
+            frame = self._cached_listing(fetch=fetch)
         if frame is None:
             return None
         frame = _with_short_names(frame)
@@ -225,7 +226,7 @@ class AShareMarket:
         holds, so its board is the exchanges' listing, as with no lake."""
         if not is_trial_lake(self.config):
             return self.directory(fetch=True)
-        return self._cached_listing(self._clock().date(), fetch=True)
+        return self._cached_listing(fetch=True)
 
     def _lake_listing(self) -> pl.DataFrame | None:
         frame = self._read("instruments")
@@ -233,8 +234,11 @@ class AShareMarket:
             return None
         return frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
 
-    def _cached_listing(self, today: date, *, fetch: bool) -> pl.DataFrame | None:
-        path = _listing_path(self._cache_dir, today)
+    def _cached_listing(self, *, fetch: bool) -> pl.DataFrame | None:
+        # Kept per session, not per calendar day: a weekend or a holiday lists
+        # what the last session did, so it reuses that session's copy.
+        session = session_at(self._clock()).date
+        path = _listing_path(self._cache_dir, session)
         if path.is_file():
             try:
                 return pl.read_parquet(path)
@@ -242,7 +246,7 @@ class AShareMarket:
                 path.unlink(missing_ok=True)
         if not fetch or self._listing is None:
             return None
-        return store_listing(self._listing(self._last_cached_names(path)), today, self._cache_dir)
+        return store_listing(self._listing(self._last_cached_names(path)), session, self._cache_dir)
 
     def _last_cached_names(self, path: Path) -> dict[str, str]:
         """Symbol to name in the last day's cached listing, if one is left."""
@@ -422,12 +426,29 @@ def live_listing(
     *known_names* completes the names a day marker cut (see ``fetch_instruments``).
     *main* is the TDX part when the caller already fetched it.
     """
-    from cnequity.datasets.instruments.bse import fetch_bse_instruments
     from cnequity.datasets.instruments.tdx import fetch_instruments
+    from cnequity.datasets.trading_status.bse import latest_board_names
 
-    frames = [fetch_instruments(config=config, known_names=known_names) if main is None else main]
-    try:
-        frames.append(fetch_bse_instruments(shanghai_now().date(), config=config))
-    except Exception as exc:  # noqa: BLE001 — Beijing is optional here
-        logger.warning("realtime: the Beijing listing is unavailable: %s", exc)
+    # Two hosts, two lanes: read them side by side (TDX ~10 s, the BSE board ~16 s).
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="listing") as pool:
+        beijing_read = pool.submit(latest_board_names, config=config)
+        if main is None:
+            main = fetch_instruments(config=config, known_names=known_names)
+        frames = [main]
+        try:
+            beijing = beijing_read.result()
+        except Exception as exc:  # noqa: BLE001 — Beijing is optional here
+            logger.warning("realtime: the Beijing listing is unavailable: %s", exc)
+            beijing = None
+    if beijing is not None:
+        frames.append(
+            pl.DataFrame(
+                {
+                    "symbol": list(beijing),
+                    "name": [name or None for name in beijing.values()],
+                    "asset_type": ["stock"] * len(beijing),
+                },
+                schema={"symbol": pl.Utf8, "name": pl.Utf8, "asset_type": pl.Utf8},
+            )
+        )
     return pl.concat(frames, how="diagonal_relaxed").unique("symbol", keep="first")

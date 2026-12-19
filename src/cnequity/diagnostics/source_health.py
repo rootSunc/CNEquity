@@ -487,17 +487,18 @@ def _probe_baostock(config: Config) -> str:
 
 def _probe_bse(config: Config) -> str:
     """Check the first board page without consuming a full ~30-page sweep."""
-    import httpx
-
     from cnequity.sources.bse import (
-        _HEADERS,
         _QUOTATION_API,
         _QUOTATION_PAGE,
         _parse_page,
         _request_data,
+        session,
     )
 
-    with httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False, headers=_HEADERS) as client:
+    # The adapter's own Chrome-impersonating session: the WAF refuses a plain
+    # python TLS client with 403, so a probe without it reports an outage the
+    # real fetch does not have.
+    with session() as client:
         with source_request(config, "bse"):
             landing = client.get(_QUOTATION_PAGE)
             record_http_response(config, "bse", landing)

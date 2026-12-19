@@ -81,7 +81,7 @@ cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # turnover
 
 A board's snapshot is reused for 10 seconds, so another sort or filter in that time costs no request. Requests go out at a fixed pace to spare the vendors: the STAR Market's ~600 securities take about 2 seconds, the whole market's ~5,500 about 6.
 
-The board's members come from the lake's security master when there is one. Without a lake, the day's listings are fetched from the Shanghai, Shenzhen, and Beijing exchanges and cached in `~/.cache/cnequity/realtime/`, so the first call of the day takes longer. When the Beijing listing cannot be fetched, `all` leaves Beijing stocks out (with a warning in the log) and `bj` raises `RealtimeUnavailable`.
+The board's members come from the lake's security master when there is one. Without a lake, the listings come from TDX (Shanghai and Shenzhen) and the Beijing exchange's quotation board and are cached per session in `~/.cache/cnequity/realtime/`: the first call of each session takes about 20 seconds more, and weekends and holidays reuse the last session's listing. When the Beijing listing cannot be fetched, `all` leaves Beijing stocks out (with a warning in the log) and `bj` raises `RealtimeUnavailable`.
 
 ## watch() {#watch}
 

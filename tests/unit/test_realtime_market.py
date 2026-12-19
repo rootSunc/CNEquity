@@ -342,3 +342,18 @@ def test_a_fresh_listing_is_given_the_last_cached_names(tmp_path):
     market(listing=listing, tmp_path=tmp_path).universe()
     assert given[0]["600519.SH"] == "贵州茅台"
     assert [p.name for p in tmp_path.glob("instruments-*")] == ["instruments-2026-12-18.parquet"]
+
+
+def test_a_weekend_reuses_the_last_session_s_listing(tmp_path):
+    fetched: list[int] = []
+
+    def listing(known):
+        fetched.append(1)
+        return LISTING
+
+    friday = market(listing=listing, tmp_path=tmp_path)
+    friday.universe()
+    sunday = market(listing=listing, tmp_path=tmp_path)
+    sunday._clock = lambda: at(10, 0, date(2026, 12, 20))
+    assert sunday.universe("star") == ["688981.SH"]
+    assert fetched == [1]

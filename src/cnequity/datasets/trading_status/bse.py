@@ -34,7 +34,7 @@ import polars as pl
 from cnequity.datasets.trading_status.exchange_names import is_st_name
 from cnequity.domain.symbols import format_symbol
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
-from cnequity.sources.bse import read_board
+from cnequity.sources.bse import BseMarketDataError, read_board
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,27 @@ def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str
     """``{symbol: 证券简称}`` for everything the board published for *trade_date*."""
     listed, _zeroed_symbols, complete = _board(trade_date, client=client, config=config)
     return listed, complete
+
+
+def latest_board_names(*, client=None, config=None) -> dict[str, str]:
+    """``{symbol: 证券简称}`` on the board as it stands, whichever session it shows.
+
+    For a listing (who trades on Beijing), not a dated fact: the board shows
+    the latest session it has, which on a weekend or before it rolls over is
+    not today, and asking for today's date would drop every row. An
+    incomplete walk raises :class:`~cnequity.sources.bse.BseMarketDataError`.
+    """
+    raw, total = read_board(client=client, config=config)
+    if not total or len(raw) < total:
+        raise BseMarketDataError(f"BSE board incomplete: {len(raw)} of {total} rows")
+    dated = [(_parse_date(item.get("hqjsrq")), item) for item in raw]
+    latest = max((day for day, _ in dated if day is not None), default=None)
+    listed: dict[str, str] = {}
+    for day, item in dated:
+        code = str(item.get("hqzqdm") or "").strip().zfill(6)
+        if day == latest and len(code) == 6 and code.isdigit():
+            listed[format_symbol(code, "BJ")] = str(item.get("hqzqjc") or "")
+    return listed
 
 
 def fetch_trading_status_bse(

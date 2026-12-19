@@ -10,6 +10,12 @@ a same-URL redirect, which is not followed), then each page is a form POST. A
 page that answers with a redirect means the cookie was refreshed; the landing
 page is asked again and the page once more.
 
+The session impersonates Chrome's TLS handshake (:func:`session`). Since
+about 2026-12-16 the site's WAF answers 403 to the landing page for any
+python TLS client, whatever its headers (httpx with a browser's full header
+set included), while curl_cffi as Chrome walks the whole board (360 rows,
+checked 2026-12-20).
+
 ``trading_status`` reads the board first in a daily run, then ``daily_bars``
 and ``instruments``. Each page is kept in the raw archive
 (``meta/raw/exchange_boards``, with the SSE and SZSE boards) and a complete
@@ -28,8 +34,6 @@ from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
-
-import httpx
 
 from cnequity.sources import exchange_boards
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
@@ -134,8 +138,19 @@ def _landing() -> Request:
     return Request(SOURCE, "bse_landing", _QUOTATION_PAGE, archive=False)
 
 
-def policy(config, client: httpx.Client) -> Policy:
-    """BSE requests under *config*'s shared lease, on *client* (which keeps the cookie)."""
+def session():
+    """A Chrome-impersonating HTTP session that keeps the WAF cookie and follows no redirect."""
+    from curl_cffi import requests as cr
+
+    return cr.Session(impersonate="chrome", headers=_HEADERS, timeout=20.0, allow_redirects=False)
+
+
+def policy(config, client) -> Policy:
+    """BSE requests under *config*'s shared lease, on *client* (which keeps the cookie).
+
+    *client* is a :func:`session`, or anything with its ``get(url)`` and
+    ``post(url, data=...)`` (an offline test's transport).
+    """
     from equitylake_core.http_policy import record_http_response
     from equitylake_core.rate_limit import source_request
 
@@ -152,7 +167,7 @@ def policy(config, client: httpx.Client) -> Policy:
                 else:
                     form = dict(urllib.parse.parse_qsl(body.decode(), keep_blank_values=True))
                     reply = client.post(url, data=form)
-            except httpx.HTTPError as exc:
+            except Exception as exc:  # noqa: BLE001 — no answer: the fetcher decides
                 raise OSError(f"{type(exc).__name__}: {exc}") from exc
             record_http_response(config, SOURCE, reply, expected_json=body is not None)
         return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content))
@@ -259,7 +274,7 @@ def _walk(fetcher: Fetcher, config, label: str) -> tuple[list[dict[str, Any]], i
 
 def read_board(
     *,
-    client: httpx.Client | None = None,
+    client=None,
     config=None,
     expected_date: date | None = None,
     replay: bool = False,
@@ -307,7 +322,7 @@ def read_board(
         if replay:
             raise BseBoardNotKept(f"no complete BSE board kept for {label}")
         own = client is None
-        http = client or httpx.Client(timeout=20.0, follow_redirects=False, headers=_HEADERS)
+        http = client or session()
         try:
             fetcher = Fetcher({SOURCE: policy(config, http)}, archive=archive)
             return _walk(fetcher, config, label)
