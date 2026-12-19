@@ -1065,7 +1065,7 @@ class Manifest:
         conn: sqlite3.Connection,
         *,
         stale_after_seconds: float,
-        locks_root: Path | None = None,
+        locks_root: Path,
         unlocked_grace_seconds: float = UNLOCKED_RUN_GRACE_SECONDS,
     ) -> tuple[list[str], int]:
         """``(orphaned run ids, runs skipped because their lock is held)``.
@@ -1076,7 +1076,6 @@ class Manifest:
         """
         from equitylake_core.runs import run_state
 
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_after_seconds)
         # Unlocked, a run gets the shorter of the two windows: a caller that
         # configured a shorter stale window meant it.
         grace = min(stale_after_seconds, max(0.0, unlocked_grace_seconds))
@@ -1086,10 +1085,6 @@ class Manifest:
         for row in rows:
             run_id = row["run_id"]
             activity = cls._run_activity_at(conn, run_id, row["started_at"])
-            if locks_root is None:
-                if activity <= cutoff:
-                    orphans.append(run_id)
-                continue
             state = run_state(locks_root, run_id, last_activity=activity, grace=grace)
             if state == "running":
                 skipped_locked += 1
@@ -1100,21 +1095,17 @@ class Manifest:
     def reconcile_orphaned_runs(
         self,
         *,
+        locks_root: Path,
         stale_after_seconds: float = 300,
         error_message: str = "reconciled: worker exited without finish_run",
-        locks_root: Path | None = None,
         unlocked_grace_seconds: float = UNLOCKED_RUN_GRACE_SECONDS,
     ) -> dict[str, int]:
         """Close runs/batches whose owner is gone.
 
-        Two ways to be sure of that, and the cheap one comes first: a live run
-        holds ``meta/locks/{run_id}.lock``, which the kernel releases the
-        moment its process dies. An unlocked run therefore only has to outlive
-        a short grace window — enough to cover the gap between `start_run` and
-        the lock — rather than the full ``stale_after_seconds``. That timeout
-        remains the answer for a run whose owner never took a lock at all (a
-        older binary, or a caller that recorded a run without executing it),
-        where heartbeat age is the only evidence available.
+        A live run holds ``meta/locks/{run_id}.lock`` (under *locks_root*),
+        which the kernel releases the moment its process dies. An unlocked run
+        only has to outlive a short grace window — enough to cover the gap
+        between `start_run` and the lock; ``stale_after_seconds`` caps it.
 
         Activity is ``max(run.started_at, max batch heartbeat/started)`` so a
         long-lived job that still heartbeats is not mistaken for a crash.
@@ -1207,7 +1198,7 @@ class Manifest:
         self,
         *,
         stale_after_seconds: float,
-        locks_root: Path | None = None,
+        locks_root: Path,
         unlocked_grace_seconds: float = UNLOCKED_RUN_GRACE_SECONDS,
     ) -> int:
         """How many ``running`` runs look orphaned (same rules as reconcile).

@@ -58,7 +58,7 @@ def test_a_run_records_the_code_that_did_it(tmp_path):
 def test_an_orphaned_run_reads_interrupted_on_every_axis(tmp_path):
     manifest = Manifest(tmp_path / "manifest.db")
     run_id = manifest.start_run("daily:core", {})
-    closed = manifest.reconcile_orphaned_runs(stale_after_seconds=0)
+    closed = manifest.reconcile_orphaned_runs(stale_after_seconds=0, locks_root=tmp_path)
     assert closed["runs_closed"] == 1
     run = dict(manifest.get_run(run_id))
     # The run row and its execution status agree (they used to leave "running" behind).

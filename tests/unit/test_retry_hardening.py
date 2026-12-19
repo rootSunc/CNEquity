@@ -548,7 +548,7 @@ def test_reconcile_orphaned_runs_closes_stale_running(tmp_path):
     manifest = Manifest(cfg.manifest_path)
     run_id = manifest.start_run("daily:core", {})
     manifest.start_batch(run_id, "batch-0", "daily_bars", "daily_bars")
-    out = manifest.reconcile_orphaned_runs(stale_after_seconds=0)
+    out = manifest.reconcile_orphaned_runs(stale_after_seconds=0, locks_root=cfg.meta_root)
     assert out["runs_closed"] == 1
     assert out["batches_closed"] == 1
     assert manifest.get_run(run_id)["status"] == "failed"
@@ -571,7 +571,7 @@ def test_reconcile_keeps_a_run_with_fresh_batch_heartbeat(tmp_path):
         )
     manifest.start_batch(run_id, "batch-0", "valuation_metrics", "valuation_metrics")
     # Fresh heartbeat (just set by start_batch).
-    out = manifest.reconcile_orphaned_runs(stale_after_seconds=3600)
+    out = manifest.reconcile_orphaned_runs(stale_after_seconds=3600, locks_root=cfg.meta_root)
     assert out["runs_closed"] == 0
     assert manifest.get_run(run_id)["status"] == "running"
 
@@ -595,8 +595,18 @@ def test_reconcile_is_idempotent(tmp_path):
     manifest = Manifest(cfg.manifest_path)
     run_id = manifest.start_run("daily:core", {})
     manifest.start_batch(run_id, "batch-0", "daily_bars", "daily_bars")
-    assert manifest.reconcile_orphaned_runs(stale_after_seconds=0)["runs_closed"] == 1
-    assert manifest.reconcile_orphaned_runs(stale_after_seconds=0)["runs_closed"] == 0
+    assert (
+        manifest.reconcile_orphaned_runs(stale_after_seconds=0, locks_root=cfg.meta_root)[
+            "runs_closed"
+        ]
+        == 1
+    )
+    assert (
+        manifest.reconcile_orphaned_runs(stale_after_seconds=0, locks_root=cfg.meta_root)[
+            "runs_closed"
+        ]
+        == 0
+    )
 
 
 def test_retry_finishes_a_zombie_run_with_all_batches_success(tmp_path):
