@@ -19,6 +19,7 @@ from cnequity import __version__
 from cnequity.i18n import _, current_language
 from cnequity.ops import executor
 from cnequity.ops.catalog import OpsError, command_line, config_file, prepared, spec_for
+from cnequity.ops.environment import command_environment
 from cnequity.ops.job import launch_runs, launch_stats
 from cnequity.ops.plan import describe_backfill
 from cnequity.ops.preflight import (
@@ -34,9 +35,11 @@ from cnequity.ops.records import (
     COMMAND_KIND,
     check_id,
     jobs_for,
+    lock_dir,
     logs_dir,
     public_record,
 )
+from equitylake_core.app.jobs import write_job_env
 
 PREVIEW_SECONDS = 600
 
@@ -234,6 +237,8 @@ class OpsService:
             "scheduler_lock_dir": os.environ.get("CNE_SCHEDULER_LOCK_DIR"),
         }
         table = jobs_for(self.config)
+        # Before the row: the executor may start the worker the moment it is there.
+        write_job_env(lock_dir(self.config, self._setup_root()), job_id, command_environment())
         table.submit(
             COMMAND_KIND,
             payload,

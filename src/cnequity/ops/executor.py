@@ -22,7 +22,7 @@ from cnequity import __version__
 from cnequity.ops.environment import command_environment
 from cnequity.ops.records import WRITE_CLASSES, default_setup_root, jobs_db, lock_dir, logs_dir
 from equitylake_core.app.executor import Executor, WorkerLaunch, ensure_executor
-from equitylake_core.app.jobs import Job, Jobs, executor_alive
+from equitylake_core.app.jobs import Job, Jobs, executor_alive, take_job_env
 from equitylake_core.lock import LockLevel, LockUnavailable, file_lock, lake_lock_path
 
 logger = logging.getLogger(__name__)
@@ -102,7 +102,9 @@ class CNMarket:
 
     def worker(self, job: Job) -> WorkerLaunch:
         payload = job.payload
-        env = command_environment()
+        # The submitter's environment (its credentials and settings), else ours.
+        submitted = take_job_env(lock_dir(self.config, self.setup_root), job.job_id)
+        env = command_environment() if submitted is None else submitted
         from cnequity.i18n import ENV_VAR
 
         if payload.get("language"):

@@ -27,6 +27,11 @@ def main(argv: list[str]) -> int:
         )
         print("进度：中文日志", file=sys.stderr, flush=True)
         return 0
+    if mode == "env":
+        print(
+            json.dumps({"status": "success", "mark": os.environ.get("CNE_TEST_MARK")}), flush=True
+        )
+        return 0
     if mode == "run-then-sleep":
         from cnequity.config import load_config
         from cnequity.orchestrator.manifest import Manifest

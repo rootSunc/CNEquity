@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import secrets
 import sqlite3
+import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,7 +47,9 @@ __all__ = [
     "Jobs",
     "JobState",
     "shown_state",
+    "take_job_env",
     "TERMINAL",
+    "write_job_env",
 ]
 
 
@@ -404,6 +408,75 @@ def job_lock_path(lock_dir: Path | str, job_id: str) -> Path:
     if not job_id or not all(c.isalnum() or c in "-_" for c in job_id):
         raise ValueError(f"invalid job id {job_id!r}")
     return Path(lock_dir) / "jobs" / f"{job_id}.lock"
+
+
+# -- the submitter's environment ------------------------------------------------------
+
+#: An environment file nobody took within this many seconds belongs to a job
+#: that will never start (cancelled while queued, or its submit failed).
+ENV_FILE_TTL_SECONDS = 600.0
+
+
+def job_env_path(lock_dir: Path | str, job_id: str) -> Path:
+    return job_lock_path(lock_dir, job_id).with_suffix(".env")
+
+
+def write_job_env(lock_dir: Path | str, job_id: str, env: Mapping[str, str]) -> Path:
+    """Leave *env* for *job_id*'s worker, readable by this user only.
+
+    A job's environment carries the submitter's credentials, so it stays out
+    of the job table (and so out of the database's backups): the executor
+    takes it, once, as it starts the worker (:func:`take_job_env`).
+    """
+    path = job_env_path(lock_dir, job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({str(key): str(value) for key, value in env.items()}, handle)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temporary.unlink()
+        raise
+    return path
+
+
+def take_job_env(lock_dir: Path | str, job_id: str) -> dict[str, str] | None:
+    """The environment left for *job_id*, removed as it is read; ``None`` when none was."""
+    path = job_env_path(lock_dir, job_id)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+    try:
+        env = json.loads(text)
+    except ValueError:
+        return None
+    return {str(key): str(value) for key, value in env.items()} if isinstance(env, dict) else None
+
+
+def sweep_job_envs(lock_dir: Path | str, jobs: Jobs) -> int:
+    """Remove environment files no queued job will take; how many were removed."""
+    folder = Path(lock_dir) / "jobs"
+    removed = 0
+    now = time.time()
+    for path in folder.glob("*.env"):
+        try:
+            if now - path.stat().st_mtime < ENV_FILE_TTL_SECONDS:
+                continue
+            job = jobs.get(path.stem)
+            if job is not None and job.state is JobState.QUEUED:
+                continue
+            path.unlink()
+            removed += 1
+        except (OSError, ValueError):
+            continue
+    return removed
 
 
 def executor_alive(lock_dir: Path | str) -> bool:

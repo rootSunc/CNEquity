@@ -33,6 +33,8 @@ equitylake_core.app.jobs.executor_alive
 equitylake_core.app.jobs.job_alive
 equitylake_core.app.jobs.job_lock_path
 equitylake_core.app.jobs.shown_state
+equitylake_core.app.jobs.take_job_env
+equitylake_core.app.jobs.write_job_env
 equitylake_core.app.journal.Journal
 equitylake_core.app.journal.Run
 equitylake_core.app.journal.close_run

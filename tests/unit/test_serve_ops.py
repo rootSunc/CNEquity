@@ -700,6 +700,25 @@ def test_failed_group_retries_inherit_the_process_environment():
     assert "env=" not in inspect.getsource(retry.callback)
 
 
+def test_a_job_gets_its_submitters_environment_not_the_executors(config, monkeypatch):
+    from cnequity.ops.records import jobs_for, lock_dir
+    from equitylake_core.app.jobs import executor_alive, job_env_path
+
+    _use_stub(monkeypatch, "env")
+    client = _client(config)
+    headers = _csrf(client)
+    first = _launch(client, headers, _preview(client, headers, "check.status"))
+    assert first["state"] == "complete", first
+    assert executor_alive(lock_dir(config))
+    # Set after the executor started: only the submitting server has it.
+    monkeypatch.setenv("CNE_TEST_MARK", "from-the-submitter")
+    second = _launch(client, headers, _preview(client, headers, "check.status"))
+    assert second["state"] == "complete", second
+    job = jobs_for(config).get(second["job_id"])
+    assert '"mark": "from-the-submitter"' in Path(job.log_out).read_text(encoding="utf-8")
+    assert not job_env_path(lock_dir(config), second["job_id"]).exists()
+
+
 def test_a_restarted_server_still_sees_the_running_job(config, monkeypatch):
     """The executor and its worker outlive the server that queued the job."""
     from cnequity.orchestrator.scheduler_lock import pid_alive

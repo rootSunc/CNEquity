@@ -53,7 +53,9 @@ from equitylake_core.app.jobs import (
     JobState,
     executor_alive,
     job_alive,
+    job_env_path,
     job_lock_path,
+    sweep_job_envs,
 )
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 from equitylake_core.lock_domain import record_kernel
@@ -80,6 +82,9 @@ PARENT_PIPE_ENV = "EQUITYLAKE_PARENT_PIPE"
 #: otherwise hold the next executor's conflicting jobs back for as long as it
 #: takes.
 ORPHAN_GRACE_SECONDS = 120.0
+
+#: How often the executor removes environment files no queued job will take.
+ENV_SWEEP_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -110,7 +115,12 @@ class Market(Protocol):
         ...
 
     def worker(self, job: Job) -> WorkerLaunch:
-        """The command that does *job*; it enters :func:`job_session` first."""
+        """The command that does *job*; it enters :func:`job_session` first.
+
+        The environment its submitter left (:func:`~equitylake_core.app.jobs.write_job_env`)
+        is the market's to take here with :func:`~equitylake_core.app.jobs.take_job_env`;
+        the executor deletes it once this returns.
+        """
         ...
 
 
@@ -243,9 +253,13 @@ class Executor:
     def _work(self) -> Job | None:
         self._adopt()
         quiet_since = time.monotonic()
+        swept_at = -ENV_SWEEP_SECONDS
         try:
             while True:
                 try:
+                    if time.monotonic() - swept_at >= ENV_SWEEP_SECONDS:
+                        sweep_job_envs(self.lock_dir, self.jobs)
+                        swept_at = time.monotonic()
                     self._reap()
                     self._adopt()
                     self._stop_cancelled()
@@ -300,6 +314,11 @@ class Executor:
             logger.exception("job %s: could not prepare its worker", job.job_id)
             self.jobs.close(job.job_id, JobState.REJECTED, outcome=_reason("prepare_failed", exc))
             return False
+        finally:
+            # The submitter's environment is for this start only (the market
+            # takes it with take_job_env); never leave its credentials behind.
+            with contextlib.suppress(OSError):
+                job_env_path(self.lock_dir, job.job_id).unlink()
         handles: list[IO] = []
         try:
             out = _log_handle(job.log_out, handles)

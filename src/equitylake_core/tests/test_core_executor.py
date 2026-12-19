@@ -351,7 +351,8 @@ def test_newer_code_takes_over_once_the_running_work_is_done(lake, tmp_path):
     jobs, lock_dir, market = lake
     marker = tmp_path / "started"
     launcher = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
-    running = jobs.submit("k", {"sleep": 0.5}, code_version="v1")
+    # Long enough that the newer job is queued while this one still runs.
+    running = jobs.submit("k", {"sleep": 3}, code_version="v1")
     executor = _executor(jobs, lock_dir, market, code_version="v1")
     thread, result = _in_thread(executor)
     _wait(lambda: jobs.get(running.job_id).state is JobState.RUNNING)
@@ -361,3 +362,58 @@ def test_newer_code_takes_over_once_the_running_work_is_done(lake, tmp_path):
     assert jobs.get(running.job_id).state is JobState.DONE
     assert jobs.get(newer.job_id).state is JobState.QUEUED
     _wait(marker.exists)
+
+
+# -- the submitter's environment ----------------------------------------------------
+
+
+def test_a_jobs_environment_is_private_and_taken_once(tmp_path):
+    from equitylake_core.app.jobs import job_env_path, take_job_env, write_job_env
+
+    path = write_job_env(tmp_path, "abc", {"TOKEN": "secret"})
+    if not IS_WINDOWS:
+        assert path.stat().st_mode & 0o777 == 0o600
+    assert take_job_env(tmp_path, "abc") == {"TOKEN": "secret"}
+    assert not job_env_path(tmp_path, "abc").exists()
+    assert take_job_env(tmp_path, "abc") is None
+
+
+def test_the_worker_gets_the_environment_its_submitter_left(lake, tmp_path):
+    from equitylake_core.app.jobs import job_env_path, take_job_env, write_job_env
+
+    jobs, lock_dir, _market = lake
+    seen: dict[str, str | None] = {}
+
+    class Taking(Market):
+        def worker(self, job: Job) -> WorkerLaunch:
+            seen["TOKEN"] = (take_job_env(self.lock_dir, job.job_id) or {}).get("TOKEN")
+            return super().worker(job)
+
+    class Ignoring(Market):
+        pass
+
+    taken = jobs.submit("k", job_id="taken")
+    write_job_env(lock_dir, taken.job_id, {"TOKEN": "secret"})
+    _executor(jobs, lock_dir, Taking(jobs.path, lock_dir)).run()
+    assert seen == {"TOKEN": "secret"}
+    # A market that does not take it still never leaves it behind.
+    ignored = jobs.submit("k", job_id="ignored")
+    write_job_env(lock_dir, ignored.job_id, {"TOKEN": "secret"})
+    _executor(jobs, lock_dir, Ignoring(jobs.path, lock_dir)).run()
+    assert not job_env_path(lock_dir, ignored.job_id).exists()
+
+
+def test_environments_no_queued_job_will_take_are_swept(tmp_path):
+    from equitylake_core.app.jobs import job_env_path, sweep_job_envs, write_job_env
+
+    jobs = Jobs(tmp_path / "jobs.db")
+    queued, cancelled = jobs.submit("k"), jobs.submit("k")
+    jobs.request_cancel(cancelled.job_id)
+    for job_id in (queued.job_id, cancelled.job_id, "never-submitted", "fresh"):
+        write_job_env(tmp_path, job_id, {"A": "1"})
+    old = time.time() - 3600
+    for job_id in (queued.job_id, cancelled.job_id, "never-submitted"):
+        os.utime(job_env_path(tmp_path, job_id), (old, old))
+    assert sweep_job_envs(tmp_path, jobs) == 2
+    left = sorted(path.stem for path in (tmp_path / "jobs").glob("*.env"))
+    assert left == sorted([queued.job_id, "fresh"])
