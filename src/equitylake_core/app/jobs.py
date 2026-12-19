@@ -35,6 +35,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import is_locked
 
 __all__ = [
@@ -426,14 +427,18 @@ class Jobs:
         for other in map(_job, rows):
             if not conflicts(job, other):
                 continue
-            if (
-                lock_dir is not None
-                and other.runs_itself
-                and other.state is JobState.QUEUED
-                and not job_alive(lock_dir, other.job_id)
-            ):
-                _cancel_abandoned(db, other.job_id)
-                continue
+            if lock_dir is not None and not job_alive(lock_dir, other.job_id):
+                if other.runs_itself and other.state is JobState.QUEUED:
+                    _cancel_abandoned(db, other.job_id)
+                    continue
+                if other.state is JobState.RUNNING and (
+                    # Held from before its row existed: a free lock is a dead submitter.
+                    other.runs_itself
+                    # Nobody will start or close it (see shown_state); a live
+                    # executor may have claimed it a moment before its worker started.
+                    or not executor_alive(lock_dir)
+                ):
+                    continue
             found.append(other)
         return found
 
@@ -557,7 +562,7 @@ def write_job_env(lock_dir: Path | str, job_id: str, env: Mapping[str, str]) -> 
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump({str(key): str(value) for key, value in env.items()}, handle)
-        os.replace(temporary, path)
+        replace_with_retry(temporary, path, sync_dir=False)
     except BaseException:
         with contextlib.suppress(OSError):
             temporary.unlink()

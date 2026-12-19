@@ -551,6 +551,9 @@ def test_a_killed_submitter_leaves_nothing_waiting_on_it(lake, phase):
     )
     market.blocked_ids.clear()
     later = jobs.submit("k", exclusion="x")
+    ahead = [job.job_id for job in jobs.blockers(later.job_id, _conflicts, lock_dir)]
+    # A dead submitter holds nothing back, even before an executor closes its job.
+    assert ahead == (["ahead"] if phase == "waiting" else [])
     _executor(jobs, lock_dir, market).run()
     assert jobs.get(later.job_id).state is JobState.DONE
     ended = jobs.get(mine.job_id)
