@@ -101,11 +101,17 @@ def test_init_manifest_final_status_reflects_failed_phase(cfg, monkeypatch):
 def test_init_persists_new_instrument_dates_without_changing_step_context(cfg, monkeypatch):
     init_data_layout(cfg)
     from cnequity.orchestrator import engine as eng_mod
+    from cnequity.orchestrator.init_order import InitUnit
     from cnequity.orchestrator.registry import StepEntry
 
-    # Exercise a consumer in the same phase, where step context is shared.
+    # Exercise a consumer in the same call, where step context is shared.
     cfg.init_phases = ["phase1_reference"]
     monkeypatch.setitem(eng_mod.INIT_PHASE_STEPS, "phase1_reference", ["instruments", "daily_bars"])
+    monkeypatch.setattr(
+        eng_mod,
+        "init_units",
+        lambda phases: [InitUnit(("instruments", "daily_bars"), True, "phase1_reference")],
+    )
     listed = date(2024, 6, 28)
     new = [{"symbol": "000001.SZ", "list_date": listed, "delist_date": None}]
     observed = []
@@ -876,3 +882,20 @@ def test_the_factor_prefetch_follows_the_steps_not_the_phase_names(cfg, monkeypa
         "stop",
         "derive_adj_factors",
     ]
+
+
+def test_init_runs_its_steps_in_dependency_order():
+    from cnequity.orchestrator.init_order import init_units
+    from cnequity.orchestrator.init_phases import DEFAULT_INIT_PHASES, LEGACY_DEFAULT_INIT_PHASES
+
+    # The phase list chooses the steps; its order no longer matters.
+    for phases in (DEFAULT_INIT_PHASES, LEGACY_DEFAULT_INIT_PHASES):
+        assert [unit.steps for unit in init_units(list(phases))] == [
+            ("instruments", "trading_calendar"),
+            # What a first build cannot do without runs before what it may leave owed.
+            ("daily_bars",),
+            ("corporate_actions", "index_bars", "trading_status"),
+            ("compact", "derive_adj_factors", "derive_industry_index", "audit"),
+            # Reads the committed bars, so after compact, with a compact of its own.
+            ("trading_status_derive", "compact"),
+        ]

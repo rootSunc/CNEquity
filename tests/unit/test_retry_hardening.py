@@ -1100,6 +1100,7 @@ def test_an_init_phase_does_not_reset_the_runs_counters(tmp_path, monkeypatch):
     cfg = Config(data_root=tmp_path / "data", tdx_allow_mock=True)
     cfg.init_phases = [
         "phase1_reference",
+        "phase2c_daily_bars_backfill",
         "phase2a_corporate_actions",
         "phase3_index_and_status",
     ]
@@ -1123,10 +1124,10 @@ def test_an_init_phase_does_not_reset_the_runs_counters(tmp_path, monkeypatch):
     engine = JobEngine(cfg)
     result = engine.run_init_phases(date(2024, 6, 28))
 
-    # Phase 1 runs instruments + trading_calendar in one job (20/8). Phase 2
-    # adds one step, and phase 3 reads the counters phase 2 published: without
-    # a baseline that read would be 10/4, the run's own history erased.
-    assert seen["corporate_actions"] == (20, 8), "phase two must see phase one's rows"
-    assert seen["index_bars"] == (30, 12), "phase three must see the running total"
+    # The first call runs instruments + trading_calendar (20/8), the second
+    # daily_bars, and the third reads the counters the second published:
+    # without a baseline that read would be 10/4, the run's own history erased.
+    assert seen["daily_bars"] == (20, 8), "the second call must see the first one's rows"
+    assert seen["index_bars"] == (30, 12), "the third call must see the running total"
     run = Manifest(cfg.manifest_path).get_run(result["run_id"])
-    assert (run["rows_read"], run["rows_written"]) == (50, 20)
+    assert (run["rows_read"], run["rows_written"]) == (60, 24)

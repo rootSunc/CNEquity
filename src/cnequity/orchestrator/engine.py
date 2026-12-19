@@ -21,6 +21,7 @@ from cnequity.orchestrator.deps import (
     step_execution_levels,
     validate_steps_registered,
 )
+from cnequity.orchestrator.init_order import init_units
 from cnequity.orchestrator.init_phases import (
     INIT_PHASE_STEPS,
     blocks_init,
@@ -1818,21 +1819,21 @@ class JobEngine:
         total_read = 0
         total_written = 0
 
-        for phase in with_factor_prefetch(self.config, phases, trade_date):
-            steps = INIT_PHASE_STEPS.get(phase, [])
-            if not steps:
-                continue
-            backfill = phase_backfill(phase)
+        units = init_units(phases)
+        for unit in with_factor_prefetch(
+            self.config, units, trade_date, steps_of=lambda unit: unit.steps
+        ):
+            phase, steps = unit.phase, list(unit.steps)
             logger.info(N_("Init phase %s: %s"), phase, ", ".join(steps))
             result = self.run_job(
                 "init",
                 trade_date,
                 steps=steps,
-                backfill=backfill,
+                backfill=unit.backfill,
                 run_id=run_id,
                 finalize_run=False,
             )
-            phase_results.append({"phase": phase, **result})
+            phase_results.append({"phase": phase, "steps": steps, **result})
             total_read += result.get("rows_read", 0)
             total_written += result.get("rows_written", 0)
             if _has_execution_errors(result) and not keep_going:
