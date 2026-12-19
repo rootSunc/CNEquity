@@ -1,4 +1,5 @@
-# Pull requests that move the pinned Action SHAs and uv.lock forward.
+# Pull requests that move the pinned Action SHAs forward.
+# uv.lock bumps are paused until after the next release; bump that lock by hand.
 # CI runs on each one; nothing merges by itself.
 version: 2
 updates:
@@ -13,7 +14,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    # 0 pauses this ecosystem: no new pull requests, and Dependabot closes any
+    # still open once this file is on the default branch. Raise it after the
+    # next release, when uv.lock is bumped by hand.
+    open-pull-requests-limit: 0
     # ruff moves with the pre-commit hook rev by hand (see .pre-commit-config.yaml).
     ignore:
       - dependency-name: ruff
