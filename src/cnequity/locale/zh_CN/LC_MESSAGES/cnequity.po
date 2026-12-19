@@ -1880,8 +1880,8 @@ msgid ""
 "expired snapshots and files. It also writes\n"
 "and rotates metadata backups, backs up each finished raw capture day once,\n"
 "packs raw-archive days older than\n"
-"[raw_archive].pack_after_days, previews routine cleanup, and fails when free\n"
-"disk space is below [storage.free_space].warn_gb.\n"
+"[raw_archive].pack_after_days, deletes week-old run lock files nobody holds,\n"
+"previews routine cleanup, and fails when free disk space is below [storage.free_space].warn_gb.\n"
 "The timer schedules the weekly whole-lake audit separately. Use --full-audit-only\n"
 "to run just the audit when it is due."
 msgstr ""
@@ -1890,7 +1890,7 @@ msgstr ""
 "\n"
 "检查分组结果、重试覆盖欠账、应用湖本身就能证明需要的修复（上市日期、有成交的状态键、基金成交量、公司行为缺口）、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
 "有湖目录时，维护会先合并已稳定分区的小文件，再应用保留策略，可能清理到期快照与文件。\n"
-"维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
+"维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、删除超过 7 天且无人持有的运行锁文件、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
 
 #: cnequity/cli/setup_cmds.py
@@ -2353,6 +2353,16 @@ msgstr "删除 {count} 个超过 {days} 天、读数都被更新的运行重复�
 #, python-brace-format
 msgid "Delete {staging} compacted staging runs that are not in use? Running, locked, unfinished, uncompacted, orphaned and held staging stays."
 msgstr "删除 {staging} 个已合并且不在使用中的 staging 吗？正在运行、被锁住、未完成、未合并、orphan 和 hold 的 staging 会留下。"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "Deleted {count} run lock files older than {days} days that no process holds."
+msgstr "已删除 {count} 个超过 {days} 天且没有进程持有的运行锁文件。"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "Deleting run lock files failed: {exc}"
+msgstr "删除运行锁文件失败：{exc}"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -4933,6 +4943,10 @@ msgstr "要看的 run id，或 'latest'（默认）。包含各数据集 stage �
 #: cnequity/cli/_shared.py
 msgid "Run it; without this only the plan is printed."
 msgstr "运行；不加只打印计划。"
+
+#: cnequity/cli/schedule_cmds.py
+msgid "Run lock files"
+msgstr "运行锁文件"
 
 #: cnequity/ops/catalog.py
 msgid "Run maintenance"

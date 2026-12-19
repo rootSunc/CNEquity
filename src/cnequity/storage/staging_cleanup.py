@@ -103,10 +103,14 @@ def _run_age_days(run_row, now: datetime) -> float | None:
     return (now - datetime.fromisoformat(anchor)).total_seconds() / 86400.0
 
 
+#: How long a run lock file nobody holds is kept before maintenance deletes it.
+LOCK_RETENTION_DAYS = 7
+
+
 def clean_stale_lock_files(
     meta_root: Path,
     *,
-    retention_days: int = 7,
+    retention_days: int = LOCK_RETENTION_DAYS,
     dry_run: bool = False,
 ) -> int:
     """Delete old run-lock files nobody holds (they accumulate one per run).

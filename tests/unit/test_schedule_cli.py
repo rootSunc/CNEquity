@@ -253,6 +253,36 @@ def test_maintain_runs_every_check_and_backs_up(maintain_env, monkeypatch):
     assert list(config.backup_root.glob("meta-*.tar.gz"))
 
 
+def test_maintain_deletes_old_run_lock_files_nobody_holds(maintain_env):
+    from equitylake_core.lock import LockLevel, exclusive_lock
+
+    config, _calls, _ = maintain_env
+    locks = config.meta_root / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    for name, days in (("old", 8), ("held", 8), ("recent", 6)):
+        (locks / f"{name}.lock").touch()
+        stamp = time.time() - days * 86400
+        os.utime(locks / f"{name}.lock", (stamp, stamp))
+
+    with exclusive_lock(locks / "held.lock", level=LockLevel.JOB):
+        result = _maintain(config)
+
+    assert result.exit_code == 0, result.output
+    assert "Deleted 1 run lock files older than 7 days" in result.output
+    assert {"held.lock", "recent.lock"} <= {p.name for p in locks.glob("*.lock")}
+    assert not (locks / "old.lock").exists()
+
+
+def test_maintain_reports_a_failed_lock_cleanup_without_failing(maintain_env, monkeypatch):
+    def denied(*args, **kwargs):
+        raise OSError("read-only")
+
+    monkeypatch.setattr("cnequity.storage.staging_cleanup.clean_stale_lock_files", denied)
+    result = _maintain(maintain_env[0])
+    assert result.exit_code == 0, result.output
+    assert "Deleting run lock files failed: read-only" in result.output
+
+
 def test_a_stale_dataset_fails_maintenance_but_a_source_probe_does_not(maintain_env):
     config, _calls, failing = maintain_env
     failing.add("sources probe")
