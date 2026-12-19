@@ -927,3 +927,39 @@ def test_resume_runs_what_is_owed_in_dependency_order(cfg, monkeypatch):
     assert calls.index("daily_bars") < calls.index("corporate_actions")
     assert calls[-2:] == ["trading_status_derive", "compact"]
     assert calls.count("compact") == 2
+
+
+def test_init_skips_a_fetch_the_planner_says_owes_nothing(cfg, monkeypatch):
+    from cnequity.orchestrator import engine as eng_mod
+    from cnequity.orchestrator.init_phases import DEFAULT_INIT_PHASES
+    from cnequity.orchestrator.registry import StepEntry, get_step
+
+    init_data_layout(cfg)
+    cfg.init_phases = list(DEFAULT_INIT_PHASES)
+    calls: list[str] = []
+    asked: list[tuple[str, ...]] = []
+
+    def _get_step(name: str):
+        def _fn(config, trade_date, run_id, context):
+            calls.append(name)
+            return {"rows_read": 1, "rows_written": 1}
+
+        real = get_step(name)
+        return StepEntry(fn=_fn, group=real.group, requires_workers=False, outputs=real.outputs)
+
+    def _nothing_owed(config, steps, start, end):
+        asked.append(steps)
+        return {"corporate_actions"} & set(steps)
+
+    monkeypatch.setattr(eng_mod, "get_step", _get_step)
+    monkeypatch.setattr(eng_mod, "nothing_owed", _nothing_owed)
+    result = JobEngine(cfg).run_init_phases(date(2024, 6, 28))
+
+    assert "corporate_actions" not in calls
+    assert "index_bars" in calls
+    # Only fetch units are planned; finalize and reconstruction always run.
+    assert all("compact" not in steps for steps in asked)
+    assert result["status"] == "success"
+    assert result["owed_steps"] == []
+    meta = JobEngine(cfg).manifest.get_run_metadata(result["run_id"])
+    assert meta["current_phase_status"]["phase2a_corporate_actions"] == "success"

@@ -115,3 +115,32 @@ def missing_steps_in_order(phases: list[str], batches: list[Any]) -> list[str]:
         if not all(step_completed(batches, step) for step in unit.steps):
             break
     return out
+
+
+def fetch_unit(unit: InitUnit) -> bool:
+    """Whether *unit* only fetches: no compact, derivation or reconstruction in it."""
+    return not (set(unit.steps) & _deferred_steps(list(unit.steps))) and "compact" not in unit.steps
+
+
+def nothing_owed(config, steps: tuple[str, ...], start, end) -> set[str]:
+    """Of the fetch *steps*, those whose datasets the planner says owe nothing in [*start*, *end*].
+
+    Planned right before the unit runs, so it sees what earlier units
+    published. A dataset the planner has no cells for owes the whole window;
+    a planner that cannot answer (a lake not yet on its catalog) skips nothing.
+    """
+    import logging
+
+    from cnequity.domain.datasets import DATASETS
+    from cnequity.orchestrator.scope import ScopeRequest, work_items
+
+    writes = {step: [d for d in _writes(step) if d in DATASETS] for step in steps}
+    datasets = tuple(dict.fromkeys(d for names in writes.values() for d in names))
+    if not datasets:
+        return set()
+    try:
+        owing = {item.dataset for item in work_items(config, ScopeRequest(datasets, start, end))}
+    except Exception as exc:  # noqa: BLE001 — planning is an optimisation here
+        logging.getLogger(__name__).debug("init planning skipped: %s", exc)
+        return set()
+    return {step for step, names in writes.items() if names and not set(names) & owing}

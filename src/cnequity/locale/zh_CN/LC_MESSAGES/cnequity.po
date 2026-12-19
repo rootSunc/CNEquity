@@ -3204,6 +3204,11 @@ msgstr "init 运行 {run_id} 没有完成；先续跑它，再做当天的更新
 msgid "Init scope: current trading status and suspensions derived from daily bars; daily bars of symbols delisted inside the window are recovered automatically."
 msgstr "初始化范围：当前交易状态、日线停牌派生；窗口内退市日线自动恢复。"
 
+#: cnequity/orchestrator/engine.py
+#, python-format
+msgid "Init: %s owes nothing from %s to %s; skipped"
+msgstr "初始化：%s 在 %s 到 %s 之间什么都不缺，跳过"
+
 #: cnequity/steps/bars/init_recovery.py
 #, python-format
 msgid "Init: recovering %d delisted symbols before daily bars"

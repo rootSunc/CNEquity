@@ -21,7 +21,13 @@ from cnequity.orchestrator.deps import (
     step_execution_levels,
     validate_steps_registered,
 )
-from cnequity.orchestrator.init_order import init_units, missing_steps_in_order, owed_units
+from cnequity.orchestrator.init_order import (
+    fetch_unit,
+    init_units,
+    missing_steps_in_order,
+    nothing_owed,
+    owed_units,
+)
 from cnequity.orchestrator.init_phases import (
     blocks_init,
     configured_init_phases,
@@ -1803,6 +1809,33 @@ class JobEngine:
             "lake_usable": status != "failed" or only_non_blocking_owed(phases, batches),
         }
 
+    def _skip_nothing_owed(
+        self, run_id: str, unit: Any, steps: list[str], trade_date: date
+    ) -> list[str]:
+        """*steps* less the fetch steps whose datasets owe nothing; those are recorded skipped."""
+        if not fetch_unit(unit):
+            return steps
+        from cnequity.domain.datasets import BACKFILL_START
+
+        start = backfill_of(self.config).start or BACKFILL_START
+        skipped = nothing_owed(self.config, tuple(steps), start, trade_date)
+        for step in steps:
+            if step in skipped:
+                logger.info(
+                    N_("Init: %s owes nothing from %s to %s; skipped"),
+                    step,
+                    start.isoformat(),
+                    trade_date.isoformat(),
+                )
+                self._record_step_result(
+                    name=step,
+                    entry=get_step(step),
+                    run_id=run_id,
+                    status="skipped",
+                    out={"reason_code": "nothing_owed", "execution_status": "skipped"},
+                )
+        return [step for step in steps if step not in skipped]
+
     def _execute_init_phases(
         self,
         run_id: str,
@@ -1819,7 +1852,10 @@ class JobEngine:
         for unit in with_factor_prefetch(
             self.config, units, trade_date, steps_of=lambda unit: unit.steps
         ):
-            phase, steps = unit.phase, list(unit.steps)
+            phase = unit.phase
+            steps = self._skip_nothing_owed(run_id, unit, list(unit.steps), trade_date)
+            if not steps:
+                continue
             logger.info(N_("Init phase %s: %s"), phase, ", ".join(steps))
             result = self.run_job(
                 "init",
@@ -1989,6 +2025,9 @@ class JobEngine:
                 )
                 steps = [step for step in steps if step not in unresolved_started]
             if not steps or steps == ["compact"] and len(unit.steps) > 1:
+                continue
+            steps = self._skip_nothing_owed(run_id, unit, steps, trade_date)
+            if not steps:
                 continue
             logger.info(N_("Init resume phase %s: %s"), phase, ", ".join(steps))
             result = self.run_job(

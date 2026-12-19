@@ -137,7 +137,12 @@ def step_batches(batches: list[Any], step: str) -> list[Any]:
 
 def step_succeeded(batches: list[Any], step: str) -> bool:
     rows = step_batches(batches, step)
-    return bool(rows) and all(r["status"] in RESOLVED_BATCH_STATUSES for r in rows)
+    return bool(rows) and all(
+        r["status"] in RESOLVED_BATCH_STATUSES
+        # Skipped because the planner found nothing owed: there was nothing to do.
+        or dict(r).get("reason_code") == "nothing_owed"
+        for r in rows
+    )
 
 
 def step_completed(batches: list[Any], step: str) -> bool:
