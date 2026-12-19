@@ -416,6 +416,22 @@ def test_execution_drains_reads_and_blocks_new_ones_but_keeps_shell_available(we
     completed(wait(client, response))
 
 
+def test_an_outcome_shows_only_once_the_service_is_free_again(web, monkeypatch):
+    """A page that saw "ready" too early was told another operation was running."""
+    client, _, _ = web
+    service = client.app.state.storage_maintenance
+    reopen = service.gate.reopen
+    shown = []
+
+    def recorded():
+        shown.append([job["status"] for job in service.jobs.values()])
+        reopen()
+
+    monkeypatch.setattr(service.gate, "reopen", recorded)
+    completed(wait(client, confirm(client, review(client))))
+    assert shown == [["checking"], ["ready", "executing"]]
+
+
 def test_there_is_no_mark_phase_and_a_review_needs_a_selection(web):
     """The seven-day mark phase was retired: deletion is always of chosen versions."""
     client, _, store = web

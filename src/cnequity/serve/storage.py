@@ -183,10 +183,11 @@ class StorageMaintenance:
                 if not self.gate.enter():
                     return
                 try:
-                    result = self._summary()
+                    # Kept before leaving the gate, so a deletion that waits for
+                    # this read cannot have its result covered by an older one.
+                    self._keep(key, self._summary())
                 finally:
                     self.gate.leave()
-                self._keep(key, result)
             except Exception:  # noqa: BLE001 - the next page view tries again in the foreground
                 import logging
 
@@ -327,29 +328,28 @@ class StorageMaintenance:
 
         def run():
             try:
-                result = work()
-                with self.lock:
-                    job.update(result)
+                outcome = work()
             except Exception as exc:
-                with self.lock:
-                    job.update(
-                        status="error",
-                        error=str(exc),
-                        message=_(
-                            "The operation stopped. If it failed while executing, some content may already be deleted; check the records and review the original plan again."
-                        )
-                        if state["status"] == "executing"
-                        else _("The check did not pass, so nothing was deleted."),
+                outcome = {
+                    "status": "error",
+                    "error": str(exc),
+                    "message": _(
+                        "The operation stopped. If it failed while executing, some content may already be deleted; check the records and review the original plan again."
                     )
-            finally:
-                with self.lock:
-                    try:
-                        if state["status"] == "executing":
-                            self._kept = None
-                            self.invalidate()
-                    finally:
-                        self.gate.reopen()
-                        self.busy = False
+                    if state["status"] == "executing"
+                    else _("The check did not pass, so nothing was deleted."),
+                }
+            # The outcome shows only once the service is ready for what follows
+            # it: a page that sees it may confirm or reload at once.
+            with self.lock:
+                try:
+                    if state["status"] == "executing":
+                        self._kept = None
+                        self.invalidate()
+                finally:
+                    self.gate.reopen()
+                    self.busy = False
+                    job.update(outcome)
 
         try:
             threading.Thread(
