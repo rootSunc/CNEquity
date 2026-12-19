@@ -9,6 +9,7 @@ from pathlib import Path
 
 from cnequity.config import Config
 from cnequity.config.logging import DEFAULT_LOG_RETENTION_DAYS as DEFAULT_LOG_RETENTION_DAYS
+from cnequity.meta_layout import SOURCE_CACHE
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.storage.lifecycle.resources import resource_holds
 from equitylake_core.lock import (
@@ -103,7 +104,7 @@ def _run_age_days(run_row, now: datetime) -> float | None:
     return (now - datetime.fromisoformat(anchor)).total_seconds() / 86400.0
 
 
-#: How long a run lock file nobody holds is kept before maintenance deletes it.
+#: How long a lock file nobody holds is kept before maintenance deletes it.
 LOCK_RETENTION_DAYS = 7
 
 
@@ -113,18 +114,23 @@ def clean_stale_lock_files(
     retention_days: int = LOCK_RETENTION_DAYS,
     dry_run: bool = False,
 ) -> int:
-    """Delete old run-lock files nobody holds (they accumulate one per run).
+    """Delete old lock files nobody holds under ``locks/`` and ``source_cache/``.
+
+    They accumulate one per run and one per cached answer. Only the lock goes:
+    the answer beside it stays, and its next reader creates the lock again.
 
     A file is only removed after a non-blocking probe proves it free — a held
     lock (live retry/compact) is always skipped.
     """
-    lock_dir = meta_root / "locks"
-    if not lock_dir.exists():
-        return 0
     cutoff = datetime.now(timezone.utc).timestamp() - retention_days * 86400
     removed = 0
-    for path in lock_dir.glob("*.lock"):
-        if path.stat().st_mtime > cutoff:
+    # Listed before the first deletion: a walk must not see its folders change.
+    paths = [p for area in ("locks", SOURCE_CACHE) for p in (meta_root / area).rglob("*.lock")]
+    for path in paths:
+        try:
+            if path.stat().st_mtime > cutoff:
+                continue
+        except FileNotFoundError:  # another sweep took it
             continue
         if dry_run or IS_WINDOWS:
             if is_locked(path):

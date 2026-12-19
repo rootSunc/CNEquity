@@ -1880,7 +1880,7 @@ msgid ""
 "expired snapshots and files. It also writes\n"
 "and rotates metadata backups, backs up each finished raw capture day once,\n"
 "packs raw-archive days older than\n"
-"[raw_archive].pack_after_days, deletes week-old run lock files nobody holds,\n"
+"[raw_archive].pack_after_days, deletes week-old lock files nobody holds,\n"
 "previews routine cleanup, and fails when free disk space is below [storage.free_space].warn_gb.\n"
 "The timer schedules the weekly whole-lake audit separately. Use --full-audit-only\n"
 "to run just the audit when it is due."
@@ -1890,7 +1890,7 @@ msgstr ""
 "\n"
 "检查分组结果、重试覆盖欠账、应用湖本身就能证明需要的修复（上市日期、有成交的状态键、基金成交量、公司行为缺口）、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
 "有湖目录时，维护会先合并已稳定分区的小文件，再应用保留策略，可能清理到期快照与文件。\n"
-"维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、删除超过 7 天且无人持有的运行锁文件、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
+"维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、删除超过 7 天且无人持有的锁文件、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
 
 #: cnequity/cli/setup_cmds.py
@@ -2336,8 +2336,8 @@ msgstr "不询问确认，直接删除。"
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format
-msgid "Delete {count} run lock files older than {days} days that no process holds?"
-msgstr "删除 {count} 个超过 {days} 天、没有进程持有的运行锁文件？"
+msgid "Delete {count} lock files older than {days} days that no process holds?"
+msgstr "删除 {count} 个超过 {days} 天、没有进程持有的锁文件？"
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format
@@ -2356,13 +2356,13 @@ msgstr "删除 {staging} 个已合并且不在使用中的 staging 吗？正在�
 
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
-msgid "Deleted {count} run lock files older than {days} days that no process holds."
-msgstr "已删除 {count} 个超过 {days} 天且没有进程持有的运行锁文件。"
+msgid "Deleted {count} lock files older than {days} days that no process holds."
+msgstr "已删除 {count} 个超过 {days} 天且没有进程持有的锁文件。"
 
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
-msgid "Deleting run lock files failed: {exc}"
-msgstr "删除运行锁文件失败：{exc}"
+msgid "Deleting lock files failed: {exc}"
+msgstr "删除锁文件失败：{exc}"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -3507,6 +3507,10 @@ msgstr "新文件加载后的设置与旧文件相同。"
 msgid "Local file lock failed: {exc}"
 msgstr "本地文件锁操作失败：{exc}"
 
+#: cnequity/cli/schedule_cmds.py
+msgid "Lock files"
+msgstr "锁文件"
+
 #: cnequity/diagnostics/report.py
 msgid "Locks there keep apart only the processes on this machine or VM. A cne on the other side of the mount (the host of a Docker container, another computer) may not see them."
 msgstr "这里的锁只能隔开本机或同一虚拟机里的进程；挂载另一侧的 cne（Docker 容器的宿主机、另一台电脑）可能看不到这些锁。"
@@ -4206,8 +4210,8 @@ msgid "Preview only; add --apply to run it."
 msgstr "仅预览；加 --apply 才运行。"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "Preview orphan staging, and offer run lock files, older than this many days."
-msgstr "预览超过这个天数的孤儿 staging，并列出同样超龄的运行锁文件供确认删除。"
+msgid "Preview orphan staging, and offer lock files, older than this many days."
+msgstr "预览超过这个天数的孤儿 staging，并列出同样超龄的锁文件供确认删除。"
 
 #: cnequity/cli/repair_cmds.py
 msgid ""
@@ -4943,10 +4947,6 @@ msgstr "要看的 run id，或 'latest'（默认）。包含各数据集 stage �
 #: cnequity/cli/_shared.py
 msgid "Run it; without this only the plan is printed."
 msgstr "运行；不加只打印计划。"
-
-#: cnequity/cli/schedule_cmds.py
-msgid "Run lock files"
-msgstr "运行锁文件"
 
 #: cnequity/ops/catalog.py
 msgid "Run maintenance"

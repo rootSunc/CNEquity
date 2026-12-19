@@ -242,7 +242,7 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     expired snapshots and files. It also writes
     and rotates metadata backups, backs up each finished raw capture day once,
     packs raw-archive days older than
-    [raw_archive].pack_after_days, deletes week-old run lock files nobody holds,
+    [raw_archive].pack_after_days, deletes week-old lock files nobody holds,
     previews routine cleanup, and fails when free disk space is below [storage.free_space].warn_gb.
     The timer schedules the weekly whole-lake audit separately. Use --full-audit-only
     to run just the audit when it is due.
@@ -367,20 +367,20 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     ):
         notes.append(_("Raw archive packing"))
 
-    # Every run leaves an empty lock file behind. Each is deleted under its own
+    # Every run and every cached answer leaves an empty lock file behind. Each is deleted under its own
     # lock, so one that a process holds stays.
-    click.echo(f"--- {_('Run lock files')} ---", err=True)
+    click.echo(f"--- {_('Lock files')} ---", err=True)
     try:
         removed = clean_stale_lock_files(cfg.meta_root, retention_days=LOCK_RETENTION_DAYS)
         click.echo(
-            _(
-                "Deleted {count} run lock files older than {days} days that no process holds."
-            ).format(count=removed, days=LOCK_RETENTION_DAYS),
+            _("Deleted {count} lock files older than {days} days that no process holds.").format(
+                count=removed, days=LOCK_RETENTION_DAYS
+            ),
             err=True,
         )
     except OSError as exc:
-        click.echo(_("Deleting run lock files failed: {exc}").format(exc=exc), err=True)
-        notes.append(_("Run lock files"))
+        click.echo(_("Deleting lock files failed: {exc}").format(exc=exc), err=True)
+        notes.append(_("Lock files"))
 
     if _maintenance_check(
         N_("Expiry preview"), _cne("run", "clean", "--dry-run", "--config", path)

@@ -268,7 +268,7 @@ def test_maintain_deletes_old_run_lock_files_nobody_holds(maintain_env):
         result = _maintain(config)
 
     assert result.exit_code == 0, result.output
-    assert "Deleted 1 run lock files older than 7 days" in result.output
+    assert "Deleted 1 lock files older than 7 days" in result.output
     assert {"held.lock", "recent.lock"} <= {p.name for p in locks.glob("*.lock")}
     assert not (locks / "old.lock").exists()
 
@@ -280,7 +280,7 @@ def test_maintain_reports_a_failed_lock_cleanup_without_failing(maintain_env, mo
     monkeypatch.setattr("cnequity.storage.staging_cleanup.clean_stale_lock_files", denied)
     result = _maintain(maintain_env[0])
     assert result.exit_code == 0, result.output
-    assert "Deleting run lock files failed: read-only" in result.output
+    assert "Deleting lock files failed: read-only" in result.output
 
 
 def test_a_stale_dataset_fails_maintenance_but_a_source_probe_does_not(maintain_env):

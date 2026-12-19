@@ -479,7 +479,7 @@ def derive(
     "--orphan-retention-days",
     default=7,
     show_default=True,
-    help=N_("Preview orphan staging, and offer run lock files, older than this many days."),
+    help=N_("Preview orphan staging, and offer lock files, older than this many days."),
 )
 @click.option(
     "--snapshot-retention-days",
@@ -773,7 +773,7 @@ def _delete_preview_selection(cfg, selection: _Selection) -> None:
             "bytes_freed": snaps.bytes_freed,
         }
     if selection.stale_locks and _confirm(
-        _("Delete {count} run lock files older than {days} days that no process holds?").format(
+        _("Delete {count} lock files older than {days} days that no process holds?").format(
             count=selection.stale_locks, days=selection.lock_retention_days
         )
     ):
