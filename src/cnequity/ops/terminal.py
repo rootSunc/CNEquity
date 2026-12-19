@@ -274,7 +274,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     from cnequity import __version__
     from cnequity.i18n import current_language
     from cnequity.ops.executor import CNMarket
-    from cnequity.ops.records import COMMAND_KIND, jobs_for, lock_dir
+    from cnequity.ops.records import COMMAND_KIND, job_priority, jobs_for, lock_dir
     from equitylake_core.app.executor import JobCancelled, run_here
 
     table = jobs_for(config)
@@ -313,6 +313,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
             blocked=market.blocked,
             waiting=waiting,
             exclusion=exclusion,
+            priority=job_priority(_ARGS.get()),
             requested_by="terminal",
             code_version=__version__,
         )
@@ -395,7 +396,7 @@ def detach(ctx: click.Context, config, exclusion: str) -> None:
     from cnequity.i18n import current_language
     from cnequity.ops import executor
     from cnequity.ops.environment import command_environment
-    from cnequity.ops.records import COMMAND_KIND, jobs_for, lock_dir, logs_dir
+    from cnequity.ops.records import COMMAND_KIND, job_priority, jobs_for, lock_dir, logs_dir
     from equitylake_core.app.jobs import write_job_env
 
     args = [arg for arg in (_ARGS.get() or []) if arg != "--detach"]
@@ -425,6 +426,7 @@ def detach(ctx: click.Context, config, exclusion: str) -> None:
         COMMAND_KIND,
         payload,
         exclusion=exclusion,
+        priority=job_priority(args),
         requested_by="terminal",
         code_version=__version__,
         launcher=executor.launcher(str(config.config_path), None),

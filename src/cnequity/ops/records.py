@@ -71,6 +71,34 @@ LABELS = {
 }
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
 
+#: Job priorities; the executor claims a higher one first among waiting jobs.
+#: P0: today's run, whose snapshots are lost if missed. P1: its follow-ups.
+#: P2: a window someone asked to sync or derive. P3: backfills, repairs, the rest.
+P0, P1, P2, P3 = 3, 2, 1, 0
+_PRIORITIES = {
+    "run daily": P0,
+    "run events": P0,
+    "run maintain": P1,
+    "run retry": P1,
+    "run compact": P1,
+    "sync": P2,
+    "derive": P2,
+}
+
+
+def job_priority(argv: list[str] | None) -> int:
+    """The priority of the ``cne`` command *argv* (without the program)."""
+    words: list[str] = []
+    for token in argv or ():
+        if token.startswith("-"):
+            break
+        words.append(token)
+    for size in (2, 1):
+        found = _PRIORITIES.get(" ".join(words[:size]))
+        if found is not None:
+            return found
+    return P3
+
 
 def default_setup_root() -> Path:
     root = Path(tempfile.gettempdir()) / "cnequity-serve" / str(os.getpid())
