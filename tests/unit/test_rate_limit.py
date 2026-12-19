@@ -320,10 +320,10 @@ def test_source_concurrency_aggregates_slow_calls_and_releases_on_success(tmp_pa
         list(pool.map(_slow_call, range(4)))
 
     assert peak == 2
-    state = json.loads(
-        (tmp_path / "rate_limits" / "concurrency-eastmoney.json").read_text(encoding="utf-8")
-    )
-    assert state["leases"] == []
+    # Both slots are free again.
+    tokens = [limiter.acquire(timeout=0), limiter.acquire(timeout=0)]
+    for token in tokens:
+        limiter.release(token)
 
 
 def test_source_concurrency_releases_slot_when_request_raises(tmp_path):
@@ -339,7 +339,7 @@ def test_source_concurrency_releases_slot_when_request_raises(tmp_path):
 
 
 def test_source_concurrency_retries_transient_windows_replace_denial(tmp_path, monkeypatch):
-    """A destination briefly held open elsewhere must not fail the ledger write."""
+    """A destination briefly held open elsewhere must not fail the cap note write."""
     import equitylake_core.rate_limit as rate_limit
 
     real_replace = rate_limit.os.replace
@@ -360,37 +360,25 @@ def test_source_concurrency_retries_transient_windows_replace_denial(tmp_path, m
 
     assert denials["left"] == 0
     state_dir = tmp_path / "rate_limits"
-    assert json.loads((state_dir / "concurrency-sina.json").read_text("utf-8"))["leases"] == []
+    assert json.loads((state_dir / "concurrency-sina.json").read_text("utf-8"))["limit"] == 1
     assert not list(state_dir.glob("*.tmp"))
 
 
-def test_source_concurrency_release_denial_does_not_abort_or_leak_slot(tmp_path, monkeypatch):
-    """A ledger stuck past the retries logs, and the stale lease is pruned next acquire."""
+def test_source_concurrency_release_failure_does_not_abort_or_leak_slot(tmp_path, monkeypatch):
+    """An unlock that fails still frees the slot: closing the handle drops the lock."""
     import equitylake_core.rate_limit as rate_limit
 
-    real_replace = rate_limit.os.replace
-    deny = {"on": False}
+    def _deny(_handle):
+        raise OSError(5, "Access is denied")
 
-    def _replace(src, dst):
-        if deny["on"]:
-            raise PermissionError(5, "Access is denied")
-        real_replace(src, dst)
-
-    monkeypatch.setattr(file_replace, "_REPLACE_BACKOFF_SEC", 0.0)
-    monkeypatch.setattr(rate_limit.os, "replace", _replace)
+    monkeypatch.setattr(rate_limit, "release_handle", _deny)
     limiter = SourceConcurrencyLimiter("sina", 1, tmp_path / "rate_limits")
 
     with limiter.slot(timeout=0.5):
-        deny["on"] = True
-    deny["on"] = False
-
-    # Same live thread: without pruning, the leftover lease fills the cap of one.
+        pass
+    monkeypatch.undo()
     with limiter.slot(timeout=0.5):
         pass
-    state = json.loads(
-        (tmp_path / "rate_limits" / "concurrency-sina.json").read_text(encoding="utf-8")
-    )
-    assert state["leases"] == []
 
 
 def test_config_source_request_caps_concurrent_calls_across_call_sites(tmp_path):
@@ -617,70 +605,82 @@ def test_source_concurrency_is_cross_process_for_slow_requests(tmp_path):
     assert second_entered >= first_left
 
 
-def _write_foreign_lease(state_dir, pid: int) -> None:
-    state_dir.mkdir(parents=True)
-    (state_dir / "concurrency-tdx_protocol.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "limit": 1,
-                "leases": [
-                    {
-                        "token": "foreign-worker",
-                        "pid": pid,
-                        "thread_id": 1,
-                        "created_at": time.time() - 1,
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
+_HOLD_SLOT = """
+import sys, time
+from equitylake_core.rate_limit import SourceConcurrencyLimiter
+SourceConcurrencyLimiter("tdx_protocol", 1, sys.argv[1]).acquire()
+print("held", flush=True)
+time.sleep(60)
+"""
+
+
+def _holder(state_dir) -> subprocess.Popen:
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_SLOT, str(state_dir)], stdout=subprocess.PIPE, text=True
     )
+    assert proc.stdout.readline().strip() == "held"
+    return proc
 
 
-def test_dead_process_lease_is_reclaimed(tmp_path):
-    proc = subprocess.Popen([sys.executable, "-c", "pass"])
-    proc.wait(timeout=10)
-    pid = proc.pid
-    del proc  # Release the Windows process handle, as a prior run would have.
+def test_killed_holder_frees_its_slot(tmp_path):
     state_dir = tmp_path / "rate_limits"
-    _write_foreign_lease(state_dir, pid)
+    proc = _holder(state_dir)
+    proc.kill()
+    proc.wait(timeout=10)
 
-    limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir)
-    with limiter.slot(timeout=0.5):
+    with SourceConcurrencyLimiter("tdx_protocol", 1, state_dir).slot(timeout=2):
         pass
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows process liveness regression")
-def test_exited_process_with_still_active_exit_code_is_reclaimed(tmp_path):
-    # Keep the process handle open so the liveness check must inspect its
-    # signaled state. An exit code of 259 must not mean "still running".
-    proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(259)"])
-    proc.wait(timeout=10)
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX zombie processes")
+def test_unreaped_holder_frees_its_slot(tmp_path):
+    """An exited child its parent has not waited for still answers ``kill -0``."""
     state_dir = tmp_path / "rate_limits"
-    _write_foreign_lease(state_dir, proc.pid)
-
-    limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir)
-    with limiter.slot(timeout=0.5):
-        pass
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows process liveness regression")
-def test_live_process_lease_is_not_reclaimed_or_terminated(tmp_path):
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    proc = _holder(state_dir)
+    proc.kill()
     try:
-        state_dir = tmp_path / "rate_limits"
-        _write_foreign_lease(state_dir, proc.pid)
-        limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir)
+        with SourceConcurrencyLimiter("tdx_protocol", 1, state_dir).slot(timeout=2):
+            pass
+    finally:
+        proc.wait(timeout=10)
 
+
+def test_live_holder_keeps_its_slot_and_survives(tmp_path):
+    state_dir = tmp_path / "rate_limits"
+    proc = _holder(state_dir)
+    try:
+        limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir)
         with pytest.raises(TimeoutError, match="tdx_protocol concurrency slot"):
             with limiter.slot(timeout=0.2):
                 pass
         assert proc.poll() is None
     finally:
-        if proc.poll() is None:
-            proc.terminate()
+        proc.kill()
         proc.wait(timeout=10)
+
+
+def test_a_full_cap_with_no_grants_reports_a_stall(tmp_path):
+    from equitylake_core.rate_limit import LeaseStalled
+
+    state_dir = tmp_path / "rate_limits"
+    proc = _holder(state_dir)
+    try:
+        time.sleep(0.3)
+        limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir, stall_seconds=0.2)
+        with pytest.raises(LeaseStalled, match="none granted"):
+            limiter.acquire(timeout=5)
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+def test_a_slot_granted_recently_is_not_a_stall(tmp_path):
+    state_dir = tmp_path / "rate_limits"
+    limiter = SourceConcurrencyLimiter("tdx_protocol", 1, state_dir, stall_seconds=5)
+    with limiter.slot():
+        with pytest.raises(TimeoutError) as raised:
+            SourceConcurrencyLimiter("tdx_protocol", 1, state_dir).acquire(timeout=0.1)
+    assert "none granted" not in str(raised.value)
 
 
 def test_ledger_write_sweeps_temp_files_abandoned_by_killed_writers(tmp_path, monkeypatch):

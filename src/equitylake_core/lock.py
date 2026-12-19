@@ -94,6 +94,8 @@ def _windows_api():
     kernel.UnlockFileEx.argtypes = [handle, dword, dword, dword, overlapped]
     kernel.LockFileEx.restype = ctypes.c_int
     kernel.UnlockFileEx.restype = ctypes.c_int
+    kernel.SetFileTime.argtypes = [handle, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    kernel.SetFileTime.restype = ctypes.c_int
     return kernel
 
 
@@ -221,6 +223,25 @@ def release_handle(handle: BinaryIO) -> None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     except OSError as exc:
         raise LockIOError(handle.name, exc) from exc
+
+
+def touch_handle(handle: BinaryIO) -> None:
+    """Set the modification time of the file open as *handle* to now.
+
+    Through the handle, because Windows refuses ``os.utime`` on a path that
+    any other handle (this one included) holds open.
+    """
+    if os.name != "nt":
+        os.utime(handle.fileno())
+        return
+    import msvcrt
+
+    kernel = _windows_api()
+    # 100 ns intervals since 1601-01-01, the FILETIME epoch.
+    stamp = ctypes.c_uint64(int(time.time() * 10_000_000) + 116_444_736_000_000_000)
+    native = msvcrt.get_osfhandle(handle.fileno())
+    if not kernel.SetFileTime(native, None, None, ctypes.byref(stamp)):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 @contextmanager
@@ -378,7 +399,7 @@ DEFAULT_LOCK_WAIT_SECONDS = 3600.0
 #: How long a blocking acquire waits before it says anything. The announcement
 #: exists so a long wait does not read as a hang; sub-second queueing is not a
 #: wait anyone is wondering about. Several of these locks *are* the per-request
-#: rate limiter — a source's ``concurrency-<name>.lock`` is taken and released
+#: rate limiter — a source's pacing lock ``<name>.lock`` is taken and released
 #: around every single request — so announcing on first contention put a line in
 #: the log for each one: measured at 47 lines in the first 4.5 minutes of one
 #: paced backfill, none of them progress. That buries exactly

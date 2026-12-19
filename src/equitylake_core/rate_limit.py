@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -10,13 +11,20 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from equitylake_core import hooks
 from equitylake_core.files import replace_with_retry
-from equitylake_core.lock import exclusive_lock
+from equitylake_core.lock import (
+    LockBusy,
+    acquire_handle,
+    exclusive_lock,
+    open_lock_file,
+    release_handle,
+    touch_handle,
+)
 
 __all__ = [
     "DEFAULT_LOCK_TIMEOUT_SECONDS",
@@ -222,16 +230,27 @@ class RateLimiter:
                     time.sleep(delay)
 
 
-_CONCURRENCY_SCHEMA_VERSION = 1
+_CONCURRENCY_SCHEMA_VERSION = 2
 _CONCURRENCY_POLL_SECONDS = 0.02
-_CONCURRENCY_STALE_SECONDS = 3600.0
-# A full cap where no lease has been granted for this long is stuck, not busy:
+# A full cap where no slot has been granted for this long is stuck, not busy:
 # the longest single request any adapter allows is a few minutes. Waiting on
 # it forever turned a deadlock into a silent hang (issue #67).
 _CONCURRENCY_STALL_SECONDS = 600.0
-# Leases whose release could not be persisted. The owning thread stays alive,
-# so the owner check alone would count them toward the cap until exit.
-_ORPHANED_LEASE_TOKENS: set[str] = set()
+# Slots this process holds: token -> (releasing stack, slot directory, thread, since).
+_HELD_LEASES: dict[str, tuple[ExitStack, Path, int, float]] = {}
+_HELD_LEASES_GUARD = threading.Lock()
+
+
+def _forget_parent_leases() -> None:
+    # A forked child does not hold its parent's slots: the lock module closes
+    # the inherited handles, so the records would only misname holders.
+    global _HELD_LEASES_GUARD
+    _HELD_LEASES_GUARD = threading.Lock()
+    _HELD_LEASES.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forget_parent_leases)
 # A writer killed between mkstemp and replace leaves ``.<stem>-*.tmp`` behind.
 # A live writer replaces within milliseconds, so an hour-old one is garbage.
 _STALE_TMP_SECONDS = 3600.0
@@ -392,35 +411,27 @@ def _check_nesting(key: tuple[int, str, str]) -> None:
             logger.warning("%s; a lease must cover a single request", message)
 
 
-def _holders(leases: list[dict[str, object]], now: float) -> str:
-    me = os.getpid()
-    parts = []
-    for lease in leases:
-        pid = lease.get("pid")
-        where = "this process" if pid == me else f"pid {pid}"
-        age = now - float(lease.get("created_at", now) or now)
-        parts.append(f"{where} thread {lease.get('thread_id')} for {age:.0f}s")
-    return "; ".join(parts)
-
-
 @dataclass
 class SourceConcurrencyLimiter:
-    """Cross-process lease semaphore for one upstream source.
+    """Cross-process cap on one upstream source's in-flight requests.
 
     ``RateLimiter`` reserves a *start time* and deliberately releases its file
-    lock before sleeping.  This class uses a separate lease ledger and keeps a
-    lease until the caller's network operation returns.  Thus a slow request,
-    a parallel DAG wave, and workers in separate processes all count toward the
-    same source cap.  The ledger is crash-recoverable: dead owners are removed
-    on the next acquire and old malformed leases are bounded by a conservative
-    TTL.
+    lock before sleeping. This class holds one of ``limit`` slot files,
+    ``concurrency-<name>/slot-<k>.lock``, for as long as the caller's network
+    operation runs, so slow requests, a parallel DAG wave and workers in other
+    processes all count toward the same cap. A slot is an operating-system file
+    lock: the kernel frees it however its holder ends (killed, unreaped, in
+    another container), so no recorded pid has to be judged alive or dead.
+
+    Several configurations may share a source with different caps. The
+    narrowest cap seen today wins for everyone; it is kept in
+    ``concurrency-<name>.json`` and starts afresh each local day.
     """
 
     name: str
     limit: int
     state_dir: Path
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS
-    stale_seconds: float = _CONCURRENCY_STALE_SECONDS
     stall_seconds: float = _CONCURRENCY_STALL_SECONDS
 
     def __post_init__(self) -> None:
@@ -435,166 +446,126 @@ class SourceConcurrencyLimiter:
     def _state_path(self) -> Path:
         return self.state_dir / f"concurrency-{state_file_name(self.name)}.json"
 
-    def _clean_leases(self, payload: Mapping[str, object], now: float) -> list[dict[str, object]]:
-        leases = payload.get("leases", [])
-        if not isinstance(leases, list):
-            return []
-        clean: list[dict[str, object]] = []
-        for raw in leases:
-            if not isinstance(raw, Mapping):
-                continue
-            try:
-                created = float(raw.get("created_at", 0.0) or 0.0)
-            except (TypeError, ValueError):
-                continue
-            # Never expire a live owner solely because a request is slow.  A
-            # one-hour (or longer) request still counts toward the cap; dead
-            # processes/threads are reclaimed by the owner check below.  A
-            # timestamp far in the future is malformed and is discarded.
-            if (
-                not math.isfinite(created)
-                or created <= 0
-                or created > now + max(float(self.stale_seconds), 1.0)
-            ):
-                continue
-            try:
-                pid = int(raw.get("pid", 0) or 0)
-                thread_id = int(raw.get("thread_id", 0) or 0)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            normalized = {**raw, "pid": pid, "thread_id": thread_id}
-            if not _owner_is_alive(normalized):
-                continue
-            token = str(raw.get("token", "")).strip()
-            if token and token not in _ORPHANED_LEASE_TOKENS:
-                clean.append(
-                    {
-                        "token": token,
-                        "pid": pid,
-                        "thread_id": thread_id,
-                        "created_at": created,
-                    }
-                )
-        return clean
+    @property
+    def _slot_dir(self) -> Path:
+        return self.state_dir / f"concurrency-{state_file_name(self.name)}"
 
-    def _effective_limit(self, payload: Mapping[str, object], now: float) -> int:
+    def _effective_limit(self, now: float) -> int:
+        """Today's narrowest cap, recording this limiter's cap when it is narrower."""
+        today = _policy_day(now)
+        payload = read_state(self._state_path)
+        saved = payload.get("limit") if payload.get("policy_day") == today else None
+        if type(saved) is int and 0 < saved <= self.limit:
+            return saved
+        with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
+            payload = read_state(self._state_path)
+            saved = payload.get("limit") if payload.get("policy_day") == today else None
+            if type(saved) is int and 0 < saved <= self.limit:
+                return saved
+            write_state(
+                self._state_path,
+                {"version": _CONCURRENCY_SCHEMA_VERSION, "limit": self.limit, "policy_day": today},
+            )
+        return self.limit
+
+    def _try_slot(self, index: int) -> ExitStack | None:
+        path = self._slot_dir / f"slot-{index}.lock"
+        stack = ExitStack()
         try:
-            previous = max(1, int(payload.get("limit", self.limit)))
-        except (TypeError, ValueError):
-            previous = self.limit
-        if payload.get("policy_day") not in (None, _policy_day(now)):
-            return self.limit
-        return min(self.limit, previous)
+            handle = stack.enter_context(open_lock_file(path))
+            acquire_handle(handle, blocking=False)
+        except LockBusy:
+            stack.close()
+            return None
+        except BaseException:
+            stack.close()
+            raise
+        stack.callback(release_handle, handle)
+        # A slot's mtime marks its last grant, so a waiter can tell a busy cap
+        # from one where nothing has moved for a long time.
+        with contextlib.suppress(OSError):
+            touch_handle(handle)
+        return stack
+
+    def _last_grant(self, limit: int) -> float | None:
+        stamps = []
+        for index in range(limit):
+            with contextlib.suppress(OSError):
+                stamps.append((self._slot_dir / f"slot-{index}.lock").stat().st_mtime)
+        return max(stamps) if stamps else None
 
     def acquire(self, *, timeout: float | None = None, metrics: dict | None = None) -> str:
-        """Reserve one in-flight slot and return its opaque lease token."""
+        """Take one in-flight slot and return a token for :meth:`release`."""
         with hooks.wait_scope(f"{self.name} concurrency slot (limit {self.limit})"):
             return self._acquire_slot(timeout=timeout, metrics=metrics)
 
     def _acquire_slot(self, *, timeout: float | None, metrics: dict | None) -> str:
         started = time.perf_counter()
         deadline = None if timeout is None else started + max(float(timeout), 0.0)
-        self.state_dir.mkdir(parents=True, exist_ok=True)
         while True:
             now = time.time()
-            token = uuid.uuid4().hex
-            lease = {
-                "token": token,
-                "pid": os.getpid(),
-                "thread_id": threading.get_ident(),
-                "created_at": now,
-            }
-            with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
-                payload = read_state(self._state_path)
-                leases = self._clean_leases(payload, now)
-                limit = self._effective_limit(payload, now)
-                if len(leases) < limit:
-                    leases.append(lease)
-                    write_state(
-                        self._state_path,
-                        {
-                            "version": _CONCURRENCY_SCHEMA_VERSION,
-                            "limit": limit,
-                            "policy_day": _policy_day(now),
-                            "leases": leases,
-                        },
+            limit = self._effective_limit(now)
+            for index in range(limit):
+                stack = self._try_slot(index)
+                if stack is None:
+                    continue
+                token = uuid.uuid4().hex
+                with _HELD_LEASES_GUARD:
+                    _HELD_LEASES[token] = (stack, self._slot_dir, threading.get_ident(), now)
+                if metrics is not None:
+                    metrics["concurrency_wait_seconds"] = float(
+                        metrics.get("concurrency_wait_seconds", 0.0) or 0.0
+                    ) + (time.perf_counter() - started)
+                    # Slots are tried lowest first: the ones below were held.
+                    metrics["concurrency_peak"] = max(
+                        int(metrics.get("concurrency_peak", 0) or 0), index + 1
                     )
-                    if metrics is not None:
-                        metrics["concurrency_wait_seconds"] = float(
-                            metrics.get("concurrency_wait_seconds", 0.0) or 0.0
-                        ) + (time.perf_counter() - started)
-                        metrics["concurrency_peak"] = max(
-                            int(metrics.get("concurrency_peak", 0) or 0), len(leases)
-                        )
-                    return token
-                # Persist pruning even when the cap remains full, otherwise a
-                # dead owner would only disappear after another process wins a
-                # later acquire race.
-                previous_leases = payload.get("leases", [])
-                previous_count = len(previous_leases) if isinstance(previous_leases, list) else -1
-                if len(leases) != previous_count:
-                    write_state(
-                        self._state_path,
-                        {
-                            "version": _CONCURRENCY_SCHEMA_VERSION,
-                            "limit": limit,
-                            "policy_day": _policy_day(now),
-                            "leases": leases,
-                        },
-                    )
-                newest = max(float(item["created_at"]) for item in leases) if leases else now
-                stalled = 0 < self.stall_seconds <= now - newest
-                holders = _holders(leases, now) if stalled else ""
-            if stalled:
+                return token
+            last = self._last_grant(limit)
+            if 0 < self.stall_seconds and last is not None and now - last >= self.stall_seconds:
                 raise LeaseStalled(
                     f"{self.name}: all {limit} concurrency slot(s) held with none granted for "
-                    f"{now - newest:.0f}s ({holders}); a request is stuck or waits on its own "
-                    "caller. Ledger: " + str(self._state_path)
+                    f"{now - last:.0f}s ({self._holders(now)}). A dead holder would have freed "
+                    "its slot, so a live request is stuck or waits on its own caller."
                 )
             if deadline is not None and time.perf_counter() >= deadline:
                 raise TimeoutError(f"timed out acquiring {self.name} concurrency slot")
             time.sleep(_CONCURRENCY_POLL_SECONDS)
 
+    def _holders(self, now: float) -> str:
+        """This process's holders by thread; other processes' through ``lsof``."""
+        with _HELD_LEASES_GUARD:
+            here = [
+                f"this process thread {thread} for {now - since:.0f}s"
+                for _, slot_dir, thread, since in _HELD_LEASES.values()
+                if slot_dir == self._slot_dir
+            ]
+        return "; ".join([*here, f"other holders: `lsof +D {self._slot_dir}`"])
+
     def release(self, token: str) -> None:
-        """Release a lease; repeated release is intentionally idempotent."""
-        token = str(token or "").strip()
-        if not token:
+        """Release a slot; repeated release is intentionally idempotent."""
+        with _HELD_LEASES_GUARD:
+            held = _HELD_LEASES.pop(str(token or ""), None)
+        if held is None:
             return
+        stack = held[0]
         try:
-            with exclusive_lock(self._lock_path, timeout=self.lock_timeout):
-                payload = read_state(self._state_path)
-                now = time.time()
-                leases = self._clean_leases(payload, now)
-                remaining = [lease for lease in leases if lease.get("token") != token]
-                if remaining != leases or not self._state_path.exists():
-                    write_state(
-                        self._state_path,
-                        {
-                            "version": _CONCURRENCY_SCHEMA_VERSION,
-                            "limit": self._effective_limit(payload, now),
-                            "policy_day": _policy_day(now),
-                            "leases": remaining,
-                        },
-                    )
-        except FileNotFoundError:
-            return
-        except PermissionError as exc:
-            # The request itself already finished; a ledger that stays locked
-            # past the retries must not abort the caller. The next write from
-            # this process prunes the orphaned lease.
-            _ORPHANED_LEASE_TOKENS.add(token)
-            logger.warning("%s concurrency release not persisted: %s", self.name, exc)
+            stack.close()
+        except OSError as exc:
+            # The request itself finished. Closing the handle frees the lock
+            # even when the explicit unlock failed.
+            logger.warning("%s concurrency release failed: %s", self.name, exc)
 
     @contextmanager
     def slot(self, *, timeout: float | None = None, metrics: dict | None = None) -> Iterator[None]:
         # Adapter helpers occasionally compose (for example a retry wrapper
         # around a low-level request helper). Re-entering the same source in
-        # one thread must not wait on its own lease at a cap of one. The outer
-        # scope still owns the lease for the whole in-flight operation. The
+        # one thread must not wait on its own slot at a cap of one. The outer
+        # scope still owns the slot for the whole in-flight operation. The
         # held set is per thread, not per limiter object: callers build a new
         # limiter per request, and a TDX page taking its slot through one and
         # connecting through another deadlocked every lane at the cap.
-        key = (os.getpid(), self.name, str(self._state_path))
+        key = (os.getpid(), self.name, str(self._slot_dir))
         active = getattr(_HELD_SLOTS, "active", None)
         if active is None:
             active = set()

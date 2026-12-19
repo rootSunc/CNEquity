@@ -439,9 +439,7 @@ def test_source_limits_reports_effective_same_day_shared_policy(tmp_path, monkey
     shared = tmp_path / "egress"
     shared.mkdir()
     day = _policy_day(time.time())
-    (shared / "concurrency-sina.json").write_text(
-        json.dumps({"policy_day": day, "limit": 2, "leases": []})
-    )
+    (shared / "concurrency-sina.json").write_text(json.dumps({"policy_day": day, "limit": 2}))
     (shared / "sina.json").write_text(json.dumps({"policy_day": day, "min_interval": 1.2}))
     monkeypatch.setenv("CNE_RATE_LIMIT_ROOT", str(shared))
     cfg = Config(
