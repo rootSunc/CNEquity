@@ -19,6 +19,7 @@ the gap-fill's answers are kept when ``[raw_archive]`` names ``daily_bars``.
 
 import json
 import math
+from dataclasses import dataclass
 from datetime import date, datetime
 
 import httpx
@@ -167,13 +168,49 @@ def dayk_request(symbol: str) -> Request:
     return Request(exchange.SOURCE, f"sse_dayk:{symbol}", root + code, params=tuple(PARAMS.items()))
 
 
-def fetch_fund_dayk(symbol: str, *, trade_dates=None, client=None, config=None) -> pl.DataFrame:
-    """One exchange fund's auction day bars, quantities in shares.
+@dataclass(frozen=True)
+class FundDayK:
+    """A fund's whole day-K answer: its bars, the sessions it traded, the last it speaks for."""
 
-    TDX reports fund volume in 100-share lots, so a 1-99 share session reads
-    as zero lots with positive turnover and is left unpublished; this is the
-    publisher's own count. Amounts are rounded to whole yuan.
+    bars: pl.DataFrame
+    traded: frozenset[date]
+    last: date | None
+
+
+def dayk_answer(payload: bytes, symbol: str) -> FundDayK:
+    """Read a fund's day-K *payload* (validated as :func:`parse_sse_dayk` does).
+
+    A session the publisher lists with any quantity or turnover traded, even
+    one whose bar is not kept (a sub-yuan amount rounds to 0). The last
+    session it lists, zeros or not, is as far as the answer speaks.
     """
+    bars = parse_sse_dayk(payload, symbol)
+    rows = json.loads(payload)["kline"]
+    days = [(datetime.strptime(str(row[0]), "%Y%m%d").date(), row[5], row[6]) for row in rows]
+    traded = frozenset(day for day, volume, amount in days if volume > 0 or amount > 0)
+    return FundDayK(bars, traded, max((day for day, _v, _a in days), default=None))
+
+
+def no_trade_sessions(wanted, dayk: FundDayK, traded_elsewhere=()) -> set[date]:
+    """The sessions of *wanted* the publisher's day K shows the fund did not trade.
+
+    Only for sessions another source already left out (the primary's answer
+    for the fund did not list them): two independent sources agreeing that
+    nothing printed is what makes an absence an answer. Sessions after the
+    day K's last one are not answered yet. A session *traded_elsewhere* (the
+    other source's traded days) that the day K lacks shows it incomplete for
+    this fund, and then it answers nothing. Measured 2026-12-18 over 30 funds
+    back to 2011: all 56,400 sessions the lake holds as traded were in it.
+    """
+    if dayk.last is None:
+        return set()
+    if any(day <= dayk.last and day not in dayk.traded for day in traded_elsewhere):
+        return set()
+    return {day for day in wanted if day <= dayk.last and day not in dayk.traded}
+
+
+def fetch_fund_dayk_answer(symbol: str, *, client=None, config=None) -> FundDayK:
+    """One exchange fund's whole day-K answer (see :func:`dayk_answer`)."""
     fund_dayk_url(symbol)
     session = client if client is not None else httpx.Client(timeout=30.0)
     try:
@@ -181,11 +218,23 @@ def fetch_fund_dayk(symbol: str, *, trade_dates=None, client=None, config=None) 
             {exchange.SOURCE: exchange.policy(config, session)},
             archive=_archive(config, run_id=None, always=False),
         )
-        body = fetcher.fetch(dayk_request(symbol))
-        return parse_sse_dayk(body, symbol, trade_dates=trade_dates)
+        return dayk_answer(fetcher.fetch(dayk_request(symbol)), symbol)
     finally:
         if client is None:
             session.close()
+
+
+def fetch_fund_dayk(symbol: str, *, trade_dates=None, client=None, config=None) -> pl.DataFrame:
+    """One exchange fund's auction day bars, quantities in shares.
+
+    TDX reports fund volume in 100-share lots, so a 1-99 share session reads
+    as zero lots with positive turnover and is left unpublished; this is the
+    publisher's own count. Amounts are rounded to whole yuan.
+    """
+    bars = fetch_fund_dayk_answer(symbol, client=client, config=config).bars
+    if trade_dates is None:
+        return bars
+    return bars.filter(pl.col("trade_date").is_in(sorted(trade_dates)))
 
 
 def fetch_exchange_turnover_prices(targets, *, config, run_id):

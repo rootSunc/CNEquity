@@ -212,6 +212,10 @@ cne repair fund-no-print --apply
 cne repair fund-no-print --config
 cne repair fund-no-print --max-sessions
 cne repair fund-no-print --refresh-sources
+cne repair fund-no-trade
+cne repair fund-no-trade --apply
+cne repair fund-no-trade --config
+cne repair fund-no-trade --max-funds
 cne repair index-history
 cne repair index-history --apply
 cne repair index-history --config

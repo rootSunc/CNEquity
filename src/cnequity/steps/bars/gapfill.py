@@ -239,6 +239,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
     missing: set[tuple[str, date]],
     start: date,
     end: date,
+    primary_answered: frozenset[str] = frozenset(),
 ) -> dict:
     """Stage exact missing exchange-fund keys from the exchange's own day k-line.
 
@@ -247,10 +248,17 @@ def _gapfill_fund_keys_via_exchange_dayk(
     this one are EastMoney, which bans an address after heavy use, and THS,
     which may not have the day yet: 501217.SH traded 15 shares on 2026-10-26
     and stayed unresolved through both while the SSE published the bar.
+
+    For a fund in *primary_answered* (the primary source answered for it and
+    left these sessions out), a session the day K shows untraded is recorded
+    as answered empty: two sources agree nothing printed.
     """
     import httpx
 
-    from cnequity.datasets.daily_bars.exchange_history import fetch_fund_dayk
+    from cnequity.datasets.daily_bars.exchange_history import (
+        fetch_fund_dayk_answer,
+        no_trade_sessions,
+    )
     from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 
     def is_fund(symbol: str) -> bool:
@@ -267,20 +275,23 @@ def _gapfill_fund_keys_via_exchange_dayk(
     if not wanted or not config.sources.get("exchange", False):
         return {"rows_read": 0, "rows_written": 0, "source_outcomes": {}}
     symbols = sorted(wanted)[:_EXCHANGE_DAYK_MAX_SYMBOLS]
-    frames, failed = [], []
+    frames, failed, unprinted = [], [], []
     with httpx.Client(timeout=30.0) as client:
         for symbol in symbols:
             try:
-                frame = fetch_fund_dayk(
-                    symbol, trade_dates=wanted[symbol], client=client, config=config
-                )
+                answer = fetch_fund_dayk_answer(symbol, client=client, config=config)
             except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
                 # RuntimeError: the core fetch's FetchError for a refusal or no answer.
                 logger.warning("exchange dayk %s failed: %s", symbol, exc)
                 failed.append(symbol)
                 continue
+            frame = answer.bars.filter(pl.col("trade_date").is_in(sorted(wanted[symbol])))
             if not frame.is_empty():
                 frames.append(frame)
+            if symbol in primary_answered:
+                unprinted += [
+                    (day.isoformat(), symbol) for day in no_trade_sessions(wanted[symbol], answer)
+                ]
     fetched = pl.concat(frames, how="vertical_relaxed") if frames else pl.DataFrame()
     rows_written = 0
     if not fetched.is_empty():
@@ -294,6 +305,15 @@ def _gapfill_fund_keys_via_exchange_dayk(
             start=start,
             end=end,
         )
+    if unprinted:
+        from cnequity.quality.planned_coverage import record_cell_answers
+
+        try:
+            record_cell_answers(config, "daily_bars", unprinted, run="step:no_trade")
+        except Exception as exc:  # noqa: BLE001 - an unrecorded answer is only asked again
+            logger.warning(
+                "daily_bars: could not record %d no-trade answers: %s", len(unprinted), exc
+            )
     outcome = {
         "status": "success"
         if rows_written and not failed
@@ -302,6 +322,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
         else "empty",
         "requests": len(symbols),
         "rows": fetched.height,
+        "no_trade_sessions": len(unprinted),
         "failed_symbols": failed,
     }
     return {

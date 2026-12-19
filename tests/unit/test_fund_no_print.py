@@ -363,3 +363,67 @@ def test_a_fund_zero_volume_row_answers_its_session_and_a_stock_s_does_not(tmp_p
         {"symbol": [SYMBOL], "trade_date": [DAY], "volume": [0], "amount": [12.5]}
     ).write_parquet(bars / "part.parquet")
     assert quiet_fund_keys(cfg) == set()
+
+
+def test_no_trade_repair_answers_only_what_both_sources_leave_out(tmp_path, monkeypatch):
+    from cnequity.datasets.daily_bars import exchange_history, tdx
+    from cnequity.datasets.daily_bars.exchange_history import FundDayK
+    from cnequity.quality.planned_coverage import answered_cells
+
+    cfg = Config(data_root=tmp_path / "lake")
+    days = [date(2026, 9, d) for d in (21, 22, 23, 24, 25)]
+    owed = {
+        "160515.SZ": days,
+        "501071.SH": days[:2],
+        "159001.SZ": days[:1],
+        "160516.SZ": days[1:3],
+    }
+    monkeypatch.setattr(
+        repair_module,
+        "_owed_listed_fund_sessions",
+        lambda config: [{"symbol": s, "trade_date": str(d)} for s, ds in owed.items() for d in ds],
+    )
+    monkeypatch.setattr(repair_module, "_owed_fund_sessions", lambda config: [])
+
+    def tdx_bars(symbols, start, end, *, backfill, config):
+        # 159001.SZ: TDX gave nothing, so its absence says nothing.
+        rows = {"160515.SZ": [days[1]], "501071.SH": [date(2026, 9, 18)], "160516.SZ": [days[0]]}
+        return pl.DataFrame(
+            [(s, d, 100, 100.0) for s in symbols for d in rows.get(s, [])],
+            schema={
+                "symbol": pl.String,
+                "trade_date": pl.Date,
+                "volume": pl.Int64,
+                "amount": pl.Float64,
+            },
+            orient="row",
+        )
+
+    dayk = {
+        # 160515.SZ traded 09-23 (sub-lot: TDX could not say); listed through 09-24.
+        "160515.SZ": FundDayK(pl.DataFrame(), frozenset({days[1], days[2]}), days[3]),
+        "501071.SH": FundDayK(pl.DataFrame(), frozenset({date(2026, 9, 18)}), date(2026, 9, 30)),
+        "159001.SZ": FundDayK(pl.DataFrame(), frozenset(), date(2026, 9, 30)),
+        # Misses 09-21, which TDX shows traded: incomplete, so it answers nothing.
+        "160516.SZ": FundDayK(pl.DataFrame(), frozenset(), date(2026, 9, 30)),
+    }
+    monkeypatch.setattr(tdx, "fetch_daily_bars", tdx_bars)
+    monkeypatch.setattr(
+        exchange_history, "fetch_fund_dayk_answer", lambda s, *, client, config: dayk[s]
+    )
+
+    preview = repair_module.repair_fund_no_trade(cfg)
+    assert preview["no_trade_sessions"] == 4 and not preview["applied"]
+    assert preview["traded_sessions"] == 2 and preview["tdx_unanswered"] == ["159001.SZ"]
+    assert preview["dayk_incomplete"] == ["160516.SZ"]
+    assert not (tmp_path / "lake").exists() or not answered_cells(cfg, "daily_bars")
+
+    applied = repair_module.repair_fund_no_trade(cfg, apply=True)
+    assert applied["applied"]
+    # 09-25 is past 160515.SZ's last listed session: not answered yet.
+    assert answered_cells(cfg, "daily_bars") == {
+        ("2026-09-21", "160515.SZ"),
+        ("2026-09-24", "160515.SZ"),
+        ("2026-09-21", "501071.SH"),
+        ("2026-09-22", "501071.SH"),
+    }

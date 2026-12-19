@@ -103,8 +103,11 @@ class Chain:
             result["complete_symbols"] = self.complete
             return result
 
-        def dayk(config, run_id, *, missing, start, end):
-            self.calls.append({"stage": "exchange_dayk", "missing": _keys(missing)})
+        def dayk(config, run_id, *, missing, start, end, primary_answered=frozenset()):
+            call = {"stage": "exchange_dayk", "missing": _keys(missing)}
+            if primary_answered:
+                call["primary_answered"] = sorted(primary_answered)
+            self.calls.append(call)
             return self._result("exchange_dayk", self._fill("exchange_dayk"), "empty_symbols")
 
         def sina(config, symbols, start, end, run_id, *, batch_prefix):
@@ -183,6 +186,7 @@ SCENARIOS = {
         plan={"ths": [(A, D1), (A, D2), (B, D1)], "baostock": [(B, D2), (C, D1), (C, D2)]},
         require_complete=False,
         eastmoney=False,
+        primary_answered=[A, B],
     ),
     # Nothing fills; two sources say C is empty, so only C is certified no-data.
     "nothing_fills_two_empty_sources": dict(
@@ -211,6 +215,7 @@ def _run(tmp_path, monkeypatch, name: str) -> dict:
         start=D1,
         end=D2,
         require_complete=scenario.get("require_complete", True),
+        primary_answered=frozenset(scenario.get("primary_answered", ())),
     )
     return json.loads(json.dumps({"calls": chain.calls, "result": result}, default=str))
 

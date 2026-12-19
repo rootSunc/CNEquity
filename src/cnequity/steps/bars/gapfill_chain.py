@@ -44,6 +44,8 @@ class _ChainRun:
     source_outcomes: dict[str, dict] = field(default_factory=dict)
     empty_evidence: dict[str, set[str]] = field(default_factory=dict)
     exchange_complete: set[str] = field(default_factory=set)
+    #: Symbols the primary source answered for in this run (see the day-K stage).
+    primary_answered: frozenset[str] = frozenset()
 
     def pending_symbols(self) -> list[str]:
         """Symbols with a missing key the exchange did not already complete."""
@@ -95,7 +97,12 @@ def _stage_exchange_dayk(run: _ChainRun) -> None:
     # Then the exchange's own per-fund day k-line, for the sub-lot fund
     # sessions TDX cannot express and no bulk snapshot carries.
     dayk = gapfill._gapfill_fund_keys_via_exchange_dayk(
-        run.config, run.run_id, missing=run.missing_keys(), start=run.start, end=run.end
+        run.config,
+        run.run_id,
+        missing=run.missing_keys(),
+        start=run.start,
+        end=run.end,
+        primary_answered=run.primary_answered,
     )
     run.absorb(dayk)
 
@@ -180,8 +187,13 @@ def _gapfill_multiday_via_kline(
     start: date,
     end: date,
     require_complete: bool = True,
+    primary_answered: frozenset[str] = frozenset(),
 ) -> dict:
-    """Fill exact missing keys through the bounded multi-source route chain."""
+    """Fill exact missing keys through the bounded multi-source route chain.
+
+    *primary_answered*: the symbols whose rows the primary source served in
+    this run, so a session it left out is its answer, not a failure.
+    """
     import polars as pl
 
     from cnequity.storage import StagingWriter
@@ -222,6 +234,7 @@ def _gapfill_multiday_via_kline(
         requested=requested,
         require_complete=require_complete,
         missing_keys=missing_keys,
+        primary_answered=frozenset(primary_answered),
     )
     for stage in MULTIDAY_GAPFILL_CHAIN:
         stage.run(run)

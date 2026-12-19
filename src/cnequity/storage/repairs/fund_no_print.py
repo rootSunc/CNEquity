@@ -1,8 +1,9 @@
 """Bounded publisher evidence repair for outstanding exchange fund sessions."""
 
 import json
+import logging
 from contextlib import nullcontext
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 import httpx
@@ -24,6 +25,8 @@ from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import lake_mutation_lock
 
+logger = logging.getLogger(__name__)
+
 
 def _owed_fund_sessions(config) -> list[dict]:
     """The (symbol, trade_date) daily-bar cells the coverage planner still owes."""
@@ -35,9 +38,8 @@ def _owed_fund_sessions(config) -> list[dict]:
     ]
 
 
-def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sessions=32):
-    if max_sessions < 1:
-        raise ValueError("max_sessions must be positive")
+def _owed_listed_fund_sessions(config) -> list[dict]:
+    """:func:`_owed_fund_sessions` for listed funds, within each one's listing."""
     owed = _owed_fund_sessions(config)
     catalog = load_curated_instruments(config)
     bounds = (
@@ -49,7 +51,7 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
         if catalog is not None
         else {}
     )
-    owed = [
+    return [
         r
         for r in owed
         if r["symbol"] in bounds
@@ -59,6 +61,12 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
             or date.fromisoformat(r["trade_date"]) < bounds[r["symbol"]][1]
         )
     ]
+
+
+def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sessions=32):
+    if max_sessions < 1:
+        raise ValueError("max_sessions must be positive")
+    owed = _owed_listed_fund_sessions(config)
     days = sorted(
         {date.fromisoformat(r["trade_date"]) for r in owed if r["symbol"].endswith((".SZ", ".SH"))}
     )
@@ -178,4 +186,98 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
                 remaining_keys=len(_owed_fund_sessions(config)),
             )
             write_json_atomic(config.meta_root / "repairs" / f"{run_id}.json", report, indent=2)
+    return report
+
+
+#: Funds asked of TDX per connection by :func:`repair_fund_no_trade`.
+_TDX_CHUNK = 50
+
+
+def repair_fund_no_trade(config, *, apply=False, max_funds=500) -> dict:
+    """Answer owed fund sessions that TDX's K-line and the exchange's day K both leave out.
+
+    TDX's daily K-line lists only the sessions a fund traded, so a history
+    built from it owes every session the fund did not. The exchange's own day
+    K for the fund (one request, every session since listing, quantities in
+    shares) is an independent reading: a session neither lists is recorded as
+    answered empty, the way a fetch records one. A session either lists is a
+    bar the lake lacks and stays owed for a backfill. Nothing is written
+    without *apply*.
+    """
+    from cnequity.datasets.daily_bars.exchange_history import (
+        fetch_fund_dayk_answer,
+        no_trade_sessions,
+    )
+    from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
+    from cnequity.quality.planned_coverage import record_cell_answers
+
+    if max_funds < 1:
+        raise ValueError("max_funds must be positive")
+    today = shanghai_today()
+    owed: dict[str, set[date]] = {}
+    for row in _owed_listed_fund_sessions(config):
+        day = date.fromisoformat(row["trade_date"])
+        if row["symbol"].endswith((".SZ", ".SH")) and day < today:
+            owed.setdefault(row["symbol"], set()).add(day)
+    symbols = sorted(owed)[:max_funds]
+    report = {
+        "applied": False,
+        "funds": len(symbols),
+        "deferred_funds": len(owed) - len(symbols),
+        "owed_sessions": sum(len(owed[s]) for s in symbols),
+        "tdx_unanswered": [],
+        "dayk_failures": {},
+        "dayk_incomplete": [],
+        "no_trade_sessions": 0,
+        "traded_sessions": 0,
+        "rule": "a session neither TDX's daily K-line nor the exchange's day K lists for the fund",
+    }
+    if not symbols:
+        return report
+    # Up to yesterday, not to the last owed session: a fund that traded after
+    # its gap shows TDX answered for it, where a window of untraded sessions
+    # alone comes back empty, the same as a failure.
+    start = min(min(owed[s]) for s in symbols)
+    end = today - timedelta(days=1)
+    served: dict[str, set[date]] = {}
+    traded: dict[str, set[date]] = {}
+    for offset in range(0, len(symbols), _TDX_CHUNK):
+        chunk = symbols[offset : offset + _TDX_CHUNK]
+        try:
+            frame = fetch_daily_bars(chunk, start, end, backfill=True, config=config)
+        except RuntimeError as exc:  # TdxSourceError: nothing for the whole chunk
+            logger.warning("fund no-trade: TDX answered none of %d funds: %s", len(chunk), exc)
+            continue
+        for symbol, day, volume, amount in frame.select(
+            "symbol", "trade_date", "volume", "amount"
+        ).iter_rows():
+            served.setdefault(symbol, set()).add(day)
+            if volume > 0 or amount > 0:
+                traded.setdefault(symbol, set()).add(day)
+    cells: list[tuple[str, str]] = []
+    with httpx.Client(timeout=30.0) as client:
+        for symbol in symbols:
+            if symbol not in served:
+                # A fund TDX gave nothing for may have failed: its absence says nothing.
+                report["tdx_unanswered"].append(symbol)
+                continue
+            try:
+                dayk = fetch_fund_dayk_answer(symbol, client=client, config=config)
+            except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+                report["dayk_failures"][symbol] = str(exc)[:200]
+                continue
+            left_out = owed[symbol] - served[symbol]
+            unprinted = no_trade_sessions(left_out, dayk, traded.get(symbol, ()))
+            if dayk.last and any(
+                day <= dayk.last and day not in dayk.traded for day in traded.get(symbol, ())
+            ):
+                report["dayk_incomplete"].append(symbol)
+            report["traded_sessions"] += len(owed[symbol] & (served[symbol] | dayk.traded))
+            cells += [(day.isoformat(), symbol) for day in sorted(unprinted)]
+    report["no_trade_sessions"] = len(cells)
+    if apply:
+        record_cell_answers(config, "daily_bars", cells, run="repair:fund-no-trade")
+        report.update(applied=True, remaining_keys=len(_owed_fund_sessions(config)))
+        run_id = "fund-no-trade-" + uuid4().hex
+        write_json_atomic(config.meta_root / "repairs" / f"{run_id}.json", report, indent=2)
     return report

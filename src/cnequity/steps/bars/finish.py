@@ -221,6 +221,8 @@ def _finish_daily_bars(
                 start=gap_start,
                 end=gap_end,
                 require_complete=False,
+                # TDX served these symbols rows and left the missing sessions out.
+                primary_answered=frozenset(partial_only) & set(expected_tdx_symbols or ()),
             )
             rows_read += int(gap.get("rows_read", 0))
             rows_written += int(gap.get("rows_written", 0))

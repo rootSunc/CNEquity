@@ -386,6 +386,27 @@ def fund_no_print(config_path: str, apply: bool, refresh_sources: bool, max_sess
     )
 
 
+@repair.command("fund-no-trade")
+@config_option
+@click.option(
+    "--apply",
+    is_flag=True,
+    help=N_("Record the sessions both sources leave out as answered; without it, only report."),
+)
+@click.option(
+    "--max-funds",
+    type=click.IntRange(min=1),
+    default=500,
+    show_default=True,
+    help=N_("Maximum funds with owed sessions to check."),
+)
+def fund_no_trade(config_path: str, apply: bool, max_funds: int):
+    """Answer owed fund sessions that neither TDX's daily K-line nor the exchange's day K lists: the fund did not trade. Needs the network."""
+    from cnequity.storage.repairs.fund_no_print import repair_fund_no_trade
+
+    _emit(repair_fund_no_trade(_cfg(config_path), apply=apply, max_funds=max_funds))
+
+
 @repair.command("adj-factors")
 @config_option
 @click.option(
