@@ -42,6 +42,7 @@ The plan fetches no data and writes nothing to the lake. After reviewing it, rem
 |---|---|
 | A query misses new data | Check `cne config path`, the configured `data.root`, coverage, and publication state. |
 | The provider rejects or times out | Start with `cne doctor` and `cne sources limits`. To check connectivity, use `cne sources probe --list`, then run a targeted probe such as `cne sources probe --only tdx_protocol`. |
+| The command first prints "Waiting for its turn" | Commands that write the lake (`sync`, `backfill`, `run …`, `derive`, repairs with `--apply`, and so on) queue in the lake's job queue: when they conflict with a running or earlier job they wait for it, then run in this terminal, instead of failing as busy. Press Ctrl-C to cancel while it waits; the console lists it and can cancel it. To keep it running after the terminal closes, add `--detach`: the executor runs it and the output goes to the log files it names. |
 | A writer or lock is active | Check run status and processes, then allow the holder to finish. A lock file by itself does not prove a process is active. |
 | The command asks for an upgrade | Follow the [upgrade instructions](../getting-started/installation.md) for the target release. |
 

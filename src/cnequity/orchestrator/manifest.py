@@ -424,7 +424,8 @@ class Manifest:
         # run tagged this way is not "the day's scheduled pipeline".
         launch_id = os.environ.get("CNE_LAUNCH_ID")
         if launch_id and "launch" not in metadata:
-            metadata["launch"] = {"id": launch_id, "source": "serve"}
+            source = os.environ.get("CNE_LAUNCH_SOURCE") or "serve"
+            metadata["launch"] = {"id": launch_id, "source": source}
         code = code_versions()
         with self._connect() as conn:
             journal.insert_run(

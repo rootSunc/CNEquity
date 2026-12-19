@@ -22,7 +22,7 @@ from cnequity.config.keyed_sources import KEYED_SOURCES
 from cnequity.domain.market_time import shanghai_now, shanghai_today
 from cnequity.i18n import N_, _
 from cnequity.ops.catalog import OpSpec
-from cnequity.ops.records import active_jobs
+from cnequity.ops.records import active_jobs, public_record
 from cnequity.orchestrator.run_lock import (
     DAILY_INGESTION_LOCK,
     EVENTS_INGESTION_LOCK,
@@ -157,22 +157,35 @@ def blockers(config, spec: OpSpec, *, storage_busy: bool, lock_class: str) -> li
     return found
 
 
-def waits(config, lock_class: str) -> list[str]:
-    """What this job would wait for in the queue: console jobs and terminal commands."""
+def waits(config, lock_class: str, ahead=None) -> list[str]:
+    """What a job would wait for in the queue: console jobs and terminal commands.
+
+    *ahead*, the core's own list of the jobs it waits for, replaces the guess
+    from every active job (which would include the job itself once queued).
+    """
     from cnequity.ops.executor import conflicts_between
 
-    found: list[str] = []
-    for job in active_jobs(config):
-        if conflicts_between(lock_class, str(job.get("lock_class") or "")):
-            title = local(job.get("title")) or job.get("op")
-            found.append(
-                _('It waits for "{title}" to finish.').format(title=title)
-                if job["state"] == "running"
-                else _('It waits behind the queued "{title}".').format(title=title)
-            )
+    if ahead is None:
+        shown = [
+            job
+            for job in active_jobs(config)
+            if conflicts_between(lock_class, str(job.get("lock_class") or ""))
+        ]
+    else:
+        shown = [public_record(config, job) for job in ahead]
+    found = [
+        _('It waits for "{title}" to finish.').format(title=_job_title(job))
+        if job["state"] == "running"
+        else _('It waits behind the queued "{title}".').format(title=_job_title(job))
+        for job in shown
+    ]
     found.extend(scheduler_blockers(config, lock_class))
     found.extend(engine_blockers(config, lock_class))
     return found
+
+
+def _job_title(job: dict) -> str:
+    return local(job.get("title")) or job.get("command") or job.get("op") or job["job_id"]
 
 
 def _key_hint(key: str | None) -> str | None:

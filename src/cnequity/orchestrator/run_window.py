@@ -67,9 +67,11 @@ def _ran_in_manifest(config, job: str, session: date) -> bool:
     Covers sessions from before the markers existed and runs started by hand,
     so a manual run never triggers a second full pipeline for the same session.
 
-    A run tagged ``metadata.launch`` was started from the dashboard. One group
-    from that page must not cancel the day's scheduled pipeline; the full daily
-    operation writes the session marker itself when it is the due session.
+    A run tagged ``metadata.launch`` from ``serve`` was started from the
+    dashboard. One group from that page must not cancel the day's scheduled
+    pipeline; the full daily operation writes the session marker itself when
+    it is the due session. A terminal command is a job too
+    (``launch.source = terminal``) and still counts, as it did before.
     """
     path = Path(getattr(config, "manifest_path", None) or Path(config.meta_root) / MANIFEST_FILE)
     if not path.exists():
@@ -81,7 +83,8 @@ def _ran_in_manifest(config, job: str, session: date) -> bool:
         f"SELECT 1 FROM {RUNS} WHERE job_name LIKE ? "
         "AND json_extract(metadata_json, '$.trade_date') = ? "
         + ("" if job == "stale" else "AND job_name != 'daily:stale' ")
-        + "AND json_extract(metadata_json, '$.launch.id') IS NULL "
+        + "AND (json_extract(metadata_json, '$.launch.id') IS NULL "
+        + "OR json_extract(metadata_json, '$.launch.source') = 'terminal') "
         + "LIMIT 1"
     )
     try:

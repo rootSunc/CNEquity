@@ -13,6 +13,7 @@ and the low-frequency governance surface underneath.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 import click
@@ -139,10 +140,22 @@ class CneCommand(core.MarketCommand):
     # `mcp` speaks JSON-RPC on stdout and `serve` hands logging to uvicorn.
     unscoped = frozenset({"mcp", "serve"})
 
+    @contextlib.contextmanager
     def scope(self, ctx: click.Context):
+        from cnequity.ops.terminal import turn
         from cnequity.progress import step_scope
 
-        return step_scope(ctx.command_path)
+        # Its turn in the lake's job queue first: the progress scope is the command's.
+        with turn(ctx), step_scope(ctx.command_path):
+            yield
+
+    def get_params(self, ctx: click.Context) -> list[click.Parameter]:
+        from cnequity.ops.terminal import command_name, detach_option, queued
+
+        params = super().get_params(ctx)
+        if queued(command_name(ctx)):
+            params = [*params, detach_option()]
+        return params
 
 
 class SectionedGroup(core.MarketGroup):
@@ -179,6 +192,14 @@ class SectionedGroup(core.MarketGroup):
 
     def interrupt_hint(self, command: str) -> str | None:
         return _interrupt_hint(command)
+
+    def main(self, args=None, *rest, **options):
+        import sys
+
+        from cnequity.ops.terminal import remember_args
+
+        remember_args(list(sys.argv[1:] if args is None else args))
+        return super().main(args, *rest, **options)
 
     def expected_failure(self, exc: Exception) -> str | None:
         message = _expected_failure(exc)

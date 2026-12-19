@@ -1035,6 +1035,18 @@ msgstr "--derivatives 不支持其他模式、--repair、--kind 或运行证据�
 msgid "--derivatives needs --dataset futures_bars|option_bars, --start and --end"
 msgstr "--derivatives 需要 --dataset futures_bars|option_bars、--start、--end"
 
+#: cnequity/ops/terminal.py
+msgid "--detach cannot be used inside a job."
+msgstr "任务内部不能使用 --detach。"
+
+#: cnequity/ops/terminal.py
+msgid "--detach needs the command's own arguments."
+msgstr "--detach 需要命令本身的参数。"
+
+#: cnequity/ops/terminal.py
+msgid "--detach only applies when the command writes the lake."
+msgstr "--detach 只用于写湖的命令。"
+
 #: cnequity/cli/maintain_cmds.py
 msgid "--dry-run cannot be combined with --reconcile-runs: reconciling changes run state. Drop --reconcile-runs to see the cleanup preview."
 msgstr "--dry-run 不能与 --reconcile-runs 同用：对账会修改运行状态。请先去掉 --reconcile-runs 查看清理预演。"
@@ -1493,6 +1505,10 @@ msgstr "公告、监管事件和资讯。周末和节假日也会跑。"
 msgid "Another cne process is reading or writing this lake ({detail}). Stop `cne serve`, `cne mcp` and any query or scheduled run using it, then run this again; nothing was changed."
 msgstr "另一个 cne 进程正在读取或写入这个湖（{detail}）。先停掉使用它的 `cne serve`、`cne mcp` 以及正在运行的查询或定时任务，再重新运行；这次什么都没有改动。"
 
+#: cnequity/ops/terminal.py
+msgid "Another job is ahead of it in the queue."
+msgstr "队列里还有任务排在它前面。"
+
 #: cnequity/ops/scheduler_backend.py
 msgid "Another lake of the current user is changing the system scheduler; try again shortly."
 msgstr "当前用户的其他数据湖正在修改系统调度器，请稍后重试。"
@@ -1737,9 +1753,13 @@ msgstr "郑商所官网（逐合约日行情）"
 msgid "Calendar day"
 msgstr "自然日"
 
-#: cnequity/ops/records.py
+#: cnequity/ops/records.py cnequity/ops/terminal.py
 msgid "Cancelled before it started."
 msgstr "开始前已取消。"
+
+#: cnequity/ops/terminal.py
+msgid "Cancelled from the console before it started."
+msgstr "开始前已在操作页取消。"
 
 #: cnequity/ops/job.py
 msgid "Cancelled."
@@ -4402,9 +4422,18 @@ msgstr "demo 写完之后查询失败：{exc}"
 msgid "Querying the sample through the public API"
 msgstr "通过公开 API 查询样例"
 
+#: cnequity/ops/terminal.py
+msgid "Queue it for the lake's executor and return at once; it keeps running after this terminal closes."
+msgstr "交给湖的执行进程排队并立即返回；关掉终端后也会跑完。"
+
 #: cnequity/ops/records.py
 msgid "Queued"
 msgstr "排队中"
+
+#: cnequity/ops/terminal.py
+#, python-brace-format
+msgid "Queued as job {job_id}. Output: {out} (log: {err}); `cne serve` shows it under Operations."
+msgstr "已排队，任务号 {job_id}。输出：{out}（日志：{err}）；`cne serve` 的「操作」页可以看到它。"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
@@ -6629,6 +6658,11 @@ msgstr "查看方式：cne serve  →  http://127.0.0.1:8787/source-health"
 #: cnequity/cli/govern_cmds.py
 msgid "View versioned research universe profiles."
 msgstr "查看带版本的研究 universe profile。"
+
+#: cnequity/ops/terminal.py
+#, python-brace-format
+msgid "Waiting for its turn (Ctrl-C to cancel): {reasons}"
+msgstr "等待轮到它（Ctrl-C 取消）：{reasons}"
 
 #: cnequity/terminal_log.py
 msgid "Warning: "

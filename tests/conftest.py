@@ -55,6 +55,9 @@ def _arm_subprocess_network_guard() -> None:
     # A lake's job executor waits ten idle minutes before exiting; a test lake's
     # should not outlive its test by long.
     os.environ["CNE_EXECUTOR_IDLE_SECONDS"] = "3"
+    # Commands run in-process without taking a turn in the lake's job queue;
+    # the tests of that queue switch it back on.
+    os.environ["CNE_RUN_DIRECT"] = "1"
 
 
 _arm_subprocess_network_guard()
