@@ -86,6 +86,20 @@ class CNMarket:
             or scheduler_blockers(self.config, job.exclusion)
         )
 
+    def ended(self, job: Job) -> None:
+        """Close the runs *job*'s dead worker left ``running``, without the usual grace."""
+        if self.config is None or not Path(self.config.manifest_path).exists():
+            return
+        from cnequity.orchestrator.manifest import Manifest
+
+        closed = Manifest(self.config.manifest_path).close_launch_runs(
+            job.job_id, locks_root=Path(self.config.meta_root)
+        )
+        if closed["runs_closed"]:
+            logger.info(
+                "job %s: closed %d run(s) it left running", job.job_id, closed["runs_closed"]
+            )
+
     def worker(self, job: Job) -> WorkerLaunch:
         payload = job.payload
         env = command_environment()

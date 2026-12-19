@@ -1119,8 +1119,6 @@ class Manifest:
         long-lived job that still heartbeats is not mistaken for a crash.
         Updates are idempotent (``WHERE status=…``).
         """
-        runs_closed = 0
-        batches_closed = 0
         with self._connect() as conn:
             orphan_run_ids, skipped_locked = self.orphaned_running_runs(
                 conn,
@@ -1128,40 +1126,81 @@ class Manifest:
                 locks_root=locks_root,
                 unlocked_grace_seconds=unlocked_grace_seconds,
             )
-            now = _utcnow()
-            for run_id in orphan_run_ids:
-                if not journal.close_run(
-                    conn, run_id, "failed", error=error_message, only_running=True, finished_at=now
-                ):
-                    continue
-                conn.execute(
-                    "UPDATE run_results SET execution_status = 'interrupted' WHERE run_id = ?",
-                    (run_id,),
-                )
-                runs_closed += 1
-                batch_cur = conn.execute(
-                    f"""
-                    SELECT batch_id FROM ingestion_batches
-                    WHERE run_id = ? AND status IN {_sql_tuple(ACTIVE_BATCH_STATUSES)}
-                    """,
-                    (run_id,),
-                )
-                for batch_row in batch_cur:
-                    bcur = conn.execute(
-                        f"""
-                        UPDATE ingestion_batches
-                        SET status = 'failed', finished_at = ?, error_message = ?
-                        WHERE run_id = ? AND batch_id = ?
-                          AND status IN {_sql_tuple(ACTIVE_BATCH_STATUSES)}
-                        """,
-                        (now, error_message, run_id, batch_row["batch_id"]),
-                    )
-                    batches_closed += bcur.rowcount
+            runs_closed, batches_closed = self._close_orphans(conn, orphan_run_ids, error_message)
         return {
             "runs_closed": runs_closed,
             "batches_closed": batches_closed,
             "skipped_locked": skipped_locked,
         }
+
+    def close_launch_runs(
+        self,
+        launch_id: str,
+        *,
+        locks_root: Path,
+        error_message: str = "interrupted: its job worker exited",
+    ) -> dict[str, int]:
+        """Close the ``running`` runs a job launched, once its worker is known dead.
+
+        The executor calls this as it closes the job, so no grace applies: the
+        worker's job lock is already free. A run whose own lock is still held
+        (a child the worker left behind) is skipped and left to the usual
+        reconcile.
+        """
+        from equitylake_core.runs import is_run_locked
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT run_id FROM runs WHERE status = 'running' "
+                "AND json_extract(metadata_json, '$.launch.id') = ?",
+                (launch_id,),
+            ).fetchall()
+            ids = [row["run_id"] for row in rows]
+            dead = [run_id for run_id in ids if not is_run_locked(locks_root, run_id)]
+            runs_closed, batches_closed = self._close_orphans(conn, dead, error_message)
+        return {
+            "runs_closed": runs_closed,
+            "batches_closed": batches_closed,
+            "skipped_locked": len(ids) - len(dead),
+        }
+
+    @staticmethod
+    def _close_orphans(
+        conn: sqlite3.Connection, run_ids: list[str], error_message: str
+    ) -> tuple[int, int]:
+        """Fail *run_ids* and their active batches; ``(runs closed, batches closed)``."""
+        runs_closed = 0
+        batches_closed = 0
+        now = _utcnow()
+        for run_id in run_ids:
+            if not journal.close_run(
+                conn, run_id, "failed", error=error_message, only_running=True, finished_at=now
+            ):
+                continue
+            conn.execute(
+                "UPDATE run_results SET execution_status = 'interrupted' WHERE run_id = ?",
+                (run_id,),
+            )
+            runs_closed += 1
+            batch_cur = conn.execute(
+                f"""
+                SELECT batch_id FROM ingestion_batches
+                WHERE run_id = ? AND status IN {_sql_tuple(ACTIVE_BATCH_STATUSES)}
+                """,
+                (run_id,),
+            )
+            for batch_row in batch_cur:
+                bcur = conn.execute(
+                    f"""
+                    UPDATE ingestion_batches
+                    SET status = 'failed', finished_at = ?, error_message = ?
+                    WHERE run_id = ? AND batch_id = ?
+                      AND status IN {_sql_tuple(ACTIVE_BATCH_STATUSES)}
+                    """,
+                    (now, error_message, run_id, batch_row["batch_id"]),
+                )
+                batches_closed += bcur.rowcount
+        return runs_closed, batches_closed
 
     def count_stale_running_runs(
         self,

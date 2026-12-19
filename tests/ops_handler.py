@@ -27,6 +27,13 @@ def main(argv: list[str]) -> int:
         )
         print("进度：中文日志", file=sys.stderr, flush=True)
         return 0
+    if mode == "run-then-sleep":
+        from cnequity.config import load_config
+        from cnequity.orchestrator.manifest import Manifest
+
+        config = load_config(argv[argv.index("--config") + 1])
+        Manifest(config.manifest_path).start_run("backfill", {})
+        mode = "sleep"
     if mode == "sleep":
         print("stub: sleeping", file=sys.stderr, flush=True)
         time.sleep(30)

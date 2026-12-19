@@ -147,6 +147,37 @@ def test_an_executor_killed_outright_leaves_its_job_lost_then_closed(config, mon
     assert "executor went away" in shown["outcome"]["message"]
 
 
+def test_a_killed_workers_runs_close_with_its_job(config, monkeypatch, tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("SIGKILL is POSIX")
+    from cnequity.orchestrator.manifest import Manifest
+
+    _stub_env(monkeypatch, tmp_path, "run-then-sleep")
+    argv = ["status", "--config", str(config.config_path)]
+    table, job = _submit(config, "check.status", "read", argv)
+    manifest = Manifest(config.manifest_path)
+
+    def launched() -> list[dict]:
+        return [
+            dict(run)
+            for run in manifest.list_runs("backfill")
+            if job.job_id in str(run["metadata_json"])
+        ]
+
+    deadline = time.monotonic() + 30
+    while not launched() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    [run] = launched()
+    assert run["status"] == "running"
+    pid = int(table.get(job.job_id).worker_pid)
+    os.killpg(pid, signal.SIGKILL)
+    closed = _until(table, job.job_id, lambda j: j.state is not JobState.RUNNING)
+    assert public_record(config, closed)["state"] == "lost"
+    # Closed with the job, not a minute later by the next command's reconcile.
+    [run] = launched()
+    assert (run["status"], run["execution_status"]) == ("failed", "interrupted")
+
+
 def test_a_write_waits_for_a_terminal_commands_lock(config, monkeypatch, tmp_path):
     from cnequity.orchestrator.scheduler_lock import lock_directory, scheduler_lock
 

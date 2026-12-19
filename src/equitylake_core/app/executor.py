@@ -93,7 +93,13 @@ class WorkerLaunch:
 
 
 class Market(Protocol):
-    """What the executor asks the market about its jobs."""
+    """What the executor asks the market about its jobs.
+
+    A market may also define ``ended(job)``: called once *job*'s worker is
+    known gone, before the job is closed, so the market can close what the
+    worker left open (its runs) without waiting out a grace period. An error
+    there is logged and the job closes anyway.
+    """
 
     def conflicts(self, a: Job, b: Job) -> bool:
         """Whether *a* and *b* must not run at the same time (symmetric)."""
@@ -348,6 +354,12 @@ class Executor:
         job = self.jobs.get(job_id)
         if job is None or job.state is not JobState.RUNNING:
             return
+        ended = getattr(self.market, "ended", None)
+        if ended is not None:
+            try:
+                ended(job)
+            except Exception:  # noqa: BLE001 — the job still has to close
+                logger.exception("job %s: the market could not close what it left open", job_id)
         if job.outcome is not None:
             self.jobs.close(job_id, JobState.DONE, exit_code=code)
         else:

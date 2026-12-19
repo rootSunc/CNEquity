@@ -63,3 +63,26 @@ def test_an_orphaned_run_reads_interrupted_on_every_axis(tmp_path):
     run = dict(manifest.get_run(run_id))
     # The run row and its execution status agree (they used to leave "running" behind).
     assert (run["status"], run["execution_status"]) == ("failed", "interrupted")
+
+
+def test_a_dead_jobs_runs_close_at_once_unless_their_lock_is_held(tmp_path, monkeypatch):
+    from equitylake_core.runs import run_lock
+
+    manifest = Manifest(tmp_path / "manifest.db")
+    locks = tmp_path / "locks"
+    monkeypatch.setenv("CNE_LAUNCH_ID", "job-1")
+    dead, held, done = (manifest.start_run("backfill", {}) for _ in range(3))
+    manifest.finish_run(done, "success")
+    monkeypatch.setenv("CNE_LAUNCH_ID", "job-2")
+    other = manifest.start_run("backfill", {})
+    monkeypatch.delenv("CNE_LAUNCH_ID")
+    with run_lock(locks, held):
+        # Just started: the usual reconcile would wait out its grace.
+        assert manifest.reconcile_orphaned_runs(locks_root=locks)["runs_closed"] == 0
+        closed = manifest.close_launch_runs("job-1", locks_root=locks)
+    assert (closed["runs_closed"], closed["skipped_locked"]) == (1, 1)
+    status = {
+        run_id: dict(manifest.get_run(run_id))["status"] for run_id in (dead, held, done, other)
+    }
+    assert status == {dead: "failed", held: "running", done: "success", other: "running"}
+    assert dict(manifest.get_run(dead))["execution_status"] == "interrupted"

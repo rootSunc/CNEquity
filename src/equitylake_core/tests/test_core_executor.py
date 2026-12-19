@@ -187,6 +187,33 @@ def test_a_worker_that_dies_without_reporting_is_interrupted(lake):
     assert ended.outcome["reason"] == "worker_exited"
 
 
+class EndingMarket(Market):
+    """A market that closes what a dead worker left open (and may fail doing it)."""
+
+    def __init__(self, *args, raises: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.raises = raises
+        self.ended_jobs: list[tuple[str, JobState]] = []
+
+    def ended(self, job: Job) -> None:
+        self.ended_jobs.append((job.job_id, job.state))
+        if self.raises:
+            raise RuntimeError("manifest busy")
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_the_market_hears_of_each_ended_job_before_it_closes(tmp_path, raises):
+    jobs, lock_dir = Jobs(tmp_path / "jobs.db"), tmp_path / "locks"
+    market = EndingMarket(jobs.path, lock_dir, raises=raises)
+    crashed, finished = jobs.submit("k", {"crash": True}), jobs.submit("k")
+    _executor(jobs, lock_dir, market).run()
+    assert sorted(market.ended_jobs) == sorted(
+        [(crashed.job_id, JobState.RUNNING), (finished.job_id, JobState.RUNNING)]
+    )
+    assert jobs.get(crashed.job_id).state is JobState.INTERRUPTED
+    assert jobs.get(finished.job_id).state is JobState.DONE
+
+
 def test_a_job_whose_worker_cannot_be_prepared_is_rejected(tmp_path):
     jobs, lock_dir = Jobs(tmp_path / "jobs.db"), tmp_path / "locks"
     job = jobs.submit("k")
@@ -296,9 +323,11 @@ def test_workers_stop_when_their_executor_is_killed_and_the_next_one_closes_the_
             executor.kill()
     assert jobs.get(job.job_id).state is JobState.RUNNING
     assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.INTERRUPTED
-    _executor(jobs, lock_dir, market).run()
+    next_market = EndingMarket(jobs.path, lock_dir)
+    _executor(jobs, lock_dir, next_market).run()
     ended = jobs.get(job.job_id)
     assert ended.state is JobState.INTERRUPTED and ended.outcome["reason"] == "executor_exited"
+    assert next_market.ended_jobs == [(job.job_id, JobState.RUNNING)]
 
 
 def test_a_job_left_running_by_another_executor_still_holds_back_its_conflicts(lake):
