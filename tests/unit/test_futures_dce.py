@@ -83,6 +83,23 @@ def test_a_quote_is_only_an_answer_for_its_latest_session():
     assert dce_futures.parse_quotes(stale, date(2026, 9, 23)).is_empty()
 
 
+def test_a_quote_holding_a_night_session_is_no_answer():
+    """Sina's quote read on Saturday 2026-12-19: M2701 holds Friday night's
+    trading, stamped 12-18 with no settlement; JD2701 has no night session."""
+    night = (
+        'var hq_str_nf_M2701="豆粕2701,230000,3100.000,3116.000,3093.000,0.000,3093.000,'
+        "3101.000,3096.000,0.000,3114.000,7,3,378586.000,81146,连,豆粕,2026-12-18,0,,,,,,,,,"
+        '3104.919,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0";\n'
+    )
+    day = (
+        'var hq_str_nf_JD2701="鸡蛋2701,150348,3086.000,3110.000,3064.000,3066.000,3067.000,'
+        "3068.000,3066.000,3086.000,3085.000,2,12,52377.000,27149,连,鸡蛋,2026-12-18,0,,,,,,,,,"
+        '3086.992,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,0";\n'
+    )
+    assert dce_futures.parse_quotes(day, date(2026, 12, 18))["settle"].to_list() == [3086.0]
+    assert dce_futures.parse_quotes(night + day, date(2026, 12, 18)).is_empty()
+
+
 def test_experimental_official_mapping_requires_numeric_fields_and_published_totals():
     import pytest
 

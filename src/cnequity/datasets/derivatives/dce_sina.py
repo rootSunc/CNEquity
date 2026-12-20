@@ -24,7 +24,9 @@ Two Sina endpoints, measured 2026-09-25:
   contract's session with settlement, previous settlement, volume and open
   interest, dated, a hundred contracts a request. Codes that do not exist come
   back empty, so candidate months can be asked for blindly. This covers the
-  current session, including contracts that did not trade.
+  current session, including contracts that did not trade. Once the night
+  session opens at 21:00, it holds that night's trading under today's date and
+  no settlement; such a quote is not used (measured 2026-12-19).
 
 A backfill asks each contract once and serves every session from memory. The
 daily run reads the batch quote, which also covers contracts with no trades.
@@ -223,6 +225,14 @@ def parse_quotes(text: str, trade_date: date) -> pl.DataFrame:
     10 previous settlement, 13 open interest, 14 volume, 17 date.
     """
     if quote_session(text) != trade_date:
+        return pl.DataFrame()
+    # A night session is stamped with the calendar day it trades on, yet belongs
+    # to the next session, and it has no settlement yet. Read on Saturday
+    # 2026-12-19, the quote gave Friday night's M2701 (close 3096, volume
+    # 81,146) as 12-18's (close 3112, volume 343,733). Until every contract of
+    # the session has settled, the quote is no answer and the history is read.
+    dated = [body.split(",") for _code, body in _QUOTE.findall(text) if body.count(",") >= 17]
+    if any(f[17] == trade_date.isoformat() and parse_price(f[9]) is None for f in dated):
         return pl.DataFrame()
     rows = []
     for code, body in _QUOTE.findall(text):
