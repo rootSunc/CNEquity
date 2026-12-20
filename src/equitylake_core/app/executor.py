@@ -14,11 +14,11 @@ over forever. The worker holds the job's own lock for its whole life
 is gone, and closes it ``done`` when the worker reported an outcome,
 ``interrupted`` when it did not.
 
-Nothing here judges a process by its pid. The executor holds each worker's
-process handle, so it signals the process it started and no other; a worker
-it did not start (left by an executor that died) is followed by the job's
-lock alone. A worker learns its executor is gone when the pipe on its stdin
-closes, and stops itself.
+The executor holds each worker's process handle, so it signals the process
+it started and no other. A worker it did not start (left by an executor that
+died) is followed by the job's lock, or by the recorded pid while that worker
+is still starting and has not taken the lock. A worker learns its executor is
+gone when the pipe on its stdin closes, and stops itself.
 
 Cancelling a running job is asked on its row (:meth:`Jobs.request_cancel`);
 the worker sees it and interrupts itself. A worker that has not stopped after
@@ -58,6 +58,7 @@ from equitylake_core.app.jobs import (
     job_env_path,
     job_lock_path,
     sweep_job_envs,
+    worker_present,
 )
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 from equitylake_core.lock_domain import record_kernel
@@ -391,7 +392,7 @@ class Executor:
                 if job.runs_itself and not job_alive(self.lock_dir, job.job_id):
                     self.jobs.cancel_abandoned(job.job_id)
                 continue
-            if job_alive(self.lock_dir, job.job_id):
+            if worker_present(job, self.lock_dir):
                 self._orphans[job.job_id] = job
             else:
                 self._orphans.pop(job.job_id, None)
@@ -669,6 +670,7 @@ def job_session(
     path.parent.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     with exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.EXECUTOR):
+        path.with_suffix(".started").write_text("", encoding="utf-8")
         parent_gone = threading.Event()
         if os.environ.get(PARENT_PIPE_ENV) == "stdin":
             pipe_fd = _keep_parent_pipe()

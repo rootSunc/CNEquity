@@ -16,8 +16,10 @@ A job's ``kind`` and ``payload`` are the market's: the core stores them and
 hands them back. ``exclusion`` is the market's word for what the job may not
 run beside (see :class:`~equitylake_core.app.executor.Market`).
 
-Whether a ``running`` job is really running is never read off the row: its
-worker holds the job's lock for as long as it lives (:func:`job_alive`).
+Whether a ``running`` job is really running is never read off the row alone:
+its worker holds the job's lock for as long as it works (:func:`job_alive`).
+Between the executor recording the worker's pid and that lock being taken, the
+worker is still starting; :func:`worker_present` covers that gap.
 """
 
 from __future__ import annotations
@@ -427,7 +429,7 @@ class Jobs:
         for other in map(_job, rows):
             if not conflicts(job, other):
                 continue
-            if lock_dir is not None and not job_alive(lock_dir, other.job_id):
+            if lock_dir is not None and not worker_present(other, lock_dir):
                 if other.runs_itself and other.state is JobState.QUEUED:
                     _cancel_abandoned(db, other.job_id)
                     continue
@@ -537,6 +539,11 @@ def job_lock_path(lock_dir: Path | str, job_id: str) -> Path:
     return Path(lock_dir) / "jobs" / f"{job_id}.lock"
 
 
+def job_started_path(lock_dir: Path | str, job_id: str) -> Path:
+    """Written once the worker has taken *job_id*'s lock; kept after the lock is released."""
+    return job_lock_path(lock_dir, job_id).with_suffix(".started")
+
+
 # -- the submitter's environment ------------------------------------------------------
 
 #: An environment file nobody took within this many seconds belongs to a job
@@ -616,14 +623,53 @@ def job_alive(lock_dir: Path | str, job_id: str) -> bool:
     return is_locked(job_lock_path(lock_dir, job_id))
 
 
+def worker_present(job: Job, lock_dir: Path | str) -> bool:
+    """Whether *job*'s worker is working, or has started and is still alive.
+
+    The executor records the worker pid as soon as the process exists. The
+    worker takes the job lock only after its interpreter has started, so a
+    ``running`` row can have a live worker and a free lock. Once the worker
+    has taken that lock, a free lock means the worker has left, even if the
+    process has not been reaped yet. The pid is used only for the startup gap.
+    """
+    if job_alive(lock_dir, job.job_id):
+        return True
+    if job.runs_itself or job.worker_pid is None:
+        return False
+    # The lock file is removed when the session ends, so a free lock alone
+    # cannot tell a worker that has not started from one that has already left.
+    if job_started_path(lock_dir, job.job_id).exists():
+        return False
+    return _pid_alive(job.worker_pid)
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        from equitylake_core.windows_process import pid_alive
+
+        return pid_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    return True
+
+
 def shown_state(job: Job, lock_dir: Path | str) -> JobState:
     """The state to show for *job*.
 
     A ``running`` row whose worker is gone and whose executor is gone too will
     be closed as interrupted by the next executor; show it that way now. While
-    an executor runs, it closes such rows itself within a poll.
+    an executor runs, it closes such rows itself within a poll. A worker that
+    has been started and has not yet taken its lock still counts as present.
     """
-    if job.state is JobState.RUNNING and not job_alive(lock_dir, job.job_id):
+    if job.state is JobState.RUNNING and not worker_present(job, lock_dir):
         if not executor_alive(lock_dir):
             return JobState.INTERRUPTED
     if job.state is JobState.QUEUED and job.runs_itself and not job_alive(lock_dir, job.job_id):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import signal
 import subprocess
@@ -153,6 +154,21 @@ def test_a_running_row_with_no_worker_and_no_executor_shows_interrupted(tmp_path
     assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.INTERRUPTED
     with exclusive_lock(lock_dir / EXECUTOR_LOCK, level=LockLevel.EXECUTOR):
         assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.RUNNING
+
+
+def test_a_started_worker_still_counts_until_its_process_is_gone(tmp_path):
+    jobs, lock_dir = Jobs(tmp_path / "jobs.db"), tmp_path / "locks"
+    job = jobs.submit("k")
+    jobs.claim(job.job_id)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        jobs.started(job.job_id, child.pid)
+        # The interpreter has not taken the job lock yet.
+        assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.RUNNING
+    finally:
+        child.kill()
+        child.wait()
+    assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.INTERRUPTED
 
 
 # -- the executor -----------------------------------------------------------------
@@ -328,6 +344,76 @@ def test_workers_stop_when_their_executor_is_killed_and_the_next_one_closes_the_
     ended = jobs.get(job.job_id)
     assert ended.state is JobState.INTERRUPTED and ended.outcome["reason"] == "executor_exited"
     assert next_market.ended_jobs == [(job.job_id, JobState.RUNNING)]
+
+
+def test_the_next_executor_waits_for_a_worker_that_is_still_starting(lake, tmp_path):
+    jobs, lock_dir, _market = lake
+    started = tmp_path / "started"
+    worker = (
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "from equitylake_core.app.jobs import Jobs\n"
+        "from equitylake_core.app.executor import job_session\n"
+        f"Path({str(started)!r}).write_text('started', encoding='utf-8')\n"
+        "time.sleep(1.5)\n"
+        "jobs = Jobs(sys.argv[1])\n"
+        "job_id = sys.argv[3]\n"
+        "with job_session(jobs, sys.argv[2], job_id, poll=0.1):\n"
+        "    jobs.report(job_id, {'started': True})\n"
+    )
+    (tmp_path / "helper.py").write_text(
+        "from __future__ import annotations\n"
+        "import sys\n"
+        "from equitylake_core.app.executor import WorkerLaunch\n"
+        f"WORKER = {worker!r}\n" + inspect.getsource(Market) + "class SlowMarket(Market):\n"
+        "    def worker(self, job):\n"
+        "        return WorkerLaunch([sys.executable, '-c', WORKER, str(self.db), str(self.lock_dir), job.job_id])\n",
+        encoding="utf-8",
+    )
+    job = jobs.submit("k")
+    executor = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "from helper import SlowMarket\n"
+            "from equitylake_core.app.executor import Executor\n"
+            "from equitylake_core.app.jobs import Jobs\n"
+            "Executor(Jobs(sys.argv[2]), sys.argv[3], SlowMarket(sys.argv[2], sys.argv[3]),"
+            " idle_exit=30, poll=0.05).run()\n",
+            str(tmp_path),
+            str(jobs.path),
+            str(lock_dir),
+        ]
+    )
+    try:
+        _wait(lambda: jobs.get(job.job_id).worker_pid is not None)
+        _wait(started.exists)
+        assert not job_alive(lock_dir, job.job_id)
+        if IS_WINDOWS:
+            executor.kill()
+        else:
+            os.kill(executor.pid, signal.SIGKILL)
+        executor.wait(10)
+        # Still starting: the next executor must not close the job yet.
+        assert shown_state(jobs.get(job.job_id), lock_dir) is JobState.RUNNING
+
+        class SlowMarket(Market):
+            def worker(self, job: Job) -> WorkerLaunch:
+                return WorkerLaunch(
+                    [sys.executable, "-c", worker, str(self.db), str(self.lock_dir), job.job_id]
+                )
+
+        thread, _result = _in_thread(
+            _executor(jobs, lock_dir, SlowMarket(jobs.path, lock_dir), idle_exit=2)
+        )
+        thread.join(20)
+        ended = jobs.get(job.job_id)
+        assert ended.state is JobState.DONE and ended.outcome == {"started": True}
+    finally:
+        if executor.poll() is None:
+            executor.kill()
 
 
 def test_a_job_left_running_by_another_executor_still_holds_back_its_conflicts(lake):

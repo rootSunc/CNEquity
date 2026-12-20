@@ -391,6 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no job {args.job_id}", file=sys.stderr)
         return 2
     result_path = job_lock_path(args.locks, job.job_id).with_suffix(".result")
+    outcome: dict[str, Any] | None = None
     try:
         with job_session(jobs, args.locks, job.job_id):
             try:
@@ -399,6 +400,8 @@ def main(argv: list[str] | None = None) -> int:
                     result_path=result_path,
                     link_run=lambda run_id: jobs.link_run(job.job_id, run_id),
                 )
+            except KeyboardInterrupt:
+                outcome = _ending("interrupted", _("Cancelled."), None, {})
             except Exception:
                 print(
                     redact_log_text(traceback.format_exc(), configured_log_secrets()),
@@ -420,8 +423,20 @@ def main(argv: list[str] | None = None) -> int:
     except LockUnavailable:
         print(f"job {args.job_id} already has a worker", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        # The executor went away while the session was starting or stopping,
+        # before the command itself could report.
+        outcome = _ending(
+            "interrupted",
+            _("Stopped because the lake's job executor went away; run it again."),
+            None,
+            {},
+        )
+        jobs.report(job.job_id, outcome)
     finally:
         result_path.unlink(missing_ok=True)
+    if outcome is None:
+        return 1
     return 0 if outcome.get("state") not in {"error", "rejected"} else 1
 
 
