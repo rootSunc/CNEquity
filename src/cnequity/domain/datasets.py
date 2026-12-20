@@ -2290,6 +2290,7 @@ _SPECS = [
         sources=Sources(
             primary_source="eastmoney",
             backup_source="pboc",
+            supplementary_sources=("sina", "safe"),
         ),
         tier="L6",
         partition_col="obs_date",

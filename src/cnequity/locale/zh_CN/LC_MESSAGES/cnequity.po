@@ -794,6 +794,11 @@ msgstr "%d 字节 xlsx"
 
 #: cnequity/diagnostics/source_health.py
 #, python-format
+msgid "%d central parity row(s)"
+msgstr "%d 行中间价"
+
+#: cnequity/diagnostics/source_health.py
+#, python-format
 msgid "%d daily bars"
 msgstr "%d 根日线"
 
@@ -3720,6 +3725,10 @@ msgstr "最新发布列表里没有 PMI"
 msgid "No bars found for a known symbol"
 msgstr "已知标的查不到任何 bar"
 
+#: cnequity/diagnostics/source_health.py
+msgid "No central parity rows in the last ten days"
+msgstr "最近十天没有中间价"
+
 #: cnequity/ops/settings.py
 msgid "No changes to save."
 msgstr "没有需要保存的改动。"
@@ -5193,6 +5202,10 @@ msgstr "运行中"
 #, python-brace-format
 msgid "Running: {value}"
 msgstr "开始执行：{value}"
+
+#: cnequity/diagnostics/source_health.py
+msgid "SAFE (RMB central parity)"
+msgstr "外汇局（人民币汇率中间价）"
 
 #: cnequity/diagnostics/source_health.py
 msgid "SHFE website (per-contract daily quotes, including INE)"

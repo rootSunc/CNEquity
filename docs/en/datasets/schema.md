@@ -817,7 +817,10 @@ A long table: one row is one indicator's value on one observation date; filter b
 | `shibor_on`, `shibor_1w`, `shibor_2w`, `shibor_1m`, `shibor_3m`, `shibor_6m`, `shibor_9m`, `shibor_1y` | Shibor, eight tenors from overnight to 1 year | % | daily | eastmoney | 2006-10-08 |
 | `cnbond_yield_10y` | China 10-year government bond yield | % | daily | eastmoney | 2002-01-04 |
 | `usbond_yield_10y` | US 10-year Treasury yield (same report) | % | daily | eastmoney | — |
-| `usdcnh` | USD/offshore CNY close | CNY per USD | daily | sina | 2014-11-07 |
+| `usdcnh` | USD/offshore CNY, Sina forex day-k close | CNY per USD | daily | sina | 2014-11-07 |
+| `usdcny` | USD/onshore CNY spot, Sina forex day-k close: the last trade at the end of the night session (03:00 next day since 2023, 23:30 before), not the CFETS official 16:30 close | CNY per USD | daily | sina | 1994-08-30 |
+| `dxy` | US dollar index, Sina day-k close | index | daily | sina | 1985-11-08 |
+| `cny_central_parity_usd`, `_eur`, `_jpy`, `_hkd` | RMB central parity (published by CFETS at 9:15 each day, taken from SAFE), per one unit of foreign currency | CNY per unit | daily | safe | 1994-01-03; EUR 2002-04-02 |
 | `lpr_1y`, `lpr_5y` | Loan Prime Rate; `obs_date` is the release date | % | monthly | eastmoney | 2019-08-20 |
 | `cpi_yoy` | National CPI, year on year | % | monthly | eastmoney | — |
 | `ppi_yoy` | PPI, year on year | % | monthly | eastmoney | — |

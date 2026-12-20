@@ -164,6 +164,12 @@ min_interval_seconds = 1.0
 enabled = true
 min_interval_seconds = 1.0
 
+# 国家外汇管理局 — 人民币汇率中间价 (macro_indicators). One table per window;
+# a daily run asks for one day, a backfill for the whole window at once.
+[sources.safe]
+enabled = true
+min_interval_seconds = 2.0
+
 # 国家统计局 — the 制造业 PMI release, used to cross-check the vendor's value.
 # Disable this source to skip NBS comparisons; exchange checks have their own gate.
 [sources.nbs]

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import polars as pl
 import pytest
 from tests.coverage_fakes import covered
-from tests.macro_fakes import fake_sina, rows_reply
+from tests.macro_fakes import fake_safe, fake_sina, rows_reply
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
@@ -65,6 +65,7 @@ def _staged(cfg: Config) -> pl.DataFrame:
 def _no_live_usdcnh(monkeypatch):
     """The rate tests answer the datacenter themselves. Sina stays off the network."""
     fake_sina(monkeypatch)
+    fake_safe(monkeypatch)
 
 
 @pytest.fixture
@@ -345,7 +346,7 @@ def test_range_fetch_keeps_the_offshore_yuan_close_and_ignores_a_bad_quote(monke
 
     df = fetch_daily_rates_range(date(2026, 10, 29), date(2026, 10, 30), client=client)  # type: ignore[arg-type]
 
-    assert len(asked) == 1 and asked[0].endswith("?symbol=fx_susdcnh")
+    assert sorted(url.rsplit("=", 1)[1] for url in asked) == ["DINIW", "fx_susdcnh", "fx_susdcny"]
     yuan = df.filter(pl.col("indicator_id") == "usdcnh").sort("obs_date")
     # The whole history comes back; only the window is kept.
     assert yuan.select("obs_date", "value", "source").rows() == [
@@ -357,6 +358,60 @@ def test_range_fetch_keeps_the_offshore_yuan_close_and_ignores_a_bad_quote(monke
     fake_sina(monkeypatch, error=OSError("sina refused"))
     kept = fetch_daily_rates_range(date(2026, 10, 30), date(2026, 10, 30), client=client)  # type: ignore[arg-type]
     assert kept["indicator_id"].to_list() == ["cnbond_yield_10y"]
+
+
+def test_range_fetch_files_the_central_parity_per_unit_and_keeps_rates_when_safe_fails(
+    monkeypatch,
+):
+    asked = fake_safe(
+        monkeypatch,
+        {
+            date(2026, 12, 18): {
+                "美元": "670.6",
+                "欧元": "719.05",
+                "日元": "4.1495",
+                "港元": "85.591",
+            },
+            # Before 2002-04 the euro column is "-": no euro row that day.
+            date(2026, 12, 17): {"美元": "670.87", "日元": "4.1427", "港元": "85.635"},
+            # Outside the window: dropped.
+            date(2026, 12, 1): {"美元": "700.0"},
+        },
+    )
+    client = RecordingDatacenterClient(
+        {"RPTA_WEB_TREASURYYIELD": [{"SOLAR_DATE": "2026-12-18 00:00:00", "EMM00166466": 1.62}]}
+    )
+
+    df = fetch_daily_rates_range(date(2026, 12, 17), date(2026, 12, 18), client=client)  # type: ignore[arg-type]
+
+    assert len(asked) == 1 and "startDate=2026-12-17&endDate=2026-12-18" in asked[0]
+    parity = df.filter(pl.col("source") == "safe").sort("indicator_id", "obs_date")
+    assert parity.select("indicator_id", "obs_date", "value").rows() == [
+        ("cny_central_parity_eur", date(2026, 12, 18), pytest.approx(7.1905)),
+        ("cny_central_parity_hkd", date(2026, 12, 17), pytest.approx(0.85635)),
+        ("cny_central_parity_hkd", date(2026, 12, 18), pytest.approx(0.85591)),
+        ("cny_central_parity_jpy", date(2026, 12, 17), pytest.approx(0.041427)),
+        ("cny_central_parity_jpy", date(2026, 12, 18), pytest.approx(0.041495)),
+        ("cny_central_parity_usd", date(2026, 12, 17), pytest.approx(6.7087)),
+        ("cny_central_parity_usd", date(2026, 12, 18), pytest.approx(6.706)),
+    ]
+
+    fake_safe(monkeypatch, error=OSError("safe refused"))
+    kept = fetch_daily_rates_range(date(2026, 12, 18), date(2026, 12, 18), client=client)  # type: ignore[arg-type]
+    assert kept.filter(pl.col("source") == "safe").is_empty()
+    assert kept.filter(pl.col("indicator_id") == "cnbond_yield_10y").height == 1
+
+
+def test_dollar_index_keeps_its_own_range():
+    """DINIW closes near 100 would be refused under the yuan's 1..20 range."""
+    from cnequity.datasets.macro_indicators.source import _sina_fx_request, parse_sina_fx
+
+    body = b'var _DINIW=("1985-11-08,129.22,128.91,129.66,129.5|2026-12-18,106.07,105.81,106.47,106.44|2026-12-17,1,1,1,0.5");'
+    request = _sina_fx_request("dxy", date(2026, 12, 1), date(2026, 12, 31))
+    rows = parse_sina_fx(request, body, "dxy", date(2026, 12, 1), date(2026, 12, 31))
+    assert [(r["indicator_id"], r["obs_date"], r["value"]) for r in rows] == [
+        ("dxy", date(2026, 12, 18), 106.44)
+    ]
 
 
 def test_range_fetch_lands_the_us_10y_from_the_same_treasury_rows():

@@ -53,3 +53,39 @@ def fake_sina(
         lambda config, client=None: Policy(sina.SOURCE, attempts=1, transport=transport),
     )
     return asked
+
+
+def central_parity_body(rows: dict[date, dict[str, str]]) -> bytes:
+    """A SAFE 人民币汇率中间价 page: a header row, then one row per day, newest first."""
+    columns = ["美元", "欧元", "日元", "港元"]
+    head = "<tr><th>日期</th>" + "".join(f"<th>{c}</th>" for c in columns) + "</tr>"
+    body = "".join(
+        f"<tr><td>{day.isoformat()}</td>"
+        + "".join(f"<td>{cells.get(c, '-')}</td>" for c in columns)
+        + "</tr>"
+        for day, cells in sorted(rows.items(), reverse=True)
+    )
+    return f"<html><table>{head}{body}</table></html>".encode()
+
+
+def fake_safe(
+    monkeypatch,
+    rows: dict[date, dict[str, str]] | None = None,
+    *,
+    error: Exception | None = None,
+):
+    """Answer SAFE from *rows* (or fail with *error*); returns the URLs asked."""
+    from cnequity.sources import safe
+
+    asked: list[str] = []
+
+    def transport(url, headers, timeout):
+        asked.append(url)
+        if error is not None:
+            raise error
+        return Response(200, central_parity_body(rows or {}))
+
+    monkeypatch.setattr(
+        safe, "policy", lambda config: Policy(safe.SOURCE, attempts=1, transport=transport)
+    )
+    return asked

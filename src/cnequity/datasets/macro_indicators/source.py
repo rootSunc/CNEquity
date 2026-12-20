@@ -1,24 +1,25 @@
-"""``macro_indicators`` on the core source protocol: EastMoney, Sina and the PBOC.
+"""``macro_indicators`` on the core source protocol: EastMoney, Sina, SAFE and the PBOC.
 
 Rows carry their own ``source`` rather than taking the step's blanket value, so
 a stored row always names the feed it came from.
 
-Every series except 社融 and 离岸人民币 comes from EastMoney's datacenter
-(``cnequity.sources.eastmoney_dc``); 离岸人民币 is the Sina forex day-kline
-close (``fx_susdcnh``); 社融 comes from the PBOC, which publishes it
-(``cnequity.sources.pboc``, answered from the raw archive while fresh). push2his is not
-consulted.
+Rates, prices, money and credit come from EastMoney's datacenter
+(``cnequity.sources.eastmoney_dc``); the offshore and onshore yuan and the
+dollar index are Sina forex day-kline closes (:data:`SINA_FX`); the central
+parity is SAFE's table (``cnequity.sources.safe``); 社融 and 住户存款 come from
+the PBOC, which publishes them (``cnequity.sources.pboc``, answered from the
+raw archive while fresh). push2his is not consulted.
 
-Two ways in, as before:
+Two ways in:
 
 * :func:`fetch_macro_indicators` is a run day: each daily rate report for that
   day, the last year of LPR, every 存款准备金率 change, the whole history of
-  each monthly report, the
-  day's offshore yuan close and 社融. A failed series is recorded in
-  *failures* and does not drop the others.
-* :func:`fetch_daily_rates_range` is the two daily rates (and the offshore
-  close) over a window: one paged range query per report. A failed rate
-  report fails the window; a failed offshore close does not.
+  each monthly report, the day's FX closes and central parity, and the PBOC
+  series. A failed series is recorded in *failures* and does not drop the
+  others.
+* :func:`fetch_daily_rates_range` is the daily series over a window: one paged
+  range query per rate report, one Sina kline per FX series and one SAFE
+  table. A failed rate report fails the window; a failed FX source does not.
 
 Monthly observations are stamped at month end. EastMoney reports them at month
 *start* (``REPORT_DATE = 2026-07-01``), so they are converted; changing this
@@ -37,7 +38,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from cnequity.sources import eastmoney_dc, pboc, sina
+from cnequity.sources import eastmoney_dc, pboc, safe, sina
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -193,10 +194,34 @@ _CN_DATE_RE = re.compile(r"^(\d{4})年(\d{1,2})月(\d{1,2})日")
 #: close; the close sits a few pips from EastMoney's push2his print of the
 #: same day. push2his is not a fallback: that host refuses requests, and
 #: splicing the two prints would invent a day change.
-USDCNH_URL = (
+_SINA_FX_URL = (
     "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/"
-    "var%20_fx_susdcnh=/NewForexService.getDayKLine?symbol=fx_susdcnh"
+    "var%20_{symbol}=/NewForexService.getDayKLine?symbol={symbol}"
 )
+#: indicator_id: (Sina symbol, sane close range, label). Measured 2026-12-19:
+#: ``fx_susdcny`` starts 1994-08-30 and ``DINIW`` 1985-11-08. Each close is the
+#: last price of the session, not an official fixing: Sina's quote for
+#: ``fx_susdcny`` is stamped 03:00, the end of the CFETS night session (23:30
+#: before 2023), so it differs from CFETS's official 16:30 close (2015-08-11:
+#: 6.3248 here against the official 6.3231).
+SINA_FX = {
+    "usdcnh": ("fx_susdcnh", (1.0, 20.0), "离岸人民币"),
+    "usdcny": ("fx_susdcny", (1.0, 20.0), "在岸人民币"),
+    "dxy": ("DINIW", (50.0, 200.0), "美元指数"),
+}
+USDCNH_URL = _SINA_FX_URL.format(symbol="fx_susdcnh")
+
+#: 人民币汇率中间价 from SAFE (``cnequity.sources.safe``): the table quotes CNY
+#: per 100 units of each currency below (2026-12-18: 美元 670.6 against CFETS
+#: USD/CNY 6.7060, 日元 4.1495 against CFETS 100JPY/CNY 4.1495), filed here per
+#: one unit. The euro column is ``-`` before 2002-04-02.
+CENTRAL_PARITY = {
+    "cny_central_parity_usd": "美元",
+    "cny_central_parity_eur": "欧元",
+    "cny_central_parity_jpy": "日元",
+    "cny_central_parity_hkd": "港元",
+}
+CENTRAL_PARITY_PER = 100.0
 _QUOTED = re.compile(r'"([^"]*)"')
 _MONTH_RE = re.compile(r"^(\d{4})[-年/.](\d{1,2})月?")
 
@@ -328,29 +353,63 @@ def _rrr_request(day: date) -> Request:
     )
 
 
+def _sina_fx_request(series: str, lo: date, hi: date) -> Request:
+    symbol = SINA_FX[series][0]
+    return Request(sina.SOURCE, _key("sinafx", series, lo, hi), _SINA_FX_URL.format(symbol=symbol))
+
+
 def _usdcnh_request(lo: date, hi: date) -> Request:
-    return Request(sina.SOURCE, _key("usdcnh", "usdcnh", lo, hi), USDCNH_URL)
+    return _sina_fx_request("usdcnh", lo, hi)
+
+
+def _central_parity_request(lo: date, hi: date) -> Request:
+    return Request(
+        safe.SOURCE, _key("parity", "cny_central_parity", lo, hi), safe.query_url(lo, hi)
+    )
+
+
+def _fx_requests(lo: date, hi: date, config) -> list[Request]:
+    """Sina's FX closes and SAFE's central parity over ``[lo, hi]``."""
+    if lo > hi:
+        return []
+    requests = []
+    if _sina_enabled(config):
+        requests.extend(_sina_fx_request(series, lo, hi) for series in SINA_FX)
+    if _safe_enabled(config):
+        requests.append(_central_parity_request(lo, hi))
+    return requests
 
 
 def unit_of(request: Request) -> str:
     """The name a failed request is reported under: ``<publisher>:<series>``."""
     kind, series, _, _ = _read_key(request)
-    return f"sina:{series}" if kind == "usdcnh" else f"eastmoney:{series}"
+    if kind == "sinafx":
+        return f"sina:{series}"
+    if kind == "parity":
+        return f"safe:{series}"
+    return f"eastmoney:{series}"
 
 
 # --- parsing -----------------------------------------------------------------
 
 
 def parse_usdcnh(request: Request, body: bytes, lo: date, hi: date) -> list[dict]:
+    """``usdcnh`` closes inside ``[lo, hi]``; see :func:`parse_sina_fx`."""
+    return parse_sina_fx(request, body, "usdcnh", lo, hi)
+
+
+def parse_sina_fx(request: Request, body: bytes, series: str, lo: date, hi: date) -> list[dict]:
     """Closes inside ``[lo, hi]`` from one Sina JSONP body.
 
-    A bar outside the window is dropped. A body with no dated bar is refused,
-    so a changed page cannot pass as an empty series.
+    A bar outside the window, or a close outside the series' sane range, is
+    dropped. A body with no dated bar is refused, so a changed page cannot
+    pass as an empty series.
     """
+    _, (low, high), label = SINA_FX[series]
     match = _QUOTED.search(body.decode("utf-8", "replace"))
     quoted = match.group(1).strip() if match else ""
     if not quoted:
-        raise FetchError(request, "离岸人民币日K没有行情")
+        raise FetchError(request, f"{label}日K没有行情")
     rows: list[dict] = []
     saw_date = False
     for piece in quoted.split("|"):
@@ -365,11 +424,25 @@ def parse_usdcnh(request: Request, body: bytes, lo: date, hi: date) -> list[dict
         if not lo <= obs <= hi:
             continue
         close = _finite_float(parts[4])
-        if close is None or not 1 < close < 20:
+        if close is None or not low < close < high:
             continue
-        rows.append(_row("usdcnh", obs, close, "daily", "sina"))
+        rows.append(_row(series, obs, close, "daily", "sina"))
     if not saw_date:
-        raise FetchError(request, "离岸人民币日K没有日期")
+        raise FetchError(request, f"{label}日K没有日期")
+    return rows
+
+
+def parse_central_parity(request: Request, body: bytes, lo: date, hi: date) -> list[dict]:
+    """SAFE's central parity rows inside ``[lo, hi]``, per one unit of currency."""
+    rows = []
+    for item in safe.parse_table(request, body):
+        obs = _parse_obs_date(item["date"])
+        if obs is None or not lo <= obs <= hi:
+            continue
+        for indicator_id, column in CENTRAL_PARITY.items():
+            value = _finite_float(item.get(column))
+            if value is not None and value > 0:
+                rows.append(_row(indicator_id, obs, value / CENTRAL_PARITY_PER, "daily", "safe"))
     return rows
 
 
@@ -475,8 +548,10 @@ class MacroIndicators:
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
         kind, series, lo, hi = _read_key(request)
-        if kind == "usdcnh":
-            rows = parse_usdcnh(request, body, lo, hi)
+        if kind == "sinafx":
+            rows = parse_sina_fx(request, body, series, lo, hi)
+        elif kind == "parity":
+            rows = parse_central_parity(request, body, lo, hi)
         elif kind in ("day", "range"):
             rows = _parse_daily(request, body, series, lo, hi, kind == "range")
         elif kind == "lpr":
@@ -508,6 +583,7 @@ def _gather(requests: list[Request], *, client, config):
         policies = {
             eastmoney_dc.SOURCE: eastmoney_dc.policy(client),
             sina.SOURCE: sina.policy(config),
+            safe.SOURCE: safe.policy(config),
         }
         got = gather(Fetcher(policies), MacroIndicators(requests), pl.DataFrame())
         eastmoney_dc.settle(client, got.failed)
@@ -527,21 +603,24 @@ def _sina_enabled(config) -> bool:
     return config is None or config.sources.get("sina", True)
 
 
+def _safe_enabled(config) -> bool:
+    return config is None or config.sources.get("safe", True)
+
+
 def fetch_daily_rates_range(start: date, end: date, *, client=None, config=None) -> pl.DataFrame:
-    """cnbond_yield_10y, usbond_yield_10y, every Shibor tenor and usdcnh on every published day in ``[start, end]``.
+    """The daily rates, Sina's FX closes and the central parity on every published day in ``[start, end]``.
 
     The backfill window and the daily run's recent lookback. Days a report
     carries without a value (treasury rows kept for US-only sessions and CN
-    holidays) are dropped. A rate report that fails fails the window; Sina is
-    a separate host, so losing it does not drop the rates that arrived.
+    holidays) are dropped. A rate report that fails fails the window; Sina and
+    SAFE are separate hosts, so losing them does not drop the rates that arrived.
     """
     requests = [_daily_request(series, start, end, ranged=True) for series in _DAILY_SERIES]
-    if _sina_enabled(config) and start <= end:
-        requests.append(_usdcnh_request(start, end))
+    requests.extend(_fx_requests(start, end, config))
     got = _gather(requests, client=client, config=config)
     for failure in got.failed:
-        if failure.request.source == sina.SOURCE:
-            logger.warning("macro usdcnh range fetch failed: %s", failure)
+        if failure.request.source in (sina.SOURCE, safe.SOURCE):
+            logger.warning("macro %s range fetch failed: %s", unit_of(failure.request), failure)
         else:
             raise _unavailable(f"macro_indicators: {failure}")
     return (
@@ -570,8 +649,7 @@ def fetch_macro_indicators(
     ]
     requests.append(_lpr_request(trade_date))
     requests.append(_rrr_request(trade_date))
-    if _sina_enabled(config):
-        requests.append(_usdcnh_request(trade_date, trade_date))
+    requests.extend(_fx_requests(trade_date, trade_date, config))
     requests.extend(_monthly_request(series, trade_date) for series in MONTHLY_SERIES)
     got = _gather(requests, client=client, config=config)
     failed = {unit_of(f.request): str(f) for f in got.failed}

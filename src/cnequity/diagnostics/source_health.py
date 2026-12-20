@@ -573,6 +573,18 @@ def _probe_pboc(config: Config) -> str:
     return Message(N_("%d-byte index page"), len(html))
 
 
+def _probe_safe(config: Config) -> str:
+    from cnequity.sources import safe
+    from equitylake_core.source import Fetcher, Request
+
+    today = date.today()
+    request = Request(safe.SOURCE, "safe:probe", safe.query_url(today - timedelta(days=10), today))
+    rows = safe.parse_table(request, Fetcher({safe.SOURCE: safe.policy(config)}).fetch(request))
+    if not rows:
+        raise ProbeEmpty(Message(N_("No central parity rows in the last ten days")))
+    return Message(N_("%d central parity row(s)"), len(rows))
+
+
 def _probe_nbs(config: Config) -> str:
     from cnequity.datasets.macro_indicators.nbs_pmi import find_latest_release
 
@@ -856,6 +868,16 @@ PROBES: tuple[SourceProbe, ...] = (
         config_key="pboc",
     ),
     SourceProbe(
+        key="safe",
+        label=N_("SAFE (RMB central parity)"),
+        host="www.safe.gov.cn",
+        powers=("macro_indicators",),
+        run=_probe_safe,
+        note="",
+        blast_radius="safe",
+        config_key="safe",
+    ),
+    SourceProbe(
         key="nbs",
         label=N_("NBS (PMI release)"),
         host="www.stats.gov.cn",
@@ -880,6 +902,7 @@ _PASSIVE_PROBES: dict[tuple[str, str], str] = {
     ("cni", "index_constituents"): "cni",
     ("cninfo", "announcement_index"): "cninfo",
     ("pboc", "macro_indicators"): "pboc",
+    ("safe", "macro_indicators"): "safe",
     ("nbs", "macro_indicators"): "nbs",
     ("baostock", "valuation_metrics"): "baostock",
     ("baostock", "trading_status"): "baostock",

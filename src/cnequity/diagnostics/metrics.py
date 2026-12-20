@@ -67,6 +67,7 @@ OFFLINE_BENCHMARK_SOURCES = (
     "baostock",
     "tushare",
     "pboc",
+    "safe",
     "nbs",
     "exchange",
     "jin10",

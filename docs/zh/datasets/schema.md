@@ -810,7 +810,10 @@ PIT 查询过滤 `announce_date <= as_of`。
 | `shibor_on`、`shibor_1w`、`shibor_2w`、`shibor_1m`、`shibor_3m`、`shibor_6m`、`shibor_9m`、`shibor_1y` | Shibor 隔夜至 1 年八个期限 | % | daily | eastmoney | 2006-10-08 |
 | `cnbond_yield_10y` | 中国 10 年期国债收益率 | % | daily | eastmoney | 2002-01-04 |
 | `usbond_yield_10y` | 美国 10 年期国债收益率（同一报表） | % | daily | eastmoney | — |
-| `usdcnh` | 美元兑离岸人民币收盘 | 人民币/美元 | daily | sina | 2014-11-07 |
+| `usdcnh` | 美元兑离岸人民币，新浪外汇日 K 收盘 | 人民币/美元 | daily | sina | 2014-11-07 |
+| `usdcny` | 美元兑在岸人民币即期，新浪外汇日 K 收盘：夜盘结束时的最后成交价（2023 年起为次日 03:00，之前为 23:30），不是 CFETS 16:30 官方收盘价 | 人民币/美元 | daily | sina | 1994-08-30 |
+| `dxy` | 美元指数，新浪日 K 收盘 | 指数 | daily | sina | 1985-11-08 |
+| `cny_central_parity_usd`、`_eur`、`_jpy`、`_hkd` | 人民币汇率中间价（CFETS 每日 9:15 公布，取自外管局），按 1 单位外币折算 | 人民币/外币 | daily | safe | 1994-01-03；欧元 2002-04-02 |
 | `lpr_1y`、`lpr_5y` | 贷款市场报价利率；`obs_date` 是公布日 | % | monthly | eastmoney | 2019-08-20 |
 | `cpi_yoy` | 全国 CPI 同比 | % | monthly | eastmoney | — |
 | `ppi_yoy` | PPI 同比 | % | monthly | eastmoney | — |

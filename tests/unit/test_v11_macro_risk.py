@@ -3,7 +3,7 @@ from datetime import date
 import polars as pl
 import pytest
 from tests.coverage_fakes import covered
-from tests.macro_fakes import DatacenterReply, fake_sina
+from tests.macro_fakes import DatacenterReply, fake_safe, fake_sina
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
@@ -18,6 +18,7 @@ from cnequity.query import load
 @pytest.fixture(autouse=True)
 def _no_live_usdcnh(monkeypatch):
     fake_sina(monkeypatch)
+    fake_safe(monkeypatch)
 
 
 class FakeDatacenterClient:

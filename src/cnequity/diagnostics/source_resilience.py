@@ -73,6 +73,7 @@ SOURCE_FAILURE_DOMAINS: dict[str, str] = {
     "cni": "cni",
     "sw": "sw",
     "pboc": "pboc",
+    "safe": "safe",
     "nbs": "nbs",
     "ths": "ths",
     "ths_pages": "ths_pages",

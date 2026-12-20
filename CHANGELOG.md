@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 新增（#73）：`macro_indicators` 收录汇率：人民币汇率中间价 `cny_central_parity_usd`、`_eur`、`_jpy`、`_hkd`（取自国家外汇管理局，按 1 单位外币折算，1994 年起；欧元 2002-04 起），在岸人民币 `usdcny` 和美元指数 `dxy`（新浪外汇日 K 收盘）。`usdcny` 是夜盘结束时的最后成交价，不是 CFETS 16:30 官方收盘价。新增来源 `safe`，可在 `[sources.safe]` 关闭。已有的湖用 `cne sync --datasets macro_indicators --start 2016-01-01` 回补历史。
 - 新增（#73）：`macro_indicators` 收录居民存款 `household_deposits`：人行《金融机构人民币信贷收支表》中的住户存款余额（亿元，月度），从 2015-01 起（更早的年份人行页面没有表格附件）。和社融走同一套人行取数流程，下一次日更即补齐全部历史。
 - 新增（#73）：`macro_indicators` 收录外汇储备 `fx_reserves`、黄金储备 `gold_reserves`（亿美元，月度）、新增人民币贷款 `rmb_loans_new`（亿元，月度），以及存款准备金率 `rrr_large`、`rrr_small`（大型、中小型机构调整后的比率，按生效日记一行，`frequency=event`），均来自东财数据中心；日更每次取回各自的全部历史，升级后第一次日更即补齐。
 - 新增（#73）：`macro_indicators` 收录 Shibor 全部八个期限（`shibor_on`、`shibor_1w`、`shibor_2w`、`shibor_1m`、`shibor_3m`、`shibor_6m`、`shibor_9m`、`shibor_1y`），与原来的 3 个月期出自同一份东财报表、同一次请求，起点均为 2006-10-08；日更缺口检查覆盖全部期限。已有的湖用 `cne sync --datasets macro_indicators --start 2016-01-01` 回补新期限的历史。
