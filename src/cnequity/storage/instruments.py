@@ -111,6 +111,21 @@ def _strip_subscription_placeholders(df: pl.DataFrame) -> pl.DataFrame:
     return df.filter(pl.Series(keep))
 
 
+def _older_than_held(incoming: pl.DataFrame, existing: pl.DataFrame) -> set[str]:
+    """Symbols whose incoming row was fetched before the row already held."""
+    if existing.is_empty() or "fetched_at" not in incoming.columns:
+        return set()
+    if "fetched_at" not in existing.columns:
+        return set()
+    held = existing.select("symbol", pl.col("fetched_at").alias("_held_at"))
+    return set(
+        incoming.join(held, on="symbol")
+        .filter(pl.col("fetched_at") < pl.col("_held_at"))
+        .get_column("symbol")
+        .to_list()
+    )
+
+
 def _business_digest(df: pl.DataFrame) -> str:
     """Hash instrument business content while ignoring fetch provenance churn."""
     volatile = {"source", "data_version", "fetched_at", "run_id", "capture_id"}
@@ -180,6 +195,14 @@ def compact_instruments(
         existing = pl.DataFrame(schema=INSTRUMENTS_SCHEMA)
 
     incoming_symbols = incoming["symbol"].to_list()
+    # A staged snapshot older than what is published for a symbol is a replay,
+    # not news: `cne run compact` on 2026-12-19 published leftover staging of
+    # the 08-26, 08-27 and 10-30 daily runs, and the 10-30 names replaced the
+    # current ones (17 ST changes undone). The newer row stays; a snapshot
+    # older than every published row does not infer delistings either.
+    stale = _older_than_held(incoming, existing)
+    if stale and len(stale) == incoming.height:
+        allow_delist_inference = False
     findings: list[dict] = []
     absence_path = _absence_state_path(config)
     absence_state = _load_absence_state(absence_path)
@@ -320,6 +343,11 @@ def compact_instruments(
     else:
         preserved = pl.DataFrame(schema=INSTRUMENTS_SCHEMA)
 
+    if stale:
+        preserved = pl.concat(
+            [preserved, existing.filter(pl.col("symbol").is_in(stale))], how="diagonal_relaxed"
+        )
+        incoming = incoming.filter(~pl.col("symbol").is_in(stale))
     merged = pl.concat([incoming, preserved], how="diagonal_relaxed")
     merged = dedupe_by_primary_key(merged, "instruments")
     # A delist_date that predates the listing is a self-contradiction, and the

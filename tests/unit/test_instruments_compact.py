@@ -147,6 +147,32 @@ def test_recompacting_one_snapshot_counts_its_absence_once(tmp_path):
     assert missing["delist_date"][0] is not None
 
 
+def test_a_leftover_older_snapshot_does_not_undo_newer_names_or_delist_anything(tmp_path):
+    """`cne run compact` published the staging of old daily runs on 2026-12-19,
+    and the 10-30 names replaced the 12-18 ones: 17 ST changes undone."""
+    cfg = Config(data_root=tmp_path / "data")
+    held = datetime(2024, 6, 28, tzinfo=timezone.utc)
+    rows = [_instrument(f"600{i:03d}.SH", list_date=date(2000, 1, 1)) for i in range(100)]
+    rows[0] = {**rows[0], "name": "ST样本"}
+    _seed(cfg, rows)
+    old = [
+        {**row, "name": "样本", "fetched_at": datetime(2024, 5, 1, tzinfo=timezone.utc)}
+        for row in rows[:60]
+    ]
+    StagingWriter(cfg.staging_root).write_batch(
+        "instruments", "run-old", "batch-0", pl.DataFrame(old)
+    )
+
+    _, findings = _compact(cfg, "run-old", date(2024, 5, 1))
+
+    published = _published(cfg)
+    first = published.filter(pl.col("symbol") == "600000.SH").row(0, named=True)
+    assert (first["name"], first["fetched_at"]) == ("ST样本", held)
+    # The forty the old list lacks are not counted absent, let alone delisted.
+    assert published["delist_date"].null_count() == 100
+    assert not any(f["check"] == "instruments_delist_pending" for f in findings)
+
+
 def test_partial_instrument_snapshots_do_not_accumulate_delist_evidence(tmp_path):
     cfg = Config(data_root=tmp_path / "data")
     rows = [_instrument(f"600{i:03d}.SH", list_date=date(2000, 1, 1)) for i in range(100)]
