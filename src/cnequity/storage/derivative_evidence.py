@@ -25,7 +25,7 @@ PARSER_VERSION = 1
 #: Per (dataset, exchange) overrides, so one reader's change reparses only it.
 PARSER_VERSIONS: dict[tuple[str, str], int] = {
     # Sina's DCE history: a session repeating the last trade reads as no trade.
-    ("futures_bars", "DCE"): 2,
+    ("futures_bars", "DCE"): 3,
 }
 # Before 2026-12 the receipt named a hash of the parser source files, which
 # moved with every refactor. These two were taken after the last change to

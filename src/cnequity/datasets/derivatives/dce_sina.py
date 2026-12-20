@@ -14,10 +14,10 @@ Two Sina endpoints, measured 2026-09-25:
   open interest (``p``) and settlement (``s``). Contracts listed from about
   mid-2018 on (CU1906 answers, CU1901 does not; the same horizon holds for
   DCE). Most sessions with no trade are absent; some instead repeat the last
-  traded session's open, high, low, volume and open interest with that day's
+  traded session's open, high, volume and open interest with that day's
   settlement (I1906 on 2018-06-12..15 repeats 479 ×5 lots of 06-11, its close
   moved to the settlement and so outside that range; measured 2026-12-18 over
-  every published DCE row). Such a repeat is read as no trade. There is no
+  1,852 cached contract histories). Such a repeat is read as no trade. There is no
   turnover, and counts before 2020 are the exchange's double-sided figures,
   halved here like the exchanges' own files.
 - **Batch quote** (``hq.sinajs.cn/list=nf_…``): after the close, every listed
@@ -98,22 +98,35 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=30.0, headers=_HEADERS, follow_redirects=True)
 
 
-#: The fields a session with no trade copies from the last traded one.
-_REPEATED = ("o", "h", "l", "v", "p")
+#: The fields a session with no trade copies from the last traded one. Its
+#: low and close are copied too, or the close is moved to the settlement (the
+#: first such day: I1906 on 2018-06-12 keeps open 479, volume and position of
+#: 06-11, with low 479 and close 478.5, the settlement). A repeat of these four
+#: with a new low and close and the settlement between is left a trade.
+_REPEATED = ("o", "h", "v", "p")
+
+
+def _repeats(item: dict, previous: dict | None) -> bool:
+    """*item* is the last traded session copied onto a day without a trade."""
+    if previous is None or not all(item.get(key) == previous.get(key) for key in _REPEATED):
+        return False
+    copied = item.get("l") == previous.get("l") and item.get("c") == previous.get("c")
+    return copied or item.get("c") == item.get("s")
 
 
 def _history_rows(code: str, payload: list[dict]) -> dict[date, dict]:
     contract = None
     out: dict[date, dict] = {}
+    # The last session Sina shows a trade on: a copy follows days it marks as
+    # untraded (I1906 in 2018-08 alternates 8 lots and 0 under one candle).
     previous: dict | None = None
     for item in payload:
         if not isinstance(item, dict) or not item.get("d"):
             continue
         day = date.fromisoformat(str(item["d"])[:10])
-        repeat = previous is not None and all(
-            str(item.get(key)) == str(previous.get(key)) for key in _REPEATED
-        )
-        previous = item
+        repeat = _repeats(item, previous)
+        if not repeat and parse_number(item.get("v")):
+            previous = item
         contract = contract or parse_future_code(code, EXCHANGE, day)
         try:
             volume = single_sided_count(

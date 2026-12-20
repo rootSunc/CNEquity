@@ -120,32 +120,40 @@ def test_experimental_official_mapping_requires_numeric_fields_and_published_tot
 
 
 def test_a_session_repeating_the_last_trade_reads_as_no_trade():
-    """Sina's I1906 history: 06-11 traded 479 ×5 lots; 06-12 repeats that
-    open/high/low/volume/open interest with the day's settlement as its close."""
-    traded = {"o": "479", "h": "479", "l": "479", "c": "478.5", "v": "10", "p": "0"}
+    """Sina's own payloads (2026-12-18). I1906 traded 479 on 2018-06-11; 06-12
+    keeps its open, high, volume and position, with low 479 and the
+    settlement as close. In 2018-08 it alternates its own untraded days with
+    copies of the 08-20 candle. A new low and close with the settlement between
+    stays a trade."""
     payload = [
-        {"d": "2018-06-11", **traded, "s": "481"},
-        {"d": "2018-06-12", **traded, "c": "478.5", "s": "478.5"},
-        {"d": "2018-06-13", **traded, "c": "483.5", "s": "483.5"},
-        {
-            "d": "2018-06-19",
-            "o": "464",
-            "h": "464",
-            "l": "464",
-            "c": "464",
-            "v": "6",
-            "p": "6",
-            "s": "464",
-        },
-    ]
+        {"d": "2018-06-11", "o": "479.000", "h": "479.000", "l": "478.500", "c": "479.000", "v": "10", "p": "0", "s": "478.500"},
+        {"d": "2018-06-12", "o": "479.000", "h": "479.000", "l": "479.000", "c": "478.500", "v": "10", "p": "0", "s": "478.500"},
+        {"d": "2018-06-13", "o": "479.000", "h": "479.000", "l": "479.000", "c": "478.500", "v": "10", "p": "0", "s": "478.500"},
+        {"d": "2018-08-20", "o": "507.000", "h": "513.000", "l": "500.000", "c": "512.500", "v": "8", "p": "8", "s": "507.500"},
+        {"d": "2018-08-23", "o": "507.000", "h": "513.000", "l": "500.000", "c": "495.500", "v": "0", "p": "8", "s": "495.500"},
+        {"d": "2018-08-24", "o": "507.000", "h": "513.000", "l": "500.000", "c": "495.500", "v": "8", "p": "8", "s": "495.500"},
+        {"d": "2018-08-28", "o": "507.000", "h": "513.000", "l": "500.000", "c": "492.000", "v": "8", "p": "8", "s": "492.000"},
+        {"d": "2023-04-21", "o": "4000.000", "h": "4000.000", "l": "3999.000", "c": "3999.000", "v": "2", "p": "49", "s": "3999.000"},
+        {"d": "2023-04-24", "o": "4000.000", "h": "4000.000", "l": "3992.000", "c": "3992.000", "v": "2", "p": "49", "s": "3996.000"},
+    ]  # fmt: skip
     rows = dce_futures._history_rows("I1906", payload)
     first = rows[date(2018, 6, 11)]
-    assert (first["open"], first["close"], first["volume"]) == (479.0, 478.5, 5)
-    for day, settle in ((date(2018, 6, 12), 478.5), (date(2018, 6, 13), 483.5)):
+    assert (first["open"], first["low"], first["close"], first["volume"]) == (
+        479.0,
+        478.5,
+        479.0,
+        5,
+    )
+    for day, settle in (
+        (date(2018, 6, 12), 478.5),
+        (date(2018, 6, 13), 478.5),
+        (date(2018, 8, 24), 495.5),
+        (date(2018, 8, 28), 492.0),
+    ):
         row = rows[day]
-        assert row["volume"] == 0
+        assert row["volume"] == 0, day
         assert row["open"] is row["high"] is row["low"] is row["close"] is None
         # The settlement is that day's; no trade leaves the position as it was.
-        assert row["settle"] == settle and row["open_interest"] == 0
-    # A different trade after the gap is a trade.
-    assert rows[date(2018, 6, 19)]["volume"] == 3
+        assert row["settle"] == settle
+    assert rows[date(2018, 8, 20)]["volume"] == 4
+    assert rows[date(2023, 4, 24)]["volume"] == 2
