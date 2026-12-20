@@ -245,10 +245,17 @@ def required_sources(datasets: Mapping[str, Any] | Iterable[Any] | None = None) 
 
     sources: set[str] = set()
     for spec in registry:
-        for field_name in ("primary_source", "backup_source", "backfill_source"):
+        for field_name in (
+            "primary_source",
+            "backup_source",
+            "backfill_source",
+            "keyed_backfill_source",
+        ):
             value = getattr(spec.sources, field_name, None)
             if value:
                 sources.add(str(value))
+        for field_name in ("supplementary_sources", "repair_sources"):
+            sources.update(str(value) for value in getattr(spec.sources, field_name, ()) if value)
     return frozenset(sources)
 
 

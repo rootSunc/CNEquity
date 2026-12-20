@@ -174,6 +174,13 @@ def read_period(period_end: date, symbols: list[str] | None = None, **kwargs) ->
     return read_reports(filter_expr, label, **kwargs)
 
 
+def _period_end(period: pl.Expr) -> pl.Expr:
+    """The last day of a ``YYYYQn`` report period."""
+    year = period.str.slice(0, 4).cast(pl.Int32, strict=False)
+    quarter = period.str.slice(5, 1).cast(pl.Int32, strict=False)
+    return pl.date(year, quarter * 3, 1).dt.month_end()
+
+
 def _close(a: pl.Expr, b: pl.Expr) -> pl.Expr:
     """The tolerance ``unchanged_republications`` uses: float noise, not a restatement."""
     return (a - b).abs() <= 1e-6 * b.abs() + 1e-9
@@ -263,6 +270,14 @@ def discover(
             listed.select("symbol", pl.col("list_date").cast(pl.Date)), on="symbol", how="left"
         )
         visible = pl.max_horizontal("notice_date", "list_date")
+    # A NOTICE_DATE on or before the period's own end is no disclosure date
+    # (six FY2003-2005 cash-flow rows carried one before 1997); such a fact is
+    # undatable and is dated when it was first seen.
+    visible = (
+        pl.when(pl.col("notice_date") <= _period_end(pl.col("report_period")))
+        .then(pl.lit(observed_on))
+        .otherwise(visible)
+    )
     fresh = pl.col("notice_date") >= pl.lit(fresh_from) if fresh_from is not None else pl.lit(False)
     new_rows = new.with_columns(
         visible.alias("announce_date"),

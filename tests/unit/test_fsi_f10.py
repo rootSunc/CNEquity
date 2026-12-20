@@ -153,6 +153,13 @@ def test_discover_dates_new_unchanged_and_changed_facts():
     assert set(out["consolidation"]) == {"consolidated"}
 
 
+def test_a_notice_date_before_the_period_end_is_dated_when_first_seen():
+    facts = _facts(("000686.SZ", "2003Q4", "cce_add", -7.0, date(1990, 1, 1)))
+    listed = pl.DataFrame({"symbol": ["000686.SZ"], "list_date": [date(1997, 2, 27)]})
+    out = f10.discover(facts, pl.DataFrame(), observed_on=DAY, fresh_from=None, listed=listed)
+    assert out.select("announce_date", "vintage_kind").rows() == [(DAY, "reconstructed")]
+
+
 def test_discover_writes_rows_the_contract_accepts():
     from cnequity.domain.schemas import validate_dataframe
 

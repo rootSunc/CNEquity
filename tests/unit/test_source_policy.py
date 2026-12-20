@@ -29,6 +29,12 @@ def test_matrix_covers_every_registered_source():
     assert policies_for_dataset("daily_bars", policies).primary.name == "tdx_protocol"
 
 
+def test_a_supplementary_source_needs_a_policy_too():
+    # macro_indicators reads SAFE only as a supplementary source; its rows still
+    # carry source="safe", so the matrix must speak for it.
+    assert "safe" in required_sources()
+
+
 def test_every_policy_has_nonempty_required_fields():
     policies = load_source_policies()
 

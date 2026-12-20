@@ -257,6 +257,22 @@ sources:
     notes: 用于社会融资规模等官方统计附件；具体附件版权、数据库权利和再分发条件尚未核实。
     derived: false
 
+  safe:
+    owner: 国家外汇管理局（SAFE）
+    access_type: official_public_web_page
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 用于人民币汇率中间价历史（外汇局转载的 CFETS 9:15 中间价）；网站使用条款和再分发条件尚未核实。
+    derived: false
+
   derived:
     owner: CNEquity 派生管线（上游来源权利不随派生转移）
     access_type: local_derivation
