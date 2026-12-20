@@ -10,6 +10,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets.macro_indicators.source import (
     DAILY_SERIES_FIRST_OBS,
+    SHIBOR_TENORS,
     fetch_daily_rates_range,
     fetch_macro_indicators,
 )
@@ -25,7 +26,7 @@ from cnequity.steps.http_common import run_incremental_fetched
 
 logger = logging.getLogger(__name__)
 
-_REQUIRED_DAILY_MACRO_INDICATORS = frozenset({"cnbond_yield_10y", "shibor_3m"})
+_REQUIRED_DAILY_MACRO_INDICATORS = frozenset({"cnbond_yield_10y", *SHIBOR_TENORS.values()})
 #: Sessions the daily run re-reads for the two daily rates. Their values can
 #: land after the scheduled run (the 10Y treasury yield is a late-afternoon
 #: Beijing publication), and holding the whole run back for them kept every

@@ -77,7 +77,9 @@ def test_macro_indicators_parses_treasury_and_shibor(monkeypatch):
     client = FakeDatacenterClient(
         {
             "RPTA_WEB_TREASURYYIELD": [{"SOLAR_DATE": "2024-06-28", "EMM00166466": 2.25}],
-            "RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2024-06-28", "IR_RATE": 1.85}],
+            "RPT_IMP_INTRESTRATEN": [
+                {"REPORT_DATE": "2024-06-28", "INDICATOR_ID": "203", "IR_RATE": 1.85}
+            ],
             "RPTA_WEB_RATE": [{"TRADE_DATE": "2024-06-28", "LPR1Y": 3.45}],
         }
     )
@@ -95,6 +97,25 @@ def test_macro_indicators_parses_treasury_and_shibor(monkeypatch):
     assert out["obs_date"][0] == date(2024, 6, 28)
 
 
+def test_macro_indicators_files_every_shibor_tenor(monkeypatch):
+    _no_social_financing(monkeypatch)
+    client = FakeDatacenterClient(
+        {
+            "RPT_IMP_INTRESTRATEN": [
+                {"REPORT_DATE": "2024-06-28", "INDICATOR_ID": code, "IR_RATE": 1.0 + i / 10}
+                for i, code in enumerate(indicators.SHIBOR_TENORS)
+            ]
+            # A code the map does not know is not filed under any tenor.
+            + [{"REPORT_DATE": "2024-06-28", "INDICATOR_ID": "999", "IR_RATE": 9.9}],
+        }
+    )
+    df = fetch_macro_indicators(date(2024, 6, 28), client=client)  # type: ignore[arg-type]
+    shibor = df.filter(pl.col("indicator_id").str.starts_with("shibor_"))
+    assert dict(shibor.select("indicator_id", "value").iter_rows()) == {
+        tenor: 1.0 + i / 10 for i, tenor in enumerate(indicators.SHIBOR_TENORS.values())
+    }
+
+
 def test_macro_indicators_skips_nonfinite_source_values(monkeypatch):
     _no_social_financing(monkeypatch)
     client = FakeDatacenterClient(
@@ -105,7 +126,9 @@ def test_macro_indicators_skips_nonfinite_source_values(monkeypatch):
                 {"SOLAR_DATE": None, "EMM00166466": 2.5},
                 {"SOLAR_DATE": "2024-06-27", "EMM00166466": 2.75},
             ],
-            "RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2024-06-28", "IR_RATE": "inf"}],
+            "RPT_IMP_INTRESTRATEN": [
+                {"REPORT_DATE": "2024-06-28", "INDICATOR_ID": "203", "IR_RATE": "inf"}
+            ],
             "RPTA_WEB_RATE": [{"TRADE_DATE": "2024-06-28", "LPR1Y": "-inf"}],
         }
     )
@@ -172,10 +195,11 @@ def test_macro_indicators_warns_when_one_daily_series_is_missing(monkeypatch, tm
     assert result["status"] == "warning"
     findings = {f["check"]: f for f in result["context_updates"]["audit_findings"]}
     gap = findings["daily_series_gap"]
-    assert gap["missing_dates"]["2024-06-27"] == ["shibor_3m"]
+    shibor = sorted(indicators.SHIBOR_TENORS.values())
+    assert gap["missing_dates"]["2024-06-27"] == shibor
     assert "2024-06-28" not in gap["missing_dates"]
     # ...while the run day's own absence is only pending.
-    assert findings["daily_series_pending"]["pending_dates"] == {"2024-06-28": ["shibor_3m"]}
+    assert findings["daily_series_pending"]["pending_dates"] == {"2024-06-28": shibor}
 
 
 def test_a_rate_not_yet_published_on_the_run_day_does_not_hold_the_run(monkeypatch, tmp_path):
@@ -191,7 +215,7 @@ def test_a_rate_not_yet_published_on_the_run_day_does_not_hold_the_run(monkeypat
 
     def _range(start, end, *, client=None, config=None):
         days = [d for d in pl.date_range(start, end, eager=True).to_list() if d.weekday() < 5]
-        rows = [("shibor_3m", d) for d in days]
+        rows = [(tenor, d) for tenor in indicators.SHIBOR_TENORS.values() for d in days]
         rows += [("cnbond_yield_10y", d) for d in days if d != run_day]
         return pl.DataFrame(
             {
@@ -318,7 +342,9 @@ def test_macro_monthly_extracts_m1_cpi_ppi_and_lpr5y(monkeypatch):
         "RPTA_WEB_TREASURYYIELD": [
             {"SOLAR_DATE": "2024-06-28", "EMM00166466": 2.25, "EMG00001310": 4.32}
         ],
-        "RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2024-06-28", "IR_RATE": 1.85}],
+        "RPT_IMP_INTRESTRATEN": [
+            {"REPORT_DATE": "2024-06-28", "INDICATOR_ID": "203", "IR_RATE": 1.85}
+        ],
         "RPTA_WEB_RATE": [{"TRADE_DATE": "2024-06-28", "LPR1Y": 3.45, "LPR5Y": 3.95}],
         "RPT_ECONOMY_CURRENCY_SUPPLY": [
             {

@@ -14,6 +14,7 @@ import cnequity.steps  # noqa: F401
 from cnequity.config import Config
 from cnequity.datasets.macro_indicators.source import (
     DAILY_SERIES_FIRST_OBS,
+    SHIBOR_TENORS,
     fetch_daily_rates_range,
 )
 from cnequity.run_scope import set_backfill
@@ -51,6 +52,10 @@ def _rate_rows(indicator: str, days: list[date], value: float = 1.5) -> list[dic
     ]
 
 
+def _shibor_rows(days: list[date], value: float = 1.5) -> list[dict]:
+    return [row for tenor in SHIBOR_TENORS.values() for row in _rate_rows(tenor, days, value)]
+
+
 def _staged(cfg: Config) -> pl.DataFrame:
     files = list((cfg.staging_root / "macro_indicators").rglob("*.parquet"))
     return pl.concat([pl.read_parquet(path) for path in files], how="diagonal_relaxed")
@@ -81,7 +86,9 @@ def test_range_fetch_asks_each_report_for_the_whole_window():
                 {"SOLAR_DATE": "2016-01-04 00:00:00", "EMM00166466": 2.82},
                 {"SOLAR_DATE": "2016-01-05 00:00:00", "EMM00166466": 2.84},
             ],
-            "RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2016-01-04 00:00:00", "IR_RATE": 3.09}],
+            "RPT_IMP_INTRESTRATEN": [
+                {"REPORT_DATE": "2016-01-04 00:00:00", "INDICATOR_ID": "203", "IR_RATE": 3.09}
+            ],
         }
     )
 
@@ -91,7 +98,7 @@ def test_range_fetch_asks_each_report_for_the_whole_window():
     assert filters == {
         "RPTA_WEB_TREASURYYIELD": "(SOLAR_DATE>='2016-01-01')(SOLAR_DATE<='2016-12-31')",
         "RPT_IMP_INTRESTRATEN": (
-            '(MARKET_CODE="001")(CURRENCY_CODE="CNY")(INDICATOR_ID="203")'
+            '(MARKET_CODE="001")(CURRENCY_CODE="CNY")'
             "(REPORT_DATE>='2016-01-01')(REPORT_DATE<='2016-12-31')"
         ),
     }
@@ -144,7 +151,11 @@ def test_range_fetch_drops_days_the_report_carries_without_a_value():
 
 def test_range_fetch_refuses_rows_outside_the_window():
     client = RecordingDatacenterClient(
-        {"RPT_IMP_INTRESTRATEN": [{"REPORT_DATE": "2015-12-31 00:00:00", "IR_RATE": 3.09}]}
+        {
+            "RPT_IMP_INTRESTRATEN": [
+                {"REPORT_DATE": "2015-12-31 00:00:00", "INDICATOR_ID": "203", "IR_RATE": 3.09}
+            ]
+        }
     )
 
     with pytest.raises(RuntimeError, match="range filter was not applied"):
@@ -181,10 +192,10 @@ def test_backfill_writes_the_window_history_and_the_run_day_rows(cfg, monkeypatc
         calls.append((start, end, config))
         return pl.DataFrame(
             [
-                *_rate_rows("shibor_3m", sessions),
+                *_shibor_rows(sessions),
                 *_rate_rows("cnbond_yield_10y", sessions),
                 # An interbank make-up Saturday: published, but not a session.
-                *_rate_rows("shibor_3m", [date(2016, 1, 9)]),
+                *_shibor_rows([date(2016, 1, 9)]),
             ]
         )
 
@@ -195,7 +206,7 @@ def test_backfill_writes_the_window_history_and_the_run_day_rows(cfg, monkeypatc
         "fetch_macro_indicators",
         lambda day, config=None, **kwargs: pl.DataFrame(
             [
-                *_rate_rows("shibor_3m", [day], value=1.43),
+                *_shibor_rows([day], value=1.43),
                 {
                     "indicator_id": "pmi_manufacturing",
                     "obs_date": date(2026, 8, 31),
@@ -211,14 +222,14 @@ def test_backfill_writes_the_window_history_and_the_run_day_rows(cfg, monkeypatc
     result = macro_risk.step_macro_indicators(cfg, run_day, "run-bf", {})
 
     assert calls == [(date(2016, 1, 1), date(2016, 1, 6), cfg)]
-    assert result["rows_written"] == 8
+    assert result["rows_written"] == 36
     assert result.get("status") != "warning"
     staged = _staged(cfg)
     assert sorted(staged.select("indicator_id", "obs_date").rows()) == sorted(
         [
-            *(("shibor_3m", day) for day in sessions),
+            *((tenor, day) for tenor in SHIBOR_TENORS.values() for day in sessions),
             *(("cnbond_yield_10y", day) for day in sessions),
-            ("shibor_3m", run_day),
+            *((tenor, run_day) for tenor in SHIBOR_TENORS.values()),
             ("pmi_manufacturing", date(2026, 8, 31)),
         ]
     )
@@ -231,7 +242,7 @@ def test_backfill_defaults_to_the_lake_start_and_stops_at_the_run_day(cfg, monke
 
     def _range(start, end, *, client=None, config=None):
         calls.append((start, end))
-        return pl.DataFrame(_rate_rows("shibor_3m", [run_day]))
+        return pl.DataFrame(_shibor_rows([run_day]))
 
     monkeypatch.setattr(macro_risk, "fetch_daily_rates_range", _range)
     monkeypatch.setattr(macro_risk, "list_trading_dates", lambda _cfg, _s, _e: [run_day])
@@ -254,7 +265,7 @@ def test_backfill_reports_sessions_a_series_misses_but_not_before_it_began(cfg, 
         lambda start, end, *, client=None, config=None: pl.DataFrame(
             [
                 *_rate_rows("cnbond_yield_10y", [date(2006, 9, 29), date(2006, 10, 9)]),
-                *_rate_rows("shibor_3m", [date(2006, 10, 9), date(2006, 10, 10)]),
+                *_shibor_rows([date(2006, 10, 9), date(2006, 10, 10)]),
             ]
         ),
     )
@@ -281,13 +292,13 @@ def test_backfill_with_a_window_after_the_run_day_fetches_no_history(cfg, monkey
     monkeypatch.setattr(
         macro_risk,
         "fetch_macro_indicators",
-        lambda day, config=None, **kwargs: pl.DataFrame(_rate_rows("shibor_3m", [day])),
+        lambda day, config=None, **kwargs: pl.DataFrame(_shibor_rows([day])),
     )
     _backfill(cfg, date(2026, 10, 1), None)
 
     result = macro_risk.step_macro_indicators(cfg, date(2026, 9, 25), "run-bf", {})
 
-    assert result["rows_written"] == 1
+    assert result["rows_written"] == len(SHIBOR_TENORS)
 
 
 def test_daily_run_reads_only_a_short_recent_window(cfg, monkeypatch):
@@ -296,9 +307,7 @@ def test_daily_run_reads_only_a_short_recent_window(cfg, monkeypatch):
 
     def _range(start, end, *, client=None, config=None):
         calls.append((start, end))
-        return pl.DataFrame(
-            [*_rate_rows("shibor_3m", [end]), *_rate_rows("cnbond_yield_10y", [end])]
-        )
+        return pl.DataFrame([*_shibor_rows([end]), *_rate_rows("cnbond_yield_10y", [end])])
 
     day = date(2024, 6, 28)
     covered(monkeypatch, "macro_indicators", date(2024, 6, 27))
@@ -310,7 +319,7 @@ def test_daily_run_reads_only_a_short_recent_window(cfg, monkeypatch):
         macro_risk,
         "fetch_macro_indicators",
         lambda d, config=None, **kwargs: pl.DataFrame(
-            [*_rate_rows("shibor_3m", [d]), *_rate_rows("cnbond_yield_10y", [d])]
+            [*_shibor_rows([d]), *_rate_rows("cnbond_yield_10y", [d])]
         ),
     )
 
@@ -320,7 +329,9 @@ def test_daily_run_reads_only_a_short_recent_window(cfg, monkeypatch):
     assert calls == [(date(2024, 6, 27), day)]
     assert result.get("status") == "warning"  # 06-27 was asked for and not answered
     gap = result["context_updates"]["audit_findings"][0]
-    assert gap["missing_dates"] == {"2024-06-27": ["cnbond_yield_10y", "shibor_3m"]}
+    assert gap["missing_dates"] == {
+        "2024-06-27": sorted(macro_risk._REQUIRED_DAILY_MACRO_INDICATORS)
+    }
 
 
 def test_range_fetch_keeps_the_offshore_yuan_close_and_ignores_a_bad_quote(monkeypatch):

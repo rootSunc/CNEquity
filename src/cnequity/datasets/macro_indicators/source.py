@@ -44,8 +44,20 @@ DATASET = "macro_indicators"
 _TREASURY_REPORT = "RPTA_WEB_TREASURYYIELD"
 _TREASURY_COLUMNS = "SOLAR_DATE,EMM00166466,EMG00001310"
 _SHIBOR_REPORT = "RPT_IMP_INTRESTRATEN"
-_SHIBOR_COLUMNS = "REPORT_DATE,IR_RATE"
-_SHIBOR_FILTER = '(MARKET_CODE="001")(CURRENCY_CODE="CNY")(INDICATOR_ID="203")'
+_SHIBOR_COLUMNS = "REPORT_DATE,INDICATOR_ID,IR_RATE"
+_SHIBOR_FILTER = '(MARKET_CODE="001")(CURRENCY_CODE="CNY")'
+#: Shibor tenors by the report's INDICATOR_ID. Measured 2026-12-18: all eight
+#: start 2006-10-08 and are published together on every fixing day.
+SHIBOR_TENORS = {
+    "001": "shibor_on",
+    "101": "shibor_1w",
+    "102": "shibor_2w",
+    "201": "shibor_1m",
+    "203": "shibor_3m",
+    "206": "shibor_6m",
+    "209": "shibor_9m",
+    "301": "shibor_1y",
+}
 _LPR_REPORT = "RPTA_WEB_RATE"
 _LPR_COLUMNS = "TRADE_DATE,LPR1Y,LPR5Y"
 #: The first reformed (monthly) LPR. Before it RPTA_WEB_RATE's LPR1Y is the
@@ -56,36 +68,45 @@ LPR_REFORM_DATE = date(2019, 8, 20)
 #: later (LPR5Y, 2026-11-01) gets its recent history on the next run.
 LPR_LOOKBACK_DAYS = 366
 
-#: The two daily rates and the columns their reports carry them in. Both
-#: reports take a ``(COL>='…')(COL<='…')`` range and page it — measured
-#: 2026-09-25: inclusive at both ends, 2016..2026 in six 500-row pages. The
-#: treasury rows also carry the US 10Y. LPR stays a per-day window: its LPR1Y
-#: is the old 贷款基础利率 until 2019-08, so a long range would file a
-#: different benchmark under the same indicator.
-#:   indicator_id: (report, columns, base filter, date column, ((id, value column), ...))
+#: The daily rate reports and the columns they carry them in. Both reports
+#: take a ``(COL>='…')(COL<='…')`` range and page it — measured 2026-09-25:
+#: inclusive at both ends. The treasury rows also carry the US 10Y; the Shibor
+#: rows carry all eight tenors, told apart by a match column (2016..2026 is
+#: about 44 pages of 500, measured 2026-12-18). The Shibor key stays
+#: ``shibor_3m`` so its unit name (``eastmoney:shibor_3m``) does not change.
+#: LPR stays a per-day window: its LPR1Y is the old 贷款基础利率 until 2019-08,
+#: so a long range would file a different benchmark under the same indicator.
+#:   key: (report, columns, base filter, date column,
+#:         ((id, value column, (match column, match value) | None), ...))
 _DAILY_SERIES = {
     "cnbond_yield_10y": (
         _TREASURY_REPORT,
         _TREASURY_COLUMNS,
         "",
         "SOLAR_DATE",
-        (("cnbond_yield_10y", "EMM00166466"), ("usbond_yield_10y", "EMG00001310")),
+        (
+            ("cnbond_yield_10y", "EMM00166466", None),
+            ("usbond_yield_10y", "EMG00001310", None),
+        ),
     ),
     "shibor_3m": (
         _SHIBOR_REPORT,
         _SHIBOR_COLUMNS,
         _SHIBOR_FILTER,
         "REPORT_DATE",
-        (("shibor_3m", "IR_RATE"),),
+        tuple(
+            (tenor_id, "IR_RATE", ("INDICATOR_ID", code))
+            for code, tenor_id in SHIBOR_TENORS.items()
+        ),
     ),
 }
 
 #: First published value of each daily series, measured 2026-09-25. The
 #: treasury report has rows from 1990-12-19, but its 10Y column is null until
-#: 2002-01-04; Shibor 3M starts with Shibor itself on 2006-10-08.
+#: 2002-01-04; every Shibor tenor starts with Shibor itself on 2006-10-08.
 DAILY_SERIES_FIRST_OBS = {
     "cnbond_yield_10y": date(2002, 1, 4),
-    "shibor_3m": date(2006, 10, 8),
+    **{tenor_id: date(2006, 10, 8) for tenor_id in SHIBOR_TENORS.values()},
 }
 
 ROW_SCHEMA = {
@@ -312,7 +333,9 @@ def _parse_daily(request: Request, body: bytes, series: str, lo: date, hi: date,
         obs = _parse_obs_date(item.get(column))
         if obs is None:
             continue
-        for target_id, value_column in targets:
+        for target_id, value_column, match in targets:
+            if match is not None and str(item.get(match[0])) != match[1]:
+                continue
             value = _finite_float(item.get(value_column))
             if value is None:
                 continue
@@ -428,7 +451,7 @@ def _sina_enabled(config) -> bool:
 
 
 def fetch_daily_rates_range(start: date, end: date, *, client=None, config=None) -> pl.DataFrame:
-    """cnbond_yield_10y, usbond_yield_10y, shibor_3m and usdcnh on every published day in ``[start, end]``.
+    """cnbond_yield_10y, usbond_yield_10y, every Shibor tenor and usdcnh on every published day in ``[start, end]``.
 
     The backfill window and the daily run's recent lookback. Days a report
     carries without a value (treasury rows kept for US-only sessions and CN

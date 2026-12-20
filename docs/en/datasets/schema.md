@@ -814,7 +814,7 @@ A long table: one row is one indicator's value on one observation date; filter b
 
 | indicator_id | Meaning | Unit | Frequency | Source | Starts |
 |---|---|---|---|---|---|
-| `shibor_3m` | 3-month Shibor | % | daily | eastmoney | 2006-10-08 |
+| `shibor_on`, `shibor_1w`, `shibor_2w`, `shibor_1m`, `shibor_3m`, `shibor_6m`, `shibor_9m`, `shibor_1y` | Shibor, eight tenors from overnight to 1 year | % | daily | eastmoney | 2006-10-08 |
 | `cnbond_yield_10y` | China 10-year government bond yield | % | daily | eastmoney | 2002-01-04 |
 | `usbond_yield_10y` | US 10-year Treasury yield (same report) | % | daily | eastmoney | — |
 | `usdcnh` | USD/offshore CNY close | CNY per USD | daily | sina | 2014-11-07 |

@@ -807,7 +807,7 @@ PIT 查询过滤 `announce_date <= as_of`。
 
 | indicator_id | 含义 | 单位 | 频率 | 来源 | 起点 |
 |---|---|---|---|---|---|
-| `shibor_3m` | 3 个月 Shibor | % | daily | eastmoney | 2006-10-08 |
+| `shibor_on`、`shibor_1w`、`shibor_2w`、`shibor_1m`、`shibor_3m`、`shibor_6m`、`shibor_9m`、`shibor_1y` | Shibor 隔夜至 1 年八个期限 | % | daily | eastmoney | 2006-10-08 |
 | `cnbond_yield_10y` | 中国 10 年期国债收益率 | % | daily | eastmoney | 2002-01-04 |
 | `usbond_yield_10y` | 美国 10 年期国债收益率（同一报表） | % | daily | eastmoney | — |
 | `usdcnh` | 美元兑离岸人民币收盘 | 人民币/美元 | daily | sina | 2014-11-07 |
