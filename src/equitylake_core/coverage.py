@@ -41,6 +41,8 @@ __all__ = [
     "first_stored",
     "Grain",
     "label",
+    "lost",
+    "lost_summary",
     "partial",
     "prepare",
     "record",
@@ -56,12 +58,14 @@ GRAINS: tuple[Grain, ...] = ("session", "day", "week", "month", "quarter", "year
 ATTEMPTS = "_attempts"
 ATTEMPT_COLUMNS = (
     "dataset VARCHAR, period VARCHAR, entity VARCHAR, run VARCHAR, asked_at TIMESTAMPTZ, "
-    "outcome VARCHAR"
+    "outcome VARCHAR, note VARCHAR"
 )
-Outcome = Literal["empty", "partial", "complete"]
+Outcome = Literal["empty", "partial", "complete", "lost"]
 #: ``empty``: nothing to store. ``partial``: some of it, and the cell is still owed.
 #: ``complete``: all of it; recorded only to settle an earlier ``partial``.
-OUTCOMES: tuple[Outcome, ...] = ("empty", "partial", "complete")
+#: ``lost``: a person decided the cell's data can no longer be had (the source
+#: dropped it); its ``note`` says why. Not a source's answer, so never automatic.
+OUTCOMES: tuple[Outcome, ...] = ("empty", "partial", "complete", "lost")
 
 CELLS_SCHEMA = {"period": pl.String, "entity": pl.String}
 _NO_TIME = timedelta(0)
@@ -345,22 +349,45 @@ def refreshed(catalog: Catalog, dataset: str, *, revisions: str) -> datetime | N
     return found.cast({"at": pl.Datetime("us", "UTC")})["at"][0] if found.height else None
 
 
-def attempted(catalog: Catalog, dataset: str) -> pl.DataFrame:
-    """Each cell of *dataset* asked about, with its latest attempt: ``at`` and ``outcome``."""
-    schema = {**CELLS_SCHEMA, "at": pl.Datetime("us", "UTC"), "outcome": pl.String}
+_ATTEMPTED_SCHEMA = {
+    **CELLS_SCHEMA,
+    "at": pl.Datetime("us", "UTC"),
+    "outcome": pl.String,
+    "run": pl.String,
+    "note": pl.String,
+}
+
+
+def attempted(catalog: Catalog, dataset: str | None = None) -> pl.DataFrame:
+    """Each cell asked about, with its latest attempt: ``at``, ``outcome``, ``run``, ``note``.
+
+    One *dataset*'s cells, or (``None``) every dataset's, with a ``dataset`` column.
+    """
+    schema = (
+        _ATTEMPTED_SCHEMA if dataset is not None else {"dataset": pl.String, **_ATTEMPTED_SCHEMA}
+    )
     if not catalog.has_table(ATTEMPTS):
         return pl.DataFrame(schema=schema)
-    rows = catalog.records(ATTEMPTS, "*, snapshot_id").filter(pl.col("dataset") == dataset)
+    rows = catalog.records(ATTEMPTS, "*, snapshot_id")
+    if dataset is not None:
+        rows = rows.filter(pl.col("dataset") == dataset)
     if rows.is_empty():
         return pl.DataFrame(schema=schema)
     # A row written before attempts carried an outcome said "empty".
     outcome = pl.col("outcome").fill_null("empty") if "outcome" in rows.columns else pl.lit("empty")
+    note = pl.col("note") if "note" in rows.columns else pl.lit(None, pl.String)
+    keys = ["period", "entity"] if dataset is not None else ["dataset", "period", "entity"]
     return (
-        rows.with_columns(outcome=outcome)
+        rows.with_columns(outcome=outcome, note=note)
         .sort(["asked_at", "snapshot_id"], nulls_last=True, maintain_order=True)
-        .group_by("period", "entity", maintain_order=True)
-        .agg(pl.col("asked_at").max().alias("at"), pl.col("outcome").last())
-        .select("period", "entity", "at", "outcome")
+        .group_by(keys, maintain_order=True)
+        .agg(
+            pl.col("asked_at").max().alias("at"),
+            pl.col("outcome").last(),
+            pl.col("run").last(),
+            pl.col("note").last(),
+        )
+        .select(*keys, "at", "outcome", "run", "note")
         .cast(schema)
     )
 
@@ -370,6 +397,46 @@ def partial(attempts: pl.DataFrame) -> pl.DataFrame:
     if attempts.is_empty() or "outcome" not in attempts.columns:
         return no_cells()
     return attempts.filter(pl.col("outcome") == "partial").select("period", "entity")
+
+
+def lost(attempts: pl.DataFrame) -> pl.DataFrame:
+    """The cells whose latest attempt marks them lost: ``period``, ``entity``."""
+    if attempts.is_empty() or "outcome" not in attempts.columns:
+        return no_cells()
+    return attempts.filter(pl.col("outcome") == "lost").select("period", "entity")
+
+
+def lost_summary(catalog: Catalog) -> pl.DataFrame:
+    """Every dataset's cells whose latest answer is ``lost``, one row per dataset and reason.
+
+    Columns ``dataset``, ``reason`` (the note), ``first`` and ``last`` (period
+    labels), ``cells``, and ``entities`` (distinct, 0 for a dataset not owed per
+    entity); by dataset, then first period.
+    """
+    schema = pl.Schema(
+        {
+            "dataset": pl.String,
+            "reason": pl.String,
+            "first": pl.String,
+            "last": pl.String,
+            "cells": pl.Int64,
+            "entities": pl.Int64,
+        }
+    )
+    found = attempted(catalog).filter(pl.col("outcome") == "lost")
+    if found.is_empty():
+        return pl.DataFrame(schema=schema)
+    return (
+        found.group_by("dataset", pl.col("note").alias("reason"))
+        .agg(
+            pl.col("period").min().alias("first"),
+            pl.col("period").max().alias("last"),
+            pl.len().alias("cells"),
+            pl.col("entity").filter(pl.col("entity") != "").n_unique().alias("entities"),
+        )
+        .sort("dataset", "first")
+        .cast(schema)
+    )
 
 
 def first_stored(catalog: Catalog, table: str, column: str) -> date | None:
@@ -427,8 +494,11 @@ def prepare(catalog: Catalog) -> None:
     """Make ``_attempts`` and keep its rows in the catalog database; outside a transaction."""
     if not catalog.has_table(ATTEMPTS):
         catalog.execute(f"CREATE TABLE {ATTEMPTS} ({ATTEMPT_COLUMNS})")
-    elif "outcome" not in catalog.column_types(ATTEMPTS):
-        catalog.execute(f"ALTER TABLE {ATTEMPTS} ADD COLUMN outcome VARCHAR")
+    else:
+        columns = catalog.column_types(ATTEMPTS)
+        for column in ("outcome", "note"):
+            if column not in columns:
+                catalog.execute(f"ALTER TABLE {ATTEMPTS} ADD COLUMN {column} VARCHAR")
     catalog.keep_rows_inline(ATTEMPTS)
 
 
@@ -436,7 +506,8 @@ def record(catalog: Catalog, rows: pl.DataFrame, *, message: str | None = None) 
     """Append *rows* to ``_attempts`` in one snapshot; returns it, or ``None`` for no rows.
 
     *rows* has the columns ``dataset``, ``period``, ``entity``, ``run`` and
-    ``asked_at``, and may have ``outcome`` (default ``empty``). For a writer that publishes its own way: one that writes
+    ``asked_at``, and may have ``outcome`` (default ``empty``) and ``note``; a
+    ``lost`` row must say why in its ``note``. For a writer that publishes its own way: one that writes
     through :class:`~equitylake_core.lake.LakeWrite` says ``empty`` instead,
     and its attempts commit with its rows.
     """
@@ -447,7 +518,15 @@ def record(catalog: Catalog, rows: pl.DataFrame, *, message: str | None = None) 
     unknown = set(rows["outcome"].unique().to_list()) - set(OUTCOMES)
     if unknown:
         raise CoverageError(f"unknown attempt outcome(s): {', '.join(sorted(map(str, unknown)))}")
-    columns = ["dataset", "period", "entity", "run", "asked_at", "outcome"]
+    if "note" not in rows.columns:
+        rows = rows.with_columns(note=pl.lit(None, pl.String))
+    unexplained = rows.filter(
+        (pl.col("outcome") == "lost")
+        & (pl.col("note").cast(pl.String).str.strip_chars().fill_null("") == "")
+    )
+    if unexplained.height:
+        raise CoverageError("a cell marked lost must say why (its note is empty)")
+    columns = ["dataset", "period", "entity", "run", "asked_at", "outcome", "note"]
     frame = rows.select(columns).cast(
         {
             "dataset": pl.String,
@@ -456,6 +535,7 @@ def record(catalog: Catalog, rows: pl.DataFrame, *, message: str | None = None) 
             "run": pl.String,
             "asked_at": pl.Datetime("us", "UTC"),
             "outcome": pl.String,
+            "note": pl.String,
         }
     )
     prepare(catalog)

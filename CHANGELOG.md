@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 新增：`cne repair mark-lost <数据集> --start … [--end …] [--symbols …] --reason "…" [--apply]`：来源已不再提供、确认取不到的格子（如某几天的新闻），记为「已确认丢失」并附原因。默认只预览窗口里仍欠着的格；`--apply` 写进湖的答复账，规划器不再问（日更、回补、`cne sync` 都跳过；只有全部重取才会再问），审计多一条 info（`planner_lost_cells`，带原因），数据集列表多一列 `known_lost`。之后真有数据写入照常算已有；`--withdraw --apply` 撤回，重新算欠。
+- 新增：`equitylake-core` 的覆盖台账 `_attempts` 增加 `note` 列和答复 `lost`（必须写明原因），规划器多一个状态 `lost`：已结清，只有 `redo="all"` 才再问；`coverage.attempted` 多返回 `run`、`note`，不传数据集时返回全部；新增 `coverage.lost`、`coverage.lost_summary`。旧湖第一次写入时自动加列。只读控制台的覆盖数和每月热图分开显示「已确认丢失」。
 - 变更：`cne run maintain` 补问旧的欠账键时，只问这个湖保持更新的数据集：已启用、仍在日更计划里、来源可用（Tushare 数据集要有通过检查的密钥并开了 `[sources.tushare].daily`）。没开的、从计划里移除的、只做回补的数据集欠着的键不再每晚自动重问，`cne backfill … --outstanding` 仍可手动补。规则与 `cne serve` 判断新鲜度用的同一条。
 - 新增：`cne repair fund-no-trade [--apply] [--max-funds N]`：对欠着的基金交易日，同时问 TDX 日 K 线和交易所自己的基金日 K（一次请求给出上市以来每个竞价日，成交量按股计）；两者都不列的交易日就是当天没有成交，`--apply` 把它们记为「已答复、无数据」，不生成日线。任一来源列出的交易日（如只成交几十股、TDX 按手计为 0 的）仍算欠着，留给回补。TDX 的历史日 K 本来就不列基金的无成交日，所以 2016–2026 年间从它补来的基金历史在规划器里一直显示缺口，`daily_bars` 因此每次都被当成欠着；跑一次即可清掉。日更补缺时同样记下：TDX 给了这只基金的行、却缺这几天，交易所日 K 也没有成交的，记为无数据，不再每次重问。
 - 变更：`cne init`（含续跑）在每组采集步骤开始前先问规划器：这些数据集在历史窗口里（`--since` 或默认 2016-01-01 起，到交易日，各数据集再按自己的 `history_from` 截）什么都不缺，就跳过，记为 `skipped`（`nothing_owed`），不算欠账。新湖不受影响；已建好的湖上重跑 `cne init` 只补缺的。整理发布、派生、检查和停牌重建照常运行。规划失败时不跳过。

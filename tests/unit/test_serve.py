@@ -228,7 +228,7 @@ def test_recent_ops_coverage_finds_a_hole_before_the_latest_bar(config, monkeypa
     rows = {row["dataset"]: row for row in report["datasets"]}
     assert rows["daily_bars"] == {
         "dataset": "daily_bars",
-        "counts": {"covered": 1, "empty": 1, "gap": 1, "blocked": 0, "not_due": 0},
+        "counts": {"covered": 1, "empty": 1, "lost": 0, "gap": 1, "blocked": 0, "not_due": 0},
         "gap_days": 1,
         "first_gap": missing.isoformat(),
         "last_gap": missing.isoformat(),

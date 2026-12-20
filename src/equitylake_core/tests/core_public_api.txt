@@ -118,6 +118,8 @@ equitylake_core.coverage.Grain
 equitylake_core.coverage.attempted
 equitylake_core.coverage.first_stored
 equitylake_core.coverage.label
+equitylake_core.coverage.lost
+equitylake_core.coverage.lost_summary
 equitylake_core.coverage.partial
 equitylake_core.coverage.prepare
 equitylake_core.coverage.record

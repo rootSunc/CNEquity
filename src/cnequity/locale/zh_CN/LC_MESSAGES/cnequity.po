@@ -1980,6 +1980,10 @@ msgid "Comma-separated symbols to restrict the scope: for scoped backfills of in
 msgstr "限定范围的标的列表，逗号分隔：用于 intraday、trading_status、corporate_actions 的限定回填，以及 financial_statement_items、daily_bars、share_structure 的限定修复。trading_status 的 checkpoint 与覆盖证据会记下确切范围；daily_bars 会把这个显式范围写进 backfill 元数据。"
 
 #: cnequity/cli/repair_cmds.py
+msgid "Comma-separated symbols, for a dataset owed per symbol."
+msgstr "逗号分隔的证券代码，用于按证券计欠的数据集。"
+
+#: cnequity/cli/repair_cmds.py
 msgid "Comma-separated symbols."
 msgstr "逗号分隔的证券代码。"
 
@@ -2860,6 +2864,10 @@ msgstr "请先确认这些设置会用于之后的取数。"
 msgid "First date to export (inclusive), by the dataset's date column."
 msgstr "导出的起始日期（含），按数据集的日期列。"
 
+#: cnequity/cli/repair_cmds.py
+msgid "First day of the window (YYYY-MM-DD)."
+msgstr "窗口第一天（YYYY-MM-DD）。"
+
 #: cnequity/serve/guard.py
 msgid "First-time setup can only be done on this machine."
 msgstr "首次配置只能在本机完成。"
@@ -3456,6 +3464,10 @@ msgstr "数据湖：  {data_root}"
 #: cnequity/cli/storage_cmds.py
 msgid "Last date to export (inclusive), by the dataset's date column."
 msgstr "导出的结束日期（含），按数据集的日期列。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Last day of the window (YYYY-MM-DD); default: --start."
+msgstr "窗口最后一天（YYYY-MM-DD）；默认同 --start。"
 
 #: cnequity/cli/storage_cmds.py
 msgid "Last day the hold protects (YYYY-MM-DD); without it the hold stays until released."
@@ -4604,6 +4616,23 @@ msgid "Recomputed ({value}): {value2} datasets, {rows:,} rows in {elapsed_second
 msgstr "已重算（{value}）：{value2} 个数据集、{rows:,} 行，耗时 {elapsed_seconds:.1f}s"
 
 #: cnequity/cli/repair_cmds.py
+msgid "Record it in the lake; without it, only report."
+msgstr "写入湖里；不加则只报告。"
+
+#: cnequity/cli/repair_cmds.py
+msgid ""
+"Record that owed cells of a dataset can no longer be had, so they are not asked again.\n"
+"\n"
+"Only cells still owed are marked. The reason is kept in the lake's answer\n"
+"ledger; the audit and the dataset list show it. Rows that arrive later\n"
+"cover the cell as usual."
+msgstr ""
+"记录某数据集欠着的格已经取不到了，之后不再重问。\n"
+"\n"
+"只标记仍欠着的格。原因保存在湖的答复账里，审计和数据集列表会显示。\n"
+"之后若真有数据写入，照常算已覆盖。"
+
+#: cnequity/cli/repair_cmds.py
 msgid "Record the sessions both sources leave out as answered; without it, only report."
 msgstr "把两个来源都不列的交易日记为已答复；不加则只报告。"
 
@@ -5725,6 +5754,10 @@ msgstr "同花顺页面"
 msgid "THS q.10jqka (sector directory page)"
 msgstr "同花顺 q.10jqka（板块目录页）"
 
+#: cnequity/cli/repair_cmds.py
+msgid "Take back an earlier mark: the cells are owed again."
+msgstr "撤回之前的标记：这些格重新算欠。"
+
 #: cnequity/ops/catalog.py
 msgid "Targeted backfill"
 msgstr "定向补数"
@@ -6749,6 +6782,10 @@ msgstr "全湖审计"
 #: cnequity/research/packs.py
 msgid "Whole-market daily bars, adjustment, calendar, corporate actions and current trading status. Init always downloads this set."
 msgstr "全市场日线、复权、日历、公司行为和当前交易状态。初始化固定下载这一套。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Why the data can no longer be had; required, and kept with the record."
+msgstr "为什么取不到；必填，随记录一起保存。"
 
 #: cnequity/cli/storage_cmds.py
 msgid "Why the protection is no longer needed."

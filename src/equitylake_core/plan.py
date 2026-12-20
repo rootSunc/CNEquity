@@ -33,14 +33,15 @@ __all__ = [
     "State",
 ]
 
-State = Literal["covered", "empty", "gap", "blocked", "not_due"]
+State = Literal["covered", "empty", "lost", "gap", "blocked", "not_due"]
 
 #: ``covered``: rows are stored, and no later attempt said they fell short.
 #: ``empty``: asked, nothing there, and the answer stands.
+#: ``lost``: no rows, and a person recorded that they can no longer be had.
 #: ``gap``: owed and neither. ``blocked``: owed, but an input of a derived
 #: dataset has not answered the period yet. ``not_due``: its period is not
 #: over, or not long enough.
-STATES: tuple[State, ...] = ("covered", "empty", "gap", "blocked", "not_due")
+STATES: tuple[State, ...] = ("covered", "empty", "lost", "gap", "blocked", "not_due")
 
 Redo = Literal["gaps", "empty", "all"]
 
@@ -61,7 +62,8 @@ class Scope:
     ``end`` is the last day whose data the market holds to be final: a cell
     is owed once its last day, plus the dataset's lag, is not after it.
     ``redo`` widens what counts as a gap: ``empty`` asks again for cells
-    known to be empty, ``all`` for every owed cell, covered or not.
+    known to be empty, ``all`` for every owed cell, covered or not. A cell
+    marked ``lost`` is asked again only under ``all``.
     """
 
     start: date
@@ -210,11 +212,13 @@ def plan_dataset(
     have = cov.stored(catalog, dataset, coverage, column=column, start=first, end=last)
     empty = cov.standing(attempts, coverage, moment, zone)
     short = cov.partial(attempts)
+    gone = cov.lost(attempts)
     keys = ["period", "entity"]
     marked = (
         cells.join(have.with_columns(_have=pl.lit(True)), on=keys, how="left", coalesce=True)
         .join(empty.unique().with_columns(_empty=pl.lit(True)), on=keys, how="left", coalesce=True)
         .join(short.unique().with_columns(_short=pl.lit(True)), on=keys, how="left", coalesce=True)
+        .join(gone.unique().with_columns(_lost=pl.lit(True)), on=keys, how="left", coalesce=True)
     )
     if ready is not None:
         marked = marked.join(
@@ -236,8 +240,9 @@ def plan_dataset(
             <= moment
         }
         have_it = have_it & pl.col("period").is_in(sorted(ended))
-    is_empty, due, is_ready = (
+    is_empty, is_lost, due, is_ready = (
         pl.col("_empty").fill_null(False),
+        pl.col("_lost").fill_null(False),
         pl.col("due"),
         pl.col("_ready").fill_null(False),
     )
@@ -253,6 +258,8 @@ def plan_dataset(
         state = (
             pl.when(have_it)
             .then(pl.lit("covered"))
+            .when(is_lost)
+            .then(pl.lit("lost"))
             .when(~due)
             .then(pl.lit("not_due"))
             .when(~is_ready)

@@ -652,6 +652,7 @@ def _lake_findings(
     if full and scope is None:
         findings.extend(trading_state_coverage_findings(config, trade_date))
     findings.extend(macro_staleness_findings(config, trade_date))
+    findings.extend(lost_cell_findings(config))
     # Reaches the statistics bureau and the exchanges; gated on [sources.nbs]
     # and [sources.exchange] so an offline lake (and every unit test) stays off
     # the network.
@@ -661,6 +662,45 @@ def _lake_findings(
         from cnequity.quality.tushare_peer import run_tushare_peer_checks
 
         findings.extend(run_tushare_peer_checks(config, trade_date))
+    return findings
+
+
+LOST_CHECK = "planner_lost_cells"
+
+
+def lost_cell_findings(config: Config) -> list[dict]:
+    """One info line per dataset and reason for cells recorded as no longer to be had."""
+    from cnequity.quality.planned_coverage import lost_ranges
+
+    try:
+        found = lost_ranges(config)
+    except Exception:  # noqa: BLE001 — the ledger is an input here, not the subject
+        logger.debug("lost cells unavailable to the audit", exc_info=True)
+        return []
+    findings = []
+    for dataset, items in sorted(found.items()):
+        for item in items:
+            span = (
+                item["first"]
+                if item["first"] == item["last"]
+                else f"{item['first']}..{item['last']}"
+            )
+            who = f" across {item['entities']} key(s)" if item["entities"] else ""
+            findings.append(
+                {
+                    "dataset": dataset,
+                    "severity": "info",
+                    "check": LOST_CHECK,
+                    "message": (
+                        f"{dataset}: {item['cells']} cell(s) in {span}{who} are recorded as lost "
+                        f"and not asked again: {item['reason'] or 'no reason recorded'}"
+                    ),
+                    "first": item["first"],
+                    "last": item["last"],
+                    "cells": item["cells"],
+                    "reason": item["reason"],
+                }
+            )
     return findings
 
 

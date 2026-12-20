@@ -351,6 +351,61 @@ def financial_originals(
         raise click.ClickException(str(exc)) from exc
 
 
+@repair.command("mark-lost")
+@config_option
+@click.argument("dataset")
+@click.option("--start", required=True, help=N_("First day of the window (YYYY-MM-DD)."))
+@click.option(
+    "--end", default=None, help=N_("Last day of the window (YYYY-MM-DD); default: --start.")
+)
+@comma_option(
+    "--symbols", default=None, help=N_("Comma-separated symbols, for a dataset owed per symbol.")
+)
+@click.option(
+    "--reason",
+    default=None,
+    help=N_("Why the data can no longer be had; required, and kept with the record."),
+)
+@click.option(
+    "--withdraw",
+    is_flag=True,
+    help=N_("Take back an earlier mark: the cells are owed again."),
+)
+@click.option(
+    "--apply",
+    is_flag=True,
+    help=N_("Record it in the lake; without it, only report."),
+)
+def mark_lost(config_path, dataset, start, end, symbols, reason, withdraw, apply):
+    """Record that owed cells of a dataset can no longer be had, so they are not asked again.
+
+    Only cells still owed are marked. The reason is kept in the lake's answer
+    ledger; the audit and the dataset list show it. Rows that arrive later
+    cover the cell as usual.
+    """
+    from datetime import date
+
+    from cnequity.storage.repairs.mark_lost import mark_lost as run
+
+    try:
+        first = date.fromisoformat(start)
+        last = date.fromisoformat(end) if end else first
+        _emit(
+            run(
+                _cfg(config_path),
+                dataset,
+                first,
+                last,
+                reason=reason,
+                symbols=comma_values(symbols, "--symbols"),
+                apply=apply,
+                withdraw=withdraw,
+            )
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 @repair.command("fund-no-print")
 @config_option
 @click.option(

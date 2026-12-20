@@ -41,6 +41,7 @@
 | `cne repair fund-no-trade` | 是 | 对欠着的基金交易日，同时问 TDX 日 K 与交易所自己的基金日 K；两者都不列的交易日即当天无成交，--apply 记为"已答复、无数据"，不生成日线；任一来源列出的交易日仍欠着，留给回补 |
 | `cne repair index-history` | 仅 --refresh-sources 联网 | 默认离线回放所选深证成指或科创50的已核验官方附件目录；--apply 按生效日替换完整历史名单，保留官方实际日期权重及旧版本；未知历史权重为空 |
 | `cne repair index-snapshots` | 仅 --refresh-sources 联网 | 默认离线回放官方文件；--apply 按实际日期替换完整指数成分快照及真实权重，经修复门禁发布并保留旧版本 |
+| `cne repair mark-lost` | 无 | 默认只预览窗口里仍欠着的格；--apply 在湖的答复账里把它们记为「已确认丢失」并附上 --reason，规划器不再问，审计和数据集列表会列出；--withdraw --apply 撤回，重新算欠；之后真有数据写入照常算已覆盖 |
 | `cne repair payment-dates` | 仅 --apply 时 | 默认只读预览；--apply 用已审发行人公告（巨潮、北交所）与 Baostock 修复现金到账日，经回填门禁发布 |
 | `cne repair ths-bars` | 仅 --apply 时 | 默认只读预览；--apply 对与当天新浪行情对不上的同花顺日线重新请求同花顺，新取的与新浪一致才整行替换 |
 | `cne repair valuation-outage` | 仅 --apply 时 | 默认只读预览；--apply 请求东财数据中心估值报表补断档窗口，取到全市场才写入 |

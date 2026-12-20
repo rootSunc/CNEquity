@@ -226,6 +226,15 @@ cne repair index-snapshots --apply
 cne repair index-snapshots --config
 cne repair index-snapshots --indices
 cne repair index-snapshots --refresh-sources
+cne repair mark-lost
+cne repair mark-lost --apply
+cne repair mark-lost --config
+cne repair mark-lost --end
+cne repair mark-lost --reason
+cne repair mark-lost --start
+cne repair mark-lost --symbols
+cne repair mark-lost --withdraw
+cne repair mark-lost <dataset>
 cne repair payment-dates
 cne repair payment-dates --apply
 cne repair payment-dates --config

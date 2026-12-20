@@ -168,7 +168,7 @@ def _coverage_line(plan: Plan | None, name: str) -> dict[str, Any] | None:
         return None
     item = plan.datasets[name]
     counts = item.counts()
-    owed = sum(counts[s] for s in ("covered", "empty", "gap"))
+    owed = sum(counts[s] for s in ("covered", "empty", "lost", "gap"))
     gaps = item.cells.filter(pl.col("state") == "gap")["period"].unique().sort().to_list()
     return {
         "counts": counts,
@@ -399,7 +399,8 @@ def heatmap(console: Console) -> dict[str, Any]:
 
     ``months`` is every month from the earliest to the latest stored, oldest
     first. Each dataset's ``rows`` lines up with it. ``gaps`` counts owed
-    cells still missing by month, for datasets whose coverage is declared.
+    cells still missing by month, for datasets whose coverage is declared;
+    ``lost`` counts the cells recorded as no longer to be had.
     """
 
     def compute() -> dict[str, Any]:
@@ -427,15 +428,17 @@ def heatmap(console: Console) -> dict[str, Any]:
         months = _month_range(stored[0], stored[-1]) if stored else []
         plan = _plan(console)
         gaps: dict[str, dict[str, int]] = {}
+        lost: dict[str, dict[str, int]] = {}
         if plan is not None:
             for name, item in plan.datasets.items():
-                missing = item.cells.filter(pl.col("state") == "gap")
-                if missing.height:
-                    by_month: dict[str, int] = {}
-                    for period in missing["period"].to_list():
-                        key = str(period)[:7]
-                        by_month[key] = by_month.get(key, 0) + 1
-                    gaps[name] = by_month
+                for state, into in (("gap", gaps), ("lost", lost)):
+                    cells = item.cells.filter(pl.col("state") == state)
+                    if cells.height:
+                        by_month: dict[str, int] = {}
+                        for period in cells["period"].to_list():
+                            key = str(period)[:7]
+                            by_month[key] = by_month.get(key, 0) + 1
+                        into[name] = by_month
         return {
             "months": months,
             "datasets": [
@@ -446,6 +449,7 @@ def heatmap(console: Console) -> dict[str, Any]:
                     "before": sum(n for m, n in counts[name].items() if m < floor),
                     "after": sum(n for m, n in counts[name].items() if m > today),
                     "gaps": [gaps.get(name, {}).get(month, 0) for month in months],
+                    "lost": [lost.get(name, {}).get(month, 0) for month in months],
                 }
                 for name in counts
             ],

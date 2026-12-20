@@ -140,6 +140,7 @@
     const n = c.counts;
     let s = `${fmt(n.covered)}/${fmt(c.owed)}`;
     if (n.empty) s += ` · ${fmt(n.empty)} ${esc(tr("确认为空", "checked empty"))}`;
+    if (n.lost) s += ` · ${fmt(n.lost)} ${esc(tr("已确认丢失", "known lost"))}`;
     if (n.gap) s += ` · <span class="err">${esc(tr("缺 ", "missing "))}${fmt(n.gap)}</span>`;
     return s;
   }
@@ -183,7 +184,7 @@
       const max = Math.max(...d.rows, 1);
       const cells = d.rows.map((n, mi) => {
         const step = n ? Math.max(1, Math.ceil((7 * Math.log1p(n)) / Math.log1p(max))) : 0;
-        const gap = d.gaps[mi] ? " gap" : "";
+        const gap = d.gaps[mi] ? " gap" : (d.lost && d.lost[mi] ? " lost" : "");
         return `<div class="cell${gap}" style="background:var(--seq-${step})" data-d="${di}" data-m="${mi}"></div>`;
       }).join("");
       html += `<div class="name"><a href="#/dataset/${encodeURIComponent(d.name)}">${esc(d.name)}</a></div><div class="cells" style="grid-template-columns:${cols}">${cells}</div>`;
@@ -197,7 +198,8 @@
     }).join("");
     html += `<div></div><div class="axis" style="grid-template-columns:${cols}">${ticks}</div></div>`;
     html += `<div class="legend"><span>${esc(tr("更少", "fewer"))}</span><span class="ramp">${[1, 2, 3, 4, 5, 6, 7].map((s) => `<b style="background:var(--seq-${s})"></b>`).join("")}</span><span>${esc(tr("更多（每个数据集各自比较，对数刻度）", "more rows (each dataset against itself, log scale)"))}</span>
-      <span style="margin-left:16px" class="swatch-gap"></span><span>${esc(tr("有应有而缺的单元", "owed cells missing"))}</span></div>`;
+      <span style="margin-left:16px" class="swatch-gap"></span><span>${esc(tr("有应有而缺的单元", "owed cells missing"))}</span>
+      <span style="margin-left:16px" class="swatch-lost"></span><span>${esc(tr("已确认丢失（来源不再提供）", "known lost (the source no longer has it)"))}</span></div>`;
     el.innerHTML = html;
     el.querySelectorAll(".cell").forEach((c) => {
       c.addEventListener("mousemove", (e) => {
@@ -205,6 +207,7 @@
         const mi = +c.dataset.m;
         let body = `<b>${esc(d.name)} · ${esc(months[mi])}</b>${fmt(d.rows[mi])} ${esc(tr("行", "rows"))}`;
         if (d.gaps[mi]) body += `<br><span class="err">${esc(tr("缺 ", "missing "))}${fmt(d.gaps[mi])}${esc(tr(" 个单元", " owed cells"))}</span>`;
+        if (d.lost && d.lost[mi]) body += `<br>${esc(tr("已确认丢失 ", "known lost: "))}${fmt(d.lost[mi])}${esc(tr(" 个单元", " cells"))}`;
         showTip(e, body);
       });
       c.addEventListener("mouseleave", hideTip);

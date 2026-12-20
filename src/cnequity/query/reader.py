@@ -1075,6 +1075,7 @@ def list_datasets(
     from cnequity.quality.verify import covered_through
 
     cfg = resolve_config(config=config, data_root=data_root)
+    lost = _known_lost(cfg)
     rows = []
     for name, spec in sorted(DATASETS.items()):
         # One unreadable dataset must not take the whole catalog down. Its
@@ -1130,6 +1131,32 @@ def list_datasets(
                 "snapshot_date": snapshot_date,
                 **_revision_identity(cfg, name),
                 "state_error": state_error,
+                # Cells recorded as no longer to be had (`cne repair mark-lost`),
+                # with why: a known hole, not one a backfill will fill.
+                "known_lost": lost.get(name),
             }
         )
     return pl.DataFrame(rows)
+
+
+def _known_lost(cfg) -> dict[str, str]:
+    """Per dataset, its lost cells as one line per reason; ``{}`` when unreadable."""
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import coverage as cov
+    from equitylake_core.catalog import CATALOG_FILE, Catalog
+
+    root = lake_root(cfg)
+    if not (root / CATALOG_FILE).is_file():
+        return {}
+    try:
+        with Catalog(root, read_only=True) as catalog:
+            found = cov.lost_summary(catalog)
+    except Exception as exc:  # noqa: BLE001 — an inventory column, not the inventory
+        logger.warning("lost cells unreadable: %s", exc)
+        return {}
+    lines: dict[str, list[str]] = {}
+    for row in found.iter_rows(named=True):
+        lines.setdefault(row["dataset"], []).append(
+            f"{row['first']}..{row['last']} ({row['cells']} cells): {row['reason'] or '?'}"
+        )
+    return {name: "; ".join(items) for name, items in lines.items()}

@@ -64,11 +64,12 @@ Datasets publish separately; there is no long transaction across the whole lake.
 
 ## Coverage and planning {#coverage}
 
-A dataset's time is cut into cells (sessions, days, weeks, months, quarters, or years, and per security where needed). A cell is known in three ways:
+A dataset's time is cut into cells (sessions, days, weeks, months, quarters, or years, and per security where needed). A cell is known in these ways:
 
 - **Expected** follows from the declared cut, the trading calendar, and the security universe. `[datasets.history_from]` and `[datasets.history_until]` narrow a lake's history for a dataset.
 - **Covered** is computed from the published rows every time; nothing keeps a second copy that could disagree. Watermarks are derived the same way.
 - **Asked and empty, or answered in part**, cannot be read from rows that do not exist, so it is recorded in the coverage ledger `_attempts` and committed in the same snapshot as the data. An empty answer counts only after its confirmation period; a partly answered cell is still owed.
+- **Known lost** cells, which a source no longer serves and a person has confirmed cannot be had, are recorded in the same ledger with a reason by `cne repair mark-lost --reason …`. The planner stops asking for them, and the audit and the dataset list (`known_lost`) show them; rows that arrive later count as covered as usual, and `--withdraw` takes the mark back.
 
 Building a lake, the daily update, backfill, and repair all ask the same question: which cells in this range are expected and not yet there? The planner reads the lake and sends no requests; it hands the gaps to the sources. That is why rerunning an interrupted command continues where it stopped, and why `cne backfill` skips days that are covered or confirmed empty by default.
 

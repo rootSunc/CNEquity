@@ -135,6 +135,7 @@ QUEUED: dict[str, Rule] = {
     "repair financial-originals": _when_applied,
     "repair fund-no-print": _when_applied,
     "repair fund-no-trade": _when_applied,
+    "repair mark-lost": _when_applied,
     "repair index-history": _when_applied,
     "repair index-snapshots": _when_applied,
     "repair payment-dates": _when_applied,

@@ -140,6 +140,26 @@ def test_partitions_provenance_and_the_heatmap(console):
     assert (bars["name"], bars["rows"], bars["gaps"]) == ("bars", [1, 3], [0, 1])
 
 
+def test_a_day_marked_lost_counts_as_lost_not_missing(lake, console):
+    from equitylake_core import coverage as cov
+
+    rows = pl.DataFrame(
+        {
+            "dataset": ["bars"],
+            "period": ["2026-11-04"],
+            "entity": [""],
+            "run": ["mark-lost:1"],
+            "asked_at": [datetime.now(UTC)],
+            "outcome": ["lost"],
+            "note": ["the source dropped this day"],
+        }
+    )
+    with lake.catalog(read_only=False) as catalog:
+        cov.record(catalog, rows)
+    (bars,) = views.heatmap(console)["datasets"]
+    assert (bars["gaps"], bars["lost"]) == ([0, 0], [0, 1])
+
+
 def test_rows_default_to_the_latest_day_and_filter_by_symbol(console):
     first = views.rows(console, "bars")
     assert (first["start"], first["total"]) == ("2026-11-03", 1)

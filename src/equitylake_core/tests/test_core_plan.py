@@ -151,6 +151,7 @@ def test_a_session_without_rows_is_a_gap_and_one_asked_about_is_empty(lake):
     assert found.counts()["bars"] == {
         "covered": 2,
         "empty": 1,
+        "lost": 0,
         "gap": 1,
         "blocked": 0,
         "not_due": 0,
@@ -470,6 +471,86 @@ def test_cells_the_universe_excuses_are_not_owed(lake):
     found = plan(lake, scope, universe=Suspending())
     assert ("2026Q2", "A") not in _states(found, "reports")
     assert _states(found, "reports")[("2026Q2", "B")] == "gap"
+
+
+def _mark(catalog, outcome, *periods, note=None, run="mark-lost:1"):
+    rows = pl.DataFrame(
+        {
+            "dataset": ["bars"] * len(periods),
+            "period": list(periods),
+            "entity": [""] * len(periods),
+            "run": [run] * len(periods),
+            "asked_at": [datetime.now(UTC)] * len(periods),
+            "outcome": [outcome] * len(periods),
+            "note": [note] * len(periods),
+        },
+        schema_overrides={"note": pl.String},
+    )
+    return cov.record(catalog, rows, message=run)
+
+
+def test_a_cell_marked_lost_is_settled_with_its_reason_until_rows_arrive(lake):
+    with lake.write("first") as write:
+        write.put("bars", _bars(date(2026, 11, 9)))
+        write.empty("bars", ["2026-11-11"])
+        write.commit()
+    with lake.catalog(read_only=False) as catalog:
+        _mark(catalog, "lost", "2026-11-10", note="the source dropped this day")
+        found = cov.attempted(catalog, "bars").filter(pl.col("period") == "2026-11-10")
+    assert found.select("outcome", "run", "note").row(0) == (
+        "lost",
+        "mark-lost:1",
+        "the source dropped this day",
+    )
+    days = (date(2026, 11, 9), date(2026, 11, 12))
+    scope = Scope(*days, datasets=("bars",))
+    assert _states(plan(lake, scope, calendar=Weekdays()), "bars") == {
+        "2026-11-09": "covered",
+        "2026-11-10": "lost",
+        "2026-11-11": "empty",
+        "2026-11-12": "gap",
+    }
+    # Asking again for empty answers leaves it alone; only "everything" asks.
+    again = plan(lake, Scope(*days, datasets=("bars",), redo="empty"), calendar=Weekdays())
+    assert _states(again, "bars")["2026-11-10"] == "lost"
+    everything = plan(lake, Scope(*days, datasets=("bars",), redo="all"), calendar=Weekdays())
+    assert _states(everything, "bars")["2026-11-10"] == "gap"
+    with lake.write("found") as write:
+        write.put("bars", _bars(date(2026, 11, 10)))
+        write.commit()
+    assert _states(plan(lake, scope, calendar=Weekdays()), "bars")["2026-11-10"] == "covered"
+
+
+def test_a_withdrawn_lost_mark_is_owed_again(lake):
+    with lake.catalog(read_only=False) as catalog:
+        _mark(catalog, "lost", "2026-11-10", note="gone")
+        _mark(catalog, "partial", "2026-11-10", run="mark-lost:withdraw")
+    scope = Scope(date(2026, 11, 10), date(2026, 11, 10), datasets=("bars",))
+    assert _states(plan(lake, scope, calendar=Weekdays()), "bars") == {"2026-11-10": "gap"}
+
+
+@pytest.mark.parametrize("note", [None, "", "  "])
+def test_a_lost_mark_without_a_reason_is_refused(lake, note):
+    with lake.catalog(read_only=False) as catalog, pytest.raises(CoverageError, match="why"):
+        _mark(catalog, "lost", "2026-11-10", note=note)
+
+
+def test_a_ledger_from_before_notes_gains_the_column(lake):
+    with lake.catalog(read_only=False) as catalog:
+        cov.prepare(catalog)
+        catalog.execute(f"ALTER TABLE {cov.ATTEMPTS} DROP COLUMN note")
+        assert "note" not in catalog.column_types(cov.ATTEMPTS)
+        _mark(catalog, "empty", "2026-11-11")
+        assert cov.attempted(catalog, "bars")["note"].to_list() == [None]
+        _mark(catalog, "lost", "2026-11-10", note="gone")
+        assert "note" in catalog.column_types(cov.ATTEMPTS)
+        every = cov.attempted(catalog)
+        summary = cov.lost_summary(catalog)
+    assert summary.rows() == [("bars", "gone", "2026-11-10", "2026-11-10", 1, 0)]
+    assert every.select("dataset", "period", "outcome").sort("period").rows() == [
+        ("bars", "2026-11-10", "lost"),
+        ("bars", "2026-11-11", "empty"),
+    ]
 
 
 def test_an_attempt_with_an_unknown_outcome_is_refused(lake):

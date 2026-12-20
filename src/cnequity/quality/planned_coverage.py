@@ -630,7 +630,7 @@ def unanswered_keys(config, dataset: str, start: date | None, end: date) -> pl.D
 
 
 def settled_days(config, dataset: str, start: date, end: date, *, redo: str = "gaps") -> set[date]:
-    """The days in [*start*, *end*] *dataset* does not owe: covered, answered empty or not due.
+    """The days in [*start*, *end*] *dataset* does not owe: covered, answered empty, lost or not due.
 
     What a planner-only backfill skips; everything else is asked. *redo* as
     in :class:`Scope`: ``empty`` asks recorded-empty days again, ``all`` every day.
@@ -638,7 +638,7 @@ def settled_days(config, dataset: str, start: date, end: date, *, redo: str = "g
     with ledger(config) as catalog:
         cells = planned(config, catalog, Scope(start, end, redo=redo), [dataset])[dataset].cells
     # A blocked day (its inputs are not in yet) is not settled: the backfill asks.
-    settled = cells.filter(pl.col("state").is_in(["covered", "empty", "not_due"]))
+    settled = cells.filter(pl.col("state").is_in(["covered", "empty", "lost", "not_due"]))
     return {date.fromisoformat(period) for period in settled["period"].unique().to_list()}
 
 
@@ -794,12 +794,19 @@ def record_answers(config, run_id: str, findings: Iterable[dict]) -> int:
 
 
 def record_cell_answers(
-    config, dataset: str, cells: Iterable[tuple[str, str]], *, run: str, outcome: str = "empty"
+    config,
+    dataset: str,
+    cells: Iterable[tuple[str, str]],
+    *,
+    run: str,
+    outcome: str = "empty",
+    note: str | None = None,
 ) -> int:
     """Record (period, entity) answers for a dataset owed per entity; returns the rows.
 
     A fetch that asked a symbol for a session and got nothing back records it
     here, so the planner tells it apart from a fetch that failed (still a gap).
+    *note* says why; a ``lost`` answer must have one.
     """
     asked = datetime.now(UTC)
     rows = [
@@ -810,6 +817,7 @@ def record_cell_answers(
             "run": run,
             "asked_at": asked,
             "outcome": outcome,
+            "note": note,
         }
         for period, entity in sorted(set(cells))
     ]
@@ -817,8 +825,26 @@ def record_cell_answers(
         return 0
     with lake_mutation_lock(lake_dir(config.meta_root), blocking=True):
         with Catalog(lake_root(config), create=True) as catalog:
-            cov.record(catalog, pl.DataFrame(rows), message=f"{run}:answers")
+            cov.record(
+                catalog,
+                pl.DataFrame(rows, schema_overrides={"note": pl.String}),
+                message=f"{run}:answers" if note is None else f"{run}:answers: {note}",
+            )
     return len(rows)
+
+
+def lost_ranges(config) -> dict[str, list[dict]]:
+    """Every dataset's cells whose latest answer is ``lost``, grouped by reason.
+
+    ``{dataset: [{"first", "last", "cells", "entities", "reason"}]}``; empty when
+    nothing was marked.
+    """
+    with ledger(config) as catalog:
+        found = cov.lost_summary(catalog)
+    out: dict[str, list[dict]] = {}
+    for row in found.iter_rows(named=True):
+        out.setdefault(row.pop("dataset"), []).append(row)
+    return out
 
 
 def answered_cells(config, dataset: str, *, outcome: str = "empty") -> set[tuple[str, str]]:
