@@ -32,7 +32,7 @@ SECTIONS: list[tuple[str, tuple[str, ...]]] = [
     (N_("Start here"), ("config", "doctor", "init", "upgrade")),
     (
         N_("Run the pipeline"),
-        ("sync", "run", "schedule", "backfill", "import", "derive", "migrate"),
+        ("sync", "run", "schedule", "backfill", "import", "derive", "migrate", "realtime"),
     ),
     # Recovery tools for one source incident or an older lake's state; the
     # routine path (sync, maintenance) needs none of them.

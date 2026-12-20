@@ -32,6 +32,7 @@
 | `cne profile show` | 无 | 显示内置范围 |
 | `cne query` | 条件 | SQL 读湖；按需数据缓存未命中或刷新时取数 |
 | `cne quote` | 执行时 | 向腾讯/新浪/通达信请求实时行情并输出；有湖时只读补名称、涨跌停、市值；不写入 |
+| `cne realtime record` | 执行时 | 交易时段内按间隔向腾讯/新浪/通达信请求 [quote_snapshots] 范围的行情，变化的行写到数据目录下的暂存区，收盘后退出；下一次日更发布 |
 | `cne repair adj-factors` | 仅 --refresh-sources 联网 | 默认离线预览并保存计划；--apply 发布有证据支持的修正、保留旧版本和未解决提示，分批保存历史进度 |
 | `cne repair bar-amounts` | 仅 --apply 时 | 默认只读预览；--apply 请求通达信核对新浪补的日线，只补成交额，不改价格与成交量 |
 | `cne repair bar-turnover` | 仅 --apply 时 | 默认只读预览；--apply 请求 Baostock（--peer-review 另请求交易所历史、通达信与东财）整行替换成交额异常的沪深股票日线 |

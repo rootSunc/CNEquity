@@ -317,6 +317,15 @@ class Config:
     # friction is the point, because the cost is theirs to accept.
     trade_ticks_max_symbols: int = 200
     trade_ticks_fetch_workers: int = 4
+    # Intraday quote snapshots (`quote_snapshots`), recorded by
+    # `cne realtime record` during the session and published after the close.
+    # Off by default: a missed hour cannot be fetched again later.
+    quote_snapshots_enabled: bool = False
+    # "watchlist" (the symbols below) or "all" (every A-share listing).
+    quote_snapshots_scope: str = "watchlist"
+    quote_snapshots_symbols: list[str] = field(default_factory=list)
+    # Seconds between polls; None: 60 for "all", 10 for a watchlist.
+    quote_snapshots_interval: float | None = None
     # Futures and options. Off by default and outside `cne init`:
     # the equity lake does not pay for a family nobody asked for. `exchanges`
     # empty means every exchange this release can read.
@@ -1341,6 +1350,7 @@ def load_config(path: str | Path) -> Config:
 
     minute_raw = raw.get("minute_bars", {})
     ticks_raw = raw.get("trade_ticks", {})
+    snapshots_raw = raw.get("quote_snapshots", {})
     futures_raw = raw.get("futures", {})
     init_raw = raw.get("job", {}).get("init", {})
     phases_block = init_raw.get("phases", init_raw)
@@ -1519,6 +1529,12 @@ def load_config(path: str | Path) -> Config:
         trade_ticks_symbols=list(ticks_raw.get("symbols", [])),
         trade_ticks_max_symbols=int(ticks_raw.get("max_symbols", 200)),
         trade_ticks_fetch_workers=int(ticks_raw.get("fetch_workers", 4)),
+        quote_snapshots_enabled=bool(snapshots_raw.get("enabled", False)),
+        quote_snapshots_scope=str(snapshots_raw.get("scope", "watchlist")),
+        quote_snapshots_symbols=[str(x) for x in snapshots_raw.get("symbols", [])],
+        quote_snapshots_interval=(
+            None if snapshots_raw.get("interval") is None else float(snapshots_raw["interval"])
+        ),
         futures_enabled=bool(futures_raw.get("enabled", False)),
         futures_exchanges=[str(x).strip().upper() for x in futures_raw.get("exchanges", [])],
         futures_options=bool(futures_raw.get("options", True)),
@@ -1805,6 +1821,24 @@ def validate_config(cfg: Config) -> list[str]:
         )
     if cfg.trade_ticks_enabled and scope == "watchlist" and not cfg.trade_ticks_symbols:
         errors.append("[trade_ticks].scope = 'watchlist' but symbols is empty")
+    if cfg.quote_snapshots_scope not in ("watchlist", "all"):
+        errors.append(
+            f"[quote_snapshots].scope {cfg.quote_snapshots_scope!r} is not understood "
+            "(expected 'watchlist' or 'all')"
+        )
+    if (
+        cfg.quote_snapshots_enabled
+        and cfg.quote_snapshots_scope == "watchlist"
+        and not cfg.quote_snapshots_symbols
+    ):
+        errors.append("[quote_snapshots].scope = 'watchlist' but symbols is empty")
+    if cfg.quote_snapshots_interval is not None:
+        floor = 30.0 if cfg.quote_snapshots_scope == "all" else 3.0
+        if cfg.quote_snapshots_interval < floor:
+            errors.append(
+                f"[quote_snapshots].interval must be >= {floor:g} seconds for scope "
+                f"{cfg.quote_snapshots_scope!r}"
+            )
     if cfg.trade_ticks_max_symbols < 1:
         errors.append("[trade_ticks].max_symbols must be >= 1")
     if cfg.trade_ticks_fetch_workers < 1:

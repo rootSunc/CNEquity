@@ -14,7 +14,7 @@
 | 分层 | 数据集 |
 |---|---|
 | **L0 基础参考** | [`instruments`](#instruments) · [`name_history`](#name_history) · [`convertible_bonds`](#convertible_bonds) · [`convertible_bond_coupons`](#convertible_bond_coupons) · [`executives`](#executives) · [`etf_profiles`](#etf_profiles) · [`trading_calendar`](#trading_calendar) · [`trading_status`](#trading_status) |
-| **L1 行情** | [`convertible_bond_bars`](#convertible_bond_bars) · [`limit_prices`](#limit_prices) · [`daily_bars`](#daily_bars) · [`index_bars`](#index_bars) · [`minute_bars`](#minute_bars) · [`minute_bars_5m`](#minute_bars) · [`trade_ticks`](#trade_ticks) · [`adj_factors`](#adj_factors) · [`minute_bars_15m`](#minute_bars_15m) · [`minute_bars_30m`](#minute_bars_15m) · [`minute_bars_60m`](#minute_bars_15m) · [`delisting_events`](#delisting_events) · [`delisting_evidence`](#delisting_evidence) |
+| **L1 行情** | [`convertible_bond_bars`](#convertible_bond_bars) · [`limit_prices`](#limit_prices) · [`daily_bars`](#daily_bars) · [`index_bars`](#index_bars) · [`minute_bars`](#minute_bars) · [`minute_bars_5m`](#minute_bars) · [`trade_ticks`](#trade_ticks) · [`quote_snapshots`](#quote_snapshots) · [`adj_factors`](#adj_factors) · [`minute_bars_15m`](#minute_bars_15m) · [`minute_bars_30m`](#minute_bars_15m) · [`minute_bars_60m`](#minute_bars_15m) · [`delisting_events`](#delisting_events) · [`delisting_evidence`](#delisting_evidence) |
 | **L2 公司事件** | [`holder_trades`](#holder_trades) · [`share_repurchases`](#share_repurchases) · [`earnings_forecasts`](#earnings_forecasts) · [`investor_visits`](#investor_visits) · [`convertible_bond_calls`](#convertible_bond_calls) · [`convertible_bond_conversions`](#convertible_bond_conversions) · [`corporate_actions`](#corporate_actions) · [`announcement_index`](#announcement_index) · [`earnings_disclosure_schedule`](#earnings_disclosure_schedule) |
 | **L3 基本面** | [`business_segments`](#business_segments) · [`executive_compensation`](#executive_compensation) · [`financial_statement_items`](#financial_statement_items) · [`share_structure`](#share_structure) · [`shareholder_counts`](#shareholder_counts) · [`top_holders`](#top_holders) · [`valuation_metrics`](#valuation_metrics) · [`analyst_consensus`](#analyst_consensus) · [`broker_forecasts`](#broker_forecasts) |
 | **L4 资金面** | [`fund_flow_tushare`](#fund_flow_tushare) · [`chip_distribution`](#chip_distribution) · [`northbound_top10`](#northbound_top10) · [`limit_events`](#limit_events) · [`hot_money_traders`](#hot_money_traders) · [`hot_money_trades`](#hot_money_trades) · [`limit_ladder`](#limit_ladder) · [`kpl_limit_ups`](#kpl_limit_ups) · [`fund_flow_ths_tushare`](#fund_flow_ths_tushare) · [`fund_flow`](#fund_flow) · [`margin_trading`](#margin_trading) · [`northbound_holdings`](#northbound_holdings) · [`northbound_flows`](#northbound_flows) · [`dragon_tiger`](#dragon_tiger) · [`block_trades`](#block_trades) · [`institutional_holdings`](#institutional_holdings) · [`fund_flow_ths`](#fund_flow_ths) |
@@ -1786,6 +1786,49 @@ Tushare `stk_rewards` 高管薪酬与持股；需在 `[sources.tushare]` 配置�
 | list_date | date | `baostock` 行：上市日期 |
 | delist_date | date | `baostock` 行：正式退市日期 |
 | source | string | `sina`（退市目录探测）或 `baostock`（证券基本资料） |
+| data_version | string |  |
+| fetched_at | timestamp |  |
+
+#### quote_snapshots
+
+盘中行情快照。**可选**，默认关闭（`[quote_snapshots].enabled = false`）。`cne realtime record` 在交易时段按间隔轮询配置的范围（自选股或全部 A 股），只记下与上一次相比有变化的行，先写到数据目录下的暂存区；下一次日更的 `quote_snapshots` step（组 `realtime`）发布已收盘的交易日。`cne schedule` 会在交易日自动启动录制。
+
+**补不回来**：行情源不回放快照，录制没跑的时段事后无法补抓。只有最近一个交易日算欠；一整天都没录到时记为 `lost`（附原因），`cne check` 不会报成待补，`cne sync` 也不会去追。这是行情源的 Level-1 快照（交易所约 3 秒一帧），不是逐笔成交。
+
+| 列 | 类型 | 说明 |
+|--------|------|-------|
+| symbol | string |  |
+| trade_date | date | 分区列；行情所属交易日 |
+| quote_time | timestamp（naive） | 行情源给的行情时间（北京时间，到秒）；源没有给时用轮询时间。主键的一部分：同一时间只记一次 |
+| last | float64 | 最新价，**未复权** |
+| prev_close | float64 | 交易所前收盘价 |
+| open | float64 |  |
+| high | float64 |  |
+| low | float64 |  |
+| volume | int64 | 当日累计成交量，**股** |
+| amount | float64 | 当日累计成交额，元 |
+| bid1 | float64 | 买1价 |
+| bid2 | float64 | 买2价 |
+| bid3 | float64 | 买3价 |
+| bid4 | float64 | 买4价 |
+| bid5 | float64 | 买5价 |
+| bid_vol1 | int64 | 买1量，股 |
+| bid_vol2 | int64 | 买2量，股 |
+| bid_vol3 | int64 | 买3量，股 |
+| bid_vol4 | int64 | 买4量，股 |
+| bid_vol5 | int64 | 买5量，股 |
+| ask1 | float64 | 卖1价 |
+| ask2 | float64 | 卖2价 |
+| ask3 | float64 | 卖3价 |
+| ask4 | float64 | 卖4价 |
+| ask5 | float64 | 卖5价 |
+| ask_vol1 | int64 | 卖1量，股 |
+| ask_vol2 | int64 | 卖2量，股 |
+| ask_vol3 | int64 | 卖3量，股 |
+| ask_vol4 | int64 | 卖4量，股 |
+| ask_vol5 | int64 | 卖5量，股 |
+| status | string | `trading` / `suspended` 等；不知道时为空 |
+| source | string | 溯源列（腾讯、新浪或通达信） |
 | data_version | string |  |
 | fetched_at | timestamp |  |
 

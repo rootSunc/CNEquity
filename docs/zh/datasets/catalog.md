@@ -52,6 +52,7 @@ cne contract diff old-contract.json dataset-contract.json
 | minute_bars | optional | tdx_protocol | by_date | — | 95 个交易日 |
 | minute_bars_5m | optional | tdx_protocol | by_date | — | 491 个交易日 |
 | trade_ticks | optional | tdx_protocol | by_date | — | 2024-01-02 |
+| quote_snapshots | optional | tencent | snapshot_only | — | — |
 | adj_factors | core | sina | by_date | — | — |
 | minute_bars_15m | optional | derived | by_date | — | — |
 | minute_bars_30m | optional | derived | by_date | — | — |

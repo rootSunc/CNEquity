@@ -207,6 +207,21 @@ def _start_event_schedules(config, service, now, report, active) -> bool:
     return True
 
 
+def _start_recorder(config, now, report: dict) -> None:
+    """Start the quote recorder during the session, outside the job queue.
+
+    It runs for hours and must not hold the queue the daily jobs wait in; its
+    own lock keeps it single.
+    """
+    from cnequity.realtime import record as recorder
+
+    try:
+        if recorder.should_start(config, now):
+            report["recorder_pid"] = recorder.start_detached(config)
+    except OSError as exc:
+        report["recorder_error"] = str(exc)
+
+
 def tick(config, *, now: datetime | None = None) -> dict:
     report = {"at": datetime.now(timezone.utc).isoformat(), "status": "idle", "jobs": []}
     directory = state_dir(config)
@@ -294,6 +309,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
                         break
             except (OpsError, OSError, ValueError) as exc:
                 report.update(status="error", message=str(exc))
+            _start_recorder(config, now, report)
             atomic_write(directory / "last_tick.json", report)
     except LockUnavailable:
         return {**report, "status": "busy"}

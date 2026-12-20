@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" role="img" aria-label="CNEquity: open-source China A-share data lake; cne sync appends Shanghai, Shenzhen and Beijing prices, financial statements, announcements, fund flows, futures and options to local Parquet every day, queried from Python, SQL and MCP">
   <title>CNEquity overview</title>
-  <desc>Free public sources, no sign-up or token, flow through cne sync, which fetches only the gaps, validates and publishes atomically into a local data lake (86 datasets, Parquet in layers L0–L9), queried with Python load(), SQL, AI over MCP and the cne serve dashboard.</desc>
+  <desc>Free public sources, no sign-up or token, flow through cne sync, which fetches only the gaps, validates and publishes atomically into a local data lake (87 datasets, Parquet in layers L0–L9), queried with Python load(), SQL, AI over MCP and the cne serve dashboard.</desc>
   <defs>
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
@@ -73,7 +73,7 @@
   <text class="sans t" x="516.5" y="254.5" font-size="12" text-anchor="middle">No half-written data</text>
   <rect class="card" x="626" y="40" width="250" height="244" rx="14"/>
   <text class="sans t" x="644" y="70" font-size="16" font-weight="650">Local data lake</text>
-  <text class="sans m" x="644" y="90" font-size="12">86 datasets · Parquet · versioned</text>
+  <text class="sans m" x="644" y="90" font-size="12">87 datasets · Parquet · versioned</text>
   <text class="mono m" x="644" y="114.5" font-size="10">L0</text>
   <rect x="672" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
   <rect x="684" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>

@@ -384,3 +384,36 @@ def _merge(state, moved):
     merged = pl.concat([kept, moved.select(state.columns)], how="vertical_relaxed")
     rank = {symbol: at for at, symbol in enumerate(order)}
     return merged.sort(pl.col("symbol").replace_strict(rank, default=len(rank)))
+
+
+@cli.group("realtime")
+def realtime_group():
+    """Record realtime quotes into the lake (opt-in; see [quote_snapshots])."""
+
+
+@realtime_group.command("record")
+@config_option
+@click.option(
+    "--once",
+    is_flag=True,
+    help=N_("Poll once and exit, to check the scope and the sources."),
+)
+def record_cmd(config_path, once):
+    """Record the configured quotes until the close, for the daily update to publish.
+
+    Polls [quote_snapshots] scope every interval seconds and spools each quote
+    that changed under the data root; the quote_snapshots step of the next
+    daily update publishes the finished session. `cne schedule` starts it on
+    trading days by itself. A missed stretch cannot be fetched again later.
+    """
+    from cnequity.realtime.record import record
+    from equitylake_core.lock import LockUnavailable
+
+    cfg = _cfg(config_path)
+    try:
+        report = record(cfg, rounds=1 if once else None)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except LockUnavailable:
+        raise click.ClickException(_("A quote recorder is already running")) from None
+    click.echo(json.dumps(report))

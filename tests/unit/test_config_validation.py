@@ -169,6 +169,8 @@ def test_example_config_validates(monkeypatch):
         # Ticks get their own group rather than a fourth step in `intraday`,
         # so enabling minute bars cannot drag transaction records along.
         "ticks",
+        # Publishes what `cne realtime record` spooled; [quote_snapshots] gates it.
+        "realtime",
         # Futures and options; every step is a no-op until [futures].enabled.
         "derivatives",
         # Weekly TDX catch-net for corporate actions the daily detection misses.

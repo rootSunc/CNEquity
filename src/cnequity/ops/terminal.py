@@ -171,6 +171,7 @@ DIRECT = frozenset(
         "profile show",
         "query",
         "quote",
+        "realtime record",
         "schedule install",
         "schedule remove",
         "schedule status",

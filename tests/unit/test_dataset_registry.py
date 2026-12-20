@@ -64,6 +64,8 @@ def test_legacy_tables_match_registry():
         "economic_calendar",
         "economic_events",
         "market_holidays",
+        # Recorded live; a session missed cannot be had again, so no date tip.
+        "quote_snapshots",
         # Exchange ETF directories are observed snapshots, not dated history.
         "etf_profiles",
         # Fetched per report period, not per date — a watermark over trade dates
@@ -93,7 +95,9 @@ def test_legacy_tables_match_registry():
         "economic_calendar",
         "economic_events",
         "market_holidays",
+        "quote_snapshots",
     }
+    assert history_mode("quote_snapshots") == "snapshot_only"
     assert fetch_semantics("fund_flow") == "snapshot"
     assert fetch_semantics("trading_status") == "snapshot"
     assert fetch_semantics("daily_bars") == "by_date"
@@ -349,6 +353,7 @@ def test_optional_captures_are_switched_by_their_entry():
     on = SimpleNamespace(
         futures_enabled=True,
         trade_ticks_enabled=True,
+        quote_snapshots_enabled=True,
         minute_bars_enabled=True,
         minute_bars_frequencies=("1m", "5m"),
         best_effort_enabled=None,

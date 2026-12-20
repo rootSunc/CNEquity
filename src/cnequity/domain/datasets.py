@@ -1599,6 +1599,35 @@ _SPECS = [
         # this is not `intraday_frequency`.
         row_grain="tick",
     ),
+    # Intraday quote snapshots, recorded while the session runs (opt-in). A
+    # live page no source replays: an hour the recorder missed is gone, so
+    # only the latest session is owed, and a session with nothing recorded is
+    # answered `lost` by the publishing step rather than left as a gap.
+    DatasetSpec(
+        "quote_snapshots",
+        enable_switch="quote_snapshots",
+        support="optional",
+        value_rules=ValueRules(non_null=("last", "quote_time")),
+        unit_contract={
+            "last": "CNY/share",
+            "volume": "share",
+            "amount": "CNY",
+        },
+        # Whichever answers first in the realtime order; each row names its own.
+        sources=Sources(
+            primary_source="tencent",
+            backup_source="sina",
+            supplementary_sources=("tdx_protocol",),
+        ),
+        tier="L1",
+        partition_col="trade_date",
+        partition_granularity="day",
+        fetch_semantics="snapshot",
+        watermark=False,
+        required=False,
+        append_only=True,
+        row_grain="snapshot",
+    ),
     # Domestic commodity futures main-continuous (Sina 主连) + narrow offshore
     # gold (Sina COMEX ``GC0.CMX``); not A-share equity.
     DatasetSpec(
@@ -3095,6 +3124,7 @@ _SWITCHES = {
         getattr(c, "futures_enabled", False) and getattr(c, "futures_options", True)
     ),
     "trade_ticks": lambda c: bool(getattr(c, "trade_ticks_enabled", False)),
+    "quote_snapshots": lambda c: bool(getattr(c, "quote_snapshots_enabled", False)),
     "minute_bars_1m": _minute_frequency("1m"),
     "minute_bars_5m": _minute_frequency("5m"),
 }

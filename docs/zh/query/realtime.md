@@ -282,6 +282,22 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `stale_after` | 60.0 | 连续竞价时行情落后几秒算过期（`is_stale`） |
 | `breaker_failures`、`breaker_cooldown` | 3、30.0 | 一个源连续失败几次后歇几秒 |
 
+## 录制到湖里 {#record}
+
+实时查询不写盘。要留下盘中的快照，在配置里打开 `[quote_snapshots]`：
+
+```toml
+[quote_snapshots]
+enabled = true
+scope = "watchlist"          # 或 "all"：全部 A 股
+symbols = ["600519", "茅台", "000300.SH"]
+interval = 10                # 秒；自选至少 3，全市场默认 60、至少 30
+```
+
+`cne schedule` 装好定时器后，交易日 9:14 到 15:00 之间会自动启动 `cne realtime record`（同一时间只跑一个），收盘后退出。录制期间只把与上一次相比有变化的行写到数据目录下的 `spool/quote_snapshots/`；下一次日更的 `quote_snapshots` step 把已收盘的交易日发布到数据集 `quote_snapshots`，键为 `(symbol, trade_date, quote_time)`，带五档。也可以手动运行 `cne realtime record`，`--once` 只取一次，用来核对范围和数据源。
+
+漏录的时段补不回来：行情源不回放快照。只有最近一个交易日算欠；一整天都没录到时记为 `lost` 并写明原因，`cne check` 不会报成待补，`cne sync` 也不会去追。字段见[字段与单位](../datasets/schema.md#quote_snapshots)。
+
 ## cne serve {#serve}
 
 `cne serve` 的「行情」页（`#/realtime`）显示自选行情（每 3 秒刷新，收盘后停止；代码表存在浏览器里），点一行看分时图和最新 20 笔成交，另有板块排行。页面背后的接口与 MCP 工具返回相同的内容，可直接调用：

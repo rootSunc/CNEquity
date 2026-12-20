@@ -84,6 +84,7 @@ const DATASETS = {
   minute_bars_30m: ["30 分钟线", "30-minute bars"],
   minute_bars_60m: ["60 分钟线", "60-minute bars"],
   trade_ticks: ["分笔", "Trade ticks"],
+  quote_snapshots: ["盘中快照", "Quote snapshots"],
   adj_factors: ["复权因子", "Adjustment factors"],
   delisting_events: ["退市事件", "Delisting events"],
   delisting_evidence: ["退市证据", "Delisting evidence"],

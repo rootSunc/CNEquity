@@ -52,6 +52,7 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | minute_bars | optional | tdx_protocol | by_date | — | 95 trading sessions |
 | minute_bars_5m | optional | tdx_protocol | by_date | — | 491 trading sessions |
 | trade_ticks | optional | tdx_protocol | by_date | — | 2024-01-02 |
+| quote_snapshots | optional | tencent | snapshot_only | — | — |
 | adj_factors | core | sina | by_date | — | — |
 | minute_bars_15m | optional | derived | by_date | — | — |
 | minute_bars_30m | optional | derived | by_date | — | — |

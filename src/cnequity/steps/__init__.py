@@ -20,6 +20,7 @@ from cnequity.steps import (  # noqa: F401
     market_holidays,
     minute_resamples,
     news_headlines,
+    quote_snapshots,
     reference,
     research,
     sector_bars,

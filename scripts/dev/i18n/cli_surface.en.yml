@@ -24,6 +24,7 @@ mcp: ["conditional", "Reads the lake by default; --live may fetch source data; -
 profile list: ["none", "Lists built-in scopes"]
 profile show: ["none", "Shows a built-in scope"]
 query: ["conditional", "SQL reads the lake; fetches data on an on-demand cache miss or refresh"]
+realtime record: ["when run", "During the session, requests the [quote_snapshots] scope from Tencent/Sina/TDX every interval and spools changed rows under the data root; exits after the close; the next daily update publishes them"]
 quote: ["when run", "Requests realtime quotes from Tencent/Sina/TDX and prints them; with a lake, reads names, price limits and market caps from it; writes nothing"]
 repair payment-dates: ["only with --apply", "Read-only preview by default; --apply repairs cash payment dates from reviewed issuer announcements (CNINFO, BSE) and Baostock, published through the backfill gate"]
 repair delisted-actions: ["only with --apply", "Read-only preview by default; --apply fills delisted securities' historical dividends and ex-rights from Baostock (Shanghai/Shenzhen) or THS (Beijing) and writes the lake"]

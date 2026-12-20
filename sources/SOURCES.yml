@@ -129,6 +129,22 @@ sources:
     notes: 用于行情备源与复权因子；具体接口服务条款、访问频率和数据再利用边界尚未核实。
     derived: false
 
+  tencent:
+    owner: 腾讯证券（Tencent；qt.gtimg.cn 行情、ifzq.gtimg.cn 分时）
+    access_type: public_http_endpoint
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 用于实时行情首选源和可选的盘中快照录制（quote_snapshots）；接口服务条款、访问频率和数据再利用边界尚未核实。
+    derived: false
+
   sina_kline+sina_global:
     owner: 新浪财经（复合回填标签）
     access_type: composite_public_http_endpoint

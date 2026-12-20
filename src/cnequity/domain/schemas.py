@@ -155,6 +155,36 @@ TRADE_TICKS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
+# Intraday quote snapshots, recorded by `cne realtime record` (opt-in). One
+# row per symbol each time its quote changed between polls; a poll that finds
+# the same quote time writes nothing. Level-1 snapshots of the vendor, not
+# trades: the exchange publishes one every ~3 seconds.
+QUOTE_SNAPSHOTS_SCHEMA = {
+    "symbol": pl.Utf8,
+    "trade_date": pl.Date,
+    # Beijing wall time the vendor stamped the quote with (to the second); the
+    # poll's time where the vendor stamps none.
+    "quote_time": pl.Datetime(time_unit="us"),
+    "last": pl.Float64,
+    "prev_close": pl.Float64,
+    "open": pl.Float64,
+    "high": pl.Float64,
+    "low": pl.Float64,
+    # Session totals so far: shares and yuan.
+    "volume": pl.Int64,
+    "amount": pl.Float64,
+    **{
+        f"{side}{suffix}{level}": (pl.Int64 if suffix else pl.Float64)
+        for side in ("bid", "ask")
+        for suffix in ("", "_vol")
+        for level in range(1, 6)
+    },
+    "status": pl.Utf8,
+    "source": pl.Utf8,
+    "data_version": pl.Utf8,
+    "fetched_at": FETCHED_AT_DTYPE,
+}
+
 # Domestic commodity futures main-continuous daily bars (Sina 主连).
 # symbol = {ROOT}0.{EXCH} e.g. AU0.SHF / I0.DCE — not A-share .SH/.SZ.
 COMMODITY_BARS_SCHEMA = {
@@ -1463,6 +1493,7 @@ DATASET_SCHEMAS = {
     "minute_bars_5m": MINUTE_BARS_SCHEMA,
     **dict.fromkeys(RESAMPLED_MINUTE_DATASETS, RESAMPLED_MINUTE_BARS_SCHEMA),
     "trade_ticks": TRADE_TICKS_SCHEMA,
+    "quote_snapshots": QUOTE_SNAPSHOTS_SCHEMA,
     "commodity_bars": COMMODITY_BARS_SCHEMA,
     "futures_contracts": FUTURES_CONTRACTS_SCHEMA,
     "option_contracts": OPTION_CONTRACTS_SCHEMA,
@@ -1555,6 +1586,7 @@ PRIMARY_KEYS = {
     # Not trade_time: it has no seconds, so a busy minute holds twenty records
     # sharing one. tick_seq is the only thing that separates them.
     "trade_ticks": ["symbol", "trade_date", "tick_seq"],
+    "quote_snapshots": ["symbol", "trade_date", "quote_time"],
     "commodity_bars": ["symbol", "trade_date"],
     "futures_contracts": ["symbol"],
     "option_contracts": ["symbol"],

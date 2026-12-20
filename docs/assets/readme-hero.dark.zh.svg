@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" role="img" aria-label="CNEquity：开源 A股本地数据湖，cne sync 每天把沪深京行情、财报、公告、资金面、期货期权数据增量写入本地 Parquet，用 Python、SQL、MCP 查询">
   <title>CNEquity 概览</title>
-  <desc>免注册、免 Token 的公开数据源经 cne sync 只补缺口、校验后原子发布到本地数据湖（86 个数据集，按 L0–L9 分层的 Parquet），再通过 Python load()、SQL、AI MCP 和浏览器控制台 cne serve 查询。</desc>
+  <desc>免注册、免 Token 的公开数据源经 cne sync 只补缺口、校验后原子发布到本地数据湖（87 个数据集，按 L0–L9 分层的 Parquet），再通过 Python load()、SQL、AI MCP 和浏览器控制台 cne serve 查询。</desc>
   <defs>
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Inter, sans-serif; }
@@ -73,7 +73,7 @@
   <text class="sans t" x="516.5" y="254.5" font-size="12" text-anchor="middle">写一半不留坏数据</text>
   <rect class="card" x="626" y="40" width="250" height="244" rx="14"/>
   <text class="sans t" x="644" y="70" font-size="16" font-weight="650">本地数据湖</text>
-  <text class="sans m" x="644" y="90" font-size="12">86 个数据集 · Parquet · 可复现</text>
+  <text class="sans m" x="644" y="90" font-size="12">87 个数据集 · Parquet · 可复现</text>
   <text class="mono m" x="644" y="114.5" font-size="10">L0</text>
   <rect x="672" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.55"/>
   <rect x="684" y="106" width="9" height="9" rx="2" fill="#3fb950" opacity="0.89"/>

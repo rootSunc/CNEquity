@@ -1340,6 +1340,10 @@ msgstr "密钥只能在本机（localhost 或 127.0.0.1）填写。"
 msgid "A loopback address listens on both 127.0.0.1 and localhost. A non-loopback address requires --token."
 msgstr "回环地址会同时监听 127.0.0.1 和 localhost。非回环地址必须配 --token。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "A quote recorder is already running"
+msgstr "已有一个行情录制在运行"
+
 #: cnequity/diagnostics/report.py
 msgid "A relative path resolves against the process CWD. A scheduler's (launchd/cron) CWD differs from the one you run by hand, so it silently builds a second, empty lake elsewhere, which may go unnoticed for days."
 msgstr "相对路径按进程 CWD 解析。调度器（launchd/cron）的 CWD 与你手跑时不同，会在别处静默建出第二个空湖，可能几天后才发现。"
@@ -4311,6 +4315,10 @@ msgstr "某一个数据集的逐分区明细。"
 msgid "Pin [data].root: {written} → {absolute} (a relative root is now read against the config's directory)"
 msgstr "固定 [data].root：{written} → {absolute}（相对路径现在按配置文件所在目录解析）"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Poll once and exit, to check the scope and the sources."
+msgstr "只取一次就退出，用来核对范围和数据源。"
+
 #: cnequity/cli/consume_cmds.py
 msgid "Port for --http."
 msgstr "--http 的端口。"
@@ -4726,6 +4734,10 @@ msgstr "已重算（{value}）：{value2} 个数据集、{rows:,} 行，耗时 {
 msgid "Record it in the lake; without it, only report."
 msgstr "写入湖里；不加则只报告。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Record realtime quotes into the lake (opt-in; see [quote_snapshots])."
+msgstr "把实时行情录制到湖里（需打开，见 [quote_snapshots]）。"
+
 #: cnequity/cli/repair_cmds.py
 msgid ""
 "Record that owed cells of a dataset can no longer be had, so they are not asked again.\n"
@@ -4738,6 +4750,21 @@ msgstr ""
 "\n"
 "只标记仍欠着的格。原因保存在湖的答复账里，审计和数据集列表会显示。\n"
 "之后若真有数据写入，照常算已覆盖。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid ""
+"Record the configured quotes until the close, for the daily update to publish.\n"
+"\n"
+"Polls [quote_snapshots] scope every interval seconds and spools each quote\n"
+"that changed under the data root; the quote_snapshots step of the next\n"
+"daily update publishes the finished session. `cne schedule` starts it on\n"
+"trading days by itself. A missed stretch cannot be fetched again later."
+msgstr ""
+"录制配置的行情直到收盘，由日更发布。\n"
+"\n"
+"按 interval 秒轮询 [quote_snapshots] 的范围，把有变化的行情写到数据目录下的\n"
+"暂存区；下一次日更的 quote_snapshots step 发布已收盘的交易日。`cne schedule`\n"
+"会在交易日自动启动它。漏录的时段事后补不回来。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Record the sessions both sources leave out as answered; without it, only report."

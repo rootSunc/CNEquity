@@ -24,7 +24,7 @@
 ## 亮点
 
 - **免注册、免 Token**：基础采集只用公开数据源；Tushare 等付费源只在你开启时用于回填。
-- **86 个数据集**：沪深京股票行情、复权因子、财务数据、公告与公司事件、资金流向、龙虎榜、北向、指数行业、宏观、期货期权，按研究用途分为 L0–L9（[数据集目录](docs/zh/datasets/catalog.md)）。
+- **87 个数据集**：沪深京股票行情、复权因子、财务数据、公告与公司事件、资金流向、龙虎榜、北向、指数行业、宏观、期货期权，按研究用途分为 L0–L9（[数据集目录](docs/zh/datasets/catalog.md)）。
 - **断点续跑，只补缺口**：覆盖台账记下每个分区抓到了哪里，中断后重跑同一条命令即可续上；每批校验通过后原子发布，不会读到写了一半的数据（[覆盖与规划](docs/zh/architecture/overview.md#coverage)）。
 - **回测不踩坑**：复权内置，财报按披露日严格 PIT，版本化历史股票池保留退市股（[查询口径](docs/zh/query/guide.md#pit)）。
 - **行级溯源与复现**：每行带 `source`、`data_version`、`fetched_at`，可固定修订读取并留下凭证（[修订与复现](docs/zh/architecture/overview.md#revisions)）。
@@ -98,7 +98,7 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 
 ## 数据范围
 
-86 个数据集（77 个采集、9 个派生）。分钟线、分笔、期货期权，以及资金流、新闻、人气榜等[尽力而为数据集](docs/zh/datasets/catalog.md#coverage)默认关闭，需要时在配置中打开。主键、历史起点和来源见[数据集目录](docs/zh/datasets/catalog.md)与[字段与单位](docs/zh/datasets/schema.md)。
+87 个数据集（78 个采集、9 个派生）。分钟线、分笔、期货期权，以及资金流、新闻、人气榜等[尽力而为数据集](docs/zh/datasets/catalog.md#coverage)默认关闭，需要时在配置中打开。主键、历史起点和来源见[数据集目录](docs/zh/datasets/catalog.md)与[字段与单位](docs/zh/datasets/schema.md)。
 
 <details>
 <summary><b>L0–L9 各层包含哪些数据</b></summary>

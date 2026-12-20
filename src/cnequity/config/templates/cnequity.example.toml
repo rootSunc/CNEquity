@@ -349,6 +349,23 @@ frequencies = ["1m"]
 # request-start pace. Actual throughput depends on the TDX host and scope.
 fetch_workers = 4
 
+[quote_snapshots]
+# Intraday quote snapshots, recorded by `cne realtime record` while the session
+# runs and published by the daily update after the close. `cne schedule`
+# starts the recorder on trading days. Off by default: an hour the recorder
+# missed cannot be fetched again later (no vendor replays its quote page), so
+# such a session is recorded as lost rather than owed.
+#
+# scope: "watchlist" (the symbols below; codes, names or pinyin) or "all"
+# (every A-share listing, about 5,500 rows a poll). A row is written only
+# when a symbol's quote changed since the previous poll.
+enabled = false
+scope = "watchlist"
+symbols = []
+# Seconds between polls. Default 10 for a watchlist (at least 3), 60 for
+# "all" (at least 30).
+# interval = 10
+
 [trade_ticks]
 # Transaction records (分笔). Its own block, not a switch inside [minute_bars]:
 # these are different decisions by an order of magnitude, and enabling minute
@@ -693,6 +710,11 @@ steps = [
 [job.daily.groups.ticks]
 parallel = true
 steps = ["trade_ticks", "compact"]
+
+# Publishes what `cne realtime record` spooled during the session. Enable
+# [quote_snapshots] to schedule it.
+[job.daily.groups.realtime]
+steps = ["quote_snapshots", "compact"]
 
 # Weekly catch-net for corporate actions: every symbol's TDX ex-rights records
 # for the last month (about 24 minutes on one connection). The daily path finds

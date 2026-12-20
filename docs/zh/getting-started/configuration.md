@@ -64,6 +64,7 @@ enabled = false
 | `[datasets.history_until]` | 唯一来源已经停止的数据集，写历史到哪天为止；之后的日子不再算欠着，接上新来源后删掉这一行 |
 | `[incremental]` | `deep_reconciliation_dow`（默认 6）：每周做一次深度对账的星期，0 每次都做 |
 | `[minute_bars]`、`[trade_ticks]`、`[futures]` | 分钟线、分笔、期货与期权，默认关闭。请求量和磁盘量随范围增长，先在小范围核对用量 |
+| `[quote_snapshots]` | 盘中行情快照录制，默认关闭：`scope`（`watchlist` 用 `symbols` 里的代码，`all` 为全部 A 股）、`interval`（秒，自选默认 10、至少 3；全市场默认 60、至少 30）。`cne schedule` 在交易日自动启动 `cne realtime record`，日更发布；漏录的时段补不回来，见[实时行情](../query/realtime.md#record) |
 | `[orchestrator]` | 并发与重试：`workers`、`tdx_daily_workers`、`source_concurrency`（每个来源的在途请求上限）、`batch_size`、`max_retries`、`batch_stale_seconds`、`batch_stall_seconds` |
 | `[on_demand]` | 按需抓取的数据集（默认 `stock_news`、`research_reports`），由 `cne query --dataset X --symbol Y` 触发 |
 | `[raw_archive]` | 来源原始响应压缩存到 `meta/raw`。请求凭证、代理设置、Cookie 和 authorization 头一律不存档。大原文可用 `cne storage raw-external` 登记到外置目录。`pack_after_days`（默认 7，0 关闭）：`cne run maintain` 把早于这个天数的日期各打包成两个 Parquet 文件，原地读取，可用 `cne storage raw-pack` 预览或手动执行。审计会把最近 7 天公告索引、两融、概念板块和行业成分的存档响应重新解析，与已发布的行比对，对不上就报警告 |
