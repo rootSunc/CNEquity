@@ -96,6 +96,11 @@ cne doctor
 cne doctor --config
 cne doctor --json
 cne import
+cne import minute-bars
+cne import minute-bars --apply
+cne import minute-bars --config
+cne import minute-bars --frequency
+cne import minute-bars <files>
 cne import shfe-archive
 cne import shfe-archive --accept-partial-fields
 cne import shfe-archive --apply

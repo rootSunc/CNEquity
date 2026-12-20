@@ -256,6 +256,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "profile list": ("无", "列出内置范围"),
     "profile show": ("无", "显示内置范围"),
     "query": ("条件", "SQL 读湖；按需数据缓存未命中或刷新时取数"),
+    "import minute-bars": (
+        "无",
+        "默认只读预览；--apply 写入早于源端历史范围的本地分钟线，每个股票-交易日都与日线核对，不覆盖湖里已有的日期；记录文件哈希",
+    ),
     "import shfe-archive": (
         "无",
         "默认只读预览；--apply 校验本地上期所年度包后写入缺字段的日线行，不覆盖已有主键，保存原包证据",

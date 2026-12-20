@@ -37,6 +37,9 @@ SOFT_STREAK = SCHEDULER / "soft_streak"
 CHECKPOINTS = Path("checkpoints")
 SOURCE_CACHE = Path("source_cache")
 DECISIONS = Path("decisions")
+#: One receipt per `cne import minute-bars` run: file hashes, accepted and
+#: rejected symbol-days. Small, and the only record of where imported rows came from.
+IMPORT_RECEIPTS = Path("imports")
 
 #: The old home of every record above.
 LEGACY_STATE = Path("state")

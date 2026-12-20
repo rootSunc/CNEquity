@@ -22,6 +22,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne delisted status` | none | Reads delisting status |
 | `cne derive` | conditional | Writes derived data; modes such as adj_factors may access sources |
 | `cne doctor` | none | Checks config and environment offline |
+| `cne import minute-bars` | none | Read-only preview by default; --apply writes local minute bars older than the source horizon, each symbol-day checked against daily_bars, without overwriting days the lake holds; records file hashes |
 | `cne import shfe-archive` | none | Read-only preview by default; --apply verifies a local SHFE annual package and writes its partial-field daily rows without overwriting existing keys, keeping the package as evidence |
 | `cne init` | conditional | sample is offline; demo/quick/full fetch data; layout-only creates directories |
 | `cne locks` | none | Read-only: tries each lock without waiting and names the holders |

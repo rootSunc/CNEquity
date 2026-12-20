@@ -402,9 +402,14 @@ def verify_dataset(
         return gaps
 
     # --- interior holes -----------------------------------------------------
-    if _is_daily_by_date(spec) and first is not None and last is not None:
+    # Only from where the source still serves: a hole older than that is one
+    # no backfill can fill, so reporting it as repairable would be false
+    # (imported minute history sits there; see `cne import minute-bars`).
+    floor = spec.earliest_available(anchor)
+    hole_start = max(first, floor) if floor is not None and first is not None else first
+    if _is_daily_by_date(spec) and hole_start is not None and last is not None:
         present = set(days)
-        expected = _trading_days(config, first, last)
+        expected = _trading_days(config, hole_start, last)
         missing = [d for d in expected if d not in present]
         if missing:
             gaps.append(
@@ -427,7 +432,6 @@ def verify_dataset(
     # Only against what the *source* would serve. Reporting "you could have
     # 2001" for a dataset whose vendor keeps 95 sessions would be noise, and
     # `earliest_available` is exactly that limit.
-    floor = spec.earliest_available(anchor)
     if repairable and floor is not None and first is not None and first > floor:
         gaps.append(
             Gap(
@@ -524,7 +528,14 @@ def watermark_date(config: Config, dataset: str, partition_col: str) -> date | N
             from cnequity.domain.datasets import BACKFILL_START
 
             return last_contiguous_dense_date(config, spec, start=BACKFILL_START)
-        return last_contiguous_dense_date(config, spec)
+        # A hole older than what the source serves cannot be fetched again, so
+        # it must not pin the watermark: imported minute history followed by a
+        # gap would otherwise send every run back over the whole horizon.
+        from cnequity.domain.market_time import shanghai_today
+
+        return last_contiguous_dense_date(
+            config, spec, start=spec.earliest_available(shanghai_today())
+        )
     return max_published_date(config, dataset, partition_col)
 
 

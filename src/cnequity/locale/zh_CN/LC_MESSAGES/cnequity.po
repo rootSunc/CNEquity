@@ -1657,6 +1657,10 @@ msgstr ""
 msgid "Backups inside the lake may only go under meta/snapshots or backups, so they never mix with business data; a directory outside the lake also works."
 msgstr "湖内备份只允许放在 meta/snapshots 或 backups，避免混入业务数据；也可选择湖外目录。"
 
+#: cnequity/cli/backfill_cmds.py
+msgid "Bar frequency in the files: 1m goes to minute_bars, 5m to minute_bars_5m."
+msgstr "文件中 K 线的频率：1m 写入 minute_bars，5m 写入 minute_bars_5m。"
+
 #: cnequity/cli/ths_official_cmds.py
 msgid "Bar window in calendar days."
 msgstr "K 线窗口，按自然日算。"
@@ -3094,6 +3098,20 @@ msgstr "离线导入并校验上期所日线年度 ZIP 包。"
 #: cnequity/cli/backfill_cmds.py
 msgid "Import data from local files into the lake (offline)."
 msgstr "把本地文件中的数据导入湖（离线）。"
+
+#: cnequity/cli/backfill_cmds.py
+msgid ""
+"Import minute bars older than the source serves, from parquet or csv files.\n"
+"\n"
+"The files must follow `cne contract show minute_bars`: bars labelled by\n"
+"their closing minute (09:31 to 15:00), volume in shares, unadjusted\n"
+"prices. Each symbol-day is checked against daily_bars and accepted or\n"
+"rejected whole; days the source still serves and days the lake already\n"
+"holds are left alone. Without --apply this only reports what would happen."
+msgstr ""
+"从 parquet 或 csv 文件导入源端已不提供的更早分钟线。\n"
+"\n"
+"文件须符合 `cne contract show minute_bars`：K 线按收盘分钟标注（09:31 到 15:00），成交量单位为股，价格不复权。每个股票-交易日都与 daily_bars 核对，整天收下或整天拒绝；源端仍能提供的日期、湖里已有的日期都不动。不加 --apply 只报告将会发生什么。"
 
 #: cnequity/cli/storage_cmds.py
 msgid "Import reviewed holds and cases; only adds protection and never releases old holds."
@@ -6043,6 +6061,10 @@ msgstr "门禁只看 {value}：其中 {value2} 个 stale，另有 {skipped} 个�
 msgid "The given config does not exist: {path}"
 msgstr "指定的配置不存在：{path}"
 
+#: cnequity/cli/backfill_cmds.py
+msgid "The import did not publish; see the run log"
+msgstr "导入没有发布，请查看运行日志"
+
 #: cnequity/diagnostics/source_health.py
 msgid "The industry directory page is not a directory (most likely a risk-control page)"
 msgstr "行业目录页返回的不是目录（多半是风控页）"
@@ -7619,6 +7641,11 @@ msgstr "不含期权"
 #: cnequity/ops/records.py cnequity/steps/reference.py
 msgid "write"
 msgstr "写入"
+
+#: cnequity/cli/backfill_cmds.py
+#, python-brace-format
+msgid "{accepted} symbol-day(s) accepted, {rejected} rejected and {unkeyed} row(s) without a symbol or date; rejected_by_reason and rejected_samples say why."
+msgstr "收下 {accepted} 个股票-交易日，拒绝 {rejected} 个，另有 {unkeyed} 行缺代码或日期；原因见 rejected_by_reason 和 rejected_samples。"
 
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format

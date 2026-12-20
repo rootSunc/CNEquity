@@ -1894,6 +1894,95 @@ def import_shfe_archive(
         )
 
 
+@import_group.command("minute-bars")
+@click.argument(
+    "files",
+    nargs=-1,
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@config_option
+@click.option(
+    "--frequency",
+    type=click.Choice(["1m", "5m"]),
+    default="1m",
+    show_default=True,
+    help=N_("Bar frequency in the files: 1m goes to minute_bars, 5m to minute_bars_5m."),
+)
+@apply_option
+def import_minute_bars_cmd(files, config_path, frequency, apply):
+    """Import minute bars older than the source serves, from parquet or csv files.
+
+    The files must follow `cne contract show minute_bars`: bars labelled by
+    their closing minute (09:31 to 15:00), volume in shares, unadjusted
+    prices. Each symbol-day is checked against daily_bars and accepted or
+    rejected whole; days the source still serves and days the lake already
+    holds are left alone. Without --apply this only reports what would happen.
+    """
+    from cnequity.steps.minute_import import ImportFileError, import_minute_bars
+
+    cfg = _cfg(config_path)
+    try:
+        if apply:
+            attach_log_file(cfg, "minute-import")
+            result = _run_minute_import(cfg, list(files), frequency)
+        else:
+            result = import_minute_bars(cfg, None, list(files), frequency=frequency)
+    except ImportFileError as exc:
+        raise click.ClickException(str(exc)) from exc
+    emit_json(result, indent=2, default=str)
+    if result["status"] == "failed":
+        raise click.ClickException(_("The import did not publish; see the run log"))
+    if result["rejected_symbol_days"] or result["unkeyed_rows"]:
+        click.echo(
+            _(
+                "{accepted} symbol-day(s) accepted, {rejected} rejected and {unkeyed} row(s) "
+                "without a symbol or date; rejected_by_reason and rejected_samples say why."
+            ).format(
+                accepted=result["accepted_symbol_days"],
+                rejected=result["rejected_symbol_days"],
+                unkeyed=result["unkeyed_rows"],
+            ),
+            err=True,
+        )
+    if not apply:
+        click.echo(_("Preview only; add --apply to run it."), err=True)
+
+
+def _run_minute_import(cfg, files: list[Path], frequency: str) -> dict:
+    """Stage what passes, then publish it through the normal compact step."""
+    from cnequity.steps.minute_import import import_minute_bars
+
+    engine = JobEngine(cfg)
+    run_id = engine.manifest.start_run(
+        "minute_bars_import",
+        {"frequency": frequency, "files": [str(path) for path in files]},
+    )
+    try:
+        result = import_minute_bars(cfg, run_id, files, frequency=frequency)
+        status = result["status"]
+        compact = None
+        if result["rows_written"]:
+            compact = engine.run_step("compact", shanghai_today(), run_id)
+            if compact.get("status") == "failed":
+                status = "failed"
+            elif _degraded(compact.get("status")) and status == "success":
+                status = "degraded"
+    except Exception as exc:
+        engine.manifest.finish_run(run_id, "failed", error_message=str(exc))
+        raise
+    engine.manifest.finish_run(
+        run_id,
+        status,
+        rows_read=result["rows_read"],
+        rows_written=result["rows_written"],
+        error_message="some symbol-days were rejected" if status == "warning" else None,
+    )
+    payload = {**result, "status": status, "compact": compact}
+    attach_revision_retention(cfg, payload)
+    return payload
+
+
 def _backfill_financials_f10(config_path: str, request: BackfillRequest):
     """Fill the report periods from EastMoney's F10 statements, without the old reports.
 

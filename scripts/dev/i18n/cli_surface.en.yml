@@ -32,6 +32,7 @@ repair bar-turnover: ["only with --apply", "Read-only preview by default; --appl
 repair ths-bars: ["only with --apply", "Read-only preview by default; --apply refetches THS bars that the session's Sina quotes contradict and replaces a whole bar only when the new one matches Sina"]
 repair bse-tip-turnover: ["only with --apply", "Read-only preview by default; --apply requests the BSE quote board and fills turnover for the latest session only"]
 repair valuation-outage: ["only with --apply", "Read-only preview by default; --apply requests the EastMoney datacenter valuation report for the outage window and writes only when the whole market is retrieved"]
+import minute-bars: ["none", "Read-only preview by default; --apply writes local minute bars older than the source horizon, each symbol-day checked against daily_bars, without overwriting days the lake holds; records file hashes"]
 import shfe-archive: ["none", "Read-only preview by default; --apply verifies a local SHFE annual package and writes its partial-field daily rows without overwriting existing keys, keeping the package as evidence"]
 upgrade: ["conditional", "Preview checks extensions and disk and can download missing extensions; --apply backs up lake records by default, then runs owed migrations and clears superseded files. Migrations can fetch data"]
 migrate: ["conditional", "Previews pending migrations by default; --only selects migrations; --apply runs them and records results. Selected migrations can contact sources or remove superseded data files"]

@@ -38,6 +38,18 @@ cne sync --datasets daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026
 
 `--plan` 不取数、不写湖。确认计划后去掉它会发起采集。`--datasets` 可以列多个数据集，逐个回补，遇到第一个失败就停。初次建湖中断可重跑相同的 `cne init`，或直接 `cne sync`；日更失败的日期会被下一次 `cne sync` 重新补问，要重跑某个运行用 `cne run retry --run-id`。`--profile delisted`、`--exchange`、`--workers` 等只属于个别数据集的选项仍在 `cne backfill` 上。只提供当前快照的数据集可能无法补回过去的缺口。
 
+??? note "导入更早的分钟线"
+
+    `minute_bars` 只能回补到约 95 个交易日前，`minute_bars_5m` 约 491 个交易日，更早的历史可以从自己的文件导入：
+
+    ```bash
+    cne import minute-bars bars-2021.parquet --frequency 1m
+    ```
+
+    文件为 parquet 或 csv，列与 `cne contract show minute_bars` 一致：K 线按收盘分钟标注（09:31 到 15:00，没有 13:00），成交量单位是股，价格不复权。h5 等其他格式需要先自行转换。不加 `--apply` 只报告每个「股票-交易日」会被收下还是拒绝；加上后才写湖。
+
+    每个股票-交易日要么整天收下，要么整天拒绝。成交额、成交量和最后一根 K 线的收盘价必须与湖里的 `daily_bars` 一致，所以单位为手、复权价格、按开盘分钟标注的文件都会被拒绝。源端仍能提供的日期请用 `cne sync` 回补；湖里已有的股票-交易日不会被覆盖。导入的行 `source` 为 `user_import`，每次导入的文件 sha256 和拒绝原因记录在 `meta/imports/` 下。
+
 | 现象 | 检查 |
 |---|---|
 | 查询不到新数据 | 确认 `cne config path`、配置的 `data.root`、覆盖区间与发布状态。 |

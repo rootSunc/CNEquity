@@ -110,6 +110,7 @@ QUEUED: dict[str, Rule] = {
     "backfill": lambda params, config: None if params.get("plan") else "lake-write",
     "derive": _always("lake-write"),
     "import shfe-archive": _when_applied,
+    "import minute-bars": _when_applied,
     "migrate": _when_applied,
     "upgrade": _when_applied,
     "run daily": _run_daily,

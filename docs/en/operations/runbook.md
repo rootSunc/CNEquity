@@ -38,6 +38,18 @@ cne sync --datasets daily_bars --symbols 600519.SH --start 2026-06-01 --end 2026
 
 The plan fetches no data and writes nothing to the lake. After reviewing it, remove `--plan` to collect data. `--datasets` can list several datasets; they are filled in turn and the first failure stops the rest. After interrupted initialization, rerun the same `cne init` or just `cne sync`. The next `cne sync` asks again for the days a failed update missed; rerun a specific run with `cne run retry --run-id`. Options that belong to a few datasets, such as `--profile delisted`, `--exchange`, and `--workers`, remain on `cne backfill`. A provider that only offers current snapshots may be unable to fill earlier gaps.
 
+??? note "Importing older minute bars"
+
+    `minute_bars` can be filled back only about 95 trading days, and `minute_bars_5m` about 491. Older history can be imported from your own files:
+
+    ```bash
+    cne import minute-bars bars-2021.parquet --frequency 1m
+    ```
+
+    Files are parquet or csv with the columns of `cne contract show minute_bars`: bars labelled by their closing minute (09:31 to 15:00, no 13:00), volume in shares, unadjusted prices. Convert h5 and other formats first. Without `--apply` it only reports which symbol-days would be accepted or rejected; with it, it writes the lake.
+
+    Each symbol-day is accepted or rejected whole. Its turnover, volume and last close must agree with the lake's `daily_bars`, so files in lots, adjusted prices or bars labelled by their opening minute are rejected. Fill days the source still serves with `cne sync`; symbol-days the lake already holds are not overwritten. Imported rows carry `source` `user_import`, and each import's file sha256 and rejection reasons are recorded under `meta/imports/`.
+
 | Symptom | Check |
 |---|---|
 | A query misses new data | Check `cne config path`, the configured `data.root`, coverage, and publication state. |

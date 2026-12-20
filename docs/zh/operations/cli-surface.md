@@ -22,6 +22,7 @@
 | `cne delisted status` | 无 | 读取退市状态 |
 | `cne derive` | 条件 | 写派生数据；adj_factors 等模式可访问源 |
 | `cne doctor` | 无 | 离线检查配置与环境 |
+| `cne import minute-bars` | 无 | 默认只读预览；--apply 写入早于源端历史范围的本地分钟线，每个股票-交易日都与日线核对，不覆盖湖里已有的日期；记录文件哈希 |
 | `cne import shfe-archive` | 无 | 默认只读预览；--apply 校验本地上期所年度包后写入缺字段的日线行，不覆盖已有主键，保存原包证据 |
 | `cne init` | 条件 | sample 离线；demo/quick/full 取数；layout-only 创建目录 |
 | `cne locks` | 无 | 只读：逐个尝试锁、不等待，列出持有者 |
