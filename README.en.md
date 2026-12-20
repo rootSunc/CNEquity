@@ -94,7 +94,7 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 | Delisted stocks and PIT financials | Depends on the interface | Depends on the interface | Partly provided | Built in |
 | Row-level provenance and replay | None | None | None | Yes |
 | Use by AI | Wrap it yourself | Wrap it yourself | Wrap it yourself | `cne mcp` |
-| Real-time / intraday quotes | Yes | Some endpoints | No | Planned; updated after the close for now |
+| Real-time / intraday quotes | Yes | Some endpoints | No | Live snapshots and the five-level book; intraday minute lines planned |
 | First data in hand | One line of code | One line after sign-up | One line after login | Build a lake first; the demo takes about a minute |
 
 ## Data coverage
@@ -121,7 +121,7 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 
 ## FAQ
 
-**Can I get real-time quotes?** Not yet; real-time and intraday quotes are planned for a later release. For now CNEquity updates after the close, and minute bars and trade snapshots are optional historical datasets.
+**Can I get real-time quotes?** Yes. `cne.quote("600519")` gives the current price, `cne.market(board="star", sort="pct_change")` ranks a board, and `cne.watch()` follows quotes as they move; on the command line use `cne quote`, and AI agents use the MCP tool `get_quote`. Quotes are fetched on the spot from Tencent, Sina, and TDX, never written to the lake, and need no lake. Intraday minute lines and trades are still planned; historical minute bars and trade snapshots are optional datasets. See [Realtime quotes](docs/en/query/realtime.md).
 
 **Can it run backtests or place orders?** No, it is only the data layer. The tables `load()` returns and the Parquet that `cne storage export` writes plug into any backtesting framework.
 
