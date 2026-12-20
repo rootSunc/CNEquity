@@ -13,7 +13,8 @@ for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # every row first, then only rows that moved
 cne.intraday("600519")                               # the session's minute line, 240 one-minute bars
 cne.ticks("600519", last=50)                         # the latest 50 trades
-cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # the lake's daily bars plus today
+cne.bars("600519", start="2026-01-01")  # no lake: unadjusted daily bars, fetched now
+cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake: adjusted bars plus today
 ```
 
 `quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, and `get_intraday`, see [MCP](mcp.md#tools).
@@ -155,7 +156,9 @@ cne.bars(
 ) -> polars.DataFrame
 ```
 
-The lake's daily bars: `daily_bars` for stocks and funds, `index_bars` for indexes, with parameters as in [`load()`](python-api.md#load) and symbols spelled as above. With `include_now=True`, the current session the lake does not hold yet (during it, or after the close before the daily update) gets one more row from the live quote: open, high, low, the latest price as the close, the exchange's previous close, and volume and amount so far. A new `origin` column tells the lake's rows (`lake`) from the added one (`realtime`); during the session that row is still moving, and it is never written to the lake. A lake is required.
+With a lake, the lake's daily bars: `daily_bars` for stocks and funds, `index_bars` for indexes, with parameters as in [`load()`](python-api.md#load) and symbols spelled as above. With `include_now=True`, the current session the lake does not hold yet (during it, or after the close before the daily update) gets one more row from the live quote: open, high, low, the latest price as the close, the exchange's previous close, and volume and amount so far. A new `origin` column tells the lake's rows (`lake`) from the added one (`realtime`); during the session that row is still moving, and it is never written to the lake.
+
+With no lake, `cne.bars()` / `cne.load_bars()` fetches unadjusted daily bars from TDX, then Sina for a name TDX does not serve, and caches the window under `~/.cache/cnequity/bars` for the day. `origin` is `live`. At most 50 symbols; without `start`, the last 60 days. `adjust=` raises: adjustment factors are derived in the lake. Delisted history, the historical universe and point-in-time fundamentals still need a lake. `config=False` skips the lake on purpose.
 
 When adjusting, the lake has no factor for the session yet, so it is derived from the exchange's previous close: the session's backward factor = the previous factor × the lake's previous close ÷ the exchange's previous close. Checked on 600519.SH's ex-dividend date, 2026-12-18: the derived factor equals the one the lake later wrote (8.882513 × 1512.0 ÷ 1486.4 = 9.035495).
 
@@ -193,6 +196,7 @@ Indexes are not adjusted, and their `adj_*` columns are null. An index's volume 
 | `is_stale` | bool | The quote is not from the current session, or, during continuous trading, is stamped more than 60 seconds ago |
 | `source` | str | The source that gave the row: `tencent`, `sina`, `tdx_protocol` |
 | `origin` | str | Always `realtime` |
+| `lake_name` | str | The short name in the lake; null when there is no lake or the lake does not hold the symbol. A sample lake's mock names appear only in this column |
 | `name_flag` | str | The name's prefix: `XD` ex-dividend day, `XR` ex-rights day, `DR` both, `N` first trading day, `C` a new listing's early days without price limits; null when there is none |
 
 Prices are unadjusted. A column a source does not provide is null; Sina, for example, gives no price limits or market caps.
@@ -201,7 +205,7 @@ Prices are unadjusted. A column a source does not provide is null; Sina, for exa
 
 With a lake, values the source left out are filled from it (nulls only; a source's values are never overwritten):
 
-- `name`: the short name in the security master;
+- `name`: the short name in the security master. A sample lake leaves the vendor name in place and puts the lake name in `lake_name`;
 - `limit_up`, `limit_down`: the day's `limit_prices`;
 - `float_mcap`, `total_mcap`, `turnover_rate`: the last price times the latest share counts in `share_structure` on or before the day.
 
@@ -300,7 +304,7 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 
 ## cne serve {#serve}
 
-`cne serve`'s Quotes page (`#/realtime`) keeps a watchlist on the left, refreshed every 3 seconds until the close (the list is kept in the browser). Add a code, name or pinyin; remove with ×. Click a watchlist or ranking row to see the quote, minute chart, five-level book and latest 30 trades on the right. The ranking below switches board and sort with buttons, and Watch adds a name to the list. The endpoints behind the page return what the MCP tools return, and can be called directly:
+`cne serve`'s Quotes page (`#/realtime`) keeps a watchlist on the left, refreshed every 3 seconds until the close (the list is kept in the browser). Add a code, name or pinyin; remove with ×. Click a watchlist or ranking row to see the quote, minute chart, five-level book and latest 30 trades on the right. The ranking below can be folded; it switches board and sort with buttons, and Watch adds a name to the list. The endpoints behind the page return what the MCP tools return, and can be called directly:
 
 | Endpoint | Returns |
 |---|---|

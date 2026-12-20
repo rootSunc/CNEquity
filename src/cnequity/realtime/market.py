@@ -304,26 +304,39 @@ class AShareMarket:
 
     def enrich(self, frame: pl.DataFrame, session: Session) -> pl.DataFrame:
         listing = self.directory(fetch=False)
+        sample = getattr(self.config, "lake_profile", None) == "sample"
         if listing is not None:
             frame = frame.join(
                 listing.select("symbol", pl.col("name").alias("_listed_name")),
                 on="symbol",
                 how="left",
-            ).with_columns(name=pl.coalesce("name", "_listed_name"))
+            )
+            # A sample lake's mock names stay on the dataset page. Live quotes
+            # keep the vendor name; the lake name is carried beside it.
+            if sample:
+                frame = frame.with_columns(lake_name=pl.col("_listed_name"))
+            else:
+                frame = frame.with_columns(
+                    name=pl.coalesce("name", "_listed_name"),
+                    lake_name=pl.col("_listed_name"),
+                )
         else:
-            frame = frame.with_columns(_listed_name=pl.lit(None, dtype=pl.Utf8))
+            frame = frame.with_columns(
+                _listed_name=pl.lit(None, dtype=pl.Utf8),
+                lake_name=pl.lit(None, dtype=pl.Utf8),
+            )
         flags = [strip_flag(name) for name in frame["name"].to_list()]
+        listed_for_uncut = [None] * len(flags) if sample else frame["_listed_name"].to_list()
         frame = frame.with_columns(
             name=pl.Series(
                 [
                     _uncut(name, flag, listed)
-                    for (name, flag), listed in zip(
-                        flags, frame["_listed_name"].to_list(), strict=True
-                    )
+                    for (name, flag), listed in zip(flags, listed_for_uncut, strict=True)
                 ],
                 dtype=pl.Utf8,
             ),
             name_flag=pl.Series([flag for _, flag in flags], dtype=pl.Utf8),
+            origin=pl.lit("realtime"),
         ).drop("_listed_name")
         limits, counts = self._lake_extras(session.date)
         if limits is not None and limits.height:

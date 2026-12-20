@@ -276,7 +276,7 @@ hide:
 
 ??? question "能拿到实时行情吗？"
 
-    能。`cne.quote("600519")` 查现在的价格，`cne.market(board="star", sort="pct_change")` 看板块排行，`cne.watch()` 盯盘；命令行用 `cne quote`，AI 用 MCP 工具 `get_quote`。行情当场从腾讯、新浪、通达信取，不写入湖，不建湖也能用。`cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔；历史分钟线和分笔是可选的数据集。详见[实时行情](query/realtime.md)。
+    能。`cne.quote("600519")` 查现在的价格，`cne.market(board="star", sort="pct_change")` 看板块排行，`cne.watch()` 盯盘；命令行用 `cne quote`，AI 用 MCP 工具 `get_quote`。行情当场从腾讯、新浪、通达信取，不写入湖，不建湖也能用。`cne.bars("600519", start="2024-01-01")` 在没有湖时当场取未复权日线。`cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔；历史分钟线和分笔是可选的数据集。详见[实时行情](query/realtime.md)。
 
 ??? question "需要注册账号或 Token 吗？"
 

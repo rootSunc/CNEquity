@@ -17,6 +17,7 @@ _REALTIME = (
     "ticks",
     "ticks_with_receipt",
     "bars",
+    "load_bars",
 )
 
 
@@ -24,7 +25,8 @@ def __getattr__(name: str):
     if name in _REALTIME:
         import importlib
 
-        return getattr(importlib.import_module("cnequity.realtime.api"), name)
+        api = importlib.import_module("cnequity.realtime.api")
+        return api.bars if name == "load_bars" else getattr(api, name)
     raise AttributeError(f"module 'cnequity' has no attribute {name!r}")
 
 

@@ -74,3 +74,26 @@ def test_a_changed_engine_under_a_published_version_fails(tmp_path):
 def test_a_pin_to_another_version_fails(tmp_path):
     (problem,) = checker.check(_dist(tmp_path, pin="0.0.9"), _published(None, tmp_path))
     assert "0.0.9" in problem
+
+
+def test_ci_requires_the_pinned_engine_to_be_published(tmp_path):
+    (problem,) = checker.check(_dist(tmp_path), _published(None, tmp_path), require_published=True)
+    assert "0.1.0" in problem and "core-v0.1.0" in problem
+
+
+def test_ci_accepts_a_published_engine_whose_files_match(tmp_path):
+    assert (
+        checker.check(_dist(tmp_path), _published("A = 1\n", tmp_path), require_published=True)
+        == []
+    )
+
+
+def test_a_core_only_release_can_publish_a_new_engine_version(tmp_path):
+    _wheel(tmp_path, "equitylake_core", "0.2.0", {"equitylake_core/raw.py": "A = 1\n"})
+    assert checker.check(tmp_path, _published(None, tmp_path), core_only=True) == []
+
+
+def test_a_core_only_release_refuses_changed_files_under_a_published_version(tmp_path):
+    _wheel(tmp_path, "equitylake_core", "0.1.0", {"equitylake_core/raw.py": "A = 1\n"})
+    (problem,) = checker.check(tmp_path, _published("A = 0\n", tmp_path), core_only=True)
+    assert "equitylake_core/raw.py" in problem and "bump" in problem

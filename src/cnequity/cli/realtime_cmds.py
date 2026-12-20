@@ -299,6 +299,10 @@ def _emit_series(frame, receipt, *, fmt: str, kind: str) -> None:
 
 def _json_payload(frame, receipt) -> dict:
     session = receipt.session
+    if "origin" not in frame.columns:
+        import polars as pl
+
+        frame = frame.with_columns(origin=pl.lit("realtime"))
     return {
         "session": {"date": session.date, "state": session.state, "live": session.live},
         "asked_at": receipt.asked_at,

@@ -248,7 +248,7 @@ EFFECTS: dict[str, tuple[str, str]] = {
     "decision-data payment-gaps": ("无", "读取湖并输出决策资料"),
     "decision-data stock-terms": ("无", "读取湖并输出决策资料"),
     "delisted status": ("无", "读取退市状态"),
-    "derive": ("条件", "写派生数据；adj_factors 等模式可访问源"),
+    "derive": ("条件", "不带名字只列出目标；带名字才写派生数据。adj_factors 等模式可访问源"),
     "doctor": ("无", "离线检查配置与环境"),
     "init": ("条件", "sample 离线；demo/quick/full 取数；layout-only 创建目录"),
     "locks": ("无", "只读：逐个尝试锁、不等待，列出持有者"),

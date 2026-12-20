@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -642,7 +643,7 @@ def create_app(
             "and written back to the config file. Storage cleanup still requires "
             "explicit web confirmation."
         ),
-        docs_url="/api/docs",
+        docs_url=None,
         openapi_url="/api/openapi.json",
     )
     app.state.token = token
@@ -777,6 +778,17 @@ def create_app(
     # from a CDN. `html=False` so a missing asset 404s rather than silently
     # serving index.html as JavaScript.
     app.mount("/static", StaticFiles(directory=STATIC_DIR, html=False), name="static")
+
+    @app.get("/api/docs", include_in_schema=False)
+    def swagger_docs() -> HTMLResponse:
+        """Swagger UI from files packaged with the dashboard, not a CDN."""
+        return get_swagger_ui_html(
+            openapi_url="/api/openapi.json",
+            title="cnequity dashboard",
+            swagger_js_url="/static/swagger/swagger-ui-bundle.js",
+            swagger_css_url="/static/swagger/swagger-ui.css",
+            swagger_favicon_url="/static/swagger/favicon-32x32.png",
+        )
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index() -> HTMLResponse:

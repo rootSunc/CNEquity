@@ -13,7 +13,8 @@ for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # 第一次是全部行，之后只给有变化的行
 cne.intraday("600519")                               # 当天分时，240 根一分钟线
 cne.ticks("600519", last=50)                         # 最新 50 笔成交
-cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 湖里的日线加上今天
+cne.bars("600519", start="2026-01-01")  # 没有湖：当场取未复权日线
+cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖：复权日线加上今天
 ```
 
 `quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot` 和 `get_intraday`，见 [MCP](mcp.md#tools)。
@@ -155,7 +156,9 @@ cne.bars(
 ) -> polars.DataFrame
 ```
 
-湖里的日线：股票、基金读 `daily_bars`，指数读 `index_bars`，参数含义同 [`load()`](python-api.md#load)，代码写法同上文。`include_now=True` 时，湖里还没有的当前交易日（盘中，或收盘后日更之前）用实时行情补一行：开高低、最新价作收盘价、交易所前收盘、到目前为止的量额。新加的列 `origin` 区分湖里的行（`lake`）和补上的行（`realtime`）；盘中这一行还在变，不写入湖。需要湖。
+有湖时读湖里的日线：股票、基金读 `daily_bars`，指数读 `index_bars`，参数含义同 [`load()`](python-api.md#load)，代码写法同上文。`include_now=True` 时，湖里还没有的当前交易日（盘中，或收盘后日更之前）用实时行情补一行：开高低、最新价作收盘价、交易所前收盘、到目前为止的量额。新加的列 `origin` 区分湖里的行（`lake`）和补上的行（`realtime`）；盘中这一行还在变，不写入湖。
+
+没有湖时，`cne.bars()` / `cne.load_bars()` 当场从通达信取未复权日线，通达信没有的代码改问新浪，结果缓存在 `~/.cache/cnequity/bars`，当天再取同一窗口不再请求。`origin` 为 `live`。一次最多 50 只；不给 `start` 时取最近 60 天。`adjust=` 会报错：复权因子在湖里派生。退市股的历史、历史股票池和 PIT 仍要建湖。`config=False` 明确不走湖。
 
 复权时，湖里还没有当天的因子，按交易所前收盘推出：当天的后复权因子 = 前一天的因子 × 湖里的前一天收盘价 ÷ 交易所前收盘。用 600519.SH 2026-12-18 除息日核对过，推出的因子和湖后来写入的一致（8.882513 × 1512.0 ÷ 1486.4 = 9.035495）。
 
@@ -193,6 +196,7 @@ cne.bars(
 | `is_stale` | bool | 行情不是当前交易日的，或连续竞价时段里行情时间落后 60 秒以上 |
 | `source` | str | 给出这一行的数据源：`tencent`、`sina`、`tdx_protocol` |
 | `origin` | str | 总是 `realtime` |
+| `lake_name` | str | 湖里的简称；没有湖或湖里没有这只证券时为空。样例湖的模拟名称只出现在这一列 |
 | `name_flag` | str | 名称前缀：`XD` 除息日、`XR` 除权日、`DR` 除权除息日、`N` 上市首日、`C` 上市初期不设涨跌幅限制；没有为空 |
 
 价格都是未复权的原价。某个源不提供的列为空，例如新浪不给涨跌停价和市值。
@@ -201,7 +205,7 @@ cne.bars(
 
 有湖时，数据源没给的值用湖补上（只补空值，不覆盖数据源的值）：
 
-- `name`：证券主数据里的简称；
+- `name`：证券主数据里的简称。样例湖不改写行情源给出的名称，湖里的名称放在 `lake_name`；
 - `limit_up`、`limit_down`：当天的 `limit_prices`；
 - `float_mcap`、`total_mcap`、`turnover_rate`：用最新价乘以 `share_structure` 里截至当天最近一次的股本算出。
 
@@ -300,7 +304,7 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 
 ## cne serve {#serve}
 
-`cne serve` 的「行情」页（`#/realtime`）左侧是自选（每 3 秒刷新，收盘后停止；代码表存在浏览器里），输入代码、名称或拼音即可添加，点 × 移除。点自选或排行中的一只，右侧显示报价、分时、五档和最新 30 笔成交。下方市场排行用板块和涨幅、跌幅、成交额等按钮切换，点「加入自选」即可盯上。页面背后的接口与 MCP 工具返回相同的内容，可直接调用：
+`cne serve` 的「行情」页（`#/realtime`）左侧是自选（每 3 秒刷新，收盘后停止；代码表存在浏览器里），输入代码、名称或拼音即可添加，点 × 移除。点自选或排行中的一只，右侧显示报价、分时、五档和最新 30 笔成交。下方市场排行可收起，用板块和涨幅、跌幅、成交额等按钮切换，点「加入自选」即可盯上。页面背后的接口与 MCP 工具返回相同的内容，可直接调用：
 
 | 接口 | 内容 |
 |---|---|

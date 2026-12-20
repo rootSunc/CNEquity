@@ -7,7 +7,14 @@ with ``skip-existing``. Two things can go wrong, and this script stops both:
 * that version is already on PyPI with different files, so a changed engine
   would be skipped and the new cnequity would run on the old one.
 
-Usage: ``python scripts/dev/check_core_release.py dist``
+CI also passes ``--require-published``: the pin on a public branch must already
+be on PyPI, otherwise ``pip install .`` of a clone cannot resolve the engine.
+A core-only release may publish a version that is not on PyPI yet.
+
+Usage:
+  ``python scripts/dev/check_core_release.py dist``
+  ``python scripts/dev/check_core_release.py dist --require-published``
+  ``python scripts/dev/check_core_release.py dist --core-only``
 """
 
 from __future__ import annotations
@@ -76,18 +83,37 @@ def published_wheel(version: str) -> zipfile.ZipFile | None:
         return zipfile.ZipFile(io.BytesIO(response.read()))
 
 
-def check(dist: Path, fetch=published_wheel) -> list[str]:
+def unpublished_problem(version: str) -> str:
+    return (
+        f"{CORE} {version} is pinned but not on PyPI; publish the engine first "
+        f"(tag core-v{version}) so pip install of this tree can resolve it"
+    )
+
+
+def check(
+    dist: Path,
+    fetch=published_wheel,
+    *,
+    require_published: bool = False,
+    core_only: bool = False,
+) -> list[str]:
     cores = sorted(dist.glob("equitylake_core-*.whl"))
     markets = sorted(dist.glob("cnequity-*.whl"))
-    if len(cores) != 1 or len(markets) != 1:
+    if core_only:
+        if len(cores) != 1:
+            return [f"expected one engine wheel in {dist}, found {cores}"]
+    elif len(cores) != 1 or len(markets) != 1:
         return [f"expected one engine and one cnequity wheel in {dist}, found {cores + markets}"]
-    with zipfile.ZipFile(cores[0]) as core, zipfile.ZipFile(markets[0]) as market:
-        version, pin = version_of(core), pinned_core(market)
-        if pin != version:
-            return [f"cnequity requires {CORE}=={pin}, but the engine built is {version}"]
+    with zipfile.ZipFile(cores[0]) as core:
+        version = version_of(core)
+        if not core_only:
+            with zipfile.ZipFile(markets[0]) as market:
+                pin = pinned_core(market)
+            if pin != version:
+                return [f"cnequity requires {CORE}=={pin}, but the engine built is {version}"]
         published = fetch(version)
         if published is None:
-            return []
+            return [unpublished_problem(version)] if require_published else []
         changed = differences(core, published)
     if changed:
         shown = ", ".join(changed[:10]) + (" …" if len(changed) > 10 else "")
@@ -101,12 +127,29 @@ def check(dist: Path, fetch=published_wheel) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("dist", type=Path)
+    parser.add_argument(
+        "--require-published",
+        action="store_true",
+        help="fail when the built engine version is not on PyPI",
+    )
+    parser.add_argument(
+        "--core-only",
+        action="store_true",
+        help="check only the engine wheel, for an independent core release",
+    )
     args = parser.parse_args()
-    if problems := check(args.dist):
+    if problems := check(
+        args.dist,
+        require_published=args.require_published,
+        core_only=args.core_only,
+    ):
         for problem in problems:
             print(problem, file=sys.stderr)
         return 1
-    print(f"{CORE}: version and pin agree; nothing published under that version differs")
+    if args.require_published:
+        print(f"{CORE}: pin is published; nothing published under that version differs")
+    else:
+        print(f"{CORE}: version and pin agree; nothing published under that version differs")
     return 0
 
 

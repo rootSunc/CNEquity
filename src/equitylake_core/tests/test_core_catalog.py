@@ -173,6 +173,18 @@ def test_a_lake_spills_into_itself_not_the_working_directory(lake, tmp_path, mon
     assert spill == (lake.root / "staging" / "duckdb-tmp").as_posix()
 
 
+def test_a_read_only_snapshot_follows_a_later_commit(lake):
+    lake.execute("CREATE TABLE t AS SELECT 1 AS x")
+    with Catalog(lake.root, read_only=True) as reader:
+        first = reader.snapshot()
+        assert reader.snapshot() == first
+        lake.execute("INSERT INTO t VALUES (2)")
+        later = reader.snapshot()
+        assert later > first
+        assert reader.snapshot() == later
+        assert reader.tables() == reader.tables()
+
+
 def test_file_lists_are_remembered_only_for_the_latest_snapshot(lake):
     from pathlib import Path
 

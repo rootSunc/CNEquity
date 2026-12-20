@@ -363,6 +363,16 @@ def attempted(catalog: Catalog, dataset: str | None = None) -> pl.DataFrame:
 
     One *dataset*'s cells, or (``None``) every dataset's, with a ``dataset`` column.
     """
+    if dataset is None and catalog.read_only:
+        from equitylake_core.catalog_cache import per_snapshot
+
+        return per_snapshot(
+            catalog.root, "attempted", lambda held: _attempted(held, None), persist="attempted"
+        ).clone()
+    return _attempted(catalog, dataset)
+
+
+def _attempted(catalog: Catalog, dataset: str | None = None) -> pl.DataFrame:
     schema = (
         _ATTEMPTED_SCHEMA if dataset is not None else {"dataset": pl.String, **_ATTEMPTED_SCHEMA}
     )

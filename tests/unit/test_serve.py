@@ -160,6 +160,25 @@ def test_health_counts_every_registered_dataset(client):
     assert body["rows"] == 7
 
 
+def test_sample_health_counts_only_datasets_the_profile_holds(lake):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from cnequity.domain.datasets import DATASETS
+    from cnequity.serve.app import create_app
+
+    sample = replace(lake, lake_profile="sample")
+    client = TestClient(create_app(sample), base_url="http://127.0.0.1")
+    body = client.get("/api/health").json()
+    held = TestClient(create_app(lake), base_url="http://127.0.0.1").get("/api/datasets").json()
+    held_names = {row["dataset"] for row in held if row.get("has_data")}
+    assert body["datasets"] == len(held_names)
+    assert body["datasets"] < len(DATASETS)
+    assert {row["dataset"] for row in client.get("/api/heatmap").json()["rows"]} == held_names
+    assert sum(tier["datasets"] for tier in client.get("/api/tiers").json()) == len(held_names)
+
+
 def test_ops_recognizes_a_catalog_only_lake_and_an_external_writer(config):
     from cnequity.serve.ops.routes import accept_data_root
     from equitylake_core.lock import lake_mutation_lock
@@ -504,9 +523,12 @@ def test_every_snapshot_dataset_is_exempt_from_fault_gaps(client):
 
     rows = {r["dataset"]: r for r in client.get("/api/heatmap").json()["rows"]}
     for name, spec in DATASETS.items():
+        grain = spec.coverage.grain if spec.coverage is not None else None
         expected = (
             "cadence"
-            if spec.fetch_semantics == "snapshot" or spec.max_staleness_days > 1
+            if spec.fetch_semantics == "snapshot"
+            or spec.max_staleness_days > 1
+            or (grain is not None and grain not in {"session", "day"})
             else "fault"
         )
         assert rows[name]["gap_meaning"] == expected, name
@@ -1229,6 +1251,108 @@ def test_open_runs_omit_handled_and_outdated(config):
     assert history["total"] == 8
     assert history["failed_daily_groups"] is None
     assert init_id in {row["run_id"] for row in history["runs"]}
+
+
+def test_compacted_day_partitions_are_not_heatmap_gaps(tmp_path, monkeypatch):
+    """Compaction moves settled days into merged/; the overview must still see them."""
+    from datetime import datetime, timezone
+
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.config import Config
+    from cnequity.storage import compaction
+    from cnequity.storage.compaction import compact_dataset
+    from cnequity.storage.stats import (
+        PARTITION_STATS_SCHEMA,
+        load_partition_stats,
+        partition_stats_path,
+    )
+    from equitylake_core.files import write_parquet_atomic
+
+    monkeypatch.setattr(compaction, "MIN_GROUP_FILES", 2)
+    monkeypatch.setattr("cnequity.serve.lake.current_anchor", lambda config: date(2024, 12, 19))
+    cfg = Config(
+        data_root=tmp_path / "lake",
+        minute_bars_enabled=True,
+        minute_bars_frequencies=["1m"],
+    )
+    old = [date(2024, 10, 8), date(2024, 10, 9), date(2024, 10, 10)]
+    recent = [date(2024, 12, 18), date(2024, 12, 19)]
+    fetched = datetime(2024, 12, 19, 8, 0, tzinfo=timezone.utc)
+    publish_rows(
+        cfg,
+        "trading_calendar",
+        pl.DataFrame(
+            [
+                {
+                    "trade_date": day,
+                    "is_trading": True,
+                    "source": "exchange_calendar",
+                    "data_version": "v1",
+                    "fetched_at": fetched,
+                }
+                for day in old + recent
+            ]
+        ),
+    )
+    publish_rows(
+        cfg,
+        "minute_bars",
+        pl.DataFrame(
+            [
+                _full_row(
+                    "minute_bars",
+                    symbol="600519.SH",
+                    trade_date=day,
+                    bar_time=datetime(day.year, day.month, day.day, 9, 31),
+                    frequency="1m",
+                )
+                for day in old + recent
+            ]
+        ),
+    )
+    compact_dataset(cfg, "minute_bars", apply=True, today=date(2024, 12, 20))
+    rebuild_stats(cfg)
+
+    client = TestClient(create_app(cfg, read_only=True), base_url="http://127.0.0.1")
+    heat = client.get("/api/heatmap", params={"days": 90}).json()
+    row = next(item for item in heat["rows"] if item["dataset"] == "minute_bars")
+    covered = {day for day, cell in zip(heat["days"], row["cells"], strict=True) if cell == "#"}
+    assert {day.isoformat() for day in old + recent} <= covered
+    assert client.get("/api/datasets/minute_bars").json()["gaps"]["total"] == 0
+
+    # Lakes compacted before this fix still have stats that omit merged days.
+    stats = load_partition_stats(cfg)
+    recent_labels = {day.isoformat() for day in recent}
+    kept = stats.filter(
+        (pl.col("dataset") != "minute_bars") | pl.col("partition").is_in(list(recent_labels))
+    )
+    stale = pl.DataFrame(
+        [
+            {
+                "dataset": "minute_bars",
+                "partition": None,
+                "granularity": None,
+                "period_start": None,
+                "period_end": None,
+                "row_count": 3,
+                "file_count": 1,
+                "bytes": 1,
+            }
+        ],
+        schema=PARTITION_STATS_SCHEMA,
+    )
+    write_parquet_atomic(
+        partition_stats_path(cfg), pl.concat([kept, stale], how="vertical_relaxed")
+    )
+    stale_client = TestClient(create_app(cfg, read_only=True), base_url="http://127.0.0.1")
+    stale_heat = stale_client.get("/api/heatmap", params={"days": 90}).json()
+    stale_row = next(item for item in stale_heat["rows"] if item["dataset"] == "minute_bars")
+    stale_covered = {
+        day for day, cell in zip(stale_heat["days"], stale_row["cells"], strict=True) if cell == "#"
+    }
+    assert {day.isoformat() for day in old} <= stale_covered
+    assert stale_client.get("/api/datasets/minute_bars").json()["gaps"]["total"] == 0
 
 
 def test_daily_bar_gaps_start_at_the_history_floor(lake, config, monkeypatch):

@@ -444,10 +444,12 @@ def test_single_derive_with_no_input_finishes_with_a_skip_receipt(tmp_path):
     config = tmp_path / "cnequity.toml"
     config.write_text(f'[data]\nroot = "{cfg.data_root.as_posix()}"\n')
     result = CliRunner().invoke(cli, ["derive", "trading_status", "--config", str(config)])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code != 0, result.output
     summary = json.loads(result.stdout)
+    assert summary["status"] == "degraded"
     assert summary["execution_status"] == "completed"
     assert summary["coverage_status"] == "partial"
+    assert summary.get("error_message")
     assert summary["fallback"][0]["retry_command"].startswith("cne derive trading_status")
     receipt = Manifest(cfg.manifest_path).get_dataset_result(
         summary["run_id"], "trading_status_derive", "fetch"

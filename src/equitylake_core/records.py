@@ -41,6 +41,7 @@ from equitylake_core.catalog import ALIAS, CATALOG_FILE, REVISIONS_TABLE, Catalo
 from equitylake_core.catalog_cache import per_snapshot, read_with
 
 __all__ = [
+    "catalog_stamp",
     "changed_partitions",
     "content_digest",
     "current_revision_id",
@@ -578,6 +579,23 @@ class Records:
         return None
 
 
+#: Records held while the catalog database and its WAL are unchanged.
+_HELD_RECORDS: dict[Path, tuple[tuple[tuple[int, int], tuple[int, int]], Records | None]] = {}
+
+
+def catalog_stamp(root: Path) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Identity of the catalog database files, without opening DuckLake."""
+
+    def one(name: str) -> tuple[int, int]:
+        try:
+            info = (root / name).stat()
+        except OSError:
+            return (0, 0)
+        return (info.st_mtime_ns, info.st_size)
+
+    return (one(CATALOG_FILE), one(f"{CATALOG_FILE}-wal"))
+
+
 def records(root: str | Path) -> Records | None:
     """The records of the lake at *root*, as of its latest snapshot; ``None`` without a catalog.
 
@@ -586,6 +604,22 @@ def records(root: str | Path) -> Records | None:
     root = Path(root).resolve()
     if not (root / CATALOG_FILE).is_file():
         return None
+    stamp = catalog_stamp(root)
+    held = _HELD_RECORDS.get(root)
+    if held is not None and held[0] == stamp:
+        return held[1]
+    stored = snapshot_store.load_any(root, "records_stamp")
+    if (
+        isinstance(stored, dict)
+        and stored.get("version") == 1
+        and stored.get("stamp") == stamp
+        and (stored.get("records") is None or isinstance(stored.get("records"), Records))
+    ):
+        found = stored["records"]
+        if len(_HELD_RECORDS) > 8:
+            _HELD_RECORDS.clear()
+        _HELD_RECORDS[root] = (stamp, found)
+        return found
 
     def load(catalog: Catalog) -> Records | None:
         snapshot = catalog.snapshot()
@@ -602,4 +636,12 @@ def records(root: str | Path) -> Records | None:
             current = {row[0]: (None if row[1] is None else _revision(row)) for row in rows}
         return Records(root, int(snapshot), current)
 
-    return per_snapshot(root, "records", load, persist="records")
+    found = per_snapshot(root, "records", load, persist="records")
+    if catalog_stamp(root) == stamp:
+        if len(_HELD_RECORDS) > 8:
+            _HELD_RECORDS.clear()
+        _HELD_RECORDS[root] = (stamp, found)
+        snapshot_store.save_any(
+            root, "records_stamp", {"version": 1, "stamp": stamp, "records": found}
+        )
+    return found

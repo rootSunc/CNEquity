@@ -124,6 +124,27 @@ def test_report_without_config_still_probes_packages():
     assert report.packages
 
 
+def test_cpu_without_avx_is_an_error_on_x86(monkeypatch):
+    from cnequity.diagnostics import report as diagnostics
+
+    monkeypatch.setattr(diagnostics.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(diagnostics, "_cpu_flags", lambda: {"sse2"})
+    findings: list = []
+    diagnostics._check_cpu(findings)
+    assert findings and findings[0].severity is Severity.ERROR
+    assert "AVX" in findings[0].title
+
+
+def test_scheduler_missing_commands_are_a_warning(monkeypatch):
+    from cnequity.diagnostics import report as diagnostics
+
+    monkeypatch.setattr(diagnostics.sys, "platform", "linux")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    findings: list = []
+    diagnostics._check_scheduler(findings)
+    assert findings and findings[0].severity is Severity.WARN
+
+
 # --- rendering ---------------------------------------------------------------
 
 

@@ -29,6 +29,10 @@ import pyarrow.parquet as pq
 from cnequity.domain.datasets import DATASETS
 from equitylake_core.partitions import parse_partition
 
+#: Combined day digests for a published file list. The partition cache already
+#: skips unchanged files; this skips restamping and recombining them.
+_DIGESTS: dict[tuple, dict[date, str]] = {}
+
 
 @dataclass(frozen=True)
 class FileGroup:
@@ -228,6 +232,10 @@ def _from_generation(dataset: str, root: Path) -> Published:
     return Published(dataset, root, tuple(groups), False, False)
 
 
+#: Catalog file groups already built for one dataset revision.
+_PUBLISHED: dict[tuple, Published | None] = {}
+
+
 def catalog_published(config, dataset: str, read_context=None) -> Published | None:
     """*dataset*'s published files when the lake catalog holds them, else ``None``."""
     from cnequity.read_trace import note
@@ -236,7 +244,63 @@ def catalog_published(config, dataset: str, read_context=None) -> Published | No
     from cnequity.storage.read_context import selected_revision
 
     revision = selected_revision(config, dataset, read_context)
-    return None if revision is None else _from_catalog(config, dataset, revision)
+    if revision is None:
+        return None
+    key = (str(config.data_root), dataset, revision)
+    if key in _PUBLISHED:
+        return _PUBLISHED[key]
+    stored = _load_published(config, key)
+    if stored is not None:
+        _PUBLISHED[key] = stored
+        return stored
+    found = _from_catalog(config, dataset, revision)
+    if len(_PUBLISHED) > 256:
+        _PUBLISHED.clear()
+    _PUBLISHED[key] = found
+    _save_published(config, key, found)
+    return found
+
+
+_PUBLISHED_DISK: dict[str, dict] = {}
+
+
+def _published_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _PUBLISHED_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "catalog_published")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _PUBLISHED_DISK[key] = found
+    return found
+
+
+def _load_published(config, key: tuple) -> Published | None:
+    from cnequity.storage.catalog_bridge import lake_root
+
+    found = _published_disk(lake_root(config)).get(key)
+    return found if isinstance(found, Published) else None
+
+
+def _save_published(config, key: tuple, found: Published | None) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    if found is None:
+        return
+    root = lake_root(config)
+    payload = _published_disk(root)
+    if len(payload) > 256:
+        payload.clear()
+    payload[key] = found
+    snapshot_store.save_any(root, "catalog_published", {"version": 1, "items": payload})
 
 
 def published(config, dataset: str, read_context=None) -> Published:
@@ -326,6 +390,20 @@ def day_digests(config, dataset: str, read_context=None) -> dict[date, str]:
     store = published(config, dataset, read_context)
     if not store.groups:
         return {}
+    memo = (
+        str(config.data_root),
+        dataset,
+        tuple((group.key, tuple(str(path) for path in group.files)) for group in store.groups),
+        _DIGEST_VERSION,
+        _duckdb_major_minor(),
+    )
+    hit = _DIGESTS.get(memo)
+    if hit is not None:
+        return dict(hit)
+    stored = _load_digests(config, memo)
+    if stored is not None:
+        _DIGESTS[memo] = stored
+        return dict(stored)
 
     def compute(files: list[Path]) -> list:
         paths = ", ".join("'" + Path(path).as_posix().replace("'", "''") + "'" for path in files)
@@ -353,7 +431,62 @@ def day_digests(config, dataset: str, read_context=None) -> dict[date, str]:
             entry[0] += int(count)
             entry[1] ^= int(xor)
             entry[2] += int(total)
-    return {date.fromisoformat(day): _digest(*entry) for day, entry in combined.items()}
+    found = {date.fromisoformat(day): _digest(*entry) for day, entry in combined.items()}
+    if len(_DIGESTS) > 32:
+        _DIGESTS.clear()
+    _DIGESTS[memo] = found
+    _save_digests(config, memo, found)
+    return dict(found)
+
+
+_DIGEST_DISK: dict[str, dict] = {}
+
+
+def _digest_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _DIGEST_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "day_digests")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _DIGEST_DISK[key] = found
+    return found
+
+
+def _digest_cache_key(memo: tuple) -> str:
+    import hashlib
+
+    digest = hashlib.sha256(repr(memo).encode())
+    return digest.hexdigest()
+
+
+def _load_digests(config, memo: tuple) -> dict[date, str] | None:
+    from cnequity.storage.catalog_bridge import lake_root
+
+    found = _digest_disk(lake_root(config)).get(_digest_cache_key(memo))
+    if not isinstance(found, dict):
+        return None
+    try:
+        return {date.fromisoformat(day): value for day, value in found.items()}
+    except (TypeError, ValueError):
+        return None
+
+
+def _save_digests(config, memo: tuple, found: dict[date, str]) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    root = lake_root(config)
+    payload = _digest_disk(root)
+    payload[_digest_cache_key(memo)] = {day.isoformat(): value for day, value in found.items()}
+    snapshot_store.save_any(root, "day_digests", {"version": 1, "items": payload})
 
 
 def period_digest(days: dict[date, str], period_days) -> str | None:

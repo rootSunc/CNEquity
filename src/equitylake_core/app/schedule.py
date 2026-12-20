@@ -42,6 +42,18 @@ __all__ = [
     "timer_name",
 ]
 
+
+def _windows_same(left: str | None, right: str | None) -> bool:
+    """Whether two Windows paths name the same place, ignoring case and slash style."""
+    if left is None or right is None:
+        return left == right
+
+    def canon(value: str) -> str:
+        return value.strip().strip('"').replace("/", "\\").rstrip("\\").casefold()
+
+    return canon(left) == canon(right)
+
+
 NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 EVERY_MINUTE = [{"Minute": minute} for minute in range(60)]
 
@@ -298,6 +310,7 @@ class Timer:
                 "fingerprint": None,
                 "error": self.message("unavailable"),
             }
+        windows_state = ""
         try:
             if self.backend == "launchd":
                 content = self.plist.read_text() if self.plist.exists() else ""
@@ -322,12 +335,14 @@ class Timer:
                 installed = bool(content)
                 # An empty task when there is none, so every lookup below finds nothing.
                 root = ET.fromstring(content or f'<Task xmlns="{NS}"/>')
+                command = root.findtext(f".//{{{NS}}}Command")
+                arguments = root.findtext(f".//{{{NS}}}Arguments")
+                directory = root.findtext(f".//{{{NS}}}WorkingDirectory")
                 owned = (
                     installed
-                    and root.findtext(f".//{{{NS}}}Command") == self.argv[0]
-                    and root.findtext(f".//{{{NS}}}Arguments")
-                    == subprocess.list2cmdline(self.argv[1:])
-                    and root.findtext(f".//{{{NS}}}WorkingDirectory") == self.working_directory
+                    and _windows_same(command, self.argv[0])
+                    and arguments == subprocess.list2cmdline(self.argv[1:])
+                    and _windows_same(directory, self.working_directory)
                     and root.findtext(f".//{{{NS}}}ExecutionTimeLimit") == "PT0S"
                     and root.findtext(f".//{{{NS}}}LogonType") == "InteractiveToken"
                     and root.findtext(f".//{{{NS}}}RunLevel") == "LeastPrivilege"
@@ -336,11 +351,12 @@ class Timer:
                 matches = (
                     owned and root.findtext(f".//{{{NS}}}Repetition/{{{NS}}}Interval") == "PT1M"
                 )
-                active = (
-                    installed
-                    and root.findtext(f"{{{NS}}}Settings/{{{NS}}}Enabled") != "false"
-                    and root.findtext(f"{{{NS}}}Triggers/{{{NS}}}TimeTrigger/{{{NS}}}Enabled")
-                    != "false"
+                enabled = root.findtext(f"{{{NS}}}Settings/{{{NS}}}Enabled")
+                trigger = root.findtext(f"{{{NS}}}Triggers/{{{NS}}}TimeTrigger/{{{NS}}}Enabled")
+                active = installed and enabled != "false" and trigger != "false"
+                windows_state = (
+                    f"enabled={enabled or 'true'}, trigger={trigger or 'true'}, "
+                    f"account={root.findtext(f'.//{{{NS}}}UserId') or '-'}"
                 )
             else:
                 table = self._crontab()
@@ -359,7 +375,7 @@ class Timer:
                     and lines[0].split(maxsplit=5)[5] == expected.rstrip("\n")
                 )
                 active = installed
-            return {
+            observed = {
                 "available": True,
                 "installed": installed,
                 "active": active,
@@ -368,6 +384,9 @@ class Timer:
                 "fingerprint": hashlib.sha256((content + str(active)).encode()).hexdigest(),
                 "error": None,
             }
+            if self.backend == "task_scheduler":
+                observed["state"] = windows_state
+            return observed
         except (
             ScheduleError,
             OSError,

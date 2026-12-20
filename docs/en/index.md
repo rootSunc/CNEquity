@@ -276,7 +276,7 @@ More in the [query guide](query/guide.md) and the [Python API](query/python-api.
 
 ??? question "Can I get real-time quotes?"
 
-    Yes. `cne.quote("600519")` gives the current price, `cne.market(board="star", sort="pct_change")` ranks a board, and `cne.watch()` follows quotes as they move; on the command line use `cne quote`, and AI agents use the MCP tool `get_quote`. Quotes are fetched on the spot from Tencent, Sina, and TDX, never written to the lake, and need no lake. `cne.intraday()` and `cne.ticks()` give the session's minute line and trades; historical minute bars and trade snapshots are optional datasets. See [Realtime quotes](query/realtime.md).
+    Yes. `cne.quote("600519")` gives the current price, `cne.market(board="star", sort="pct_change")` ranks a board, and `cne.watch()` follows quotes as they move; on the command line use `cne quote`, and AI agents use the MCP tool `get_quote`. Quotes are fetched on the spot from Tencent, Sina, and TDX, never written to the lake, and need no lake. `cne.bars("600519", start="2024-01-01")` fetches unadjusted daily bars when there is no lake. `cne.intraday()` and `cne.ticks()` give the session's minute line and trades; historical minute bars and trade snapshots are optional datasets. See [Realtime quotes](query/realtime.md).
 
 ??? question "Do I need an account or a token?"
 

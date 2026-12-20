@@ -350,6 +350,96 @@ def _check_locks(meta_root: Path, findings: list[Finding]) -> None:
         )
 
 
+def _cpu_flags() -> set[str]:
+    """Instruction flags this CPU reports, lower case."""
+    machine = platform.machine().lower()
+    if machine not in {"x86_64", "amd64", "i386", "i686", "x86"}:
+        return set()
+    flags: set[str] = set()
+    if sys.platform == "linux":
+        try:
+            text = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return flags
+        for line in text.splitlines():
+            if line.lower().startswith("flags") or line.lower().startswith("features"):
+                flags.update(part.lower() for part in line.split(":", 1)[-1].split())
+        return flags
+    if sys.platform == "darwin":
+        import subprocess
+
+        for key in ("machdep.cpu.features", "machdep.cpu.leaf7_features"):
+            try:
+                out = subprocess.run(
+                    ["sysctl", "-n", key], capture_output=True, text=True, timeout=5
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if out.returncode == 0:
+                flags.update(part.lower() for part in out.stdout.split())
+        return flags
+    if sys.platform == "win32":
+        # The Polars wheel for Windows x86_64 requires AVX; without a portable
+        # flag reader, treat a missing check as unknown rather than a failure.
+        return {"avx"}
+    return flags
+
+
+def _check_cpu(findings: list[Finding]) -> None:
+    """Polars on x86_64 needs AVX; say so before a lake is built."""
+    machine = platform.machine().lower()
+    if machine not in {"x86_64", "amd64", "i386", "i686", "x86"}:
+        return
+    flags = _cpu_flags()
+    if flags and "avx" not in flags:
+        findings.append(
+            Finding(
+                severity=Severity.ERROR,
+                title=N_("This CPU has no AVX; Polars cannot run here"),
+                detail=N_(
+                    "The installed Polars build for x86_64 requires AVX. "
+                    "A lake cannot be built or read on this machine."
+                ),
+                fix=N_("Use a machine whose CPU supports AVX, or an ARM build of the packages."),
+            )
+        )
+
+
+def _check_scheduler(findings: list[Finding]) -> None:
+    """Whether this user can install the packaged timer."""
+    import shutil
+
+    if sys.platform == "darwin":
+        commands = ("launchctl",)
+        backend = "launchd"
+    elif sys.platform == "win32":
+        commands = ("schtasks", "powershell")
+        backend = "Windows Task Scheduler"
+    elif sys.platform.startswith("linux"):
+        commands = ("crontab",)
+        backend = "cron"
+    else:
+        findings.append(
+            Finding(
+                severity=Severity.WARN,
+                title=N_("This platform has no packaged system scheduler"),
+                detail=Message(N_("Platform: %s"), sys.platform),
+                fix=N_("Run `cne sync` from another scheduler, or update by hand."),
+            )
+        )
+        return
+    missing = [name for name in commands if shutil.which(name) is None]
+    if missing:
+        findings.append(
+            Finding(
+                severity=Severity.WARN,
+                title=Message(N_("This user cannot use the system scheduler (%s)"), backend),
+                detail=Message(N_("Missing: %s"), ", ".join(missing)),
+                fix=N_("Install the missing scheduler command, or run updates by hand."),
+            )
+        )
+
+
 def _check_duckdb_extensions(findings: list[Finding]) -> None:
     """Report offline whether DuckDB already has the lake catalog extensions installed."""
     import os
@@ -402,6 +492,8 @@ def build_report(config=None, config_path: Path | None = None) -> Report:
     findings: list[Finding] = []
 
     _check_packages(statuses, findings)
+    _check_cpu(findings)
+    _check_scheduler(findings)
     _check_duckdb_extensions(findings)
 
     if config is None:

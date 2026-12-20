@@ -175,14 +175,13 @@ def _covered_days(config: Config, spec: DatasetSpec) -> list[date]:
         return []
     if spec.name in {"market_breadth", "industry_index"}:
         return _complete_derived_days(config, spec)
-    if (
-        spec.name != "daily_bars"
-        and spec.partition_granularity == "day"
-        and catalog_published(config, spec.name) is None
-        and dataset_partitions(config, spec.name, spec.partition_col)
-        and not dataset_loose_files(config, spec.name)
-    ):
-        return _nonempty_day_partition_dates(config, spec)
+    if spec.name != "daily_bars" and spec.partition_granularity == "day":
+        partitions = dataset_partitions(config, spec.name, spec.partition_col)
+        if partitions and not dataset_loose_files(config, spec.name):
+            if catalog_published(config, spec.name) is None:
+                return _nonempty_day_partition_dates(config, spec)
+            # Catalog partition labels are the distinct dates that hold rows.
+            return [partition.start for partition in partitions if partition.start == partition.end]
     if not has_dataset(config, spec.name):
         return []
     return _scanned_covered_days(config, spec)
@@ -479,10 +478,14 @@ def max_published_date(config: Config, dataset: str, partition_col: str) -> date
     the year the data goes, and taking the period start as the watermark would
     rewind it by up to a year and re-fetch everything since.
     """
+    from cnequity.query.catalog_read import column_bounds
     from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
     if not has_dataset(config, dataset):
         return None
+    found = column_bounds(config, dataset, partition_col)
+    if found is not None:
+        return found[1]
     scan = scan_dataset(config, dataset)
     if partition_col not in scan.collect_schema().names():
         return None
@@ -555,12 +558,65 @@ def last_published_day(config, dataset: str) -> date | None:
     from equitylake_core import coverage as cov
 
     with reading(root) as catalog:
+        cache_key = (str(root), catalog.snapshot(), dataset)
+        if cache_key in _PUBLISHED_DAY:
+            return _PUBLISHED_DAY[cache_key]
+        stored = _load_published_day(root, cache_key)
+        if stored is not _PUBLISHED_DAY_MISS:
+            _PUBLISHED_DAY[cache_key] = stored
+            return stored
         # A capture that found nothing new publishes no revision but is
         # recorded as a refresh in ``_attempts``.
         moments = [last_written(catalog).get(dataset)]
         moments += cov.attempted(catalog, dataset)["at"].to_list()
     latest = max((moment for moment in moments if moment is not None), default=None)
-    return latest.astimezone(MARKET_ZONE).date() if latest is not None else None
+    value = latest.astimezone(MARKET_ZONE).date() if latest is not None else None
+    if len(_PUBLISHED_DAY) > 256:
+        _PUBLISHED_DAY.clear()
+    _PUBLISHED_DAY[cache_key] = value
+    _save_published_day(root, cache_key, value)
+    return value
+
+
+_PUBLISHED_DAY_MISS = object()
+_PUBLISHED_DAY: dict[tuple, date | None] = {}
+_PUBLISHED_DAY_DISK: dict[str, dict] = {}
+
+
+def _published_day_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _PUBLISHED_DAY_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "last_published_day")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _PUBLISHED_DAY_DISK[key] = found
+    return found
+
+
+def _load_published_day(root, cache_key: tuple):
+    stored = _published_day_disk(root)
+    if cache_key not in stored:
+        return _PUBLISHED_DAY_MISS
+    value = stored[cache_key]
+    if value is None:
+        return None
+    return date.fromisoformat(value) if isinstance(value, str) else _PUBLISHED_DAY_MISS
+
+
+def _save_published_day(root, cache_key: tuple, value: date | None) -> None:
+    from equitylake_core import snapshot_store
+
+    payload = _published_day_disk(root)
+    payload[cache_key] = None if value is None else value.isoformat()
+    snapshot_store.save_any(root, "last_published_day", {"version": 1, "items": payload})
 
 
 def covered_through(config, dataset: str) -> date | None:
@@ -572,12 +628,72 @@ def covered_through(config, dataset: str) -> date | None:
     key = _covered_key(config, dataset)
     if key is not None and key in _COVERED:
         return _COVERED[key]
+    if key is not None:
+        stored = _load_covered(config, key)
+        if stored is not _COVERED_MISS:
+            _COVERED[key] = stored
+            return stored
     value = _covered_through(config, dataset)
     if key is not None:
         if len(_COVERED) >= 512:
             _COVERED.pop(next(iter(_COVERED)))
         _COVERED[key] = value
+        _save_covered(config, key, value)
     return value
+
+
+_COVERED_MISS = object()
+_COVERED_DISK: dict[str, dict] = {}
+
+
+def _covered_store(config):
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+
+    root = lake_root(config)
+    return root if (root / CATALOG_FILE).is_file() else None
+
+
+def _covered_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _COVERED_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "covered_through")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _COVERED_DISK[key] = found
+    return found
+
+
+def _load_covered(config, key: tuple):
+    root = _covered_store(config)
+    if root is None:
+        return _COVERED_MISS
+    stored = _covered_disk(root)
+    if key not in stored:
+        return _COVERED_MISS
+    value = stored[key]
+    if value is None:
+        return None
+    return date.fromisoformat(value) if isinstance(value, str) else _COVERED_MISS
+
+
+def _save_covered(config, key: tuple, value: date | None) -> None:
+    from equitylake_core import snapshot_store
+
+    root = _covered_store(config)
+    if root is None:
+        return
+    payload = _covered_disk(root)
+    payload[key] = None if value is None else value.isoformat()
+    snapshot_store.save_any(root, "covered_through", {"version": 1, "items": payload})
 
 
 #: ``covered_through`` per (lake, dataset, its revision, the calendar's revision):
@@ -586,16 +702,13 @@ _COVERED: dict[tuple, date | None] = {}
 
 
 def _covered_key(config, dataset: str) -> tuple | None:
-    from cnequity.query.state import dataset_state
+    from cnequity.storage.read_context import revision_store
 
     try:
-        own = dataset_state(dataset, config=config).revision_id
-        calendar = dataset_state("trading_calendar", config=config).revision_id
-        bars = (
-            dataset_state("daily_bars", config=config).revision_id
-            if dataset == "valuation_metrics"
-            else None
-        )
+        store = revision_store(config)
+        own = store.revision_id(dataset)
+        calendar = store.revision_id("trading_calendar")
+        bars = store.revision_id("daily_bars") if dataset == "valuation_metrics" else None
     except (OSError, ValueError):
         return None
     if own is None or _is_snapshot(DATASETS.get(dataset)):

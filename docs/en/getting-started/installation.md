@@ -9,7 +9,7 @@ python -m pip install cnequity
 cne --version
 ```
 
-To develop the software, install from the [source repository](https://github.com/rootSunc/CNEquity) with `python -m pip install -e ./src/equitylake_core -e .` (the lake engine, `equitylake-core`, is a separate distribution in the same repository), or just `uv sync`. Published packages include the dashboard bundle.
+To develop the software, install from the [source repository](https://github.com/rootSunc/CNEquity) with `python -m pip install -e ./src/equitylake_core -e .` (the lake engine, `equitylake-core`, is a separate distribution in the same repository), or just `uv sync`. `pip install .` of the repository root resolves the pinned engine from PyPI, so that engine version must already be published. Published packages include the dashboard bundle.
 
 ## Choose the upgrade instructions {#upgrades-and-compatibility}
 

@@ -19,6 +19,9 @@ from cnequity.realtime.api import (
     ticks_with_receipt,
     watch,
 )
+from cnequity.realtime.api import (
+    bars as load_bars,
+)
 from equitylake_core.realtime import (
     Limits,
     RealtimeLimitError,
@@ -39,6 +42,7 @@ __all__ = [
     "Session",
     "UnknownSymbol",
     "bars",
+    "load_bars",
     "intraday",
     "intraday_with_receipt",
     "market",

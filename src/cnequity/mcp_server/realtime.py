@@ -33,11 +33,14 @@ DEFAULT_TOP = 20
 LIMITS = Limits(max_symbols=MAX_SYMBOLS, watch_symbols=0)
 BOARDS = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf")
 
-#: What a row carries; the session, origin and fetch time are said once.
+#: What a row carries; the session and fetch time are said once. Each row
+#: still names its origin so a lake name and a live quote stay apart.
 COLUMNS = (
     "symbol",
     "name",
+    "lake_name",
     "name_flag",
+    "origin",
     "last",
     "change",
     "pct_change",
@@ -234,6 +237,10 @@ def payload(result: RealtimeResult, *, depth: bool, columns=COLUMNS, units: str 
     frame = result.frame
     wanted = [*columns, *(DEPTH_COLUMNS if depth else ())]
     page = frame.select([name for name in wanted if name in frame.columns])
+    if "origin" not in page.columns:
+        import polars as pl
+
+        page = page.with_columns(origin=pl.lit("realtime"))
     receipt = result.receipt
     session = receipt.session
     out: dict[str, Any] = {

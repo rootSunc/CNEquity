@@ -53,6 +53,7 @@ from cnequity.storage.lake_version import lake_version
 from cnequity.storage.stats import (
     load_partition_stats,
     load_provenance_stats,
+    merged_partition_values,
     refresh_stats_if_stale,
     stats_freshness,
 )
@@ -179,9 +180,15 @@ def _gap_meaning(spec) -> str:
       ``fetch_semantics`` exists — see ``domain/datasets.py``.
 
     Only a ``by_date`` dataset on a daily cadence can be honestly said to be
-    missing a day it should have.
+    missing a day it should have. Weekly statistics such as ``pledge_stats``
+    land on one session a week; the other sessions are the feed's shape.
     """
-    if spec.fetch_semantics == "snapshot" or spec.max_staleness_days > 1:
+    grain = spec.coverage.grain if spec.coverage is not None else None
+    if (
+        spec.fetch_semantics == "snapshot"
+        or spec.max_staleness_days > 1
+        or (grain is not None and grain not in {"session", "day"})
+    ):
         return "cadence"
     return "fault"
 
@@ -215,6 +222,7 @@ class LakeView:
         self._version: tuple | None = None
         self._version_at = 0.0
         self._session_days_cache: dict[str, tuple[object, frozenset[date]]] = {}
+        self._merged_partition_cache: dict[str, tuple[object, frozenset[str]]] = {}
         self._refresh_lock = threading.Lock()
         self._refreshing = False
         self._watcher: threading.Thread | None = None
@@ -606,6 +614,13 @@ class LakeView:
 
         return self._cached("dataset-rows", _build)
 
+    def _overview_rows(self) -> list[dict]:
+        """Rows the overview counts. Demo and sample lakes keep only what they hold."""
+        rows = self._rows()
+        if getattr(self.config, "lake_profile", None) in {"demo", "sample"}:
+            return [row for row in rows if row.get("has_data")]
+        return rows
+
     def _build_rows(self) -> list[dict]:
         anchor = self.anchor()
         out = []
@@ -637,7 +652,7 @@ class LakeView:
         )
 
     def health(self) -> dict:
-        rows = self._rows()
+        rows = self._overview_rows()
         findings = self._health_findings()
         historical = findings.get("historical_universe_validity") or {}
         blockers = historical.get("blockers") or []
@@ -708,7 +723,7 @@ class LakeView:
         }
 
     def tiers(self) -> list[dict]:
-        rows = self._rows()
+        rows = self._overview_rows()
         out = []
         for tier in TIERS:
             members = [r for r in rows if r["tier"] == tier]
@@ -813,6 +828,29 @@ class LakeView:
             self._session_days_cache[spec.name] = (key, days)
         return days
 
+    def _merged_partitions(self, spec) -> frozenset[str]:
+        """Partition labels still published after compaction moved them to ``merged/``."""
+        from cnequity.storage.locator import logical_root
+        from cnequity.storage.revisions import RevisionStore
+
+        root = logical_root(self.config, spec)
+        pointer = RevisionStore(
+            self.config.meta_root,
+            self.config.curated_root,
+            self.config.derived_root,
+            create=False,
+        ).current_pointer(spec.name)
+        revision = (pointer or {}).get("revision_id")
+        key = revision or (root.stat().st_mtime_ns if root.exists() else None)
+        with self._lock:
+            hit = self._merged_partition_cache.get(spec.name)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        values = merged_partition_values(self.config, spec)
+        with self._lock:
+            self._merged_partition_cache[spec.name] = (key, values)
+        return values
+
     def _gaps(self, spec, parts: list[dict]) -> dict:
         """Periods inside the covered span that hold no partition.
 
@@ -821,11 +859,19 @@ class LakeView:
         and reporting it that way would drown the real gaps.
         """
         dated = [p for p in parts if p["period_start"] is not None]
-        if not dated:
+        merged = self._merged_partitions(spec) if spec.partition_col else frozenset()
+        if not dated and not merged:
             return {"missing": [], "total": 0, "unit": spec.partition_granularity}
 
-        present = {p["partition"] for p in dated}
-        first, last = dated[0]["period_start"], max(p["period_end"] for p in dated)
+        present = {p["partition"] for p in dated} | set(merged)
+        periods = [
+            parse_partition(value)
+            for value in present
+            if value is not None and parse_partition(value) is not None
+        ]
+        if not periods:
+            return {"missing": [], "total": 0, "unit": spec.partition_granularity}
+        first, last = min(period.start for period in periods), max(period.end for period in periods)
         missing: list[str] = []
         session_days = self._session_days(spec)
         if session_days is not None:
@@ -833,8 +879,25 @@ class LakeView:
                 return {"missing": [], "total": 0, "unit": "day"}
             present = {day.isoformat() for day in session_days}
             first, last = min(session_days), max(session_days)
-        elif len(dated) < 2:
+        elif len(present) < 2:
             return {"missing": [], "total": 0, "unit": spec.partition_granularity}
+
+        if spec.coverage is not None and spec.coverage.grain == "week" and session_days is None:
+            present_weeks = set()
+            for value in present:
+                part = parse_partition(str(value)) if value is not None else None
+                if part is not None:
+                    present_weeks.add(part.start.isocalendar()[:2])
+            seen: set[tuple[int, int]] = set()
+            cursor = first
+            while cursor <= last:
+                key = cursor.isocalendar()[:2]
+                if key not in seen:
+                    seen.add(key)
+                    if key not in present_weeks:
+                        missing.append(f"{key[0]}-W{key[1]:02d}")
+                cursor += timedelta(days=1)
+            return {"missing": missing[:60], "total": len(missing), "unit": "week"}
 
         if spec.partition_granularity == "day" or session_days is not None:
             # Only sessions count as missing; a weekend is not a gap.
@@ -1856,12 +1919,18 @@ class LakeView:
                 )
 
         rows = []
-        for row in self._rows():
+        for row in self._overview_rows():
             name = row["dataset"]
             intervals = sorted(spans.get(name, []))
             session_days = self._session_days(DATASETS[name])
             if session_days is not None:
                 intervals = sorted((day, day) for day in session_days)
+            else:
+                for value in self._merged_partitions(DATASETS[name]):
+                    period = parse_partition(value)
+                    if period is not None:
+                        intervals.append((period.start, period.end))
+                intervals = sorted(intervals)
             if row["granularity"] is None:
                 cells = CELL_UNPARTITIONED * len(trading_days)
             elif not intervals:

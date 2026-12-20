@@ -26,7 +26,8 @@ from cnequity.cli._shared import (
 from cnequity.config.logging import logging_settings
 from cnequity.i18n import N_, _
 from cnequity.query.on_demand import OnDemandService
-from cnequity.query.views import views_connection
+from cnequity.query.reader import ReaderError
+from cnequity.query.views import require_published_sql, views_connection
 from cnequity.run_scope import set_run_flags
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -342,15 +343,20 @@ def query(
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core.lock import lake_read
 
-    with lake_read(lake_root(cfg)), closing(views_connection(cfg)) as con:
-        # A typo in the SQL is the most ordinary thing that happens here, and
-        # DuckDB's own message already names the line, the column and the near
-        # miss. Keep that text and drop the Python traceback wrapped around it.
+    with lake_read(lake_root(cfg)):
         try:
-            df = pl.from_arrow(con.sql(sql).to_arrow_table())
-        except duckdb.Error as exc:
-            raise click.ClickException(str(exc)) from exc
-        click.echo(df)
+            require_published_sql(cfg, sql)
+        except ReaderError as exc:
+            raise click.ClickException(str(exc)) from None
+        with closing(views_connection(cfg)) as con:
+            # A typo in the SQL is the most ordinary thing that happens here, and
+            # DuckDB's own message already names the line, the column and the near
+            # miss. Keep that text and drop the Python traceback wrapped around it.
+            try:
+                df = pl.from_arrow(con.sql(sql).to_arrow_table())
+            except duckdb.Error as exc:
+                raise click.ClickException(str(exc)) from exc
+            click.echo(df)
 
 
 @cli.command("mcp")

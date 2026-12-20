@@ -658,6 +658,11 @@ msgstr "  cne run daily{config_arg}      每天运行一次保持更新"
 msgid "  cne serve{config_arg}          browse the lake in a web page"
 msgstr "  cne serve{config_arg}          在浏览器里看湖"
 
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "  events {name}: {steps}"
+msgstr "  事件 {name}：{steps}"
+
 #: cnequity/cli/repair_cmds.py
 #, python-brace-format
 msgid "  failed: {exc}"
@@ -1747,19 +1752,23 @@ msgid ""
 "\n"
 "\n"
 "cne sync                                   the day's update; resumes an unfinished init first\n"
+"cne sync --plan                            print the day's update; fetch nothing\n"
 "cne sync --datasets a,b                    catch these datasets up to the last trading day\n"
+"cne sync --datasets a,b --plan             print that catch-up\n"
 "cne sync --datasets a --start D [--end D]  fill a window (as `cne backfill`)\n"
 "cne sync --datasets a --outstanding        fill the keys tolerated gaps still owe\n"
 "cne sync --datasets a --refetch ...        ask again even what was answered"
 msgstr ""
-"把湖更新到最新，或回补一个窗口：日更、补到最新和回补共用一个命令。\n"
+"把湖更新到最新，或回补一个窗口：日更、补抓和回补共用这一条命令。\n"
 "\n"
-"\n"
-"cne sync                                   当天的更新；有没跑完的 init 先续跑\n"
+"\\x08\n"
+"cne sync                                   当天的更新；有没跑完的 init 时先续跑\n"
+"cne sync --plan                            打印当天的更新计划；不取数\n"
 "cne sync --datasets a,b                    把这些数据集补到最近一个交易日\n"
+"cne sync --datasets a,b --plan             打印这次补抓计划\n"
 "cne sync --datasets a --start D [--end D]  回补一个窗口（同 `cne backfill`）\n"
-"cne sync --datasets a --outstanding        补容忍缺口仍欠的键\n"
-"cne sync --datasets a --refetch ...        已答过的也重新问"
+"cne sync --datasets a --outstanding        回补容忍缺口仍欠的键\n"
+"cne sync --datasets a --refetch ...        已回答过的也再问一遍"
 
 #: cnequity/cli/consume_cmds.py
 msgid "Browse only. Do not register the write endpoints of the operations page and storage cleanup."
@@ -1898,6 +1907,15 @@ msgstr "补抓落后的数据集"
 #: cnequity/ops/catalog.py
 msgid "Catch-up and recovery"
 msgstr "补抓与恢复"
+
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "Catch-up as of {day}"
+msgstr "补抓，截至 {day}"
+
+#: cnequity/cli/sync_cmds.py
+msgid "Catch-up of datasets still behind the last trading day."
+msgstr "补抓仍落后于最近一个交易日的数据集。"
 
 #: cnequity/diagnostics/report.py
 #, python-format
@@ -2154,6 +2172,10 @@ msgstr "把明确选择的数据集复制成可校验的湖快照，不请求数
 msgid "Core"
 msgstr "核心"
 
+#: cnequity/cli/sync_cmds.py
+msgid "Core backbone only ([[job.daily.waves]])."
+msgstr "只跑核心主干（[[job.daily.waves]]）。"
+
 #: cnequity/domain/datasets.py
 msgid "Corporate events"
 msgstr "公司事件"
@@ -2280,6 +2302,11 @@ msgstr "日更"
 #, python-brace-format
 msgid "Daily update after {at} Beijing time, then `cne run maintain`"
 msgstr "北京时间 {at} 之后日更，然后 `cne run maintain`"
+
+#: cnequity/cli/sync_cmds.py
+#, python-brace-format
+msgid "Daily update as of {day}"
+msgstr "日更，截至 {day}"
 
 #: cnequity/ops/settings.py
 msgid "Daily update coverage"
@@ -2460,6 +2487,7 @@ msgid ""
 "Derive computed datasets.\n"
 "\n"
 "\n"
+"Without a name, lists the targets and writes nothing. A name is required to publish.\n"
 "`adj_factors` and `industry_index` are already steps in the daily update (`derive_adj_factors`,\n"
 "`derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init\n"
 "and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.\n"
@@ -2472,20 +2500,23 @@ msgid ""
 "`minute_bars_15m`, `minute_bars_30m` and `minute_bars_60m` are first built here and then maintained by the intraday schedule:\n"
 "a stock's day uses 1m when it has 1m, otherwise 5m. Without a window, only sessions not yet computed, or whose minute inputs changed, are recomputed."
 msgstr ""
-"派生计算类数据集。\n"
+"重算派生数据集。\n"
 "\n"
-"\n"
-"`adj_factors` 和 `industry_index` 本来就是日更里的 step（`derive_adj_factors`、\n"
-"`derive_industry_index`）；`trading_status` 的停牌派生在 init 和\n"
-"`cne backfill daily_bars` 之后自动运行，`cne backfill corporate_actions` 之后也会自动重算受影响证券的因子。\n"
-"所以在这里跑它们属于修复或补更早的窗口，不是正常一天的一部分。\n"
-"`adj_factor_source` 用 Baostock 仲裁因子与公司行为的矛盾；证明新浪有误且 Baostock\n"
-"与其余事件一致的证券，`--apply` 后整条因子改用 Baostock。\n"
-"`futures_continuous` 和 `option_greeks` 在 `derivatives` 组里日更。\n"
-"`futures_continuous` 每次全量重算；`option_greeks` 自动检测行情、合约、利率和模型依赖变化。\n"
-"衍生品回填后自动更新合约及派生；`--full` 可显式全部重算。\n"
-"`minute_bars_15m`、`minute_bars_30m`、`minute_bars_60m` 首次在这里派生入湖，之后随盘中组增量维护。\n"
-"某只股票某天有 1m 就用 1m，否则用 5m。不给窗口时只重算还没算过、或分钟线输入已更新的交易日。"
+"\\x08\n"
+"不带名字时只列出目标，不写湖。要发布必须给出名字。\n"
+"`adj_factors` 和 `industry_index` 已是日更步骤（`derive_adj_factors`、\n"
+"`derive_industry_index`）；`trading_status` 的停牌派生在 init 之后、以及 `cne backfill daily_bars` 之后自动运行，`cne backfill corporate_actions` 也会重算受影响证券的因子。\n"
+"所以在这里运行它们是修复，或覆盖更早的窗口，不是平常一天的步骤。\n"
+"`adj_factor_source` 用 Baostock 裁决因子与公司行为的矛盾；新浪被证明有误、且 Baostock 与其余事件一致的证券，加上 `--apply` 后整条因子改用 Baostock。\n"
+"`futures_continuous` 和 `option_greeks` 在 `derivatives` 组里每日更新。\n"
+"`futures_continuous` 每次全量重算；`option_greeks` 检测行情、合约、利率和模型依赖的变化。\n"
+"衍生品回补之后，合约和派生数据会自动更新；`--full` 显式全量重算。\n"
+"`minute_bars_15m`、`minute_bars_30m` 和 `minute_bars_60m` 先在这里生成，再由盘中调度维护：\n"
+"一只股票某天有 1m 用 1m，否则用 5m。不给窗口时，只重算还没算过、或分钟输入有变化的交易日。"
+
+#: cnequity/cli/maintain_cmds.py
+msgid "Derive targets (name one to write it):"
+msgstr "可重算的目标（给出一个名字才会写入）："
 
 #: cnequity/ops/catalog.py
 msgid "Derived"
@@ -3373,6 +3404,10 @@ msgstr "为这个湖安装（或更新）当前用户的定时任务。"
 msgid "Install it?"
 msgstr "安装吗？"
 
+#: cnequity/diagnostics/report.py
+msgid "Install the missing scheduler command, or run updates by hand."
+msgstr "安装缺少的调度命令，或改由手工更新。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Install without asking for confirmation."
 msgstr "不询问确认直接安装。"
@@ -3739,6 +3774,11 @@ msgstr "缺少的配置项会回退到内置值。不必手工补齐，运行 `c
 #, python-brace-format
 msgid "Missing config sections ({count}) — built-in defaults are in use:"
 msgstr "缺少的配置段（{count}）—— 当前使用内置默认值："
+
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "Missing: %s"
+msgstr "缺少：%s"
 
 #: cnequity/cli/consume_cmds.py
 #, python-brace-format
@@ -4315,6 +4355,15 @@ msgstr "某一个数据集的逐分区明细。"
 msgid "Pin [data].root: {written} → {absolute} (a relative root is now read against the config's directory)"
 msgstr "固定 [data].root：{written} → {absolute}（相对路径现在按配置文件所在目录解析）"
 
+#: cnequity/cli/sync_cmds.py
+msgid "Plan only: nothing is fetched and the lake is not written."
+msgstr "只打印计划：不取数，也不写湖。"
+
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "Platform: %s"
+msgstr "平台：%s"
+
 #: cnequity/cli/realtime_cmds.py
 msgid "Poll once and exit, to check the scope and the sources."
 msgstr "只取一次就退出，用来核对范围和数据源。"
@@ -4409,7 +4458,7 @@ msgstr "日线主源。关掉后日线不再向通达信取数。"
 msgid "Print every setting with its built-in default and explanation."
 msgstr "列出每一项设置及其内置默认值和说明。"
 
-#: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
+#: cnequity/cli/backfill_cmds.py
 msgid "Print only sources, scope and fetch method, plus a request budget for derivatives. Fetches no data and does not write the lake."
 msgstr "只输出来源、范围和抓取方式；衍生品另给请求预算。不取数、不写湖。"
 
@@ -4432,6 +4481,10 @@ msgstr "只打印预览，不询问是否删除。"
 #: cnequity/cli/maintain_cmds.py
 msgid "Print the result as JSON."
 msgstr "以 JSON 打印结果。"
+
+#: cnequity/cli/sync_cmds.py
+msgid "Print what would run: the day's update, a catch-up, or a window. Fetches no data and does not write the lake."
+msgstr "打印将要运行的内容：当天的更新、一次补抓，或一个窗口。不取数，也不写湖。"
 
 #: cnequity/ops/catalog.py
 msgid "Probe data sources"
@@ -5126,6 +5179,10 @@ msgstr "跑 DuckDB SQL，或按需抓取单个数据集。"
 #: cnequity/cli/quality_cmds.py
 msgid "Run ID; repeat to merge evidence from these runs into one audit."
 msgstr "运行 ID；可重复指定，合并运行证据并审计一次。"
+
+#: cnequity/diagnostics/report.py
+msgid "Run `cne sync` from another scheduler, or update by hand."
+msgstr "用别的调度器运行 `cne sync`，或改由手工更新。"
 
 #: cnequity/ops/catalog.py
 msgid "Run a day's update"
@@ -6164,6 +6221,10 @@ msgstr "当前用户无法使用系统调度器。"
 msgid "The current value of {value} is not among the choices."
 msgstr "{value} 的当前取值不在可选范围内。"
 
+#: cnequity/cli/maintain_cmds.py
+msgid "The daily update already computes adj_factors, industry_index and trading_status. A name is required to publish."
+msgstr "日更已经计算 adj_factors、industry_index 和 trading_status。要发布必须给出名字。"
+
 #: cnequity/cli/demo.py
 msgid "The daily-bar source is limited; the sample symbol has no readable rows, and other available data was kept."
 msgstr "日线来源受限；样例标的没有可读行，已保留其他可用数据。"
@@ -6246,6 +6307,10 @@ msgstr "导入没有发布，请查看运行日志"
 #: cnequity/diagnostics/source_health.py
 msgid "The industry directory page is not a directory (most likely a risk-control page)"
 msgstr "行业目录页返回的不是目录（多半是风控页）"
+
+#: cnequity/diagnostics/report.py
+msgid "The installed Polars build for x86_64 requires AVX. A lake cannot be built or read on this machine."
+msgstr "x86_64 上已安装的 Polars 需要 AVX。这台机器不能建湖，也不能读湖。"
 
 #: cnequity/ops/keys.py
 msgid "The key must be 8–512 printable characters with no spaces."
@@ -6452,6 +6517,10 @@ msgstr "以下设置会变化：旧配置把它们留给内置回退值，现在
 msgid "These switches affect all future fetching, including scheduled daily updates and closing catch-up. Saving does not start fetching. Instrument lists, frequencies and exchanges stay in the config file."
 msgstr "这些开关会改之后的每一次取数，包括定时日更和收尾补抓。保存设置不会启动取数。标的列表、频率和交易所仍在配置文件里。"
 
+#: cnequity/diagnostics/report.py
+msgid "This CPU has no AVX; Polars cannot run here"
+msgstr "这颗 CPU 没有 AVX，Polars 无法在这里运行"
+
 #: cnequity/ops/backups.py
 msgid "This backup name already exists; enter a new name."
 msgstr "这个备份名已存在，请填写新的名称。"
@@ -6467,6 +6536,10 @@ msgstr "这份配置定义了 [[job.events.schedules]]；请在配置里修改�
 #: cnequity/cli/run_cmds.py
 msgid "This config has no [job.events.groups]; see configs/cnequity.example.toml"
 msgstr "这份配置里没有 [job.events.groups] —— 参考 configs/cnequity.example.toml"
+
+#: cnequity/cli/sync_cmds.py
+msgid "This config has no daily schedule groups."
+msgstr "这份配置没有日更调度组。"
 
 #: cnequity/ops/catalog.py
 msgid "This config has no daily-update schedule groups."
@@ -6555,6 +6628,10 @@ msgstr "这台机器没有可用的回环地址，面板没有启动。"
 msgid "This pack adds no daily-update requests. Historical ST is a separate one-off backfill."
 msgstr "这个包不增加日更请求。历史 ST 是单独一次补数。"
 
+#: cnequity/diagnostics/report.py
+msgid "This platform has no packaged system scheduler"
+msgstr "这个平台没有随包提供的系统调度器"
+
 #: cnequity/ops/catalog.py
 msgid "This service has no writable config file path, so it cannot be started from the dashboard."
 msgstr "这份服务没有可写入的配置文件路径，不能从面板启动。"
@@ -6562,6 +6639,11 @@ msgstr "这份服务没有可写入的配置文件路径，不能从面板启动
 #: cnequity/ops/scheduled.py
 msgid "This trading day already ran or is outside the current run window, so nothing was fetched twice."
 msgstr "这个交易日已执行或不在当前运行窗口，没有重复取数。"
+
+#: cnequity/diagnostics/report.py
+#, python-format
+msgid "This user cannot use the system scheduler (%s)"
+msgstr "当前用户无法使用系统调度器（%s）"
 
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
@@ -6707,7 +6789,7 @@ msgstr "未知 run_id：{run_id}"
 msgid "Unknown run_id: {selected}"
 msgstr "未知 run_id：{selected}"
 
-#: cnequity/cli/run_cmds.py
+#: cnequity/cli/run_cmds.py cnequity/cli/sync_cmds.py
 #, python-brace-format
 msgid "Unknown schedule group: {group_name} (the config has: {known})"
 msgstr "未知调度组：{group_name}（配置里有：{known}）"
@@ -6802,6 +6884,10 @@ msgstr "用法："
 #: cnequity/cli/consume_cmds.py
 msgid "Use Streamable HTTP instead, listening on /mcp. For clients that only accept a remote URL (such as ChatGPT), used with a tunnel."
 msgstr "改用 Streamable HTTP，在 /mcp 上监听。给只接远程 URL 的客户端（如 ChatGPT）配合隧道使用。"
+
+#: cnequity/diagnostics/report.py
+msgid "Use a machine whose CPU supports AVX, or an ARM build of the packages."
+msgstr "换一台 CPU 支持 AVX 的机器，或改用这些包的 ARM 构建。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Use issuer implementation announcements only (reviewed list, CNINFO, BSE); unmatched events stay gaps and Baostock is not queried."
@@ -6942,11 +7028,6 @@ msgstr "警告：不带 --adjudicator 直接 apply，会把每一条有争议的
 #, python-brace-format
 msgid "Warning: not in the TDX list (skipped): {value}"
 msgstr "警告：不在 TDX 清单里（已跳过）：{value}"
-
-#: cnequity/cli/maintain_cmds.py
-#, python-brace-format
-msgid "Warning: {value} symbol×type fetches failed ({fail_ratio:.1%})"
-msgstr "警告：{value} 个 标的×类型 抓取失败（{fail_ratio:.1%}）"
 
 #: cnequity/orchestrator/engine.py
 #, python-format
@@ -7563,6 +7644,11 @@ msgstr "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60
 msgid "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
 msgstr "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之后的。"
 
+#: cnequity/ops/scheduler.py
+#, python-brace-format
+msgid "installed={installed}, active={active}, matches={matches}"
+msgstr "installed={installed}，active={active}，matches={matches}"
+
 #: cnequity/cli/storage_cmds.py
 msgid "kept for older revisions"
 msgstr "为旧修订保留"
@@ -7645,6 +7731,7 @@ msgid "no symbols listed"
 msgstr "未列标的"
 
 #: cnequity/cli/quality_cmds.py cnequity/cli/setup_cmds.py
+#: cnequity/cli/sync_cmds.py
 msgid "none"
 msgstr "无"
 
@@ -7659,6 +7746,10 @@ msgstr "未启用"
 #: cnequity/diagnostics/health_page.py cnequity/diagnostics/source_health.py
 msgid "not probed"
 msgstr "未探测"
+
+#: cnequity/cli/sync_cmds.py
+msgid "not published"
+msgstr "未发布"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "nothing owed"
@@ -7693,6 +7784,10 @@ msgstr "盘前"
 #: cnequity/cli/init_summary.py
 msgid "publish to the lake"
 msgstr "入湖发布"
+
+#: cnequity/cli/sync_cmds.py
+msgid "published"
+msgstr "已发布"
 
 #: cnequity/cli/init_summary.py
 msgid "quality audit"
@@ -7844,6 +7939,11 @@ msgstr "交易状态"
 msgid "trading_calendar failed: {cal}"
 msgstr "trading_calendar 失败：{cal}"
 
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "trading_status derive finished {status}"
+msgstr "trading_status 重算结束，状态为 {status}"
+
 #: cnequity/cli/repair_cmds.py
 #, python-brace-format
 msgid "unknown migration(s): {names}; known: {known}"
@@ -7931,6 +8031,11 @@ msgstr "{data_root} 里是合成的 sample 湖（source=mock），不会把真�
 msgid "{dataset} capture is off ([{block}].enabled = false), so this backfill would fetch nothing. Set [{block}].enabled = true in the config, or name the symbols for a one-off pull with --symbols."
 msgstr "{dataset} 采集未开启（[{block}].enabled = false），这次回补什么也抓不到。在配置里设置 [{block}].enabled = true，或用 --symbols 指定股票做一次性抓取。"
 
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "{dataset} derive finished {status}"
+msgstr "{dataset} 重算结束，状态为 {status}"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "{dataset} is missing whole exchanges: {value}"
@@ -7960,6 +8065,11 @@ msgstr "{dataset} 这一页要读取 {size} 行（预算 {budget} 行），分�
 #, python-brace-format
 msgid "{dataset} · revision {revision}"
 msgstr "{dataset} · 第 {revision} 版"
+
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "{dataset}: resample left incomplete or invalid sessions"
+msgstr "{dataset}：重采样留下了不完整或无效的交易日"
 
 #: cnequity/cli/maintain_cmds.py
 #, python-brace-format

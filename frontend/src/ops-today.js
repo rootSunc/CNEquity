@@ -22,7 +22,7 @@ export function jobTone(state) {
 export function laneOf(op = "") {
   if (op === "events.run") return "events";
   if (op === "daily.full" || op === "daily.group" || op.startsWith("init.")) return "daily";
-  if (op === "daily.stale" || op === "backfill.run" || op === "derive.run" || op.startsWith("run.")) return "fill";
+  if (op === "daily.stale" || op === "backfill.run" || op === "derive.run" || op.startsWith("run.") || op === "terminal") return "fill";
   if (op.startsWith("snapshot.")) return "backup";
   return "checks";
 }
@@ -189,6 +189,51 @@ function stamp(job) {
 const title = (job) => (tr(job.title, job.title_en || job.title) || job.op || "");
 const stateLabel = (job) => tr(job.label || job.state, job.label_en || job.label || job.state);
 
+function commandName(command) {
+  if (/^cne repair bar-turnover\b/.test(command)) return tr("修复日线成交额", "Repair daily turnover");
+  if (/^cne repair adj-factors\b/.test(command)) return tr("修复复权因子", "Repair adjustment factors");
+  if (/^cne repair session-rows\b/.test(command)) return tr("清理交易日残留行", "Remove leftover session rows");
+  if (/^cne derive\b/.test(command)) return tr("重算派生", "Recompute derived");
+  if (/^cne backfill\b/.test(command)) return tr("回填", "Backfill");
+  if (/^cne run compact\b/.test(command)) return tr("合并发布", "Compact");
+  if (/^cne run maintain\b/.test(command)) return tr("运行维护", "Maintain");
+  return "";
+}
+
+/** A terminal job's title is the whole command. The list needs a short name; the detail page keeps the command. */
+export function jobHeadline(job) {
+  const raw = title(job);
+  const command = String(job?.command || raw);
+  if (job?.op !== "terminal" && !command.startsWith("cne ")) return raw;
+  const named = commandName(command);
+  const name = named || command.replace(/\s+--config\s+\S+/g, "").split(/\s+/).slice(0, 3).join(" ");
+  const bits = [name];
+  if (named === tr("回填", "Backfill") || named === tr("重算派生", "Recompute derived") || named === tr("清理交易日残留行", "Remove leftover session rows")) {
+    const target = command.match(/\bcne (?:backfill|derive|repair session-rows)\s+(\S+)/);
+    if (target) bits.push(ds(target[1]) === target[1] ? target[1] : ds(target[1]));
+  }
+  const start = command.match(/--start\s+(\S+)/);
+  const end = command.match(/--end\s+(\S+)/);
+  if (start && end) bits.push(`${start[1]} → ${end[1]}`);
+  else if (start) bits.push(start[1]);
+  const symbols = command.match(/--symbols\s+(\S+)/);
+  if (symbols) {
+    const n = symbols[1].split(",").filter(Boolean).length;
+    bits.push(n > 3 ? tr(`${n} 只`, `${n} symbols`) : symbols[1]);
+  }
+  return bits.join(" · ");
+}
+
+function outcomeText(job) {
+  const tone = jobTone(job?.state);
+  if (tone !== "warn" && tone !== "bad") return "";
+  const message = String(job?.outcome?.message || "");
+  if (!message) return "";
+  if (/OutOfMemory|out of memory/i.test(message)) return tr("内存不足", "Out of memory");
+  if (/did not pass|findings, not a failed command/i.test(message)) return tr("检查未通过", "Check did not pass");
+  return message.split("\n")[0].slice(0, 80);
+}
+
 /**
  * Rows for the recent-jobs list, newest first. Event streams run every hour or
  * so and would bury everything else, so each Beijing day's event jobs fold
@@ -202,27 +247,29 @@ export function digestJobs(jobs) {
     if (!job || seen.has(job.job_id)) continue;
     seen.add(job.job_id);
     const at = parsed(job.created_at) ?? 0;
-    if (job.op === "events.run") {
+    if (job.op === "events.run" || job.op === "daily.maintain") {
       const day = beijingDate(at);
-      if (!events.has(day)) {
-        const row = { kind: "events", day, at, jobs: [], tally: {}, missing: new Map() };
-        events.set(day, row);
+      const key = `${job.op}:${day}`;
+      if (!events.has(key)) {
+        const row = { kind: job.op === "events.run" ? "events" : "maintain", day, at, jobs: [], tally: {}, missing: new Map() };
+        events.set(key, row);
         rows.push(row);
       }
-      const row = events.get(day);
+      const row = events.get(key);
       row.jobs.push(job);
       row.at = Math.max(row.at, at);
       const tone = jobTone(job.state);
       row.tally[tone] = (row.tally[tone] || 0) + 1;
+      if (job.op === "daily.maintain") continue;
       for (const reason of jobReasons(job)) {
         const entry = row.missing.get(reason.dataset) || { dataset: reason.dataset, codes: new Set(), count: 0 };
         entry.count += 1;
         for (const code of reason.codes) entry.codes.add(code);
         row.missing.set(reason.dataset, entry);
       }
-    } else {
-      rows.push({ kind: "job", at, job });
+      continue;
     }
+    rows.push({ kind: "job", at, job });
   }
   return rows.sort((a, b) => b.at - a.at);
 }
@@ -230,11 +277,12 @@ export function digestJobs(jobs) {
 export function rowMatches(row, filter) {
   if (filter === "all") return true;
   if (filter === "problem") {
-    if (row.kind === "events") return Boolean(row.tally.warn || row.tally.bad);
+    if (row.kind === "events" || row.kind === "maintain") return Boolean(row.tally.warn || row.tally.bad);
     const tone = jobTone(row.job.state);
     return tone === "warn" || tone === "bad";
   }
   if (row.kind === "events") return filter === "events";
+  if (row.kind === "maintain") return filter === "checks";
   const lane = laneOf(row.job.op);
   return filter === lane || (filter === "checks" && lane === "backup");
 }
@@ -257,7 +305,7 @@ function toneWord(tone) {
 function jobRow(job) {
   const tone = jobTone(job.state);
   const failed = failedBatches(job);
-  const reasons = [groupText(job) || reasonText(jobReasons(job)), failed.length && !groupText(job) && !jobReasons(job).length ? tr("失败：", "Failed: ") + reasonText(failed) : ""]
+  const reasons = [groupText(job) || reasonText(jobReasons(job)), failed.length && !groupText(job) && !jobReasons(job).length ? tr("失败：", "Failed: ") + reasonText(failed) : "", outcomeText(job)]
     .filter(Boolean)
     .join(" · ");
   const meta = [
@@ -269,7 +317,7 @@ function jobRow(job) {
   ].join("");
   return `<li class="ops-job-row" data-tone="${tone}">
     <i class="ops-dot tone-${tone}" aria-hidden="true"></i>
-    <div class="ops-job-main"><a href="#/ops/jobs/${encodeURIComponent(job.job_id)}">${esc(title(job))}</a>
+    <div class="ops-job-main"><a href="#/ops/jobs/${encodeURIComponent(job.job_id)}" title="${esc(job.command || title(job))}">${esc(jobHeadline(job))}</a>
       ${reasons ? `<div class="ops-job-why">${esc(reasons)}</div>` : ""}</div>
     <span class="meta-row">${toneChip(tone, stateLabel(job))}${meta}</span>
   </li>`;
@@ -296,20 +344,51 @@ function eventsRow(row) {
   </li>`;
 }
 
+function maintainRow(row) {
+  const total = row.jobs.length;
+  const worst = row.tally.bad ? "bad" : row.tally.warn ? "warn" : row.tally.live ? "live" : "ok";
+  const tallies = ["bad", "warn", "ok", "live", "muted"]
+    .filter((tone) => row.tally[tone])
+    .map((tone) => toneChip(tone, toneWord(tone), row.tally[tone]))
+    .join("");
+  const why = [...new Set(row.jobs.map(outcomeText).filter(Boolean))].slice(0, 2).join(tr("；", "; "));
+  const list = row.jobs.map(jobRow).join("");
+  return `<li class="ops-job-row ops-job-events" data-tone="${worst}">
+    <i class="ops-dot tone-${worst}" aria-hidden="true"></i>
+    <details class="ops-job-main"><summary>${tr(`运行维护 · ${row.day} · ${total} 次`, `Maintain · ${row.day} · ${total} runs`)}</summary>
+      <ul class="ops-jobs ops-jobs-nested">${list}</ul></details>
+    <span class="meta-row">${tallies}</span>
+    ${why ? `<div class="ops-job-why">${esc(why)}</div>` : ""}
+  </li>`;
+}
+
 const SHOWN_ROWS = 12;
+
+function problemJobCount(rows) {
+  let n = 0;
+  for (const row of rows) {
+    if (!rowMatches(row, "problem")) continue;
+    if (row.kind === "job") n += 1;
+    else n += (row.tally.bad || 0) + (row.tally.warn || 0);
+  }
+  return n;
+}
 
 export function recentHtml(rows, filter = "all", expanded = false) {
   const matching = rows.filter((row) => rowMatches(row, filter));
+  if (filter === "all") {
+    matching.sort((a, b) => Number(rowMatches(b, "problem")) - Number(rowMatches(a, "problem")) || b.at - a.at);
+  }
   const shown = expanded ? matching : matching.slice(0, SHOWN_ROWS);
   const chips = FILTERS.map((id) => {
-    const n = rows.filter((row) => rowMatches(row, id)).length;
+    const n = id === "problem" ? problemJobCount(rows) : rows.filter((row) => rowMatches(row, id)).length;
     return `<button type="button" class="ops-filter${id === filter ? " on" : ""}" data-job-filter="${id}" aria-pressed="${id === filter}">${esc(filterLabel(id))} <b>${n}</b></button>`;
   }).join("");
   const more = matching.length > shown.length
     ? `<button type="button" class="button button-ghost" data-job-more>${tr(`显示全部 ${matching.length} 条`, `Show all ${matching.length}`)}</button>`
     : "";
   const body = shown.length
-    ? `<ul class="ops-jobs">${shown.map((row) => (row.kind === "events" ? eventsRow(row) : jobRow(row.job))).join("")}</ul>${more}`
+    ? `<ul class="ops-jobs">${shown.map((row) => (row.kind === "events" ? eventsRow(row) : row.kind === "maintain" ? maintainRow(row) : jobRow(row.job))).join("")}</ul>${more}`
     : `<p class="muted">${tr("这个分类下没有任务。", "No jobs in this view.")}</p>`;
   return `<section class="surface-panel report-panel ops-recent">
     <div class="panel-header"><h2>${tr("最近的任务", "Recent jobs")}</h2></div>
@@ -538,6 +617,26 @@ export function staleRows(health, datasets) {
     const action = opsAction("daily.stale", tr("补抓", "Catch up"), { datasets: [name] });
     return { dataset: name, latest, watermarked: Boolean(item.watermark), lag, snapshot, action };
   }).sort((a, b) => (b.lag ?? -1) - (a.lag ?? -1));
+}
+
+export function coverageQuiet(report) {
+  if (!report || report.status === "sample") return true;
+  if (report.status === "unavailable" || !(report.datasets || []).length) return false;
+  return report.datasets.every((row) => row.counts && !row.counts.gap && !row.counts.blocked);
+}
+
+export function problemCounts(jobs) {
+  const seen = new Set();
+  let bad = 0;
+  let warn = 0;
+  for (const job of jobs || []) {
+    if (!job || seen.has(job.job_id)) continue;
+    seen.add(job.job_id);
+    const tone = jobTone(job.state);
+    if (tone === "bad") bad += 1;
+    else if (tone === "warn") warn += 1;
+  }
+  return { bad, warn, total: seen.size };
 }
 
 export function staleHtml(rows, anchor, canRun) {

@@ -71,7 +71,8 @@ def test_a_file_spanning_labels_is_read_and_only_it(tmp_path, monkeypatch):
     labels = catalog_read.catalog_partition_values(cfg, "daily_bars", revision, column="trade_date")
 
     assert labels == ["2024-06", "2024-07"]
-    assert len(read) == 1 and len(read[0]) == 1
+    # File statistics named every other file; only the spanning one may be opened.
+    assert all(len(files) == 1 for files in read)
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,14 @@ from typing import Any
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_literal
 from equitylake_core.files import replace_with_retry
 
-__all__ = []
+__all__ = [
+    "identity",
+    "is_miss",
+    "load",
+    "load_any",
+    "save",
+    "save_any",
+]
 
 _FORMAT = 1
 _MISS = object()
@@ -114,3 +121,36 @@ def save(root: Path, name: str, ident: tuple | None, value: Any) -> None:
 
 def is_miss(value: Any) -> bool:
     return value is _MISS
+
+
+def load_any(root: Path, name: str) -> Any:
+    """A cached value that carries its own stamp; ``MISS`` when absent or unreadable."""
+    if not _enabled():
+        return _MISS
+    path = _path(root, name)
+    try:
+        if not _own(path):
+            return _MISS
+        with path.open("rb") as handle:
+            return pickle.load(handle)
+    except Exception:  # noqa: BLE001 - a missing or unreadable file is a miss
+        return _MISS
+
+
+def save_any(root: Path, name: str, value: Any) -> None:
+    """Keep *value* for the next process; a cache folder that cannot be written is skipped."""
+    if not _enabled():
+        return
+    folder = _folder(root)
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            replace_with_retry(temp, _path(root, name), sync_dir=False)
+        except BaseException:
+            Path(temp).unlink(missing_ok=True)
+            raise
+    except Exception:  # noqa: BLE001 - the cache is an optimisation only
+        return

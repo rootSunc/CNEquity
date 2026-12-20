@@ -517,8 +517,16 @@ export function severityTimeline(el, runs) {
     return null;
   }
   // Oldest first: a timeline that reads right-to-left is a timeline nobody reads.
-  const ordered = [...runs].reverse();
-  const labels = ordered.map((r) => r.trade_date || r.run_id.slice(0, 8));
+  // Several audits can share a trade date; one bar per day keeps the labels readable.
+  const byDay = new Map();
+  for (const run of [...runs].reverse()) {
+    const day = run.trade_date || run.run_id.slice(0, 8);
+    const row = byDay.get(day) || { trade_date: day, by_severity: { error: 0, warning: 0, info: 0 } };
+    for (const name of ["error", "warning", "info"]) row.by_severity[name] += run.by_severity?.[name] || 0;
+    byDay.set(day, row);
+  }
+  const ordered = [...byDay.values()].sort((a, b) => String(a.trade_date).localeCompare(String(b.trade_date)));
+  const labels = ordered.map((r) => r.trade_date);
 
   el.style.height = "220px";
   return mount(el, () => ({

@@ -229,7 +229,12 @@ def test_a_pinned_block_asks_a_read_only_catalog_for_its_snapshot_once(tmp_path)
             assert catalog.snapshot() == first
         assert len(asked) == 1
         catalog.snapshot()
-        assert len(asked) == 2, "outside the block every call asks again"
+        assert len(asked) == 1, "an unchanged catalog file stamp reuses the snapshot"
+        catalog_file = tmp_path / "lake" / "catalog.sqlite"
+        stamp = catalog_file.stat()
+        os.utime(catalog_file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000))
+        catalog.snapshot()
+        assert len(asked) == 2, "a moved catalog file stamp asks again"
     finally:
         catalog.con = real
         catalog.close()

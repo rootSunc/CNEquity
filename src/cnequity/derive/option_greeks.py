@@ -253,6 +253,10 @@ def _dependency_identity(config) -> dict:
     return {"model": MODEL_VERSION, "derivation": DERIVATION_VERSION}
 
 
+#: Session dependencies keyed by the revisions they were read from.
+_DEPENDENCIES: dict[tuple, dict[date, dict]] = {}
+
+
 def _session_dependencies(config, context) -> dict[date, dict]:
     """Per session: the contract terms it trades and the rate it applies.
 
@@ -263,6 +267,25 @@ def _session_dependencies(config, context) -> dict[date, dict]:
     it, so those are what its receipt records.
     """
     from cnequity.storage.published import published
+    from cnequity.storage.read_context import revision_store
+
+    cache_key = None
+    if context is None:
+        store = revision_store(config)
+        cache_key = (
+            str(config.data_root),
+            store.revision_id("option_bars"),
+            store.revision_id("option_contracts"),
+            store.revision_id("macro_indicators"),
+            tuple(sorted(_dependency_identity(config).items())),
+        )
+        hit = _DEPENDENCIES.get(cache_key)
+        if hit is not None:
+            return hit
+        stored = _load_dependencies(config, cache_key)
+        if stored is not None:
+            _DEPENDENCIES[cache_key] = stored
+            return stored
 
     options = published(config, "option_bars", context).scan()
     if options is None:
@@ -293,7 +316,7 @@ def _session_dependencies(config, context) -> dict[date, dict]:
             pl.lit(None, dtype=pl.Float64).alias("value"),
         )
     shared = _dependency_identity(config)
-    return {
+    found = {
         row["trade_date"]: {
             **shared,
             "terms": [int(row["terms"]), int(row["n"])],
@@ -303,6 +326,45 @@ def _session_dependencies(config, context) -> dict[date, dict]:
         }
         for row in terms.iter_rows(named=True)
     }
+    if cache_key is not None:
+        if len(_DEPENDENCIES) > 8:
+            _DEPENDENCIES.clear()
+        _DEPENDENCIES[cache_key] = found
+        _save_dependencies(config, cache_key, found)
+    return found
+
+
+def _load_dependencies(config, cache_key: tuple) -> dict[date, dict] | None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    stored = snapshot_store.load_any(lake_root(config), "greeks_dependencies")
+    if (
+        snapshot_store.is_miss(stored)
+        or not isinstance(stored, dict)
+        or stored.get("version") != 1
+        or not isinstance(stored.get("items"), dict)
+    ):
+        return None
+    found = stored["items"].get(cache_key)
+    return found if isinstance(found, dict) else None
+
+
+def _save_dependencies(config, cache_key: tuple, found: dict[date, dict]) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    root = lake_root(config)
+    stored = snapshot_store.load_any(root, "greeks_dependencies")
+    payload = (
+        dict(stored["items"])
+        if isinstance(stored, dict)
+        and stored.get("version") == 1
+        and isinstance(stored.get("items"), dict)
+        else {}
+    )
+    payload[cache_key] = found
+    snapshot_store.save_any(root, "greeks_dependencies", {"version": 1, "items": payload})
 
 
 def _receipt(config, day):
@@ -324,23 +386,35 @@ def _input_digests(config, context=None) -> dict:
     }
 
 
-def _futures_month(digests: dict, day: date) -> str | None:
-    """The digest of the futures bars a session prices against: its whole month's."""
+def _futures_months(digests: dict) -> dict[str, str | None]:
+    """Per futures-bar month, the digest a session in that month prices against."""
     from cnequity.storage.published import period_digest
 
-    month = DATASETS["futures_bars"].partition_dir_name(day)
-    days = [
-        d for d in digests["futures"] if DATASETS["futures_bars"].partition_dir_name(d) == month
-    ]
-    return period_digest(digests["futures"], days)
+    spec = DATASETS["futures_bars"]
+    by_month: dict[str, list[date]] = {}
+    for day in digests["futures"]:
+        by_month.setdefault(spec.partition_for(day), []).append(day)
+    return {month: period_digest(digests["futures"], days) for month, days in by_month.items()}
 
 
-def _receipt_for(dependencies: dict, digests: dict, day: date, output: str | None) -> dict:
+def _futures_month(digests: dict, day: date) -> str | None:
+    """The digest of the futures bars a session prices against: its whole month's."""
+    return _futures_months(digests).get(DATASETS["futures_bars"].partition_for(day))
+
+
+def _receipt_for(
+    dependencies: dict,
+    digests: dict,
+    day: date,
+    output: str | None,
+    futures_months: dict[str, str | None] | None = None,
+) -> dict:
+    months = _futures_months(digests) if futures_months is None else futures_months
     return {
         "format": RECEIPT_FORMAT,
         "dependencies": dependencies.get(day),
         "options": digests["options"].get(day),
-        "futures": _futures_month(digests, day),
+        "futures": months.get(DATASETS["futures_bars"].partition_for(day)),
         "output": output,
     }
 
@@ -356,15 +430,74 @@ def stale_sessions(config, context=None) -> list[date]:
     """
     from cnequity.storage.derivative_evidence import read_json
 
+    cache_key = None
+    if context is None:
+        cache_key = _stale_key(config)
+        stored = _load_stale(config, cache_key)
+        if stored is not None:
+            return stored
+
     digests = _input_digests(config, context)
     dependencies = _session_dependencies(config, context)
+    futures_months = _futures_months(digests)
     stale: list[date] = []
     for day in digests["options"]:
         receipt = read_json(_receipt(config, day))
-        expected = _receipt_for(dependencies, digests, day, digests["output"].get(day))
+        expected = _receipt_for(
+            dependencies, digests, day, digests["output"].get(day), futures_months
+        )
         if digests["output"].get(day) is None or receipt != expected:
             stale.append(day)
-    return sorted(stale)
+    found = sorted(stale)
+    if cache_key is not None:
+        _save_stale(config, cache_key, found)
+    return found
+
+
+def _stale_key(config) -> tuple:
+    from cnequity.storage.derivative_evidence import receipt_stamp
+    from cnequity.storage.read_context import revision_store
+
+    store = revision_store(config)
+    return (
+        str(config.data_root),
+        store.revision_id("option_bars"),
+        store.revision_id("futures_bars"),
+        store.revision_id("option_greeks"),
+        store.revision_id("option_contracts"),
+        store.revision_id("macro_indicators"),
+        tuple(sorted(_dependency_identity(config).items())),
+        receipt_stamp(config.meta_root / "derivatives" / "greeks_dependencies"),
+    )
+
+
+def _load_stale(config, cache_key: tuple) -> list[date] | None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    stored = snapshot_store.load_any(lake_root(config), "greeks_stale")
+    if (
+        snapshot_store.is_miss(stored)
+        or not isinstance(stored, dict)
+        or stored.get("version") != 1
+        or stored.get("key") != cache_key
+    ):
+        return None
+    days = stored.get("days")
+    if not isinstance(days, list):
+        return None
+    return [date.fromisoformat(day) if isinstance(day, str) else day for day in days]
+
+
+def _save_stale(config, cache_key: tuple, days: list[date]) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    snapshot_store.save_any(
+        lake_root(config),
+        "greeks_stale",
+        {"version": 1, "key": cache_key, "days": [day.isoformat() for day in days]},
+    )
 
 
 def derive_option_greeks(
@@ -439,6 +572,7 @@ def _derive_option_greeks(
     from cnequity.storage.published import frame_day_digests
     from equitylake_core.files import write_json_atomic
 
+    futures_months = _futures_months(digests)
     for (day,), group in frame.partition_by("trade_date", as_dict=True).items():
         label = f"trade_date={day.isoformat()}"
         # An unchanged partition keeps its published rows and their fetched_at;
@@ -449,7 +583,11 @@ def _derive_option_greeks(
         write_json_atomic(
             _receipt(config, day),
             _receipt_for(
-                dependencies, digests, day, frame_day_digests(stored, "option_greeks").get(day)
+                dependencies,
+                digests,
+                day,
+                frame_day_digests(stored, "option_greeks").get(day),
+                futures_months,
             ),
         )
     counts = frame["status"].value_counts().sort("status")

@@ -50,6 +50,14 @@ cne check    # confirm the data is complete and usable
 ```
 
 ```python
+import cnequity as cne
+
+bars = cne.bars("600519", start="2024-01-01")  # unadjusted daily bars, no lake required
+```
+
+Once a lake exists, read with adjustment and the research conventions:
+
+```python
 from cnequity.query import load
 
 bars = load("daily_bars", symbols=["600519.SH"], adjust="hfq")
@@ -121,7 +129,7 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 
 ## FAQ
 
-**Can I get real-time quotes?** Yes. `cne.quote("600519")` gives the current price, `cne.market(board="star", sort="pct_change")` ranks a board, and `cne.watch()` follows quotes as they move; on the command line use `cne quote`, and AI agents use the MCP tool `get_quote`. Quotes are fetched on the spot from Tencent, Sina, and TDX, never written to the lake, and need no lake. `cne.intraday()` and `cne.ticks()` give the session's minute line and trades; historical minute bars and trade snapshots are optional datasets. See [Realtime quotes](docs/en/query/realtime.md).
+**Can I get real-time quotes?** Yes. `cne.quote("600519")` gives the current price, `cne.market(board="star", sort="pct_change")` ranks a board, and `cne.watch()` follows quotes as they move; on the command line use `cne quote`, and AI agents use the MCP tool `get_quote`. Quotes are fetched on the spot from Tencent, Sina, and TDX, never written to the lake, and need no lake. `cne.bars("600519", start="2024-01-01")` fetches unadjusted daily bars when there is no lake. `cne.intraday()` and `cne.ticks()` give the session's minute line and trades; historical minute bars and trade snapshots are optional datasets. See [Realtime quotes](docs/en/query/realtime.md).
 
 **Can it run backtests or place orders?** No, it is only the data layer. The tables `load()` returns and the Parquet that `cne storage export` writes plug into any backtesting framework.
 

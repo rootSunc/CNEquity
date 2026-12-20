@@ -207,7 +207,7 @@ def _cli_config(tmp_path, *, intraday: bool = False) -> str:
     return str(path)
 
 
-def test_cli_derive_publishes_a_readable_dataset(tmp_path):
+def test_cli_derive_publishes_a_readable_dataset(tmp_path, inputs_covered):
     from click.testing import CliRunner
 
     from cnequity.cli.main import cli
@@ -233,7 +233,9 @@ def test_cli_derive_without_minute_input_says_what_to_fetch(tmp_path):
     assert "minute_bars_5m" in str(result.exception) + result.output
 
 
-def test_cli_derive_is_current_after_publishing_and_drops_emptied_sessions(tmp_path):
+def test_cli_derive_is_current_after_publishing_and_drops_emptied_sessions(
+    tmp_path, inputs_covered
+):
     from click.testing import CliRunner
 
     from cnequity.cli.main import cli

@@ -79,6 +79,13 @@ equitylake_core.app.steps.Step
 equitylake_core.app.steps.StepError
 equitylake_core.app.steps.execute
 equitylake_core.app.steps.exit_code
+equitylake_core.arrivals.COLUMNS
+equitylake_core.arrivals.TABLE
+equitylake_core.arrivals.attach
+equitylake_core.arrivals.newest_day
+equitylake_core.arrivals.published_days
+equitylake_core.arrivals.recorded
+equitylake_core.arrivals.tracked
 equitylake_core.catalog.ALIAS
 equitylake_core.catalog.CATALOG_FILE
 equitylake_core.catalog.Catalog

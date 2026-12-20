@@ -477,6 +477,53 @@ def _build_duckdb_views(config: Config, db_path: Path, *, require_data: bool, fo
 
 _ADJUSTABLE = frozenset(name for name, spec in DATASETS.items() if spec.read.adjustable)
 _ADJUST_MODES = ("qfq", "hfq", "total_return")
+_SQL_NAME = re.compile(r'"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|\b([A-Za-z_][A-Za-z0-9_]*)\b')
+
+
+def sql_referenced_datasets(sql: str) -> set[str]:
+    """Datasets a user SQL statement reads, including views and macros built on them."""
+    names = {next(group for group in match.groups() if group) for match in _SQL_NAME.finditer(sql)}
+    extra = {view.name: view.inputs for view in EXTRA_VIEWS}
+    adjustment = market_adjustment()
+    needed: set[str] = set()
+    for name in names:
+        if name in DATASETS:
+            needed.add(name)
+        elif name in extra:
+            needed.update(extra[name])
+        elif name.endswith("_legacy") and name[: -len("_legacy")] in DATASETS:
+            needed.add(name[: -len("_legacy")])
+        elif name.endswith("_adj") and name[: -len("_adj")] in _ADJUSTABLE:
+            bars = name[: -len("_adj")]
+            needed.add(bars)
+            needed.update(adjustment.inputs("qfq"))
+        else:
+            for mode in _ADJUST_MODES:
+                suffix = f"_{mode}"
+                if name.endswith(suffix) and name[: -len(suffix)] in _ADJUSTABLE:
+                    needed.add(name[: -len(suffix)])
+                    needed.update(adjustment.inputs(mode))
+                    break
+    return needed
+
+
+def require_published_sql(config: Config, sql: str) -> None:
+    """Refuse user SQL that reads a dataset with no published revision.
+
+    ``load()`` raises for that lake. Empty views stay for internal readers so
+    composite views still build; a published table whose filter matches nothing
+    still returns no rows.
+    """
+    from cnequity.query.parquet_scan import has_dataset
+    from cnequity.query.reader import ReaderError, _missing_dataset_message
+
+    missing = [
+        name
+        for name in sorted(sql_referenced_datasets(sql))
+        if name in DATASETS and not has_dataset(config, name)
+    ]
+    if missing:
+        raise ReaderError(_missing_dataset_message(missing[0], config.data_root, config))
 
 
 def _composite_inputs() -> frozenset[str]:

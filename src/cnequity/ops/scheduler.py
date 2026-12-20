@@ -23,6 +23,23 @@ from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
 
+def _observe_failure(native: dict) -> str:
+    """Why a just-registered task is not confirmed active."""
+    bits = [
+        _("The system task was registered but could not be confirmed active."),
+        _("installed={installed}, active={active}, matches={matches}").format(
+            installed=native.get("installed"),
+            active=native.get("active"),
+            matches=native.get("matches"),
+        ),
+    ]
+    if native.get("state"):
+        bits.append(str(native["state"]))
+    if native.get("error"):
+        bits.append(str(native["error"]))
+    return " ".join(bits)
+
+
 def state_dir(config) -> Path:
     return Path(config.meta_root) / WEB_SCHEDULER
 
@@ -445,9 +462,11 @@ class ScheduleService:
                     self.backend.apply(plan["enabled"], artifact)
                     native = self.backend.observe()
                     if plan["enabled"] and not (native["active"] and native["matches"]):
-                        raise OpsError(
-                            _("The system task was registered but could not be confirmed active.")
-                        )
+                        try:
+                            self.backend.apply(False, "")
+                        except Exception:
+                            pass
+                        raise OpsError(_observe_failure(native))
                 except OpsError as exc:
                     if plan["enabled"]:
                         raise OpsError(

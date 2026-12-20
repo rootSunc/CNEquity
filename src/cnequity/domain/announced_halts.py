@@ -54,16 +54,41 @@ def classify_title(title: str | None) -> str | None:
     return None
 
 
+#: Halt keys already classified for one notice table and session list.
+_HALT_KEYS: dict[tuple, set[tuple[str, date]]] = {}
+
+
 def announced_halt_keys(announcements: pl.DataFrame, sessions: list[date]) -> set[tuple[str, date]]:
     """(symbol, session) pairs bracketed by halt notices, see the module docstring."""
     if announcements.is_empty() or not sessions:
         return set()
     sessions = sorted(sessions)
+    cache_key = None
+    if {"symbol", "announce_date", "title"} <= set(announcements.columns):
+        cache_key = (
+            announcements.height,
+            tuple(sessions),
+            hash(tuple(announcements.select("symbol", "announce_date", "title").iter_rows())),
+        )
+        hit = _HALT_KEYS.get(cache_key)
+        if hit is not None:
+            return set(hit)
+    title = pl.col("title")
+    kind = (
+        pl.when(title.is_null() | (title == "") | title.str.contains(_EXCLUDED.pattern))
+        .then(None)
+        .when(title.str.contains("复牌", literal=True))
+        .then(pl.lit("resume"))
+        .when(title.str.contains(_CONTINUE.pattern))
+        .then(pl.lit("continue"))
+        .when(title.str.contains(_OPEN.pattern))
+        .then(pl.lit("open"))
+        .otherwise(None)
+        .alias("kind")
+    )
     notices = (
         announcements.select("symbol", "announce_date", "title")
-        .with_columns(
-            pl.col("title").map_elements(classify_title, return_dtype=pl.Utf8).alias("kind")
-        )
+        .with_columns(kind)
         .drop_nulls(["symbol", "announce_date", "kind"])
         .unique(["symbol", "announce_date", "kind"])
         # Notices of one day about a halt already under way come before a new
@@ -92,4 +117,9 @@ def announced_halt_keys(announcements: pl.DataFrame, sessions: list[date]) -> se
                 opened = None
             else:
                 last = index
+    if cache_key is not None:
+        if len(_HALT_KEYS) > 16:
+            _HALT_KEYS.clear()
+        _HALT_KEYS[cache_key] = keys
+        return set(keys)
     return keys

@@ -769,7 +769,7 @@ def run_sql(config: Config, *, sql: str, limit: int | None = None) -> dict:
     end_date)`` table macro, with ``symbols := [...]`` to read only those symbols;
     minute bars and trade_ticks have ``<dataset>_hfq``/``_qfq`` macros alike.
     """
-    from cnequity.query.views import views_connection
+    from cnequity.query.views import require_published_sql, views_connection
 
     text = _guard_sql(sql)
     limit = _clamp_limit(limit)
@@ -787,6 +787,10 @@ def run_sql(config: Config, *, sql: str, limit: int | None = None) -> dict:
 
     try:
         with lake_read(lake_root(config)), closing(views_connection(config)) as con:
+            try:
+                require_published_sql(config, text)
+            except ReaderError as exc:
+                raise ToolError(str(exc)) from exc
             _configure_sql_connection(con, config)
             relation = con.sql(text)
             # Only the page is materialised. Fetching the whole result and slicing
@@ -800,6 +804,8 @@ def run_sql(config: Config, *, sql: str, limit: int | None = None) -> dict:
             # works on 1.5, which is what Python 3.10 resolves.
             counted = relation.aggregate("count(*)").limit(1).fetchall()
             total = int(counted[0][0])
+    except ToolError:
+        raise
     except Exception as exc:  # noqa: BLE001 — surfaced as a fixable tool error
         raise ToolError(f"query failed: {exc}") from exc
 

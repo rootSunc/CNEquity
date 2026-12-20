@@ -153,6 +153,11 @@ jobs:
           uv build --sdist --wheel src/equitylake_core --out-dir dist
           python scripts/dev/check_public_package.py dist/*.whl dist/*.tar.gz
 
+      - name: Pinned engine is already on PyPI
+        # pip install of a clone resolves equitylake-core from the index.
+        # The pin must name a published version whose files match this tree.
+        run: python scripts/dev/check_core_release.py dist --require-published
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
@@ -287,6 +292,17 @@ jobs:
           pip install ./src/equitylake_core .
           cne --version
           python -c "import cnequity, duckdb, polars, pyarrow, curl_cffi"
+
+      - name: Install the checkout as a clone is often installed
+        # #80: pip install of the repository root resolves the pinned engine
+        # from PyPI. The documented source install above still builds both.
+        run: |
+          python -m venv "$RUNNER_TEMP/clone-install"
+          "$RUNNER_TEMP/clone-install/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/clone-install/bin/pip" install .
+          "$RUNNER_TEMP/clone-install/bin/cne" --version
+          "$RUNNER_TEMP/clone-install/bin/python" -c \
+            "import cnequity, equitylake_core; print(cnequity.__version__)"
 
   # Windows is the platform the suite cannot fake: lock files, paths and the
   # default console encoding. One interpreter is enough. The dashboard bundle

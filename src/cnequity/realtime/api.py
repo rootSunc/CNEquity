@@ -43,6 +43,7 @@ from equitylake_core.source import Fetcher
 __all__ = [
     "Client",
     "bars",
+    "load_bars",
     "intraday",
     "intraday_with_receipt",
     "market",
@@ -176,9 +177,10 @@ class Client:
         adjust: str | None = None,
         include_now: bool = False,
     ) -> pl.DataFrame:
-        """The lake's daily bars of *symbols*; with *include_now*, the live session's too.
+        """Daily bars of *symbols*. With a lake, the lake's; with none, fetched now.
 
-        See :mod:`cnequity.realtime.bars` for how the live bar is made and adjusted.
+        With *include_now*, the live session's bar is added. ``adjust=`` needs a
+        lake. See :mod:`cnequity.realtime.bars` and :mod:`cnequity.realtime.live_bars`.
         """
         from cnequity.realtime.bars import bars
 
@@ -319,10 +321,14 @@ def bars(
     include_now: bool = False,
     config=None,
 ) -> pl.DataFrame:
-    """The lake's daily bars, with the live session's (see :meth:`Client.bars`)."""
+    """Daily bars: the lake's when one is configured, otherwise fetched now (see :meth:`Client.bars`)."""
     return _shared_client(config).bars(
         symbols, start=start, end=end, adjust=adjust, include_now=include_now
     )
+
+
+#: Same as :func:`bars`. The name AlphaPilot users look for.
+load_bars = bars
 
 
 def intraday(symbol: str, *, source: str = "auto", config=None) -> pl.DataFrame:

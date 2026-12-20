@@ -3,9 +3,12 @@ import test from "node:test";
 import {
   barCoverageHtml,
   beijingMidnight,
+  coverageQuiet,
   digestJobs,
+  jobHeadline,
   jobReasons,
   matrixHtml,
+  problemCounts,
   reasonText,
   recentHtml,
   rowMatches,
@@ -51,6 +54,32 @@ test("event streams fold into one row per Beijing day and keep other jobs visibl
   assert.doesNotMatch(html, /事件流 · 2026-11-09/);
   assert.match(recentHtml(rows), /事件流 · 2026-11-09 · 2 次/);
   assert.match(recentHtml(rows), /常缺：.+×1/);
+  assert.match(recentHtml(rows), /有问题 <b>3<\/b>/);
+  const ordered = recentHtml(digestJobs([
+    { job_id: "ok", op: "backfill.run", title: "回填一个数据集", state: "succeeded", label: "成功", created_at: "2026-11-09T10:00:00+08:00" },
+    { job_id: "bad", op: "daily.full", title: "跑一天的更新", state: "failed", label: "失败", created_at: "2026-11-08T09:30:00+08:00" },
+  ]));
+  assert.ok(ordered.indexOf("跑一天的更新") < ordered.indexOf("回填一个数据集"));
+});
+
+test("a terminal command is shortened, and a day's maintain jobs fold into one row", () => {
+  const command = "cne repair bar-turnover --start 1990-12-19 --end 2005-02-23 --symbols 000001.SZ,000002.SZ,000003.SZ,000004.SZ --apply --config configs/cnequity.toml";
+  assert.equal(jobHeadline({ op: "terminal", title: command, command }), "修复日线成交额 · 1990-12-19 → 2005-02-23 · 4 只");
+  const rows = digestJobs([
+    { job_id: "m1", op: "daily.maintain", title: "运行维护", state: "error", label: "执行出错", created_at: "2026-12-19T11:20:00+00:00", outcome: { message: "OutOfMemoryException: Out of Memory Error" } },
+    { job_id: "m2", op: "daily.maintain", title: "运行维护", state: "error", label: "执行出错", created_at: "2026-12-19T11:02:00+00:00", outcome: { message: "OutOfMemoryException: Out of Memory Error" } },
+    { job_id: "t1", op: "terminal", title: command, command, state: "complete", label: "完成", created_at: "2026-12-19T12:00:00+00:00" },
+  ]);
+  assert.equal(rows[0].job.job_id, "t1");
+  assert.equal(rows[1].kind, "maintain");
+  assert.equal(rows[1].jobs.length, 2);
+  assert.equal(rowMatches(rows[1], "problem"), true);
+  assert.equal(rowMatches(rows[1], "checks"), true);
+  const html = recentHtml(rows);
+  assert.match(html, /运行维护 · 2026-12-19 · 2 次/);
+  assert.match(html, /内存不足/);
+  assert.doesNotMatch(html, /Completed\./);
+  assert.match(html, />修复日线成交额 · 1990-12-19 → 2005-02-23 · 4 只</);
 });
 
 test("a partial job names the datasets it left short and why", () => {
@@ -118,6 +147,17 @@ test("coverage uses planned gaps for previews and preserves empty and unknown st
   assert.match(html, /覆盖未能判定/);
   assert.match(html, /dataset=daily_bars&amp;start=2026-10-14&amp;end=2026-10-15/);
   assert.doesNotMatch(barCoverageHtml(report, () => false), /op=backfill.run/);
+  assert.equal(coverageQuiet(report), false);
+  assert.equal(coverageQuiet({ status: "planned", datasets: [{ dataset: "daily_bars", counts: { gap: 0 } }] }), true);
+});
+
+test("problem counts treat each job once and separate failures from partial delivery", () => {
+  assert.deepEqual(problemCounts([
+    { job_id: "a", state: "failed" },
+    { job_id: "a", state: "failed" },
+    { job_id: "b", state: "partial" },
+    { job_id: "c", state: "succeeded" },
+  ]), { bad: 1, warn: 1, total: 3 });
 });
 
 test("the daily matrix colours each group's latest attempt and links its run", () => {

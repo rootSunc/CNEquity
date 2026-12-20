@@ -48,7 +48,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -58,13 +58,19 @@ import pyarrow.parquet as pq
 
 from cnequity.config import Config
 from cnequity.config.resources import resources_for
-from cnequity.domain.datasets import DATASETS, DatasetSpec
+from cnequity.domain.datasets import DATASETS, DatasetSpec, granularity_for_dataset
 from cnequity.orchestrator.run_table import RUNS
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.sqlite_readonly import connect_readonly
 from equitylake_core.files import write_json_atomic, write_parquet_atomic
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
-from equitylake_core.partitions import granularity_of, parse_partition
+from equitylake_core.partitions import (
+    Granularity,
+    granularity_of,
+    parse_partition,
+    partition_value,
+    partition_value_expr,
+)
 
 PARTITION_STATS_FILE = "partition_stats.parquet"
 PROVENANCE_STATS_FILE = "provenance_stats.parquet"
@@ -173,6 +179,75 @@ def _file_groups(config: Config, spec: DatasetSpec) -> dict[str | None, list[Pat
     for path in dataset_files(config, spec.name):
         groups.setdefault(_partition_of(str(path), spec.partition_col), []).append(path)
     return groups
+
+
+def _merged_files(files: list[Path]) -> list[Path]:
+    """Compacted files that sit in ``merged/`` rather than a partition folder."""
+    from cnequity.storage.compaction import MERGED_FOLDER, MERGED_PREFIX
+
+    return [
+        path
+        for path in files
+        if path.parent.name == MERGED_FOLDER and path.name.startswith(MERGED_PREFIX)
+    ]
+
+
+def _coerce_partition_label(value: object, granularity: Granularity) -> str | None:
+    """A partition column value as the directory label coverage uses."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return partition_value(value, granularity)
+    text = str(value)
+    if parse_partition(text) is not None:
+        return text
+    try:
+        return partition_value(date.fromisoformat(text[:10]), granularity)
+    except ValueError:
+        return None
+
+
+def merged_partition_values(config: Config, spec: DatasetSpec) -> frozenset[str]:
+    """Partitions whose published rows now live only in compacted merged files.
+
+    Compaction moves settled partitions out of their folders into ``merged/``.
+    Directory names and partition stats then stop listing those periods, even
+    though the rows are still published. Coverage has to read the files.
+    """
+    if not spec.partition_col:
+        return frozenset()
+    files = _merged_files(dataset_files(config, spec.name))
+    if not files:
+        return frozenset()
+    return frozenset(_merged_partition_counts(files, spec))
+
+
+def _merged_partition_counts(files: list[Path], spec: DatasetSpec) -> dict[str, int]:
+    """Row counts per partition inside compacted merged files."""
+    column = spec.partition_col
+    if not column or not files:
+        return {}
+    lazy = pl.scan_parquet([str(path) for path in files])
+    dtype = lazy.collect_schema().get(column)
+    if dtype is None:
+        return {}
+    granularity = granularity_for_dataset(spec.name)
+    if dtype in (pl.Date, pl.Datetime) or str(dtype).startswith(("Date", "Datetime")):
+        labeled = lazy.select(
+            partition_value_expr(pl.col(column).cast(pl.Date), granularity).alias("partition")
+        )
+    else:
+        labeled = lazy.select(pl.col(column).cast(pl.Utf8).alias("partition"))
+    counts = labeled.group_by("partition").agg(pl.len().alias("row_count")).collect()
+    found: dict[str, int] = {}
+    for row in counts.iter_rows(named=True):
+        label = _coerce_partition_label(row["partition"], granularity)
+        if label is None:
+            continue
+        found[label] = found.get(label, 0) + int(row["row_count"])
+    return found
 
 
 def _empty(schema: dict[str, pl.DataType]) -> pl.DataFrame:
@@ -318,22 +393,69 @@ def _stats_for_dataset(
     inspected = {path: _inspect_parquet(path) for files in groups.values() for path in files}
     provenance = _provenance_for_dataset(config, list(inspected.values()), spec)
 
-    partition_rows = []
+    loose = groups.pop(None, [])
+    merged = _merged_files(loose) if spec.partition_col else []
+    stray = [path for path in loose if path not in set(merged)]
+
+    by_partition: dict[str | None, dict] = {}
     for value, files in groups.items():
         part = parse_partition(value) if value is not None else None
-        partition_rows.append(
-            {
+        by_partition[value] = {
+            "dataset": spec.name,
+            "partition": value,
+            "granularity": granularity_of(part) if part else None,
+            "period_start": part.start if part else None,
+            "period_end": part.end if part else None,
+            "row_count": sum(inspected[file].rows for file in files),
+            "file_count": len(files),
+            "bytes": sum(f.stat().st_size for f in files if f.is_file()),
+        }
+    if stray:
+        by_partition[None] = {
+            "dataset": spec.name,
+            "partition": None,
+            "granularity": None,
+            "period_start": None,
+            "period_end": None,
+            "row_count": sum(inspected[file].rows for file in stray),
+            "file_count": len(stray),
+            "bytes": sum(f.stat().st_size for f in stray if f.is_file()),
+        }
+    if merged:
+        counts = _merged_partition_counts(merged, spec)
+        merged_rows = sum(counts.values())
+        merged_bytes = sum(f.stat().st_size for f in merged if f.is_file())
+        if not counts:
+            by_partition[None] = {
                 "dataset": spec.name,
-                "partition": value,
-                "granularity": granularity_of(part) if part else None,
-                "period_start": part.start if part else None,
-                "period_end": part.end if part else None,
-                "row_count": sum(inspected[file].rows for file in files),
-                "file_count": len(files),
-                "bytes": sum(f.stat().st_size for f in files if f.is_file()),
+                "partition": None,
+                "granularity": None,
+                "period_start": None,
+                "period_end": None,
+                "row_count": sum(inspected[file].rows for file in merged),
+                "file_count": len(merged),
+                "bytes": merged_bytes,
             }
-        )
-    partitions = pl.DataFrame(partition_rows, schema=PARTITION_STATS_SCHEMA)
+        for value, rows in counts.items():
+            part = parse_partition(value)
+            current = by_partition.get(value)
+            added_bytes = int(merged_bytes * rows / merged_rows)
+            if current is None:
+                by_partition[value] = {
+                    "dataset": spec.name,
+                    "partition": value,
+                    "granularity": granularity_of(part) if part else None,
+                    "period_start": part.start if part else None,
+                    "period_end": part.end if part else None,
+                    "row_count": rows,
+                    "file_count": 1,
+                    "bytes": added_bytes,
+                }
+            else:
+                current["row_count"] += rows
+                current["file_count"] += 1
+                current["bytes"] += added_bytes
+    partitions = pl.DataFrame(list(by_partition.values()), schema=PARTITION_STATS_SCHEMA)
     return partitions, provenance
 
 

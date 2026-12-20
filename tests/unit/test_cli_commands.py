@@ -1272,6 +1272,22 @@ def test_query_sql(cfg_path, monkeypatch):
     assert "1" in result.output
 
 
+def test_query_sql_on_an_empty_lake_names_the_missing_dataset(cfg_path):
+    result = CliRunner().invoke(
+        cli, ["query", "--config", cfg_path, "--sql", "SELECT * FROM daily_bars"]
+    )
+    assert result.exit_code != 0, result.output
+    assert "daily_bars" in result.output
+    assert "no parquet data" in result.output or "没有" in result.output
+
+
+def test_derive_without_a_name_lists_targets_and_writes_nothing():
+    result = CliRunner().invoke(cli, ["derive"])
+    assert result.exit_code == 0, result.output
+    assert "adj_factors" in result.output
+    assert "minute_bars_15m" in result.output
+
+
 def _stub_audit(monkeypatch, *, errors: int = 0, warnings: int = 0, total: int = 2):
     def run_audit(cfg, rid, day, context=None):
         if context is not None:
@@ -2112,6 +2128,7 @@ def test_cli_derive_publishes_new_revision_and_preserves_old_reader(cfg_path, mo
     monkeypatch.setattr(
         "cnequity.query.parquet_scan.folder_has_parquet", lambda _root, **kwargs: True
     )
+    monkeypatch.setattr("cnequity.steps.finalize._planner_owes", lambda *_args, **_kwargs: False)
     cfg = load_config(cfg_path)
     frame = pl.DataFrame(
         [
@@ -2176,11 +2193,17 @@ def test_cli_derive_source_limit_finishes_with_fallback(cfg_path, monkeypatch):
         lambda cfg, full=False, output=None: AdjFactorsResult(0, 1, ["920001.BJ:hfq"], []),
     )
     result = CliRunner().invoke(cli, ["derive", "adj_factors", "--config", cfg_path])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code != 0, result.output
     payload = json.loads(result.output[result.output.index("{") :])
     assert payload["status"] == "degraded"
     assert payload["coverage_status"] == "partial"
+    assert "920001.BJ" in (payload.get("error_message") or result.output)
     assert payload["fallback"][0]["retry_command"].startswith("cne derive adj_factors")
+    from cnequity.config import load_config
+
+    persisted = Manifest(load_config(cfg_path).manifest_path).get_run(payload["run_id"])
+    assert persisted is not None
+    assert "920001.BJ" in (persisted["error_message"] or "")
 
 
 def test_run_daily_all_groups_runs_each_group_and_survives_one_failure(tmp_path, monkeypatch):

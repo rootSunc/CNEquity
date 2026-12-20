@@ -231,9 +231,42 @@ def declared(config, end: date) -> dict[str, Declared]:
     }
 
 
+#: Plans already computed for this catalog snapshot. Readiness asks the same
+#: dataset twice (the tip check and the outstanding-keys count).
+_PLANNED: dict[tuple, object] = {}
+
+
+def _excuse_stamp(config) -> str:
+    """Proof files that excuse a daily-bar cell without publishing a revision."""
+    folder = Path(config.meta_root) / "repairs" / "fund_no_print"
+    if not folder.is_dir():
+        return ""
+    parts = []
+    for path in sorted(folder.glob("*.json")):
+        stat = path.stat()
+        parts.append(f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}")
+    return "|".join(parts)
+
+
 def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None = None):
     """The plan of *wanted* (default: every dataset) over *scope*, inputs planned first."""
-    return plan_all(
+    key = (
+        str(catalog.root),
+        catalog.snapshot(),
+        scope.start,
+        scope.end,
+        None if wanted is None else tuple(wanted),
+        str(getattr(config, "data_root", "")),
+        _excuse_stamp(config),
+    )
+    hit = _PLANNED.get(key)
+    if hit is not None:
+        return hit
+    stored = _load_planned(catalog, key)
+    if stored is not None:
+        _PLANNED[key] = stored
+        return stored
+    result = plan_all(
         catalog,
         declared(config, scope.end),
         scope,
@@ -243,6 +276,53 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
         written=last_written(catalog),
         zone=MARKET_ZONE,
     )
+    if len(_PLANNED) > 256:
+        _PLANNED.clear()
+    _PLANNED[key] = result
+    _save_planned(catalog, key, result)
+    return result
+
+
+_PLANNED_DISK: dict[str, dict] = {}
+
+
+def _planned_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _PLANNED_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "planned")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _PLANNED_DISK[key] = found
+    return found
+
+
+def _load_planned(catalog: Catalog, key: tuple):
+    from equitylake_core.plan import DatasetPlan
+
+    found = _planned_disk(catalog.root).get(key)
+    if not isinstance(found, dict) or not found:
+        return None
+    if not all(isinstance(item, DatasetPlan) for item in found.values()):
+        return None
+    return found
+
+
+def _save_planned(catalog: Catalog, key: tuple, result) -> None:
+    from equitylake_core import snapshot_store
+
+    payload = _planned_disk(catalog.root)
+    if len(payload) > 64:
+        payload.clear()
+    payload[key] = result
+    snapshot_store.save_any(catalog.root, "planned", {"version": 1, "items": payload})
 
 
 def last_written(catalog: Catalog) -> dict[str, datetime]:
@@ -578,7 +658,9 @@ def last_answered_days(config) -> dict[str, date]:
     root = lake_root(config)
     if not (root / CATALOG_FILE).exists():
         return {}
-    return dict(per_snapshot(root, "last_answered_days", _last_answered_days))
+    return dict(
+        per_snapshot(root, "last_answered_days", _last_answered_days, persist="last_answered_days")
+    )
 
 
 def _last_answered_days(catalog: Catalog) -> dict[str, date]:
@@ -847,11 +929,152 @@ def lost_ranges(config) -> dict[str, list[dict]]:
     return out
 
 
+#: ``answered_cells`` for one catalog snapshot. The tip check asks twice.
+_ANSWERED: dict[tuple, set[tuple[str, str]]] = {}
+
+
 def answered_cells(config, dataset: str, *, outcome: str = "empty") -> set[tuple[str, str]]:
     """The (period, entity) cells of *dataset* whose latest answer is *outcome*."""
+    cache_key = None
+    try:
+        from equitylake_core.catalog import CATALOG_FILE
+        from equitylake_core.catalog_cache import reading
+
+        root = lake_root(config)
+        if (root / CATALOG_FILE).is_file():
+            with reading(root) as catalog:
+                cache_key = (str(root), catalog.snapshot(), dataset, outcome)
+            hit = _ANSWERED.get(cache_key)
+            if hit is not None:
+                return set(hit)
+            stored = _load_answered(root, cache_key)
+            if stored is not None:
+                _ANSWERED[cache_key] = stored
+                return set(stored)
+    except Exception:  # noqa: BLE001 - an unreadable ledger is answered below
+        cache_key = None
     with ledger(config) as catalog:
         latest = cov.attempted(catalog, dataset)
-    return set(latest.filter(pl.col("outcome") == outcome).select("period", "entity").iter_rows())
+    found = set(latest.filter(pl.col("outcome") == outcome).select("period", "entity").iter_rows())
+    if cache_key is not None:
+        if len(_ANSWERED) > 32:
+            _ANSWERED.clear()
+            _ANSWERED_ON.clear()
+        _ANSWERED[cache_key] = found
+        _save_answered(lake_root(config), cache_key, found)
+        return set(found)
+    return found
+
+
+_ANSWERED_DISK: dict[str, dict] = {}
+
+
+def _answered_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _ANSWERED_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "answered_cells")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _ANSWERED_DISK[key] = found
+    return found
+
+
+def _load_answered(root, cache_key: tuple) -> set[tuple[str, str]] | None:
+    found = _answered_disk(root).get(cache_key)
+    return set(found) if isinstance(found, (set, list, tuple)) else None
+
+
+def _save_answered(root, cache_key: tuple, found: set[tuple[str, str]]) -> None:
+    from equitylake_core import snapshot_store
+
+    payload = _answered_disk(root)
+    payload[cache_key] = found
+    snapshot_store.save_any(root, "answered_cells", {"version": 1, "items": payload})
+
+
+#: ``answered_cells`` grouped by period, for the tip check of one session.
+_ANSWERED_ON: dict[tuple, dict[str, set[str]]] = {}
+
+
+def answered_entities_on(config, dataset: str, day: date, *, outcome: str = "empty") -> set[str]:
+    """Entities of *dataset* whose latest answer on *day* is *outcome*."""
+    snapshot = None
+    data_root = getattr(config, "data_root", None)
+    try:
+        from equitylake_core.catalog import CATALOG_FILE
+        from equitylake_core.catalog_cache import reading
+
+        root = lake_root(config)
+        if (root / CATALOG_FILE).is_file():
+            with reading(root) as catalog:
+                snapshot = catalog.snapshot()
+    except Exception:  # noqa: BLE001 - the uncached grouping is still correct
+        snapshot = None
+    key = (str(data_root), dataset, outcome, snapshot)
+    grouped = _ANSWERED_ON.get(key) if snapshot is not None else None
+    if grouped is None and snapshot is not None:
+        grouped = _load_answered_on(lake_root(config), key)
+        if grouped is not None:
+            _ANSWERED_ON[key] = grouped
+    if grouped is None:
+        grouped = {}
+        cells = (
+            answered_cells(config, dataset)
+            if outcome == "empty"
+            else answered_cells(config, dataset, outcome=outcome)
+        )
+        for period, entity in cells:
+            grouped.setdefault(period, set()).add(entity)
+        if snapshot is not None:
+            if len(_ANSWERED_ON) > 32:
+                _ANSWERED_ON.clear()
+            _ANSWERED_ON[key] = grouped
+            _save_answered_on(lake_root(config), key, grouped)
+    return set(grouped.get(day.isoformat(), ()))
+
+
+_ANSWERED_ON_DISK: dict[str, dict] = {}
+
+
+def _answered_on_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _ANSWERED_ON_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "answered_on")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _ANSWERED_ON_DISK[key] = found
+    return found
+
+
+def _load_answered_on(root, cache_key: tuple) -> dict[str, set[str]] | None:
+    found = _answered_on_disk(root).get(cache_key)
+    if not isinstance(found, dict):
+        return None
+    return {period: set(entities) for period, entities in found.items()}
+
+
+def _save_answered_on(root, cache_key: tuple, grouped: dict[str, set[str]]) -> None:
+    from equitylake_core import snapshot_store
+
+    payload = _answered_on_disk(root)
+    payload[cache_key] = {period: sorted(entities) for period, entities in grouped.items()}
+    snapshot_store.save_any(root, "answered_on", {"version": 1, "items": payload})
 
 
 def record_seeds(config, found: Iterable[Seed], *, run: str = "seed:meta-state") -> int | None:

@@ -37,9 +37,23 @@ class ReadContext:
         return cls(MappingProxyType(selected))
 
 
+#: One read-only store per lake layout. Building it walks every ancestor of
+#: ``meta_root`` for symlinks; an inventory does that hundreds of times.
+_STORES: dict[tuple[str, str, str], RevisionStore] = {}
+
+
 def revision_store(config: Config) -> RevisionStore:
     """The lake's revision records, read-only."""
-    return RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
+    key = (str(config.meta_root), str(config.curated_root), str(config.derived_root))
+    found = _STORES.get(key)
+    if found is None:
+        found = RevisionStore(
+            config.meta_root, config.curated_root, config.derived_root, create=False
+        )
+        if len(_STORES) > 32:
+            _STORES.clear()
+        _STORES[key] = found
+    return found
 
 
 def selected_revision(

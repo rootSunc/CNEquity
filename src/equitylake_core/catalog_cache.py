@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 import duckdb
 
 from equitylake_core import snapshot_store
-from equitylake_core.catalog import Catalog
+from equitylake_core.catalog import CATALOG_FILE, Catalog
 from equitylake_core.lock import lake_read
 
 __all__ = [
@@ -49,12 +49,26 @@ _lake_locks: dict[Path, threading.RLock] = {}
 _depth = threading.local()
 #: Values derived from a catalog, by (lake, key), with the snapshot they were read at.
 _memo: dict[tuple[Path, Hashable], tuple[int, Any]] = {}
+#: ``Path.resolve`` of a lake root already seen; a summary resolves the same path thousands of times.
+_resolved: dict[str, Path] = {}
 
 T = TypeVar("T")
 
 
 def _key(options: Options | None) -> Hashable:
     return None if options is None else tuple(sorted((k, str(v)) for k, v in options.items()))
+
+
+def _root(root: str | Path) -> Path:
+    key = str(root)
+    found = _resolved.get(key)
+    if found is None:
+        found = Path(root).resolve()
+        if len(_resolved) > 64:
+            _resolved.clear()
+        _resolved[key] = found
+        _resolved[str(found)] = found
+    return found
 
 
 def _lake_lock(root: Path) -> threading.RLock:
@@ -81,7 +95,7 @@ def reading(root: str | Path, options: Options | None = None) -> Iterator[Catalo
     (:attr:`Catalog.SETTINGS`) are set on the open connection, anything else
     reopens it. Without them, whatever is open serves as it is.
     """
-    root = Path(root).resolve()
+    root = _root(root)
     with _held(root):
         yield _open(root, options)
 
@@ -92,7 +106,7 @@ def read_with(root: str | Path, use: Callable[[Catalog], T], options: Options | 
     A lake restored or rebuilt under an open connection fails its next query;
     the second try opens it afresh. *use* may run twice, so it must only read.
     """
-    root = Path(root).resolve()
+    root = _root(root)
     with _held(root):
         for attempt in (0, 1):
             catalog = _open(root, options)
@@ -103,6 +117,35 @@ def read_with(root: str | Path, use: Callable[[Catalog], T], options: Options | 
                     raise  # an outer use still has this connection
                 _close(root)
     raise AssertionError("unreachable")
+
+
+def _file_ns(path: Path) -> int:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return 0
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+# Latest snapshot id while the catalog files are unchanged. ``per_snapshot``
+# asks on every small metadata read; the query is the same answer until a
+# commit replaces the database or its wal.
+_snapshot_at: dict[Path, tuple[tuple[int, int], int]] = {}
+
+
+def _current_snapshot(catalog: Catalog) -> int:
+    root = catalog.root
+    stamp = (
+        _file_ns(root / CATALOG_FILE),
+        _file_ns(root / f"{CATALOG_FILE}-wal"),
+    )
+    found = _snapshot_at.get(root)
+    if found is not None and found[0] == stamp:
+        return found[1]
+    value = int(catalog.snapshot())
+    _snapshot_at[root] = (stamp, value)
+    return value
 
 
 def per_snapshot(
@@ -116,10 +159,10 @@ def per_snapshot(
     what they get back. With *persist* (a file name) the value is also kept on
     disk for the next process (:mod:`equitylake_core.snapshot_store`); it must pickle.
     """
-    root = Path(root).resolve()
+    root = _root(root)
 
     def use(catalog: Catalog) -> T:
-        snapshot = catalog.snapshot()
+        snapshot = _current_snapshot(catalog)
         found = _memo.get((root, key))
         if found is not None and found[0] == snapshot:
             return found[1]
@@ -179,6 +222,7 @@ def _open(root: Path, options: Options | None) -> Catalog:
 def _close(root: Path) -> None:
     with _pool_lock:
         found = _pool.pop(root, None)
+        _snapshot_at.pop(root, None)
         for key in [key for key in _memo if key[0] == root]:
             del _memo[key]
     if found is not None:
@@ -191,7 +235,7 @@ def close_shared(root: str | Path | None = None) -> None:
     Waits for a thread using it to finish.
     """
     with _pool_lock:
-        roots = list(_pool) if root is None else [Path(root).resolve()]
+        roots = list(_pool) if root is None else [_root(root)]
     for lake in roots:
         with _lake_lock(lake):
             _close(lake)

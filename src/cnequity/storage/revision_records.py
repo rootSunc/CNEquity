@@ -19,9 +19,19 @@ from equitylake_core.records import Records, Revision, records
 _POINTER_SCHEMA_VERSION = 1
 
 
+_LAKES: dict[str, Path] = {}
+
+
 def lake_of(meta_root: Path | str) -> Path:
     """The catalog directory of the lake whose metadata is *meta_root* (``<data root>/lake``)."""
-    return (Path(meta_root).parent / LAKE_DIR).resolve()
+    key = str(meta_root)
+    found = _LAKES.get(key)
+    if found is None:
+        found = (Path(meta_root).parent / LAKE_DIR).resolve()
+        if len(_LAKES) > 32:
+            _LAKES.clear()
+        _LAKES[key] = found
+    return found
 
 
 def records_for(meta_root: Path | str) -> Records | None:

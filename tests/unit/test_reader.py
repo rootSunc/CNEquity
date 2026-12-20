@@ -892,3 +892,35 @@ def test_qfq_window_inside_a_suspension_anchors_on_the_carried_factor(tmp_path):
 
     assert df["adj_is_exact"].to_list() == [True]
     assert df["adj_close"].to_list() == pytest.approx([10.0])
+
+
+def test_list_datasets_reuses_a_catalog_snapshot_and_follows_the_next_publish(tmp_path):
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.query.reader import list_datasets
+
+    cfg = Config(data_root=tmp_path / "lake")
+    bars = pl.DataFrame(
+        {
+            "symbol": ["600000.SH"],
+            "trade_date": [date(2024, 6, 18)],
+            "open": [10.0],
+            "high": [10.0],
+            "low": [10.0],
+            "close": [10.0],
+            "volume": [100.0],
+            "amount": [1000.0],
+            "source": ["test"],
+            "data_version": ["v1"],
+            "fetched_at": ["2024-06-18T10:00:00+00:00"],
+        }
+    )
+    assert publish_rows(cfg, "daily_bars", bars) is not None
+    first = list_datasets(config=cfg).filter(pl.col("dataset") == "daily_bars").to_dicts()[0]
+    again = list_datasets(config=cfg).filter(pl.col("dataset") == "daily_bars").to_dicts()[0]
+    assert again == first
+    later = bars.with_columns(pl.lit(date(2024, 6, 19)).alias("trade_date"))
+    assert publish_rows(cfg, "daily_bars", later) is not None
+    updated = list_datasets(config=cfg).filter(pl.col("dataset") == "daily_bars").to_dicts()[0]
+    assert updated["coverage_end"] == date(2024, 6, 19)
+    assert updated["revision_id"] != first["revision_id"]

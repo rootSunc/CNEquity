@@ -66,6 +66,29 @@ def test_a_running_init_is_left_to_its_lock(calls, monkeypatch):
     assert [name for name, _ in calls] == ["daily"]
 
 
+def test_bare_plan_prints_the_daily_update_and_fetches_nothing(calls):
+    result = _run(calls, "--plan")
+    assert result.exit_code == 0, result.output
+    assert calls == []
+    assert "daily" in result.output.lower() or "日更" in result.output or "Daily" in result.output
+
+
+def test_dataset_plan_prints_the_catch_up_and_fetches_nothing(calls):
+    result = _run(calls, "--datasets", "daily_bars", "--plan")
+    assert result.exit_code == 0, result.output
+    assert calls == []
+    assert "daily_bars" in result.output
+
+
+def test_window_plan_asks_backfill_to_plan_only(calls):
+    result = _run(calls, "--datasets", "daily_bars", "--start", "2024-01-02", "--plan")
+    assert result.exit_code == 0, result.output
+    ((name, kw),) = calls
+    assert name == "backfill"
+    assert kw["request"].plan is True
+    assert kw["request"].dataset == "daily_bars"
+
+
 def test_datasets_alone_catch_those_datasets_up(calls):
     result = _run(calls, "--datasets", "daily_bars,margin_trading")
     assert result.exit_code == 0, result.output

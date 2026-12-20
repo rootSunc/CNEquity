@@ -6,7 +6,7 @@ import { configDriftBanner } from "./drift.js";
 import { closeRunStream, renderRunDetail, renderRuns } from "./runs.js";
 import { closeRealtime, renderRealtime } from "./realtime.js";
 import { columnLabel } from "./columns.js";
-import { checkMarkup } from "./quality-model.js";
+import { checkMarkup, findingMarkup } from "./quality-model.js";
 import { disposeAll, heatmap, partitionSeries, provenanceSeries, runGantt, severityTimeline } from "./charts.js";
 import {
   ds,
@@ -102,7 +102,10 @@ async function paintMode(opsStatus) {
     const body = await opsStatus();
     if (ticket !== modePaint) return;
     const el = document.querySelector(".console-mode");
-    if (el) el.textContent = modeLabel(body.mode?.label || "");
+    if (el) {
+      el.textContent = modeLabel(body.mode?.label || "");
+      el.title = body.mode?.data_root || "";
+    }
     document.getElementById("config-drift")?.remove();
     const drift = configDriftBanner(body.mode, esc);
     if (drift) {
@@ -220,7 +223,10 @@ function failureLine(message) {
   const text = cut === -1 ? line : line.slice(0, cut).trimEnd();
   return text
     .replace(/step completed with status=degraded/g, tr("步骤以降级结束", "step finished degraded"))
-    .replace(/step completed with status=failed/g, tr("步骤失败", "step failed"));
+    .replace(/step completed with status=failed/g, tr("步骤失败", "step failed"))
+    .replace(/daily_bars: TDX returned no bars.*/g, tr("通达信没有返回日线", "TDX returned no daily bars"))
+    .replace(/daily_bars exact symbol×session gap requires retry/g, tr("日线仍有证券交易日缺口，需要重试", "Daily bars still have a symbol-session gap and need a retry"))
+    .replace(/resolved by exchange\/Sina\/EastMoney\/THS gap-fill or verified expected no-data/g, tr("已由交易所、新浪、东财或同花顺补缺，或确认为应无数据", "Filled by exchange, Sina, EastMoney or THS, or confirmed as expected no-data"));
 }
 
 // --- overview ---------------------------------------------------------------
@@ -303,7 +309,7 @@ function dsLink(id) {
   return `<span class="ds-link" data-ds="${esc(id)}">${dsMarkup(id)}</span>`;
 }
 
-function overviewSummary(h, ops) {
+function overviewSummary(h, ops, gaps = []) {
   const sev = h.findings_by_severity || {};
   const notes = [];
   // The reason strings come from the ingestion layer and are English, with a
@@ -400,6 +406,13 @@ function overviewSummary(h, ops) {
       chips: h.empty_required.map((d) => dsLink(d)).join(""),
     });
   }
+  if (gaps.length) {
+    notes.push({
+      tone: "stale",
+      title: tr(`${gaps.length} 个数据集在覆盖图里有日更缺口`, `${gaps.length} ${gaps.length === 1 ? "dataset has" : "datasets have"} daily gaps on the coverage map`),
+      chips: gaps.map((d) => dsLink(d)).join(""),
+    });
+  }
 
   const state = sev.error || gate?.code === 1 ? "error" : notes.length ? "attention" : "healthy";
   const stateLabel = {
@@ -411,7 +424,8 @@ function overviewSummary(h, ops) {
     const body = note.chips
       ? `<div class="attention-chips">${note.chips}</div>`
       : `<p class="attention-detail">${note.detail || ""}</p>`;
-    const action = note.action
+    const writable = Boolean(ops?.mode?.ops_enabled);
+    const action = note.action && (writable || note.action.href === "#/runs" || note.action.href === "#/quality")
       ? `<a class="button ${note.tone === "info" ? "button-ghost" : "button-primary"}" href="${note.action.href}">${esc(note.action.label)}</a>`
       : "";
     return `<li class="attention-row tone-${note.tone}"><div class="attention-copy"><strong>${esc(note.title)}</strong>${body}</div>${action}</li>`;
@@ -419,7 +433,9 @@ function overviewSummary(h, ops) {
   const attention = notes.length ? `<ul class="attention-list">${notes.map(attentionRow).join("")}</ul>` : "";
   // The status block already carries each action; the heading only repeats one
   // when no row offers it.
-  const headerAction = notes.some((note) => note.action?.href === primaryHref)
+  const writable = Boolean(ops?.mode?.ops_enabled);
+  const headerWrite = primaryHref.startsWith("#/ops");
+  const headerAction = notes.some((note) => note.action?.href === primaryHref) || (headerWrite && !writable)
     ? ""
     : `<a class="button button-primary" href="${primaryHref}">${esc(primaryLabel)}</a>`;
   const stateDetail = state === "healthy"
@@ -438,13 +454,31 @@ function overviewSummary(h, ops) {
     </section>
     <section class="metric-grid" aria-label="${tr("关键指标", "Key metrics")}">
       ${kpi(num(h.datasets), tr("数据集", "Datasets"))}
-      ${kpi(num(h.fresh), tr("最新", "Fresh"))}
+      ${kpi(num(h.fresh), tr("最新", "Fresh"), freshNote(h))}
       ${kpi(num(h.stale, "err"), tr("落后", "Stale"), tr("超过容忍窗口", "Outside tolerance"), h.stale ? "alert" : "")}
       ${kpi(`<span title="${fmt(h.rows)} ${tr("行", "rows")}">${compact(h.rows)}</span>`, tr("行数", "Rows"), tr("已发布", "published"))}
       ${kpi(mb(h.bytes), tr("存储", "Storage"), tr("已发布", "published"))}
-      ${kpi(`${num(sev.error, "err")}<span class="metric-secondary"> / ${fmt(sev.warning)}</span>`, tr("审计", "Audit"), "", sev.error ? "alert" : "")}
+      ${kpi(num(sev.error, "err"), tr("审计错误", "Audit errors"), tr(`${fmt(sev.warning || 0)} 条警告`, `${fmt(sev.warning || 0)} warnings`), sev.error ? "alert" : "")}
     </section>
   `;
+}
+
+function freshNote(h) {
+  const other = Math.max(0, (h.datasets || 0) - (h.fresh || 0) - (h.stale || 0));
+  if (!other) return "";
+  const bits = [];
+  if (h.not_applicable) bits.push(tr(`${h.not_applicable} 个不按日更判定`, `${h.not_applicable} not judged daily`));
+  if (h.empty) bits.push(tr(`${h.empty} 个为空`, `${h.empty} empty`));
+  if (h.retired) bits.push(tr(`${h.retired} 个源已停更`, `${h.retired} retired`));
+  if (h.removed) bits.push(tr(`${h.removed} 个已移出`, `${h.removed} removed`));
+  if (h.sample) bits.push(tr(`${h.sample} 个样例`, `${h.sample} sample`));
+  return bits.join(tr("，", ", ")) || tr(`${other} 个未计入最新`, `${other} not counted as fresh`);
+}
+
+function heatmapGaps(hm) {
+  return (hm?.rows || [])
+    .filter((row) => row.gap_meaning !== "cadence" && String(row.cells || "").includes("."))
+    .map((row) => row.dataset);
 }
 
 function overviewTiers(tiers, datasets) {
@@ -487,16 +521,37 @@ function overviewTiers(tiers, datasets) {
 
 function paintOverviewHeatmap(host, hm) {
   const visibleHeatmapRows = hm.rows.filter((row) => /[#.]/.test(row.cells));
-  host.innerHTML = `
+  const gaps = heatmapGaps({ ...hm, rows: visibleHeatmapRows });
+  let showAll = true;
+  const draw = () => {
+    const rows = showAll ? visibleHeatmapRows : visibleHeatmapRows.filter((row) => gaps.includes(row.dataset));
+    const gapNote = gaps.length
+      ? `<p class="panel-note">${tr(`日更缺口：${gaps.map((id) => ds(id)).join("、")}`, `Daily gaps: ${gaps.map((id) => ds(id)).join(", ")}`)}</p>`
+      : "";
+    const toggle = gaps.length && visibleHeatmapRows.length > gaps.length
+      ? `<button type="button" class="button button-ghost" id="heat-toggle">${showAll ? tr("只看有缺口的数据集", "Show only datasets with gaps") : tr(`显示全部 ${visibleHeatmapRows.length} 个数据集`, `Show all ${visibleHeatmapRows.length} datasets`)}</button>`
+      : "";
+    disposeAll();
+    host.innerHTML = `
     <div class="panel-header"><h2>${tr("覆盖", "Coverage")}</h2><span class="panel-meta">${tr(`${visibleHeatmapRows.length}/${hm.rows.length} 个数据集，${hm.days.length} 个交易日`, `${visibleHeatmapRows.length}/${hm.rows.length} datasets, ${hm.days.length} sessions`)}</span></div>
-      ${visibleHeatmapRows.length ? `<div id="heat" aria-label="${tr("覆盖", "Coverage")}"></div>` : `<p class="heat-empty">${tr("当前窗口没有分区。", "No partitions in this window.")}</p>`}
-      ${visibleHeatmapRows.length ? `<p class="legend"><span><i class="swatch" style="background:var(--cell-covered)"></i> ${tr("有分区", "Present")}</span><span><i class="swatch" style="background:var(--cell-gap)"></i> ${tr("日更缺口", "Daily gap")}</span><span><i class="swatch" style="background:var(--cell-cadence)"></i> ${tr("采集间隔", "Cadence")}</span><span><i class="swatch" style="background:var(--cell-outside)"></i> ${tr("窗口外", "Outside")}</span><span>${tr("点格子打开该数据集", "Click a cell to open the dataset")}</span></p>` : ""}
+      ${gapNote}
+      ${toggle ? `<div class="action-row heat-toggle-row">${toggle}</div>` : ""}
+      ${rows.length ? `<div id="heat" aria-label="${tr("覆盖", "Coverage")}"></div>` : `<p class="heat-empty">${tr("当前窗口没有分区。", "No partitions in this window.")}</p>`}
+      ${rows.length ? `<p class="legend"><span><i class="swatch" style="background:var(--cell-covered)"></i> ${tr("有分区", "Present")}</span><span><i class="swatch" style="background:var(--cell-gap)"></i> ${tr("日更缺口", "Daily gap")}</span><span><i class="swatch" style="background:var(--cell-cadence)"></i> ${tr("采集间隔", "Cadence")}</span><span><i class="swatch" style="background:var(--cell-outside)"></i> ${tr("窗口外", "Outside")}</span><span>${tr("点格子打开该数据集", "Click a cell to open the dataset")}</span></p>` : ""}
   `;
-  if (visibleHeatmapRows.length) {
-    heatmap(document.getElementById("heat"), { ...hm, rows: visibleHeatmapRows }, (dataset) => {
-      location.hash = `#/dataset/${encodeURIComponent(dataset)}`;
-    });
-  }
+    if (rows.length) {
+      heatmap(document.getElementById("heat"), { ...hm, rows }, (dataset) => {
+        location.hash = `#/dataset/${encodeURIComponent(dataset)}`;
+      });
+    }
+    const button = document.getElementById("heat-toggle");
+    if (button) button.onclick = () => {
+      showAll = !showAll;
+      draw();
+    };
+  };
+  draw();
+  return gaps;
 }
 
 async function renderOverview(view, ctx) {
@@ -511,7 +566,9 @@ async function renderOverview(view, ctx) {
       ${loading}
     </div>
     <article class="surface-panel heat-panel" id="overview-heatmap">
-      <div class="panel-header"><h2>${tr("覆盖", "Coverage")}</h2></div>${loading}
+      <div class="panel-header"><h2>${tr("覆盖", "Coverage")}</h2></div>
+      <div class="heat-skeleton" aria-hidden="true">${"<i></i>".repeat(8)}</div>
+      ${loading}
     </article>
     <div id="dataset-list">
       <section class="surface-panel dataset-panel"><div class="panel-header"><h2>${tr("数据层", "Layers")}</h2></div>${loading}</section>
@@ -532,9 +589,10 @@ async function renderOverview(view, ctx) {
 
   let health;
   let ops;
+  let gaps = [];
   const paintSummary = () => {
     const host = document.getElementById("overview-summary");
-    if (view.live() && health && host) host.innerHTML = overviewSummary(health, ops);
+    if (view.live() && health && host) host.innerHTML = overviewSummary(health, ops, gaps);
   };
   const statusRequest = view.opsStatus().catch(() => null);
   void statusRequest.then((status) => {
@@ -557,7 +615,10 @@ async function renderOverview(view, ctx) {
   }
   if (!view.live()) return;
   paintSummary();
-  void paintPanel("overview-heatmap", api(`/api/heatmap?days=${DAYS}`), paintOverviewHeatmap);
+  void paintPanel("overview-heatmap", api(`/api/heatmap?days=${DAYS}`), (host, hm) => {
+    gaps = paintOverviewHeatmap(host, hm) || [];
+    paintSummary();
+  });
 }
 
 function datasetOpLabel(op, why) {
@@ -569,8 +630,8 @@ function datasetOpLabel(op, why) {
   return labels[op] || why;
 }
 
-function datasetActionButtons(dataset) {
-  const runnable = (dataset.commands || []).filter((command) => command.op).slice(0, 2);
+function datasetActionButtons(dataset, writable) {
+  const runnable = writable ? (dataset.commands || []).filter((command) => command.op).slice(0, 2) : [];
   const buttons = [`<a class="button button-ghost" href="#/datasets">${tr("返回数据集", "Datasets")}</a>`];
   for (const [index, command] of runnable.entries()) {
     const tone = index === 0 ? "button button-primary" : "button button-ghost";
@@ -579,15 +640,24 @@ function datasetActionButtons(dataset) {
   return buttons.join("");
 }
 
-function datasetQuick(d) {
-  if (d.freshness === "stale") return `<a class="table-link" href="${opsHref("daily.stale", { datasets: [d.dataset] })}">${tr("补抓", "Catch up")}</a>`;
-  if (d.history_mode === "derived") return `<a class="table-link" href="${opsHref("derive.run", { name: d.dataset })}">${tr("重算", "Recompute")}</a>`;
-  if (!d.has_data && d.history_mode !== "snapshot_only") return `<a class="table-link" href="${opsHref("backfill.run", { dataset: d.dataset })}">${tr("回填", "Backfill")}</a>`;
+function datasetQuick(d, writable) {
+  if (writable && d.freshness === "stale") return `<a class="table-link" href="${opsHref("daily.stale", { datasets: [d.dataset] })}">${tr("补抓", "Catch up")}</a>`;
+  if (writable && d.history_mode === "derived") return `<a class="table-link" href="${opsHref("derive.run", { name: d.dataset })}">${tr("重算", "Recompute")}</a>`;
+  if (writable && !d.has_data && d.history_mode !== "snapshot_only") return `<a class="table-link" href="${opsHref("backfill.run", { dataset: d.dataset })}">${tr("回填", "Backfill")}</a>`;
   return `<a class="table-link" href="#/dataset/${encodeURIComponent(d.dataset)}/data">${tr("数据", "Data")}</a>`;
 }
 
+async function opsWritable(view) {
+  try {
+    const home = await view.opsStatus();
+    return Boolean(home?.mode?.ops_enabled);
+  } catch {
+    return false;
+  }
+}
+
 async function renderDatasets(view) {
-  const datasets = await api("/api/datasets");
+  const [datasets, writable] = await Promise.all([api("/api/datasets"), opsWritable(view)]);
   if (!view.live()) return;
   const lagging = datasets.filter((d) => d.freshness === "stale").map((d) => d.dataset);
   const stale = lagging.length;
@@ -597,6 +667,7 @@ async function renderDatasets(view) {
     ["fresh", tr("最新", "Fresh")],
     ["stale", tr("落后", "Stale")],
     ["empty", tr("为空", "Empty")],
+    ["n/a", statusText("n/a")],
   ];
   if (removed) filters.push(["removed", tr("已移出", "Removed")]);
   const tiers = [...new Set(datasets.map((d) => d.tier).filter(Boolean))].sort();
@@ -605,14 +676,18 @@ async function renderDatasets(view) {
   const rows = (items) =>
     items
       .map(
-        (d) => `<tr class="dataset-row" data-open="${esc(d.dataset)}"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(statusText(d.freshness))}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d)}</td></tr>`,
+        (d) => `<tr class="dataset-row" data-open="${esc(d.dataset)}"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(statusText(d.freshness))}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d, writable)}</td></tr>`,
       )
       .join("");
   setPage(`<section class="page-heading"><div class="heading-row"><h1>${tr("数据集", "Datasets")}</h1>
-    ${stale ? `<div class="action-row"><a class="button button-primary" href="${opsHref("daily.stale", { datasets: lagging })}">${tr(`补抓 ${stale} 个落后数据集`, `Catch up ${stale} stale ${stale === 1 ? "dataset" : "datasets"}`)}</a></div>` : ""}</div></section>
+    ${stale && writable ? `<div class="action-row"><a class="button button-primary" href="${opsHref("daily.stale", { datasets: lagging })}">${tr(`补抓 ${stale} 个落后数据集`, `Catch up ${stale} stale ${stale === 1 ? "dataset" : "datasets"}`)}</a></div>` : ""}</div></section>
     <section class="surface-panel catalog-panel"><div class="catalog-toolbar"><label class="search-field"><span aria-hidden="true">⌕</span><input id="dataset-search" type="search" placeholder="${tr("搜索数据集、层级或语义", "Search name, layer, or semantics")}" autocomplete="off"></label><span class="panel-meta" id="dataset-count">${datasets.length} ${tr("个结果", "results")}</span></div>
-    <div class="catalog-filters" id="dataset-filters">${filters.map(([id, label]) => `<button type="button" class="button ${id === "all" ? "button-primary" : "button-ghost"}" data-freshness="${id}">${label}</button>`).join("")}</div>
-    <div class="catalog-filters" id="dataset-tiers"><button type="button" class="button button-primary" data-tier="all">${tr("全部层级", "All layers")}</button>${tiers.map((code) => `<button type="button" class="button button-ghost" data-tier="${esc(code)}">${esc(tierText(code))}</button>`).join("")}</div>
+    <div class="catalog-toolbar catalog-toolbar-filters">
+      <label class="catalog-status">${tr("状态", "Status")}
+        <select id="dataset-freshness">${filters.map(([id, label]) => `<option value="${id}">${label}</option>`).join("")}</select>
+      </label>
+      <div class="catalog-filters" id="dataset-tiers"><button type="button" class="button button-primary" data-tier="all">${tr("全部层级", "All layers")}</button>${tiers.map((code) => `<button type="button" class="button button-ghost" data-tier="${esc(code)}">${esc(tierText(code))}</button>`).join("")}</div>
+    </div>
     <div class="scroll"><table id="dataset-table"><thead><tr>${sortHead("name", tr("数据集", "Dataset"))}${sortHead("freshness", tr("状态", "Status"))}${sortHead("tier", tr("分层", "Layer"))}<th>${tr("语义", "Semantics")}</th><th>${tr("粒度", "Grain")}</th>${sortHead("watermark", tr("水位", "Watermark"))}${sortHead("rows", tr("行", "Rows"), true)}${sortHead("bytes", tr("体积", "Size"), true)}<th>${tr("操作", "Action")}</th></tr></thead><tbody></tbody></table></div></section>`, "datasets");
   const table = document.querySelector("#dataset-table tbody");
   const count = document.getElementById("dataset-count");
@@ -643,9 +718,8 @@ async function renderDatasets(view) {
     });
     table.innerHTML = sorted.length ? rows(sorted) : `<tr><td colspan="9" class="empty-table"><span>${tr("没有匹配的数据集。", "No matching dataset.")}</span></td></tr>`;
     count.textContent = `${sorted.length} ${tr("个结果", "results")}`;
-    document.querySelectorAll("#dataset-filters button").forEach((button) => {
-      button.className = `button ${button.dataset.freshness === state.freshness ? "button-primary" : "button-ghost"}`;
-    });
+    const freshness = document.getElementById("dataset-freshness");
+    if (freshness) freshness.value = state.freshness;
     document.querySelectorAll("#dataset-tiers button").forEach((button) => {
       button.className = `button ${button.dataset.tier === state.tier ? "button-primary" : "button-ghost"}`;
     });
@@ -659,10 +733,8 @@ async function renderDatasets(view) {
     state.query = event.target.value;
     render();
   });
-  document.getElementById("dataset-filters").addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button) return;
-    state.freshness = button.dataset.freshness || "all";
+  document.getElementById("dataset-freshness").addEventListener("change", (event) => {
+    state.freshness = event.target.value || "all";
     render();
   });
   document.getElementById("dataset-tiers").addEventListener("click", (event) => {
@@ -733,13 +805,14 @@ function periodMs(value) {
   return null;
 }
 
-function repairHref(d, start, end) {
+function repairHref(d, start, end, writable) {
+  if (!writable) return "";
   if (d.history_mode === "snapshot_only" || d.max_staleness_days > 1) return "";
   if (d.history_mode === "derived") return opsHref("derive.run", { name: d.dataset });
   return opsHref("backfill.run", { dataset: d.dataset, start, end });
 }
 
-function gapMarks(d, start, right, pct) {
+function gapMarks(d, start, right, pct, writable) {
   const points = [];
   for (const value of d.gaps?.missing || []) {
     const ms = periodMs(value);
@@ -750,18 +823,18 @@ function gapMarks(d, start, right, pct) {
   const marks = points
     .map((point) => {
       const title = tr(`回填 ${point.value}`, `Backfill ${point.value}`);
-      const href = repairHref(d, point.value, point.value);
+      const href = repairHref(d, point.value, point.value, writable);
       if (!href) return `<i class="gap-mark" style="left:${pct(point.ms)}%" title="${esc(title)}"></i>`;
       return `<a class="gap-mark" href="${esc(href)}" style="left:${pct(point.ms)}%" title="${esc(title)}"></a>`;
     })
     .join("");
-  const action = points.length && repairHref(d, points[0].value, points[points.length - 1].value)
-    ? `<a href="${esc(repairHref(d, points[0].value, points[points.length - 1].value))}">${tr(`回填这 ${points.length} 处缺口`, points.length === 1 ? "Backfill this gap" : `Backfill these ${points.length} gaps`)}</a>`
+  const action = points.length && repairHref(d, points[0].value, points[points.length - 1].value, writable)
+    ? `<a href="${esc(repairHref(d, points[0].value, points[points.length - 1].value, writable))}">${tr(`回填这 ${points.length} 处缺口`, points.length === 1 ? "Backfill this gap" : `Backfill these ${points.length} gaps`)}</a>`
     : "";
   return { marks, action };
 }
 
-function coverageBar(d, anchor) {
+function coverageBar(d, anchor, writable) {
   if (!d.coverage_start) return `<p class="muted">${tr("尚无分区。", "No partitions yet.")}</p>`;
   const start = periodMs(d.coverage_start);
   const end = periodMs(d.coverage_end);
@@ -784,7 +857,7 @@ function coverageBar(d, anchor) {
       horizon = `<div class="horizon" style="left:${pct(floor)}%" title="${esc(tr(`源端历史天花板 ${d.earliest_available}`, `Source history ceiling ${d.earliest_available}`))}"></div>`;
     }
   }
-  const gaps = gapMarks(d, start, right, pct);
+  const gaps = gapMarks(d, start, right, pct, writable);
   const behind = d.freshness === "stale" && lag === 0;
   const rightLabel = right > end ? anchor : d.coverage_end;
   const title = lag > 0
@@ -796,7 +869,7 @@ function coverageBar(d, anchor) {
   if (lag > 0) {
     const from = d.watermark || d.coverage_end;
     const lagTitle = tr(`从 ${from} 补到 ${rightLabel}`, `Fill from ${from} through ${rightLabel}`);
-    const href = repairHref(d, from, rightLabel);
+    const href = repairHref(d, from, rightLabel, writable);
     const style = `left:${covered}%;width:${lag}%`;
     lagHtml = href
       ? `<a class="fill lag" href="${esc(href)}" style="${style}" title="${esc(lagTitle)}"></a>`
@@ -823,10 +896,12 @@ function gapsNote(d) {
 
 // Stored 15m/30m/60m resamples carry no watermark, so this is the only place
 // the page can say they trail the 1m/5m they were built from.
-function resampleNote(d) {
+function resampleNote(d, writable) {
   const r = d.resample;
   if (!r) return "";
-  const run = `<a href="${opsHref("derive.run", { name: d.dataset })}">${tr("重算派生", "Recompute")}</a>`;
+  const run = writable
+    ? `<a href="${opsHref("derive.run", { name: d.dataset })}">${tr("重算派生", "Recompute")}</a>`
+    : tr("重算派生", "Recompute");
   if (!r.derived) {
     return panelNote(r.input_sessions
       ? tr(`尚未派生。湖里的 1m / 5m 共有 ${fmt(r.input_sessions)} 个交易日可以计算，${run}后入湖。`, `Not derived yet. The lake's 1m / 5m cover ${fmt(r.input_sessions)} sessions; ${run} to store them.`)
@@ -837,9 +912,9 @@ function resampleNote(d) {
     : tr("已与 1m / 5m 一致，没有待重算的交易日。", "In step with 1m / 5m; no session waits to be recomputed."));
 }
 
-function stateTab(d, prov, anchor) {
+function stateTab(d, prov, anchor, writable) {
   const provTable = dataTable(
-    ["source", "data_version", { h: tr("行", "Rows"), n: true }, tr("fetched_at 跨度", "fetched_at span")],
+    [tr("来源", "Source"), tr("版本", "Version"), { h: tr("行", "Rows"), n: true }, tr("取数时间", "Fetched")],
     prov.map(
       (p) => `<tr class="data-row"><td>${esc(p.source)}</td><td>${esc(p.data_version)}</td>
       <td class="n">${fmt(p.row_count)}</td>
@@ -849,12 +924,12 @@ function stateTab(d, prov, anchor) {
   );
 
   const findings = dataTable(
-    ["severity", "check", "message"],
+    [tr("级别", "Severity"), tr("检查", "Check"), tr("说明", "Message")],
     d.findings.map(
-      (f) => `<tr class="data-row"><td>${chip(f.severity, TONE[f.severity])}</td>
-      <td>${esc(f.check)}</td><td>${esc(f.message)}</td></tr>`,
+      (f) => `<tr class="data-row"><td>${chip(statusText(f.severity), TONE[f.severity])}</td>
+      <td>${checkMarkup(f.check)}</td><td>${findingMarkup(f.message)}</td></tr>`,
     ),
-    tr("上次审计没有该数据集的 findings。", "The last audit has no findings for this dataset."),
+    tr("上次审计没有该数据集的发现。", "The last audit has no findings for this dataset."),
   );
 
   const batches = dataTable(
@@ -866,11 +941,11 @@ function stateTab(d, prov, anchor) {
       <td class="muted cell-time">${esc((b.started_at || "").slice(0, 19))}</td>
       <td class="cell-failures">${b.error_message ? esc(failureLine(b.error_message)) : '<span class="muted">-</span>'}</td></tr>`,
     ),
-    tr("manifest 中没有该数据集的 batch。", "The manifest has no batch for this dataset."),
+    tr("运行记录里没有该数据集的批次。", "The run history has no batch for this dataset."),
   );
 
   return `
-    <h3>${tr("覆盖", "Coverage")}</h3>${coverageBar(d, anchor)}${resampleNote(d)}${gapsNote(d)}
+    <h3>${tr("覆盖", "Coverage")}</h3>${coverageBar(d, anchor, writable)}${resampleNote(d, writable)}${gapsNote(d)}
     <h3>${tr("分区体量", "Partition size")}</h3>
     <div class="controls" id="parts-mode">
       <button type="button" class="button button-primary" data-part-mode="both">${tr("同时", "Both")}</button>
@@ -880,8 +955,8 @@ function stateTab(d, prov, anchor) {
     <div id="parts"></div>
     <h3>${tr("溯源分布（按时间）", "Provenance over time")}</h3><div id="prov"></div><p class="muted" id="provnote"></p>
     <h3>${tr("溯源合计", "Provenance totals")}</h3>${provTable}
-    <h3>${tr("审计 findings", "Audit findings")}</h3>${findings}
-    <h3>${tr("最近 batch", "Recent batches")}</h3>${batches}`;
+    <h3>${tr("审计发现", "Audit findings")}</h3>${findings}
+    <h3>${tr("最近批次", "Recent batches")}</h3>${batches}`;
 }
 
 const fact = (k, v) => `<div class="fact"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
@@ -929,9 +1004,9 @@ function metaTab(d) {
     fact(tr("主键", "Primary key"), d.primary_key.map((c) => `<code>${esc(c)}</code>`).join(" ")),
   ].join("");
   const semantics = [
-    fact("fetch_semantics", d.fetch_semantics),
-    fact("history_mode", d.history_mode),
-    fact("PIT", yn(d.pit)),
+    fact(tr("取数语义", "Fetch semantics"), d.fetch_semantics),
+    fact(tr("历史方式", "History mode"), historyText(d.history_mode)),
+    fact(tr("时点", "Point in time"), yn(d.pit)),
     fact(tr("维护水位", "Maintains watermark"), yn(d.watermarked)),
   ].join("");
   const sources = [
@@ -1236,11 +1311,12 @@ async function dataTab(d, host, view) {
 async function renderDetail(name, tab, view) {
   view.setPage(`<div class="loading-state"><span>${tr(`加载 ${esc(ds(name))}…`, `Loading ${esc(ds(name))}…`)}</span></div>`, "datasets");
   const enc = encodeURIComponent(name);
-  const [d, series, prov, parts] = await Promise.all([
+  const [d, series, prov, parts, writable] = await Promise.all([
     api(`/api/datasets/${enc}`),
     api(`/api/datasets/${enc}/provenance/series`),
     api(`/api/datasets/${enc}/provenance`),
     api(`/api/datasets/${enc}/partitions`).catch(() => []),
+    opsWritable(view),
   ]);
   if (!view.live()) return;
   const cls = d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty";
@@ -1248,13 +1324,13 @@ async function renderDetail(name, tab, view) {
     <section class="page-heading">
       <div class="heading-row"><div><div class="page-title-with-status"><h1>${dsMarkup(d.dataset)}</h1>${freshnessPill(d, cls)}${d.freshness === "retired" ? "" : removedNote(d)}</div>
         <p class="meta-row"><span>${esc(tierText(d.tier, d.tier_label))}</span><span>${esc(d.layer)}</span><span>${esc(historyText(d.history_mode))}</span>${d.required ? "" : `<span>${tr("可选", "Optional")}</span>`}</p></div>
-        <div class="action-row">${datasetActionButtons(d)}</div>
+        <div class="action-row">${datasetActionButtons(d, writable)}</div>
       </div>
     </section>
     <section class="metric-grid detail-metrics" aria-label="${tr("数据集关键指标", "Dataset metrics")}">
       ${kpi(`<span title="${fmt(d.row_count)} ${tr("行", "rows")}">${compact(d.row_count)}</span>`, tr("行数", "Rows"), tr("已发布", "published"))}
       ${kpi(mb(d.bytes), tr("存储", "Storage"), tr("已发布", "published"))}
-      ${kpi(esc(d.watermark || "-"), tr("水位", "Watermark"), d.watermarked ? tr("维护中", "Maintained") : tr("不维护水位", "No watermark"))}
+      ${kpi(esc(d.watermark || "-"), tr("水位", "Watermark"), d.watermarked ? tr("按水位判定", "Judged by watermark") : tr("不维护水位", "No watermark"))}
       ${kpi(esc(d.coverage_end || "-"), tr("覆盖至", "Covered through"), partitionText(d.granularity))}
     </section>
     <section class="surface-panel detail-workspace">
@@ -1268,7 +1344,7 @@ async function renderDetail(name, tab, view) {
         )
         .join("")}
     </nav>
-    <div id="tabbody" class="tab-body">${tab === "meta" ? metaTab(d) : tab === "data" ? "" : stateTab(d, prov, d.anchor || "")}</div>
+    <div id="tabbody" class="tab-body">${tab === "meta" ? metaTab(d) : tab === "data" ? "" : stateTab(d, prov, d.anchor || "", writable)}</div>
     </section>`, "datasets");
 
   if (tab === "state") {
@@ -1305,7 +1381,7 @@ function checkTextSafe(id) {
 }
 
 async function renderQuality(view) {
-  const q = await api("/api/quality");
+  const [q, writable] = await Promise.all([api("/api/quality"), opsWritable(view)]);
   if (!view.live()) return;
   let latest = null;
   if (q.findings_runs[0]?.run_id) {
@@ -1325,24 +1401,52 @@ async function renderQuality(view) {
   // one chip each, so the frequent check is findable without reading the row.
   const checks = (pairs) => chipRow(pairs.map(([c, n]) => chip(checkTextSafe(c), "", n)));
 
-  const findingsRows = q.findings_runs.map((r) => {
-    const sev = r.by_severity;
+  const findingsByDay = [];
+  const dayIndex = new Map();
+  for (const run of q.findings_runs) {
+    const day = run.trade_date || run.run_id;
+    if (dayIndex.has(day)) findingsByDay[dayIndex.get(day)].runs.push(run);
+    else {
+      dayIndex.set(day, findingsByDay.length);
+      findingsByDay.push({ day, runs: [run] });
+    }
+  }
+  const findingsRows = findingsByDay.map((group) => {
+    const latest = group.runs[0];
+    const sev = latest.by_severity;
+    const extra = group.runs.length > 1
+      ? `<details class="quality-day-more"><summary>${tr(`当天还有 ${group.runs.length - 1} 次`, `${group.runs.length - 1} more that day`)}</summary>${group.runs.slice(1).map((run) => `<a class="table-link" href="#/quality/${encodeURIComponent(run.run_id)}">${esc((run.top_checks || []).map(([check]) => checkTextSafe(check)).join("、") || run.run_id.slice(0, 8))}</a>`).join(" ")}</details>`
+      : "";
     return `<tr class="data-row">
-      <td class="cell-time"><a class="table-link" href="#/quality/${encodeURIComponent(r.run_id)}">${esc(r.trade_date || "-")}</a></td>
+      <td class="cell-time"><a class="table-link" href="#/quality/${encodeURIComponent(latest.run_id)}">${esc(group.day || "-")}</a>${extra}</td>
       <td class="n">${num(sev.error, "err")}</td>
       <td class="n">${num(sev.warning)}</td>
       <td class="n">${num(sev.info)}</td>
-      <td>${checks(r.top_checks)}</td>
+      <td>${checks(latest.top_checks)}</td>
     </tr>`;
   });
 
-  const diffRows = q.diff_runs.map(
-    (r) => `<tr class="data-row">
-      <td class="cell-time"><a class="table-link" href="#/quality/${encodeURIComponent(r.run_id)}">${esc(r.trade_date || "-")}</a></td>
-      <td class="n">${num(r.diff_count)}</td>
-      <td>${checks(Object.entries(r.by_check))}</td>
-    </tr>`,
-  );
+  const diffsByDay = [];
+  const diffIndex = new Map();
+  for (const run of q.diff_runs) {
+    const day = run.trade_date || run.run_id;
+    if (diffIndex.has(day)) diffsByDay[diffIndex.get(day)].runs.push(run);
+    else {
+      diffIndex.set(day, diffsByDay.length);
+      diffsByDay.push({ day, runs: [run] });
+    }
+  }
+  const diffRows = diffsByDay.map((group) => {
+    const latest = group.runs[0];
+    const extra = group.runs.length > 1
+      ? `<details class="quality-day-more"><summary>${tr(`当天还有 ${group.runs.length - 1} 次`, `${group.runs.length - 1} more that day`)}</summary>${group.runs.slice(1).map((run) => `<a class="table-link" href="#/quality/${encodeURIComponent(run.run_id)}">${esc(Object.keys(run.by_check || {}).map((check) => checkTextSafe(check)).join("、") || run.run_id.slice(0, 8))}</a>`).join(" ")}</details>`
+      : "";
+    return `<tr class="data-row">
+      <td class="cell-time"><a class="table-link" href="#/quality/${encodeURIComponent(latest.run_id)}">${esc(group.day || "-")}</a>${extra}</td>
+      <td class="n">${num(latest.diff_count)}</td>
+      <td>${checks(Object.entries(latest.by_check))}</td>
+    </tr>`;
+  });
 
   const quarantineRows = q.quarantine.map(
     (e) => `<tr class="data-row"><td><code>${esc(e.name)}</code></td><td class="n">${fmt(e.files)}</td>
@@ -1356,7 +1460,7 @@ async function renderQuality(view) {
 
   setPage(`
     <section class="page-heading"><div class="heading-row"><h1>${tr("质量", "Quality")}</h1>
-      <div class="action-row"><a class="${latestFindings.error ? "button button-primary" : "button button-ghost"}" href="#/ops?op=check.audit">${tr("全湖审计", "Full-lake audit")}</a></div></div></section>
+      ${writable ? `<div class="action-row"><a class="${latestFindings.error ? "button button-primary" : "button button-ghost"}" href="#/ops?op=check.audit">${tr("全湖审计", "Full-lake audit")}</a></div>` : ""}</div></section>
     <section class="metric-grid quality-metrics" aria-label="${tr("质量指标", "Quality metrics")}">
       ${kpi(num(q.findings_runs.length), tr("审计快照", "Audit snapshots"), q.findings_runs[0]?.trade_date || tr("暂无", "None yet"))}
       ${kpi(num(latestFindings.error, "err"), tr("最新错误", "Latest errors"), "", latestFindings.error ? "alert" : "")}
@@ -1368,7 +1472,7 @@ async function renderQuality(view) {
     ${latest ? `<section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("最近一次审计", "Latest audit")}</h2><a class="panel-link" href="#/quality/${encodeURIComponent(latest.run_id)}">${tr("全部发现", "All findings")}</a></div>
     ${dataTable(
       [tr("级别", "Severity"), tr("数据集", "Dataset"), tr("检查", "Check"), tr("说明", "Message")],
-      (latest.findings || []).slice(0, 12).map((r) => `<tr class="data-row"><td>${chip(statusText(r.severity), TONE[r.severity])}</td><td>${r.dataset ? dsLink(r.dataset) : '<span class="muted">-</span>'}</td><td>${checkMarkup(r.check)}</td><td>${esc(r.message || "-")}</td></tr>`),
+      (latest.findings || []).slice(0, 12).map((r) => `<tr class="data-row"><td>${chip(statusText(r.severity), TONE[r.severity])}</td><td>${r.dataset ? dsLink(r.dataset) : '<span class="muted">-</span>'}</td><td>${checkMarkup(r.check)}</td><td>${findingMarkup(r.message || "-")}</td></tr>`),
       tr("这次审计没有发现。", "This audit found nothing."),
     )}</section>` : ""}
     <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("审计趋势", "Audit trend")}</h2></div>
@@ -1381,8 +1485,8 @@ async function renderQuality(view) {
 
     <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("跨源比对", "Cross-source")}</h2></div>
     ${panelNote(tr(
-      "<code>no_overlap</code> 表示没有共同主键，不是两边一致。",
-      "<code>no_overlap</code> means there is no shared key, not that the two sides agree.",
+      "主键无交集表示没有共同主键，不是两边一致。",
+      "No primary-key overlap means there is no shared key, not that the two sides agree.",
     ))}
     ${dataTable(
       [tr("审计日", "Audit date"), { h: tr("差异", "Diffs"), n: true }, tr("检查项", "Checks")],
@@ -1390,14 +1494,14 @@ async function renderQuality(view) {
       tr("尚无跨源比对。", "No cross-source output yet."),
     )}</section>
 
-    <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("隔离区", "Quarantine")}</h2></div>
-    ${dataTable(
+    <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("隔离区", "Quarantine")}</h2><span class="panel-meta">${tr(`${fmt(quarantineFiles)} 个文件，${mb(quarantineBytes)}`, `${fmt(quarantineFiles)} files, ${mb(quarantineBytes)}`)}</span></div>
+    ${q.quarantine.length ? `<details class="ops-fold"><summary>${tr("查看目录", "Show directories")}</summary>${dataTable(
       [tr("目录", "Directory"), { h: tr("文件", "Files"), n: true }, { h: tr("体积", "Size"), n: true }, tr("修改日期", "Modified")],
       quarantineRows,
       tr("隔离区为空。", "Quarantine is empty."),
-    )}</section>
+    )}</details>` : `<p class="muted">${tr("隔离区为空。", "Quarantine is empty.")}</p>`}</section>
 
-    <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("按需缓存", "On-demand cache")}</h2><span class="panel-meta">meta/on_demand</span></div>
+    <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("按需缓存", "On-demand cache")}</h2></div>
     ${dataTable(
       [tr("数据集", "Dataset"), { h: tr("条目", "Entries"), n: true }, { h: tr("体积", "Size"), n: true }, tr("最新", "Newest")],
       onDemandRows,
@@ -1423,6 +1527,7 @@ async function renderQualityRun(runId, view) {
             if (c === "severity") return `<td>${chip(statusText(v), TONE[v])}</td>`;
             if (c === "dataset") return `<td>${dsLink(v)}</td>`;
             if (c === "check") return `<td>${checkMarkup(v)}</td>`;
+            if (c === "message") return `<td>${findingMarkup(v)}</td>`;
             return `<td>${esc(v)}</td>`;
           })
           .join("")}</tr>`,

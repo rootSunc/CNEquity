@@ -90,7 +90,9 @@ def is_stale(
     return stale_between(dataset, mark, anchor, config)
 
 
-def freshness_state(dataset: str, mark, anchor, config=None) -> str:
+def freshness_state(
+    dataset: str, mark, anchor, config=None, *, answered: Mapping[str, date] | None = None
+) -> str:
     """``"fresh"``, ``"stale"``, ``"n/a"`` or ``"removed"``.
 
     ``"n/a"`` is a Tushare backfill dataset this lake does not update daily
@@ -100,10 +102,12 @@ def freshness_state(dataset: str, mark, anchor, config=None) -> str:
         return "removed"
     if not freshness_owed(config, dataset):
         return "n/a"
-    return "stale" if is_stale(dataset, mark, anchor, config) else "fresh"
+    return "stale" if is_stale(dataset, mark, anchor, config, answered=answered) else "fresh"
 
 
-def dataset_freshness(config, row: dict, anchor: date | None) -> str:
+def dataset_freshness(
+    config, row: dict, anchor: date | None, *, answered: Mapping[str, date] | None = None
+) -> str:
     """One dataset's freshness label, from a ``list_datasets()`` row.
 
     ``fresh`` / ``stale`` / ``removed`` (see ``freshness_state``), ``n/a`` for a
@@ -138,4 +142,4 @@ def dataset_freshness(config, row: dict, anchor: date | None) -> str:
     retired = getattr(spec, "source_retired_date", None) if spec else None
     if retired is not None and mark is not None and mark >= retired:
         return "retired"
-    return freshness_state(dataset, mark, anchor, config)
+    return freshness_state(dataset, mark, anchor, config, answered=answered)

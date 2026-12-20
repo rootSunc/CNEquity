@@ -353,6 +353,23 @@ class Catalog:
         # lake's file table; a page of small reads otherwise pays that on every
         # dataset. Keyed by the snapshot id, so a new commit misses.
         self._listed_files: dict[tuple[str, int], tuple[str, ...] | None] = {}
+        # Read-only: latest snapshot, table list and per-file stats while the
+        # catalog database and its WAL are unchanged. Asking SQLite for the
+        # snapshot on every small read was a few milliseconds each, thousands
+        # of times in one inventory.
+        self._snapshot_stamp: tuple[tuple[int, int], tuple[int, int]] | None = None
+        self._snapshot_value: int | None = None
+        self._tables_at: tuple[int, tuple[str, ...]] | None = None
+        self._file_stats: dict[tuple[str, str | None, int], list[DataFile] | None] = {}
+        # Latest-snapshot file statistics for every table, read in one catalog
+        # query. An inventory otherwise asks SQLite once per dataset.
+        self._prefetch_at: int | None = None
+        self._prefetched_files: dict[str, list[tuple[str, int, int]]] | None = None
+        self._prefetched_columns: (
+            dict[tuple[str, str], dict[str, tuple[str | None, str | None]]] | None
+        ) = None
+        self._listed_prefetch_at: int | None = None
+        self._columns_at: tuple[int, dict[str, dict[str, str]]] | None = None
         catalog_path = self.root / CATALOG_FILE
         if not create and not catalog_path.exists():
             raise CatalogError(f"no lake catalog at {catalog_path}")
@@ -447,14 +464,51 @@ class Catalog:
         self.con.abort()
         return self.con.sql(query, params=parameters) if parameters else self.con.sql(query)
 
+    def _file_stamp(self, name: str) -> tuple[int, int]:
+        path = self.root / name
+        try:
+            info = path.stat()
+        except OSError:
+            return (0, 0)
+        return (info.st_mtime_ns, info.st_size)
+
+    def _catalog_stamp(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        """Identity of the catalog database as it sits on disk.
+
+        A commit writes the SQLite WAL (or the database itself at a checkpoint),
+        so the stamp moves if and only if a reader must ask for a new snapshot.
+        """
+        return (self._file_stamp(CATALOG_FILE), self._file_stamp(f"{CATALOG_FILE}-wal"))
+
     def snapshot(self) -> int:
         """The number of the latest committed snapshot (held inside :func:`pinned_snapshots`)."""
         pinned = _PINNED.get() if self.read_only else None
         if pinned is not None and self in pinned:
             return pinned[self]
+        stamp = None
+        if self.read_only:
+            stamp = self._catalog_stamp()
+            if self._snapshot_stamp == stamp and self._snapshot_value is not None:
+                value = self._snapshot_value
+                if pinned is not None:
+                    pinned[self] = value
+                return value
         value = self.con.execute(
             f"SELECT max(snapshot_id) FROM ducklake_snapshots({quote_literal(ALIAS)})"
         ).fetchone()[0]
+        if self.read_only and stamp is not None and self._catalog_stamp() == stamp:
+            # Cache only when the files did not move during the query: a commit
+            # in between would otherwise pin the new stamp to the old snapshot.
+            self._snapshot_stamp = stamp
+            self._snapshot_value = int(value)
+            self._tables_at = None
+            self._file_stats.clear()
+            self._listed_files.clear()
+            self._prefetch_at = None
+            self._prefetched_files = None
+            self._prefetched_columns = None
+            self._listed_prefetch_at = None
+            self._columns_at = None
         if pinned is not None:
             pinned[self] = value
         return value
@@ -477,11 +531,19 @@ class Catalog:
                     raise CatalogError(f"snapshot {snapshot} has expired or does not exist")
 
     def tables(self) -> list[str]:
+        snapshot = self.snapshot() if self.read_only else 0
+        if self.read_only:
+            kept = self._tables_at
+            if kept is not None and kept[0] == snapshot:
+                return list(kept[1])
         rows = self.con.execute(
             "SELECT table_name FROM information_schema.tables "
             f"WHERE table_catalog = {quote_literal(ALIAS)} ORDER BY 1"
         ).fetchall()
-        return [row[0] for row in rows]
+        names = [row[0] for row in rows]
+        if self.read_only:
+            self._tables_at = (snapshot, tuple(names))
+        return names
 
     def has_table(self, table: str) -> bool:
         return table in self.tables()
@@ -573,6 +635,22 @@ class Catalog:
 
     def column_types(self, table: str, snapshot: int | None = None) -> dict[str, str]:
         """*table*'s columns and their types, at the latest snapshot or at *snapshot*."""
+        latest = self.snapshot() if self.read_only else None
+        if latest is not None and (snapshot is None or int(snapshot) == latest):
+            kept = self._columns_at
+            if kept is None or kept[0] != latest:
+                rows = self.con.execute(
+                    "SELECT table_name, column_name, data_type FROM information_schema.columns "
+                    f"WHERE table_catalog = {quote_literal(ALIAS)} ORDER BY table_name, ordinal_position"
+                ).fetchall()
+                by_table: dict[str, dict[str, str]] = {}
+                for name, column, kind in rows:
+                    by_table.setdefault(name, {})[column] = kind
+                self._columns_at = (latest, by_table)
+                kept = self._columns_at
+            found = kept[1].get(table)
+            if found is not None:
+                return dict(found)
         at = "" if snapshot is None else f" AT (VERSION => {int(snapshot)})"
         query = f"DESCRIBE SELECT * FROM {ALIAS}.{quote_identifier(table)}{at}"
         return {row[0]: row[1] for row in self.con.execute(query).fetchall()}
@@ -718,7 +796,12 @@ class Catalog:
         if listed_at is not None:
             hit = self._listed_files.get((table, listed_at), _LIST_MISS)
             if hit is not _LIST_MISS:
-                return None if hit is None else list(hit)
+                return None if hit is None else list(hit) if isinstance(hit, tuple) else None
+            prefetched = self._prefetched_listed_files(table, listed_at)
+            if prefetched is not _LIST_MISS:
+                if prefetched is None:
+                    return None
+                return list(prefetched) if isinstance(prefetched, tuple) else None
         # A remembered list names the snapshot it lists, so a commit landing
         # between the two queries cannot file newer files under an older id.
         at = listed_at if listed_at is not None else snapshot
@@ -736,10 +819,58 @@ class Catalog:
                 if not all(Path(path).is_file() for path in paths):
                     return None
         if listed_at is not None:
-            if len(self._listed_files) > 64:
+            if len(self._listed_files) > 256:
                 self._listed_files.clear()
             self._listed_files[(table, listed_at)] = None if paths is None else tuple(paths)
         return None if paths is None else paths
+
+    def _prefetched_listed_files(self, table: str, snapshot: int):
+        """Latest-snapshot file list from one catalog read of every table."""
+        if self.metadata_format() not in KNOWN_METADATA_FORMATS:
+            return _LIST_MISS
+        if self._listed_prefetch_at != snapshot:
+            stamp = self._catalog_stamp()
+            try:
+                rows = self.con.execute(
+                    f"SELECT t.table_name, s.schema_name, f.path, f.path_is_relative "
+                    f"FROM {METADATA}.ducklake_data_file f "
+                    f"JOIN {METADATA}.ducklake_table t USING (table_id) "
+                    f"JOIN {METADATA}.ducklake_schema s ON s.schema_id = t.schema_id "
+                    f"AND {self._alive('s', snapshot)} "
+                    f"WHERE {self._alive('t', snapshot)} AND {self._alive('f', snapshot)} "
+                    f"ORDER BY t.table_name, f.data_file_id"
+                ).fetchall()
+                deleted = {
+                    name
+                    for (name,) in self.con.execute(
+                        f"SELECT DISTINCT t.table_name "
+                        f"FROM {METADATA}.ducklake_delete_file d "
+                        f"JOIN {METADATA}.ducklake_table t USING (table_id) "
+                        f"WHERE {self._alive('t', snapshot)} AND {self._alive('d', snapshot)}"
+                    ).fetchall()
+                }
+            except duckdb.Error:
+                return _LIST_MISS
+            if self._catalog_stamp() != stamp or self.snapshot() != snapshot:
+                return _LIST_MISS
+            listed: dict[str, list[str] | None] = {name: [] for name in self.tables()}
+            for name in deleted:
+                listed[name] = None
+            for name, schema, path, relative in rows:
+                bucket = listed.get(name)
+                if not isinstance(bucket, list):
+                    continue
+                full = (
+                    file_key(self.data_root / schema / name / path) if relative else file_key(path)
+                )
+                bucket.append(full)
+            if len(self._listed_files) > 256:
+                self._listed_files.clear()
+            for name, paths in listed.items():
+                self._listed_files[(name, snapshot)] = None if paths is None else tuple(paths)
+            self._listed_prefetch_at = snapshot
+        hit = self._listed_files.get((table, snapshot), _LIST_MISS)
+        return hit
 
     def metadata_format(self) -> str | None:
         """The DuckLake format version of this catalog, or ``None`` if it does not say."""
@@ -790,15 +921,96 @@ class Catalog:
             return None
         if not paths:
             return []
+        latest = self.snapshot() if self.read_only else None
+        listed_at = latest if snapshot is None or int(snapshot) == latest else None
+        cache_key = (table, column, listed_at) if listed_at is not None else None
+        if cache_key is not None:
+            hit = self._file_stats.get(cache_key, _LIST_MISS)
+            if hit is not _LIST_MISS:
+                if hit is None:
+                    return None
+                return list(hit) if isinstance(hit, list) else None
         stats = None
         if self.metadata_format() in KNOWN_METADATA_FORMATS:
             try:
-                stats = self._catalog_stats(table, column, snapshot, paths)
+                if listed_at is not None:
+                    stats = self._prefetched_stats(table, column, paths)
+                if stats is None:
+                    stats = self._catalog_stats(table, column, snapshot, paths)
             except duckdb.Error:
                 stats = None
         if stats is None:
             stats = self._footer_stats(column, paths)
-        return sorted(stats, key=lambda f: (f.low or "", f.path))
+        ordered = sorted(stats, key=lambda f: (f.low or "", f.path))
+        if cache_key is not None:
+            if len(self._file_stats) > 1024:
+                self._file_stats.clear()
+            self._file_stats[cache_key] = ordered
+        return list(ordered)
+
+    def _prefetch_latest_stats(self) -> bool:
+        """Read every live file's statistics once for the latest snapshot."""
+        latest = self.snapshot()
+        if self._prefetch_at == latest and self._prefetched_files is not None:
+            return True
+        stamp = self._catalog_stamp()
+        alive_table = self._alive("t", latest)
+        alive_file = self._alive("f", latest)
+        files = self.con.execute(
+            f"SELECT t.table_name, f.path, f.record_count, f.file_size_bytes "
+            f"FROM {METADATA}.ducklake_data_file f "
+            f"JOIN {METADATA}.ducklake_table t USING (table_id) "
+            f"WHERE {alive_table} AND {alive_file}"
+        ).fetchall()
+        columns = self.con.execute(
+            f"SELECT t.table_name, c.column_name, f.path, s.min_value, s.max_value "
+            f"FROM {METADATA}.ducklake_data_file f "
+            f"JOIN {METADATA}.ducklake_table t USING (table_id) "
+            f"JOIN {METADATA}.ducklake_column c ON c.table_id = t.table_id "
+            f"AND {self._alive('c', latest)} "
+            f"LEFT JOIN {METADATA}.ducklake_file_column_stats s "
+            "ON s.data_file_id = f.data_file_id AND s.column_id = c.column_id "
+            f"WHERE {alive_table} AND {alive_file}"
+        ).fetchall()
+        if self._catalog_stamp() != stamp or self.snapshot() != latest:
+            return False
+        by_table: dict[str, list[tuple[str, int, int]]] = {}
+        for table, path, rows, size in files:
+            by_table.setdefault(table, []).append((path, int(rows), int(size)))
+        by_column: dict[tuple[str, str], dict[str, tuple[str | None, str | None]]] = {}
+        for table, column, path, low, high in columns:
+            by_column.setdefault((table, column), {})[Path(path).name] = (low, high)
+        self._prefetch_at = latest
+        self._prefetched_files = by_table
+        self._prefetched_columns = by_column
+        return True
+
+    def _prefetched_stats(
+        self, table: str, column: str | None, paths: list[str]
+    ) -> list[DataFile] | None:
+        if not self._prefetch_latest_stats() or self._prefetched_files is None:
+            return None
+        listed = self._prefetched_files.get(table)
+        if listed is None:
+            return None
+        by_name = {Path(path).name: path for path in paths}
+        bounds = (
+            None
+            if column is None or self._prefetched_columns is None
+            else self._prefetched_columns.get((table, column))
+        )
+        if column is not None and bounds is None:
+            return None
+        files = []
+        for path, rows, size in listed:
+            name = Path(path).name
+            if name not in by_name:
+                continue
+            low = high = None
+            if bounds is not None:
+                low, high = bounds.get(name, (None, None))
+            files.append(DataFile(by_name[name], rows, size, low, high))
+        return files if len(files) == len(paths) else None
 
     def _catalog_stats(
         self, table: str, column: str | None, snapshot: int | None, paths: list[str]

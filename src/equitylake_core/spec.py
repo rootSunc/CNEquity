@@ -13,7 +13,7 @@ import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, timezone, tzinfo
+from datetime import date, time, timezone, tzinfo
 from types import MappingProxyType
 from typing import Literal
 
@@ -131,6 +131,11 @@ class DatasetSpec:
         refused, and so is a write that makes two rows equal on its ``over``
         columns overlap. A read can keep the rows that hold on one day. The
         start may be empty even when it is a key column.
+    ``ready_at``
+        The earliest clock time, in the market's zone, at which the lake
+        should ask for a day's data. ``None`` means the planner does not
+        wait on the clock. Not part of the contract fingerprint: changing
+        it does not change the rows' shape or meaning.
     """
 
     name: str
@@ -156,6 +161,8 @@ class DatasetSpec:
     #: The market's fingerprint of the rows' shape and meaning; empty for
     #: :attr:`contract_fingerprint` to take the core's, of what the spec says.
     fingerprint: str = ""
+    #: Earliest clock time in the market's zone to ask for a day's data.
+    ready_at: time | None = None
 
     @property
     def contract_fingerprint(self) -> str:
@@ -234,7 +241,15 @@ class DatasetSpec:
             raise SpecError(f"{self.name}: two rules share a name")
         if self.coverage is not None:
             self._check_coverage(self.coverage)
+        self._check_ready_at()
         self._check_availability()
+
+    def _check_ready_at(self) -> None:
+        ready = self.ready_at
+        if ready is None:
+            return
+        if not isinstance(ready, time) or ready.tzinfo is not None:
+            raise SpecError(f"{self.name}: ready_at must be a clock time without a time zone")
 
     def _check_availability(self) -> None:
         fact = tuple(self.fact)

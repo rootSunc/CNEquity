@@ -183,11 +183,19 @@ def test_no_live_bar_when_the_lake_has_the_session_or_none_traded_or_past_end():
     assert "realtime" not in frame["origin"]
 
 
-def test_bars_need_a_lake():
+def test_bars_without_a_lake_fetch_live(monkeypatch):
     client = Client()
     client.config = None
-    with pytest.raises(ValueError, match="reads the lake"):
-        bars(client, "600519.SH")
+    seen = {}
+
+    def fake(client, symbols, **kwargs):
+        seen["symbols"] = symbols
+        return pl.DataFrame({"symbol": ["600519.SH"], "origin": ["live"]})
+
+    monkeypatch.setattr("cnequity.realtime.live_bars.live_bars", fake)
+    frame = bars(client, "600519.SH")
+    assert seen["symbols"] == "600519.SH"
+    assert frame["origin"].to_list() == ["live"]
 
 
 # --- MCP query_bars(include_now=True) ---------------------------------------

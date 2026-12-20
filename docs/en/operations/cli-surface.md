@@ -20,7 +20,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne decision-data payment-gaps` | none | Reads the lake and prints decision data |
 | `cne decision-data stock-terms` | none | Reads the lake and prints decision data |
 | `cne delisted status` | none | Reads delisting status |
-| `cne derive` | conditional | Writes derived data; modes such as adj_factors may access sources |
+| `cne derive` | conditional | Without a name, lists the targets; a name writes derived data. Modes such as adj_factors may access sources |
 | `cne doctor` | none | Checks config and environment offline |
 | `cne import minute-bars` | none | Read-only preview by default; --apply writes local minute bars older than the source horizon, each symbol-day checked against daily_bars, without overwriting days the lake holds; records file hashes |
 | `cne import shfe-archive` | none | Read-only preview by default; --apply verifies a local SHFE annual package and writes its partial-field daily rows without overwriting existing keys, keeping the package as evidence |

@@ -18,7 +18,8 @@ from cnequity.cli._shared import comma_option, comma_values, config_option, pars
 from cnequity.i18n import N_, _
 
 #: Options that make a window: `sync` then fills it dataset by dataset.
-_WINDOW = ("start_str", "end_str", "symbols_str", "refetch", "outstanding", "plan", "source")
+#: `--plan` is a mode, not a window: it prints what would run and writes nothing.
+_WINDOW = ("start_str", "end_str", "symbols_str", "refetch", "outstanding", "source")
 #: Options of the routine update; none of them means anything for a window.
 _ROUTINE = ("group_name", "pack_names", "no_events", "core_only", "stale_only", "stale_groups")
 
@@ -125,7 +126,7 @@ def suggest_sync(name: str, typed: str, replacement: str) -> None:
     "--plan",
     is_flag=True,
     help=N_(
-        "Print only sources, scope and fetch method, plus a request budget for derivatives. Fetches no data and does not write the lake."
+        "Print what would run: the day's update, a catch-up, or a window. Fetches no data and does not write the lake."
     ),
 )
 @click.option(
@@ -209,7 +210,9 @@ def sync(config_path: str, datasets_str: str | None, **options) -> None:
 
     \b
     cne sync                                   the day's update; resumes an unfinished init first
+    cne sync --plan                            print the day's update; fetch nothing
     cne sync --datasets a,b                    catch these datasets up to the last trading day
+    cne sync --datasets a,b --plan             print that catch-up
     cne sync --datasets a --start D [--end D]  fill a window (as `cne backfill`)
     cne sync --datasets a --outstanding        fill the keys tolerated gaps still owe
     cne sync --datasets a --refetch ...        ask again even what was answered
@@ -219,6 +222,9 @@ def sync(config_path: str, datasets_str: str | None, **options) -> None:
     window = [name for name in _WINDOW if options.get(name)] + (
         ["redo"] if options["redo"] != "gaps" else []
     )
+    if options.get("plan"):
+        _print_sync_plan(config_path, datasets, options, window)
+        return
     if window:
         if not datasets:
             raise click.UsageError(
@@ -381,6 +387,104 @@ def _fill_each(config_path: str, datasets: list[str], options: dict) -> None:
                 redo=options["redo"],
             ),
         )
+
+
+def _print_sync_plan(
+    config_path: str, datasets: list[str] | None, options: dict, window: list[str]
+) -> None:
+    """Print the plan for the request `--plan` names; fetch nothing."""
+    if window:
+        if not datasets:
+            raise click.UsageError(
+                _("A window (--start/--end, --refetch, --outstanding, ...) needs --datasets.")
+            )
+        if clash := [name for name in (*_ROUTINE, "backfill", "repair_gaps") if options.get(name)]:
+            raise click.UsageError(
+                _("{options} apply to the routine update, not to filling a window.").format(
+                    options=", ".join(f"--{name.replace('_', '-')}" for name in clash)
+                )
+            )
+        click.echo(_("Plan only: nothing is fetched and the lake is not written."))
+        _fill(config_path, datasets, options)
+        return
+    from cnequity.cli._shared import _cfg
+
+    cfg = _cfg(config_path)
+    click.echo(_("Plan only: nothing is fetched and the lake is not written."))
+    if datasets:
+        _print_catchup_plan(cfg, datasets)
+        return
+    _print_daily_plan(cfg, options)
+
+
+def _print_daily_plan(cfg, options: dict) -> None:
+    """The groups and steps a bare `cne sync` would run."""
+    from cnequity.domain.market_time import shanghai_today
+    from cnequity.query.calendar import last_trading_day
+
+    as_of = parse_date_option(options.get("trade_date_str"), "--trade-date") or last_trading_day(
+        cfg, shanghai_today(), include_staging=True
+    )
+    click.echo(_("Daily update as of {day}").format(day=as_of.isoformat()))
+    groups = dict(cfg.schedule_groups or {})
+    if options.get("group_name"):
+        name = options["group_name"]
+        if name not in groups:
+            known = ", ".join(sorted(groups)) or _("none")
+            raise click.ClickException(
+                _("Unknown schedule group: {group_name} (the config has: {known})").format(
+                    group_name=name, known=known
+                )
+            )
+        groups = {name: groups[name]}
+    elif options.get("core_only"):
+        click.echo(_("Core backbone only ([[job.daily.waves]])."))
+        for wave in getattr(cfg, "daily_waves", None) or []:
+            click.echo(f"  {wave.name}: {', '.join(wave.steps)}")
+        return
+    elif options.get("pack_names"):
+        from cnequity.research.packs import groups_for
+
+        selected = set(groups_for(options["pack_names"]))
+        groups = {name: group for name, group in groups.items() if name in selected}
+    if options.get("stale_only"):
+        click.echo(_("Catch-up of datasets still behind the last trading day."))
+    if not groups:
+        click.echo(_("This config has no daily schedule groups."))
+    for name, group in groups.items():
+        click.echo(f"  {name}: {', '.join(group.steps)}")
+    events = not (
+        options.get("no_events")
+        or options.get("group_name")
+        or options.get("core_only")
+        or options.get("stale_only")
+        or options.get("pack_names")
+    )
+    if events:
+        for name, group in (cfg.events_groups or {}).items():
+            click.echo(
+                _("  events {name}: {steps}").format(name=name, steps=", ".join(group.steps))
+            )
+
+
+def _print_catchup_plan(cfg, datasets: list[str]) -> None:
+    """What catching *datasets* up would ask, from the lake as it stands."""
+    from cnequity.cli.backfill_cmds import _require_known_dataset
+    from cnequity.domain.market_time import shanghai_today
+    from cnequity.quality.freshness import dataset_freshness
+    from cnequity.query.calendar import last_trading_day
+    from cnequity.query.reader import list_datasets
+
+    names = [_require_known_dataset(name) for name in datasets]
+    rows = {row["dataset"]: row for row in list_datasets(config=cfg).iter_rows(named=True)}
+    anchor = last_trading_day(cfg, shanghai_today(), include_staging=True)
+    click.echo(_("Catch-up as of {day}").format(day=anchor.isoformat()))
+    for name in names:
+        row = rows.get(name) or {"dataset": name, "has_data": False, "watermark": None}
+        freshness = dataset_freshness(cfg, row, anchor)
+        mark = row.get("watermark") or row.get("coverage_end") or "-"
+        held = _("published") if row.get("has_data") else _("not published")
+        click.echo(f"  {name}: {held}, {freshness}, watermark {mark}")
 
 
 def _resume_init(config_path: str, *, quiet: bool, trade_date: str | None) -> None:

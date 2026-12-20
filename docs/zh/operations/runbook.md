@@ -10,7 +10,7 @@ cne status --datasets
 cne check
 ```
 
-无额外参数的 `cne sync` 在交易日运行日更组，再运行已配置的事件流；有没跑完、进程已退出的 init 时先续跑它。非交易日跳过日更组，仍可运行事件流。`cne sync --datasets a,b` 把这些数据集补到最近一个交易日。`cne run daily`、`cne backfill`、`cne run retry` 仍然可用，运行时会提示对应的 `sync` 写法。
+无额外参数的 `cne sync` 在交易日运行日更组，再运行已配置的事件流；有没跑完、进程已退出的 init 时先续跑它。非交易日跳过日更组，仍可运行事件流。`cne sync --plan` 打印当天日更计划，不取数、不写湖。`cne sync --datasets a,b` 把这些数据集补到最近一个交易日；加上 `--plan` 只打印这次补抓。`cne run daily`、`cne backfill`、`cne run retry` 仍然可用，运行时会提示对应的 `sync` 写法。
 
 可用 `cne schedule install` 安装当前用户的系统定时任务，`cne schedule status` 查看状态。系统任务每分钟检查一次，日更与补抓的 `run_at` 按北京时间判断。用 `cne schedule install --help` 查看研究包、事件流和补抓选项。自定义调度器用自己的时区设置。
 
@@ -20,13 +20,13 @@ cne check
 
 | 信号 | 含义与下一步 |
 |---|---|
-| `success` 或 `degraded` | 这两种运行状态对应退出码 0。`degraded` 表示部分结果可用，仍需检查缺口。日更包含多阶段，整条命令取各阶段中最差的退出码。 |
+| `success` 或 `degraded` | 日更、回补和事件流里，这两种运行状态对应退出码 0。`degraded` 表示部分结果可用，仍需检查缺口。日更包含多阶段，整条命令取各阶段中最差的退出码。`cne derive` 的 `degraded` 退出码非 0，运行记录写下失败的证券或比例。不带名字的 `cne derive` 只列出目标，不写湖。 |
 | `skipped` | 结合 `reason_code` 判断，例如 `non_trading_day` 或 `locked`。 |
 | `failed` 或 `blocked` | 查看 `cne status --run <运行 ID>` 和日志，处理阻断原因，再决定是否重试。 |
 
 水位新鲜、目标范围覆盖完整和质量合格是三个检查项。用 `cne status --datasets` 看当前湖范围，用 `cne check` 查看验收结果。需要判断某次运行时，检查对应运行与数据集的结果。
 
-`cne serve` 的「操作 → 今日」分别显示近期股票和指数日线覆盖、数据新鲜度及运行记录。「近期日线覆盖」按湖里的覆盖计划列出待补范围，支持从该范围打开回填预览。页面上的质量报告入口可查看已有检查结果。
+`cne serve` 的「操作 → 今日」先给出日更、定时、数据源、写入和待处理失败。没有缺口或落后时，覆盖和新鲜度各占一行；有问题时再展开范围和补抓入口。时间线和最近任务并排，下面是近 14 个交易日的日更。「近期日线覆盖」按湖里的覆盖计划列出待补范围，支持从该范围打开回填预览。页面上的质量报告入口可查看已有检查结果。
 
 ## 补数与重试 {#backfill}
 

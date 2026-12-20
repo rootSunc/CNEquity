@@ -383,6 +383,7 @@ test("a finished scheduled session names that trade date", async (t) => {
   assert.equal(ctx.node("ops-recent").innerHTML, "");
   assert.match(html(), /id="ops-daily"[\s\S]*id="ops-timeline"[\s\S]*id="ops-schedule"/);
   assert.match(html(), /id="ops-status-session"/);
+  assert.match(html(), /id="ops-status-problems"/);
   assert.match(html(), /id="ops-tab-today"/);
   assert.match(html(), /id="ops-form" hidden/);
   assert.match(html(), /id="ops-commands-fold"/);

@@ -49,9 +49,9 @@ def dataset_state(
     # StateStore is a writer-oriented helper: its constructor creates
     # meta/state and get_payload creates a lock file. Dataset identity is a
     # public read API and must also work on a read-only mounted snapshot.
-    from cnequity.storage.revisions import RevisionStore
+    from cnequity.storage.read_context import revision_store
 
-    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root, create=False)
+    store = revision_store(cfg)
     if store.current_pointer(dataset) is not None:
         receipt = store.latest(dataset)
         if receipt is not None:

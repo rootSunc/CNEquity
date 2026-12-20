@@ -59,11 +59,19 @@ def bars(
     adjust: str | None = None,
     include_now: bool = False,
 ) -> pl.DataFrame:
-    """Daily bars of *symbols* from the lake, plus the live session's when *include_now*."""
+    """Daily bars of *symbols* from the lake, plus the live session's when *include_now*.
+
+    With no lake, unadjusted bars are fetched from the vendors and cached for
+    the day. ``adjust=`` still needs a lake.
+    """
     from cnequity.query import load
 
     if client.config is None:
-        raise ValueError("bars() reads the lake's daily bars; no lake config was found")
+        from cnequity.realtime.live_bars import live_bars
+
+        return live_bars(
+            client, symbols, start=start, end=end, adjust=adjust, include_now=include_now
+        )
     queries = [symbols] if isinstance(symbols, str) else list(symbols)
     resolved = list(dict.fromkeys(client._market.resolve(queries)))
     indices = [symbol for symbol in resolved if asset(symbol) == "index"]

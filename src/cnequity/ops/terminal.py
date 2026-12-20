@@ -108,7 +108,7 @@ QUEUED: dict[str, Rule] = {
     "init": _always("init"),
     "sync": _sync,
     "backfill": lambda params, config: None if params.get("plan") else "lake-write",
-    "derive": _always("lake-write"),
+    "derive": lambda params, config: "lake-write" if params.get("name") else None,
     "import shfe-archive": _when_applied,
     "import minute-bars": _when_applied,
     "migrate": _when_applied,

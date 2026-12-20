@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time, timezone
 
 import pytest
 
@@ -87,6 +87,36 @@ def test_a_key_without_the_time_column_can_span_partitions():
         partition="year",
     )
     assert filings.key_spans_partitions
+
+
+def test_ready_at_defaults_to_none_and_is_not_part_of_the_fingerprint():
+    assert BARS.ready_at is None
+    ready = DatasetSpec(
+        name="bars",
+        columns={"day": "DATE", "code": "VARCHAR", "close": "DOUBLE"},
+        key=("day", "code"),
+        time="day",
+        partition="month",
+        sort=("code", "day"),
+        ready_at=time(6, 30),
+    )
+    assert ready.ready_at == time(6, 30)
+    assert ready.contract_fingerprint == BARS.contract_fingerprint
+
+
+@pytest.mark.parametrize(
+    "ready",
+    ["06:30", datetime(2026, 12, 18, 6, 30), time(6, 30, tzinfo=timezone.utc)],
+)
+def test_ready_at_must_be_a_clock_time_without_a_zone(ready):
+    with pytest.raises(SpecError, match="ready_at"):
+        DatasetSpec(
+            name="bars",
+            columns={"day": "DATE", "code": "VARCHAR"},
+            key=("day", "code"),
+            time="day",
+            ready_at=ready,
+        )
 
 
 def test_a_registry_holds_each_dataset_once():

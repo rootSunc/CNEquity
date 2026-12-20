@@ -209,6 +209,18 @@ def test_with_no_lake_enrich_only_splits_the_flag():
     frame = pl.DataFrame({"symbol": ["600519.SH"], "name": ["XD贵州茅"]})
     out = market().enrich(frame, Session(FRIDAY, "closed"))
     assert out.select("name", "name_flag").row(0) == ("贵州茅", "XD")
+    assert out["origin"].to_list() == ["realtime"]
+
+
+def test_sample_enrich_keeps_the_vendor_name():
+    built = market(lake={"instruments": LISTING})
+    built.config = type("Sample", (), {"lake_profile": "sample"})()
+    frame = pl.DataFrame({"symbol": ["600519.SH"], "name": ["样例茅台"]})
+    out = built.enrich(frame, Session(FRIDAY, "closed"))
+    row = out.row(0, named=True)
+    assert row["name"] == "样例茅台"
+    assert row["lake_name"] == "贵州茅台"
+    assert row["origin"] == "realtime"
 
 
 def test_boards_come_from_the_lake_or_a_cached_listing(tmp_path):

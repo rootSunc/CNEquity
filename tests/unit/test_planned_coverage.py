@@ -17,6 +17,18 @@ def _of(name):
     return coverage_of(DATASETS[name], TODAY)
 
 
+def test_planned_cache_notices_a_fund_no_print_proof(tmp_path):
+    from cnequity.config import Config
+    from cnequity.quality.planned_coverage import _excuse_stamp
+
+    cfg = Config(data_root=tmp_path / "lake")
+    assert _excuse_stamp(cfg) == ""
+    folder = cfg.meta_root / "repairs" / "fund_no_print"
+    folder.mkdir(parents=True)
+    (folder / "2026-09-28.json").write_text("{}", encoding="utf-8")
+    assert "2026-09-28.json" in _excuse_stamp(cfg)
+
+
 def test_a_dataset_walked_by_date_owes_a_cell_per_session():
     bars = _of("daily_bars")
     assert (bars.grain, bars.by, bars.column) == ("session", "rows", "trade_date")

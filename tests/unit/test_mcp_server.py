@@ -483,6 +483,21 @@ def test_run_sql_pages_without_materialising_the_result(lake):
     assert [row[0] for row in payload["rows"]] == list(range(4999, 4989, -1))
 
 
+def test_run_sql_refuses_a_dataset_the_lake_does_not_hold(empty):
+    with pytest.raises(tools.ToolError, match="daily_bars"):
+        tools.run_sql(empty, sql="SELECT * FROM daily_bars")
+
+
+def test_run_sql_select_without_a_dataset_still_runs_on_an_empty_lake(empty):
+    payload = tools.run_sql(empty, sql="SELECT 1 AS n")
+    assert payload["rows"] == [[1]]
+
+
+def test_run_sql_on_a_published_table_with_no_matching_rows_is_empty(lake):
+    payload = tools.run_sql(lake, sql="SELECT * FROM daily_bars WHERE symbol = 'NO.SUCH'")
+    assert payload["rows"] == []
+
+
 def test_run_sql_small_result_is_not_truncated(lake):
     payload = tools.run_sql(lake, sql="SELECT 1 AS n;")
     assert payload["rows"] == [[1]]

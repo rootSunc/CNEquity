@@ -272,11 +272,102 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     spec = DATASETS[dataset]
     if not has_dataset(config, dataset) or spec.partition_col is None:
         return None, None
+    cached = _load_coverage_bounds(config, dataset)
+    if isinstance(cached, tuple):
+        return cached
+    bounds = _compute_coverage_bounds(config, dataset, spec)
+    _save_coverage_bounds(config, dataset, bounds)
+    return bounds
 
+
+_COVERAGE_MISS = object()
+_COVERAGE_DISK: dict[str, dict] = {}
+_COVERAGE_VERSION = 1
+
+
+def _coverage_key(config: Config, dataset: str) -> tuple | None:
+    from cnequity.storage.read_context import revision_store
+
+    try:
+        revision = revision_store(config).revision_id(dataset)
+    except (OSError, ValueError):
+        return None
+    if revision is None:
+        return None
+    return (str(config.data_root), dataset, revision, _COVERAGE_VERSION)
+
+
+def _coverage_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _COVERAGE_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "coverage_bounds")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _COVERAGE_DISK[key] = found
+    return found
+
+
+def _load_coverage_bounds(config: Config, dataset: str):
+    from cnequity.storage.catalog_bridge import lake_root
+
+    key = _coverage_key(config, dataset)
+    if key is None:
+        return _COVERAGE_MISS
+    found = _coverage_disk(lake_root(config)).get(key)
+    if (
+        isinstance(found, (list, tuple))
+        and len(found) == 2
+        and all(item is None or isinstance(item, str) for item in found)
+    ):
+        start = None if found[0] is None else date.fromisoformat(found[0])
+        end = None if found[1] is None else date.fromisoformat(found[1])
+        return start, end
+    return _COVERAGE_MISS
+
+
+def _save_coverage_bounds(
+    config: Config, dataset: str, bounds: tuple[date | None, date | None]
+) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    key = _coverage_key(config, dataset)
+    if key is None:
+        return
+    root = lake_root(config)
+    payload = _coverage_disk(root)
+    payload[key] = (
+        None if bounds[0] is None else bounds[0].isoformat(),
+        None if bounds[1] is None else bounds[1].isoformat(),
+    )
+    snapshot_store.save_any(root, "coverage_bounds", {"version": 1, "items": payload})
+
+
+def _compute_coverage_bounds(config: Config, dataset: str, spec) -> tuple[date | None, date | None]:
     from cnequity.query.parquet_scan import dataset_loose_files, dataset_partitions
 
-    parts = dataset_partitions(config, dataset, spec.partition_col)
     root_files = dataset_loose_files(config, dataset)
+    # Month and year coverage is the real date span, not the period name.
+    # Listing every partition first scanned merged files the bounds never used.
+    needs_partitions = (
+        bool(root_files)
+        or spec.partition_granularity
+        in {
+            "day",
+            "quarter",
+        }
+        or spec.query_date_col != spec.partition_col
+        or spec.read.coverage_traded_only
+    )
+    parts = dataset_partitions(config, dataset, spec.partition_col) if needs_partitions else []
     if parts and spec.partition_granularity == "quarter" and not root_files:
         return parts[0].start, parts[-1].end
     if parts and spec.query_date_col != spec.partition_col and not root_files:
@@ -305,6 +396,19 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     date_col = spec.query_date_col
     if date_col is None:
         return None, None
+    if not spec.read.coverage_traded_only:
+        from cnequity.query.catalog_read import column_bounds
+
+        found = column_bounds(config, dataset, date_col)
+        if found is not None:
+            start, end = found
+            if spec.read.coverage_end_contiguous:
+                from cnequity.quality.verify import last_contiguous_dense_date
+
+                safe_end = last_contiguous_dense_date(config, spec)
+                if safe_end is not None:
+                    return start, min(end, safe_end)
+            return start, end
     try:
         day_hive = bool(parts and all(part.start == part.end for part in parts) and not root_files)
         lf = scan_dataset(
@@ -1056,6 +1160,7 @@ def freshness_date(config: Config, dataset: str) -> date | None:
         return None
 
 
+@_one_snapshot
 def list_datasets(
     *,
     config: Config | None = None,
@@ -1072,9 +1177,13 @@ def list_datasets(
     ever reach (None = no source-imposed limit).
     """
     from cnequity.domain.datasets import history_mode_for, is_dataset_enabled
-    from cnequity.quality.verify import covered_through
 
     cfg = resolve_config(config=config, data_root=data_root)
+    cached = _cached_inventory(cfg)
+    if cached is not None:
+        return cached.clone()
+    from cnequity.quality.verify import covered_through
+
     lost = _known_lost(cfg)
     rows = []
     for name, spec in sorted(DATASETS.items()):
@@ -1136,20 +1245,100 @@ def list_datasets(
                 "known_lost": lost.get(name),
             }
         )
-    return pl.DataFrame(rows)
+    frame = pl.DataFrame(rows)
+    _store_inventory(cfg, frame)
+    return frame
+
+
+#: Inventory kept for the catalog snapshot and the config flags that change it.
+_INVENTORY: dict[tuple, pl.DataFrame] = {}
+_INVENTORY_VERSION = 2
+
+
+def _inventory_flags(cfg) -> tuple:
+    from cnequity.domain.datasets import is_dataset_enabled
+
+    return tuple((name, is_dataset_enabled(name, cfg)) for name in sorted(DATASETS))
+
+
+def _inventory_identity(cfg):
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+    from equitylake_core.records import catalog_stamp
+
+    root = lake_root(cfg)
+    if not (root / CATALOG_FILE).is_file():
+        return None, None, None
+    stamp = catalog_stamp(root)
+    try:
+        info = (root / CATALOG_FILE).stat()
+    except OSError:
+        return None, None, None
+    ident = (1, stamp, info.st_dev, info.st_ino)
+    return root, stamp, ident
+
+
+def _cached_inventory(cfg) -> pl.DataFrame | None:
+    from equitylake_core import snapshot_store
+
+    flags = _inventory_flags(cfg)
+    root, snapshot, ident = _inventory_identity(cfg)
+    if root is None or snapshot is None:
+        return None
+    memory = (str(root), snapshot, flags, _INVENTORY_VERSION)
+    hit = _INVENTORY.get(memory)
+    if hit is not None:
+        return hit
+    stored = snapshot_store.load(root, "list_datasets", ident)
+    if snapshot_store.is_miss(stored):
+        return None
+    try:
+        version, stored_flags, frame = stored
+    except (TypeError, ValueError):
+        return None
+    if (
+        version != _INVENTORY_VERSION
+        or stored_flags != flags
+        or not isinstance(frame, pl.DataFrame)
+    ):
+        return None
+    _INVENTORY[memory] = frame
+    return frame
+
+
+def _store_inventory(cfg, frame: pl.DataFrame) -> None:
+    from equitylake_core import snapshot_store
+
+    flags = _inventory_flags(cfg)
+    root, snapshot, ident = _inventory_identity(cfg)
+    if root is None or snapshot is None:
+        return
+    if len(_INVENTORY) > 8:
+        _INVENTORY.clear()
+    _INVENTORY[(str(root), snapshot, flags, _INVENTORY_VERSION)] = frame
+    snapshot_store.save(root, "list_datasets", ident, (_INVENTORY_VERSION, flags, frame))
 
 
 def _known_lost(cfg) -> dict[str, str]:
     """Per dataset, its lost cells as one line per reason; ``{}`` when unreadable."""
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core import coverage as cov
-    from equitylake_core.catalog import CATALOG_FILE, Catalog
+    from equitylake_core.catalog import CATALOG_FILE
+    from equitylake_core.catalog_cache import reading
 
     root = lake_root(cfg)
     if not (root / CATALOG_FILE).is_file():
         return {}
     try:
-        with Catalog(root, read_only=True) as catalog:
+        with reading(root) as catalog:
+            cache_key = (str(root), catalog.snapshot())
+            cached = _LOST.get(cache_key)
+            if cached is not None:
+                return dict(cached)
+            stored = _load_lost(root, cache_key)
+            if stored is not None:
+                _LOST[cache_key] = stored
+                return dict(stored)
             found = cov.lost_summary(catalog)
     except Exception as exc:  # noqa: BLE001 — an inventory column, not the inventory
         logger.warning("lost cells unreadable: %s", exc)
@@ -1159,4 +1348,33 @@ def _known_lost(cfg) -> dict[str, str]:
         lines.setdefault(row["dataset"], []).append(
             f"{row['first']}..{row['last']} ({row['cells']} cells): {row['reason'] or '?'}"
         )
-    return {name: "; ".join(items) for name, items in lines.items()}
+    result = {name: "; ".join(items) for name, items in lines.items()}
+    if len(_LOST) > 8:
+        _LOST.clear()
+    _LOST[cache_key] = result
+    _save_lost(root, cache_key, result)
+    return dict(result)
+
+
+_LOST: dict[tuple, dict[str, str]] = {}
+
+
+def _load_lost(root, cache_key: tuple) -> dict[str, str] | None:
+    from equitylake_core import snapshot_store
+
+    stored = snapshot_store.load_any(root, "lost_summary")
+    if (
+        snapshot_store.is_miss(stored)
+        or not isinstance(stored, dict)
+        or stored.get("version") != 1
+        or stored.get("key") != cache_key
+        or not isinstance(stored.get("items"), dict)
+    ):
+        return None
+    return {str(name): str(text) for name, text in stored["items"].items()}
+
+
+def _save_lost(root, cache_key: tuple, items: dict[str, str]) -> None:
+    from equitylake_core import snapshot_store
+
+    snapshot_store.save_any(root, "lost_summary", {"version": 1, "key": cache_key, "items": items})

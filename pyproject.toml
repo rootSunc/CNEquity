@@ -57,7 +57,8 @@ classifiers = [
 # in config with no package behind it, degrading silently on a scheduled run.
 dependencies = [
   # The lake engine, its own distribution built from src/equitylake_core (a
-  # workspace member, see [tool.uv.workspace]). Pinned exactly: the two move together.
+  # workspace member, see [tool.uv.workspace]). Pinned exactly: the two move
+  # together. The pinned version must already be on PyPI; publish core-vX.Y.Z first.
   "equitylake-core==0.2.0",
   "click>=8.1",
   "duckdb>=2.0",
@@ -188,6 +189,7 @@ cnequity = [
     "serve/static/*.html",
     "serve/static/*.js",
     "serve/static/*.css",
+    "serve/static/swagger/*",
     # MIT requires the notice to travel with every copy of the vendored code.
     "sources/tdx_protocol/_wire/LICENSE.tdxpy",
 ]
@@ -279,7 +281,8 @@ reportMissingModuleSource = false
 
 # The lake engine lives here as a workspace member: `uv sync` installs it
 # editable from src/equitylake_core, while the `cnequity` wheel names it as an
-# ordinary dependency (`equitylake-core==…`) resolved from PyPI.
+# ordinary dependency (`equitylake-core==…`) resolved from PyPI. That version
+# must already be published; CI fails the pin otherwise.
 [tool.uv.workspace]
 members = ["src/equitylake_core"]
 

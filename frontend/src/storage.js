@@ -50,10 +50,17 @@ const escHtml = value => String(value ?? "").replace(/[&<>"]/g, ch => ({ "&": "&
 let generation = 0;
 export function closeStorage() { generation++; }
 
-export async function renderStorage({ api, setPage, esc, dataTable }) {
+export async function renderStorage({ api, setPage, esc, dataTable, opsStatus }) {
   const current = ++generation;
   let summary, review, running = false;
+  let writable = false;
+  try {
+    writable = Boolean((await (opsStatus ? opsStatus() : api("/api/ops/status")))?.mode?.ops_enabled);
+  } catch {
+    writable = false;
+  }
   let view = "deletable";
+  let selecting = false;
   let query = "";
   let picked = new Set();
   let listed = [];
@@ -278,8 +285,8 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
       dock.innerHTML = "";
       return;
     }
-    const picking = view === "deletable";
-    const items = picking ? buckets.deletable : buckets.kept;
+    const picking = view === "deletable" && selecting;
+    const items = view === "deletable" ? buckets.deletable : buckets.kept;
     const groups = new Map();
     for (const item of items) {
       const key = groupKey(item);
@@ -295,11 +302,16 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
     const body = ordered.map(([name, members]) => {
       const versions = [...members].sort((a, b) => versionName(b).localeCompare(versionName(a), "zh", { numeric: true }));
       const opened = Boolean(q) || openGroups.has(name);
+      const browsing = view === "deletable" && !selecting;
       const table = dataTable(
-        picking ? [tr("选择", "Select"), tr("版本", "Version"), tr("说明", "Note"), { h: tr("账面大小", "Logical size"), n: true }] : [tr("版本", "Version"), tr("不能删除的原因", "Why it stays"), { h: tr("账面大小", "Logical size"), n: true }],
+        picking ? [tr("选择", "Select"), tr("版本", "Version"), tr("说明", "Note"), { h: tr("账面大小", "Logical size"), n: true }]
+          : browsing ? [tr("版本", "Version"), tr("说明", "Note"), { h: tr("账面大小", "Logical size"), n: true }]
+          : [tr("版本", "Version"), tr("不能删除的原因", "Why it stays"), { h: tr("账面大小", "Logical size"), n: true }],
         versions.map(o => picking
           ? `<tr><td><input type="checkbox" class="storage-pick" data-storage-action data-object-id="${esc(o.object_id)}" aria-label="${tr(`选择 ${groupTitle(groupKey(o))} ${versionName(o)}`, `Select ${groupTitle(groupKey(o))} ${versionName(o)}`)}"></td><td title="${esc(o.object_id)}">${esc(versionName(o))}</td><td>${esc(why(o))}</td><td class="n">${size(o.logical_bytes)}</td></tr>`
-          : `<tr><td title="${esc(o.object_id)}">${esc(versionName(o))}</td><td>${esc(why(o))}</td><td class="n">${size(o.logical_bytes)}</td></tr>`),
+          : browsing
+            ? `<tr><td title="${esc(o.object_id)}">${esc(versionName(o))}</td><td>${esc(why(o))}</td><td class="n">${size(o.logical_bytes)}</td></tr>`
+            : `<tr><td title="${esc(o.object_id)}">${esc(versionName(o))}</td><td>${esc(why(o))}</td><td class="n">${size(o.logical_bytes)}</td></tr>`),
         tr("没有版本。", "No versions."),
       );
       const box = picking
@@ -308,9 +320,17 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
       return `<section class="storage-group"><div class="storage-group-head">${box}<button type="button" class="storage-group-toggle" data-toggle="${esc(name)}" aria-expanded="${opened ? "true" : "false"}">${esc(groupTitle(name))}</button><span class="storage-group-meta">${countText(versions)}</span></div><div class="storage-group-body"${opened ? "" : " hidden"}>${table}</div></section>`;
     }).join("");
     list.innerHTML = body || `<p class="empty-table">${q ? tr("没有符合筛选的项目。", "Nothing matches the filter.") : picking ? tr("没有可以删除的历史版本。", "No deletable history.") : tr("没有受保护的历史版本。", "No protected history.")}</p>`;
-    dock.innerHTML = picking
-      ? `<p id="storage-selection-meta">${tr("未选择", "None selected")}</p><div class="action-row"><button class="button button-ghost" type="button" data-storage-action id="storage-select-listed">${tr("全选列出的可删除项", "Select listed items")}</button><button class="button button-danger" type="button" data-storage-action id="storage-delete-selected" disabled>${tr("删除所选", "Delete selected")}</button></div>`
-      : "";
+    dock.innerHTML = view !== "deletable"
+      ? ""
+      : selecting
+        ? `<p id="storage-selection-meta">${tr("未选择", "None selected")}</p><div class="action-row"><button class="button button-ghost" type="button" data-storage-action id="storage-select-listed">${tr("全选列出的可删除项", "Select listed items")}</button><button class="button button-danger" type="button" data-storage-action id="storage-delete-selected" disabled>${tr("删除所选", "Delete selected")}</button><button class="button button-ghost" type="button" id="storage-select-cancel">${tr("取消选择", "Cancel selection")}</button></div>`
+        : writable
+          ? `<div class="action-row"><button class="button button-ghost" type="button" id="storage-select-start">${tr("选择要删除的版本", "Select versions to delete")}</button></div>`
+          : "";
+    const start = document.getElementById("storage-select-start");
+    if (start) start.onclick = () => { selecting = true; renderList(); };
+    const cancel = document.getElementById("storage-select-cancel");
+    if (cancel) cancel.onclick = () => { selecting = false; picked = new Set(); renderList(); };
     list.querySelectorAll(".storage-pick").forEach(el => el.addEventListener("change", () => {
       if (el.checked) picked.add(el.dataset.objectId); else picked.delete(el.dataset.objectId);
       refreshSelection();
@@ -342,6 +362,8 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
   function setView(next) {
     if (next === view) return;
     view = next;
+    selecting = false;
+    picked = new Set();
     document.querySelectorAll("[data-view]").forEach(el => {
       const on = el.dataset.view === view;
       el.classList.toggle("on", on);
@@ -352,11 +374,12 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
   function paint() {
     review = null;
     picked = new Set();
+    selecting = false;
     const live = summary.objects.filter(o => o.current);
     const deletable = summary.objects.filter(canPick);
     const kept = summary.objects.filter(o => !o.current && !canPick(o));
     const metric = (id, title, items, note) => `<button type="button" class="storage-metric${view === id ? " on" : ""}" data-storage-action data-view="${id}" aria-pressed="${view === id}"><span class="metric-label">${title}</span><span class="metric-value">${items.length.toLocaleString("zh-CN")}</span><span class="metric-note">${note || countText(items)}</span></button>`;
-    const unfinished = summary.unfinished.length ? `<section class="surface-panel report-panel storage-review"><h2>${tr("有未完成的删除", "An unfinished deletion is open")}</h2><p class="panel-note">${tr("已完成的不会再次删除。请核对剩余项目。", "Finished items are not deleted again. Review what remains.")}</p>${summary.unfinished.map((x, i) => `<div class="storage-resume"><code>${esc(x.plan_id)}</code><button class="button button-primary" data-storage-action data-resume="${i}" type="button">${tr("重新审核", "Review again")} ${x.kind === "revisions" ? tr("版本", "versions") : tr("暂存", "staging")}</button></div>`).join("")}</section>` : "";
+    const unfinished = writable && summary.unfinished.length ? `<section class="surface-panel report-panel storage-review"><h2>${tr("有未完成的删除", "An unfinished deletion is open")}</h2><p class="panel-note">${tr("已完成的不会再次删除。请核对剩余项目。", "Finished items are not deleted again. Review what remains.")}</p>${summary.unfinished.map((x, i) => `<div class="storage-resume"><code>${esc(x.plan_id)}</code><button class="button button-primary" data-storage-action data-resume="${i}" type="button">${tr("重新审核", "Review again")} ${x.kind === "revisions" ? tr("版本", "versions") : tr("暂存", "staging")}</button></div>`).join("")}</section>` : "";
     keepCount = summary.keep;
     const pill = summary.automatic_retention
       ? tr(`回补和日更后保留最近 ${keepCount} 代`, `Backfill and the daily run keep the latest ${keepCount}`)

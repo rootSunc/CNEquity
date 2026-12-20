@@ -24,16 +24,28 @@ def _load_trading_calendar_df(
     include_staging: bool = False,
 ) -> pl.DataFrame | None:
     """Load trading_calendar, preferring a lazy hive scan with optional date prune."""
+    if not include_staging:
+        cached = _cached_trading_calendar(config)
+        if cached is not None:
+            frame = cached
+            if start is not None:
+                frame = frame.filter(pl.col("trade_date") >= start)
+            if end is not None:
+                frame = frame.filter(pl.col("trade_date") <= end)
+            return frame
     if has_dataset(config, "trading_calendar"):
         from cnequity.domain.canonical import dedupe_by_primary_key
 
         try:
-            return dedupe_by_primary_key(
+            frame = dedupe_by_primary_key(
                 scan_dataset(
                     config, "trading_calendar", partition_col="trade_date", start=start, end=end
                 ).collect(),
                 "trading_calendar",
             )
+            if not include_staging and start is None and end is None:
+                _store_trading_calendar(config, frame)
+            return frame
         except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
             logger.warning("trading_calendar scan failed; salvaging readable files: %s", exc)
         files = dataset_files(config, "trading_calendar")
@@ -86,6 +98,116 @@ def _load_trading_calendar_df(
             df = df.filter(pl.col("trade_date") <= end)
         return df
     return None
+
+
+#: Published trading calendar kept for one lake revision.
+_CALENDARS: dict[tuple, pl.DataFrame] = {}
+#: Same frame, reused while the catalog files are unchanged.
+_CALENDAR_STAMPS: dict[str, tuple] = {}
+
+
+def _calendar_key(config: Config) -> tuple | None:
+    from cnequity.storage.read_context import revision_store
+
+    try:
+        revision = revision_store(config).revision_id("trading_calendar")
+    except (OSError, ValueError):
+        return None
+    if revision is None:
+        return None
+    return (str(config.data_root), revision)
+
+
+def _catalog_stamp(config: Config):
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+    from equitylake_core.records import catalog_stamp as stamp_of
+
+    root = lake_root(config)
+    if not (root / CATALOG_FILE).is_file():
+        return None
+    return stamp_of(root)
+
+
+def _cached_trading_calendar(config: Config) -> pl.DataFrame | None:
+    stamp = _catalog_stamp(config)
+    held = _CALENDAR_STAMPS.get(str(config.data_root))
+    if stamp is not None and held is not None and held[0] == stamp:
+        return held[1]
+    stored = _load_calendar_disk(config, stamp=stamp)
+    if stored is not None:
+        if stamp is not None:
+            _CALENDAR_STAMPS[str(config.data_root)] = (stamp, stored)
+        return stored
+    key = _calendar_key(config)
+    if key is None:
+        return None
+    hit = _CALENDARS.get(key)
+    if hit is not None:
+        return hit
+    stored = _load_calendar_disk(config, key)
+    if stored is not None:
+        _CALENDARS[key] = stored
+        _store_trading_calendar(config, stored)
+        return stored
+    if not has_dataset(config, "trading_calendar"):
+        return None
+    from cnequity.domain.canonical import dedupe_by_primary_key
+
+    try:
+        frame = dedupe_by_primary_key(
+            scan_dataset(config, "trading_calendar", partition_col="trade_date").collect(),
+            "trading_calendar",
+        )
+    except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError):
+        return None
+    _store_trading_calendar(config, frame)
+    return frame
+
+
+def _load_calendar_disk(
+    config: Config, key: tuple | None = None, stamp=None
+) -> pl.DataFrame | None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+    from equitylake_core.catalog import CATALOG_FILE
+
+    root = lake_root(config)
+    if not (root / CATALOG_FILE).is_file():
+        return None
+    stored = snapshot_store.load_any(root, "trading_calendar")
+    if snapshot_store.is_miss(stored) or not isinstance(stored, dict):
+        return None
+    if not isinstance(stored.get("frame"), pl.DataFrame):
+        return None
+    if stamp is not None and stored.get("version") == 2 and stored.get("stamp") == stamp:
+        return stored["frame"]
+    if stored.get("version") not in {1, 2} or key is None or stored.get("key") != key:
+        return None
+    return stored["frame"]
+
+
+def _store_trading_calendar(config: Config, frame: pl.DataFrame) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+    from equitylake_core.catalog import CATALOG_FILE
+
+    key = _calendar_key(config)
+    if key is None:
+        return
+    if len(_CALENDARS) > 8:
+        _CALENDARS.clear()
+    _CALENDARS[key] = frame
+    stamp = _catalog_stamp(config)
+    if stamp is not None:
+        _CALENDAR_STAMPS[str(config.data_root)] = (stamp, frame)
+    root = lake_root(config)
+    if (root / CATALOG_FILE).is_file():
+        snapshot_store.save_any(
+            root,
+            "trading_calendar",
+            {"version": 2, "key": key, "stamp": stamp, "frame": frame},
+        )
 
 
 def list_trading_dates(

@@ -62,7 +62,11 @@ def mark_lost(
             found = cov.attempted(catalog, dataset).filter(pl.col("outcome") == "lost")
         else:
             plan = planned(config, catalog, Scope(start, end, entities=entities), [dataset])
+            if not isinstance(plan, dict) or dataset not in plan:
+                raise TypeError("planner returned no cells")
             found = plan[dataset].cells
+    if not isinstance(found, pl.DataFrame):
+        raise TypeError("planned cells are not a frame")
     if withdraw:
         grain = _grain(config, dataset, end)
         cells = []

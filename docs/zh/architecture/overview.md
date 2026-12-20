@@ -120,7 +120,7 @@ CNEquity 是一个在本机运行的中国市场研究数据湖：持续从公�
 
 ## 运行与状态 {#runs}
 
-运行、批次、步骤和数据集结果统一使用一套状态：`running`、`success`、`degraded`、`failed`、`skipped`、`blocked`、`interrupted`、`superseded`（批次另有 `queued`、`stale`）。`degraded` 表示结果可用，但没有覆盖要求的全部范围；跳过的原因写在 `reason_code`（如 `non_trading_day`、`not_scheduled`、`locked`、`disabled`）。`success`、`degraded` 和这些跳过的退出码都是 0。
+运行、批次、步骤和数据集结果统一使用一套状态：`running`、`success`、`degraded`、`failed`、`skipped`、`blocked`、`interrupted`、`superseded`（批次另有 `queued`、`stale`）。`degraded` 表示结果可用，但没有覆盖要求的全部范围；跳过的原因写在 `reason_code`（如 `non_trading_day`、`not_scheduled`、`locked`、`disabled`）。日更、回补和事件流里，`success`、`degraded` 和这些跳过的退出码都是 0。`cne derive` 的 `degraded` 退出码非 0。
 
 日更按调度组和依赖顺序执行，日更结束后跑事件流（公告、新闻）。事件流不看交易日历。`cne schedule install` 安装系统定时任务，交易日日更后运行维护（审计、元数据备份、合并小文件、保留清理）。见[日常更新](../operations/runbook.md)。
 

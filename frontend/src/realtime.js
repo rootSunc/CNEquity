@@ -87,7 +87,7 @@ function shell() {
           </div>
         </div>
       </section>
-      <p class="panel-note">${tr("当场从行情源取，不写入湖。价格未复权。交易时段每 3 秒更新自选。", "Fetched from the vendors just now and not written to the lake. Prices are unadjusted. The watchlist refreshes every 3 seconds while the session is live.")}</p>
+      <details class="rt-about"><summary>${tr("关于本页", "About this page")}</summary><p class="panel-note">${tr("当场从行情源取，不写入湖。价格未复权。交易时段每 3 秒更新自选。", "Fetched from the vendors just now and not written to the lake. Prices are unadjusted. The watchlist refreshes every 3 seconds while the session is live.")}</p></details>
       <div class="rt-desk">
         <section class="surface-panel report-panel rt-watch">
           <div class="panel-header">
@@ -115,22 +115,27 @@ function shell() {
             <button type="button" class="button button-ghost" id="rt-board-refresh">${tr("刷新排行", "Refresh ranking")}</button>
           </div>
         </div>
-        <div class="rt-filters">
-          <div class="rt-chips" role="group" aria-label="${tr("板块", "Board")}">${boards}</div>
-          <div class="rt-chips" role="group" aria-label="${tr("排序", "Sort")}">${sorts}</div>
-        </div>
-        <div id="rt-board-out"><p class="muted">${tr("正在读取排行…", "Loading ranking…")}</p></div>
+        <details class="rt-market-body" open>
+          <summary>${tr("收起或展开排行", "Show or hide the ranking")}</summary>
+          <div class="rt-filters">
+            <div class="rt-chips" role="group" aria-label="${tr("板块", "Board")}">${boards}</div>
+            <div class="rt-chips" role="group" aria-label="${tr("排序", "Sort")}">${sorts}</div>
+          </div>
+          <div id="rt-board-out"><p class="muted">${tr("正在读取排行…", "Loading ranking…")}</p></div>
+        </details>
       </section>
     </div>`;
 }
 
 function watchItem(token, row, selected, flash, esc) {
   const symbol = row?.symbol || token;
+  const live = row?.origin === "realtime" || !row?.origin ? tr("当场", "Live") : row.origin;
+  const lake = row?.lake_name && row.lake_name !== row.name ? ` · ${tr("湖内", "Lake")} ${row.lake_name}` : "";
   const name = row ? `${row.name || symbol}${row.name_flag ? ` ${row.name_flag}` : ""}` : token;
   const on = selected && (selected === symbol || selected === token);
   return `<div class="rt-item${on ? " on" : ""}${flash ? ` ${flash}` : ""}" role="option" aria-selected="${on ? "true" : "false"}">
     <button type="button" class="rt-item-main" data-symbol="${esc(symbol)}" data-token="${esc(token)}">
-      <span class="rt-item-id"><strong>${esc(name)}</strong><code>${esc(symbol)}</code></span>
+      <span class="rt-item-id"><strong>${esc(name)}</strong><code>${esc(symbol)}</code><span class="muted">${esc(live)}${esc(lake)}</span></span>
       <span class="rt-item-px ${tone(row?.change)}"><b>${px(row?.last)}</b><span>${pct(row?.pct_change)}</span></span>
     </button>
     <button type="button" class="rt-item-x" data-remove="${esc(token)}" aria-label="${tr("移除", "Remove")} ${esc(name)}">×</button>
@@ -192,7 +197,7 @@ function rankingTable(rows, watch, selected, esc) {
       const watched = watch.has(r.symbol);
       return `<tr class="rt-row${on ? " on" : ""}" data-symbol="${esc(r.symbol)}">
         <td class="n muted">${i + 1}</td>
-        <td><span class="rt-rank-name"><strong>${esc(r.name || r.symbol)}</strong>${r.name_flag ? ` <span class="muted">${esc(r.name_flag)}</span>` : ""}<code>${esc(r.symbol)}</code></span></td>
+        <td><span class="rt-rank-name"><strong>${esc(r.name || r.symbol)}</strong>${r.name_flag ? ` <span class="muted">${esc(r.name_flag)}</span>` : ""}<code>${esc(r.symbol)}</code><span class="muted">${tr("当场", "Live")}</span></span></td>
         <td class="n ${tone(r.change)}">${px(r.last)}</td>
         <td class="n ${tone(r.change)}">${pct(r.pct_change)}</td>
         <td class="n">${big(r.amount)}</td>
@@ -273,7 +278,7 @@ export async function renderRealtime(ctx) {
       <div class="rt-quote-head">
         <div>
           <h2>${esc(row.name || row.symbol)}${row.name_flag ? ` <span class="muted">${esc(row.name_flag)}</span>` : ""}</h2>
-          <p class="meta-row"><code>${esc(row.symbol)}</code>${row.quote_time ? `<span>${esc(hhmmss(row.quote_time))}</span>` : ""}</p>
+          <p class="meta-row"><code>${esc(row.symbol)}</code><span>${tr("当场行情", "Live quote")}</span>${row.lake_name && row.lake_name !== row.name ? `<span>${tr("湖内名称", "Lake name")} ${esc(row.lake_name)}</span>` : ""}${row.quote_time ? `<span>${esc(hhmmss(row.quote_time))}</span>` : ""}</p>
         </div>
         <div class="rt-last ${tone(row.change)}">
           <strong>${px(row.last)}</strong>

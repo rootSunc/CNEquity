@@ -132,15 +132,11 @@ def _proven_absent_on(
     listed, so it has no status to publish either. 001381.SZ read as a missing
     active stock on 2026-10-26, three days after its IPO allotment.
     """
-    from cnequity.quality.planned_coverage import answered_cells
+    from cnequity.quality.planned_coverage import answered_entities_on
     from cnequity.steps.common import load_bar_universe
 
     try:
-        answered = {
-            entity
-            for period, entity in answered_cells(cfg, "daily_bars")
-            if period == day.isoformat()
-        }
+        answered = answered_entities_on(cfg, "daily_bars", day)
     except Exception:  # noqa: BLE001 — an unreadable ledger proves nothing
         return set()
     if dataset == "daily_bars":
@@ -171,7 +167,10 @@ def _tip_scope(cfg, catalog: pl.DataFrame, dataset: str = "daily_bars") -> dict 
 
     from cnequity.domain.symbols import filter_ingest_universe
     from cnequity.query.parquet_scan import has_dataset
-    from cnequity.steps.common import load_curated_instruments, load_curated_trading_status
+    from cnequity.storage.instrument_catalog import (
+        load_curated_instruments,
+        load_curated_trading_status,
+    )
 
     if not has_dataset(cfg, dataset):
         # Test doubles and legacy catalog adapters can report rows without a
@@ -255,7 +254,7 @@ def _tip_scope(cfg, catalog: pl.DataFrame, dataset: str = "daily_bars") -> dict 
             .collect(engine="streaming")["symbol"]
             .to_list()
         )
-        status = load_curated_trading_status(cfg, start=tip, end=tip, symbols=sorted(expected))
+        status = load_curated_trading_status(cfg, start=tip, end=tip)
         excused: set[str] = set()
         if status is not None and not status.is_empty():
             excused = set(status.filter(~pl.col("is_trading"))["symbol"].drop_nulls().to_list())
@@ -405,17 +404,282 @@ def readiness(
     adds the tip cross-section, derivative and option greek checks;
     *core_only* lets only core datasets fail the gate.
     """
+    from equitylake_core.catalog import pinned_snapshots
+
+    with pinned_snapshots():
+        stamps = _receipt_stamps(cfg)
+        key = _readiness_key(cfg, groups=groups, scope=scope, core_only=core_only, stamps=stamps)
+        cached = _cached_readiness(cfg, key)
+        if cached is not None:
+            return cached
+        if core_only:
+            full_key = _readiness_key(
+                cfg, groups=groups, scope=scope, core_only=False, stamps=stamps
+            )
+            full = _cached_readiness(cfg, full_key)
+            if full is not None:
+                verdict = _core_only_verdict(cfg, full, groups=groups)
+                _store_readiness(cfg, key, verdict)
+                return verdict
+        verdict = _readiness(cfg, groups=groups, scope=scope, core_only=core_only, stamps=stamps)
+        _store_readiness(cfg, key, verdict)
+        return verdict
+
+
+_READINESS_VERSION = 3
+
+
+def _core_only_verdict(cfg, verdict: Readiness, *, groups: set[str] | None) -> Readiness:
+    """The same judgment, with only core datasets able to fail the gate."""
+    from cnequity.quality.gate import is_core
+
+    scopes = []
+    scope_incomplete = scope_unverified = False
+    for report in verdict.scopes:
+        gated = {
+            **report,
+            "gates": _gates_on_dataset(cfg, report["dataset"], groups, core_only=True),
+        }
+        scopes.append(gated)
+        if gated["gates"]:
+            scope_incomplete |= gated["state"] == "incomplete" or bool(gated.get("owed_dates"))
+            scope_unverified |= gated["state"] == "unverified"
+    if verdict.stale_greek_sessions:
+        scope_incomplete |= _gates_on_dataset(cfg, "option_greeks", groups, core_only=True)
+    stale_all = verdict.datasets.filter(pl.col("freshness") == "stale")["dataset"].to_list()
+    stale_not_core = sorted(name for name in stale_all if not is_core(name))
+    stale = [name for name in stale_all if name not in stale_not_core]
+    by_group = stale_datasets_by_group(cfg, stale)
+    if groups is None:
+        gating = sorted(stale)
+    else:
+        gating = sorted(
+            name
+            for group, names in by_group.items()
+            if group in groups or group == "(unscheduled)"
+            for name in names
+        )
+    return Readiness(
+        anchor=verdict.anchor,
+        datasets=verdict.datasets,
+        scopes=scopes,
+        stale_greek_sessions=verdict.stale_greek_sessions,
+        incomplete_init=verdict.incomplete_init,
+        outstanding=verdict.outstanding,
+        stale=stale,
+        stale_not_core=stale_not_core,
+        stale_by_group=by_group,
+        groups=verdict.groups,
+        gating_stale=gating,
+        scope_incomplete=scope_incomplete,
+        scope_unverified=scope_unverified,
+    )
+
+
+def _receipt_stamp(root: Path) -> tuple:
+    from cnequity.storage.derivative_evidence import receipt_stamp
+
+    return receipt_stamp(root)
+
+
+def _lake_ident(root: Path):
+    """Catalog identity from the database files, without opening DuckLake."""
+
+    def one(name: str) -> tuple[int, int, int]:
+        try:
+            info = (root / name).stat()
+        except OSError:
+            return (0, 0, 0)
+        return (info.st_mtime_ns, info.st_size, info.st_ino)
+
+    try:
+        catalog = (root / "catalog.sqlite").stat()
+    except OSError:
+        return None
+    return (catalog.st_mtime_ns, catalog.st_size, catalog.st_ino, one("catalog.sqlite-wal"))
+
+
+def _receipt_stamps(cfg) -> tuple:
+    derivatives = Path(cfg.meta_root) / "derivatives"
+    return (
+        _receipt_stamp(derivatives / "futures_bars"),
+        _receipt_stamp(derivatives / "option_bars"),
+        _receipt_stamp(derivatives / "greeks_dependencies"),
+    )
+
+
+def _readiness_key(cfg, *, groups, scope: bool, core_only: bool, stamps: tuple | None = None):
+    from cnequity.domain.datasets import DATASETS, is_dataset_enabled
+    from cnequity.orchestrator.run_window import current_anchor
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+
+    root = lake_root(cfg)
+    if not (root / CATALOG_FILE).is_file():
+        return None
+    ident = _lake_ident(root)
+    if ident is None:
+        return None
+    manifest = Path(cfg.manifest_path)
+    try:
+        manifest_stamp = (manifest.stat().st_mtime_ns, manifest.stat().st_size)
+    except OSError:
+        manifest_stamp = (0, 0)
+    futures, options, greeks = _receipt_stamps(cfg) if stamps is None else stamps
+    return (
+        _READINESS_VERSION,
+        ident,
+        current_anchor(cfg),
+        None if groups is None else tuple(sorted(groups)),
+        scope,
+        core_only,
+        tuple((name, is_dataset_enabled(name, cfg)) for name in sorted(DATASETS)),
+        manifest_stamp,
+        futures,
+        options,
+        greeks,
+    )
+
+
+def _cached_readiness(cfg, key) -> Readiness | None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    if key is None:
+        return None
+    stored = snapshot_store.load_any(lake_root(cfg), "readiness")
+    if snapshot_store.is_miss(stored) or not isinstance(stored, dict):
+        return None
+    if stored.get("version") == _READINESS_VERSION and isinstance(stored.get("items"), dict):
+        found = stored["items"].get(key)
+        return found if isinstance(found, Readiness) else None
+    if stored.get("key") == key and isinstance(stored.get("verdict"), Readiness):
+        return stored["verdict"]
+    return None
+
+
+def _store_readiness(cfg, key, verdict: Readiness) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    if key is None:
+        return
+    root = lake_root(cfg)
+    stored = snapshot_store.load_any(root, "readiness")
+    items = {}
+    if (
+        not snapshot_store.is_miss(stored)
+        and isinstance(stored, dict)
+        and stored.get("version") == _READINESS_VERSION
+        and isinstance(stored.get("items"), dict)
+    ):
+        items = dict(stored["items"])
+    if len(items) > 16:
+        items = {}
+    items[key] = verdict
+    snapshot_store.save_any(root, "readiness", {"version": _READINESS_VERSION, "items": items})
+
+
+_TIP_DISK: dict[str, dict] = {}
+
+
+def _tip_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _TIP_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "tip_scope")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 1
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _TIP_DISK[key] = found
+    return found
+
+
+def _tip_cache_key(cfg, dataset: str, tip) -> tuple | None:
+    from cnequity.storage.catalog_bridge import lake_root
+
+    root = lake_root(cfg)
+    ident = _lake_ident(root)
+    if ident is None or tip is None:
+        return None
+    day = tip.isoformat() if hasattr(tip, "isoformat") else str(tip)
+    return (ident, dataset, day, getattr(cfg, "ingest_universe", None))
+
+
+def _cached_tip_scope(cfg, catalog: pl.DataFrame, dataset: str) -> dict | None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    rows = catalog.filter(pl.col("dataset") == dataset)
+    tip = None
+    if not rows.is_empty():
+        raw = rows["watermark"][0] if bool(rows["watermarked"][0]) else None
+        tip = raw or rows["coverage_end"][0]
+    key = _tip_cache_key(cfg, dataset, tip)
+    root = lake_root(cfg)
+    if key is not None:
+        found = _tip_disk(root).get(key)
+        if isinstance(found, dict) or found is None and key in _tip_disk(root):
+            return found
+    report = _tip_scope(cfg, catalog, dataset)
+    if key is not None:
+        payload = _tip_disk(root)
+        payload[key] = report
+        snapshot_store.save_any(root, "tip_scope", {"version": 1, "items": payload})
+    return report
+
+
+def _cached_derivative_tip(cfg, dataset: str, stamps: tuple | None = None) -> dict | None:
+    from cnequity.quality.derivative_checks import derivative_tip_scope
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    root = lake_root(cfg)
+    ident = _lake_ident(root)
+    stamps = _receipt_stamps(cfg) if stamps is None else stamps
+    key = None if ident is None else (ident, dataset, stamps[0], stamps[1])
+    if key is not None:
+        found = _tip_disk(root).get(key)
+        if isinstance(found, dict) or found is None and key in _tip_disk(root):
+            return found
+    report = derivative_tip_scope(cfg, dataset)
+    if key is not None:
+        payload = _tip_disk(root)
+        payload[key] = report
+        snapshot_store.save_any(root, "tip_scope", {"version": 1, "items": payload})
+    return report
+
+
+def _readiness(
+    cfg,
+    *,
+    groups: set[str] | None,
+    scope: bool,
+    core_only: bool,
+    stamps: tuple | None = None,
+) -> Readiness:
     from cnequity.domain.datasets import is_dataset_enabled
     from cnequity.orchestrator.run_window import current_anchor
     from cnequity.quality.freshness import dataset_freshness
+    from cnequity.quality.planned_coverage import last_answered_days
     from cnequity.query.reader import list_datasets
 
     anchor = current_anchor(cfg)
     frame = list_datasets(config=cfg)
+    answered = last_answered_days(cfg)
     frame = frame.with_columns(
         pl.Series(
             "freshness",
-            [dataset_freshness(cfg, row, anchor) for row in frame.iter_rows(named=True)],
+            [
+                dataset_freshness(cfg, row, anchor, answered=answered)
+                for row in frame.iter_rows(named=True)
+            ],
             dtype=pl.String,
         )
     )
@@ -427,13 +691,13 @@ def readiness(
     stale_greeks = 0
     scope_incomplete = scope_unverified = False
     if scope:
-        from cnequity.quality.derivative_checks import (
-            DERIVATIVE_BAR_CONTRACTS,
-            derivative_tip_scope,
-        )
+        from cnequity.quality.derivative_checks import DERIVATIVE_BAR_CONTRACTS
 
-        reports = [_tip_scope(cfg, frame, dataset) for dataset in INSTRUMENT_SCOPED_DATASETS]
-        reports += [derivative_tip_scope(cfg, dataset) for dataset in DERIVATIVE_BAR_CONTRACTS]
+        stamps = _receipt_stamps(cfg) if stamps is None else stamps
+        reports = [_cached_tip_scope(cfg, frame, dataset) for dataset in INSTRUMENT_SCOPED_DATASETS]
+        reports += [
+            _cached_derivative_tip(cfg, dataset, stamps) for dataset in DERIVATIVE_BAR_CONTRACTS
+        ]
         for report in reports:
             if report is None:
                 continue
@@ -491,7 +755,7 @@ RECORD = Path("quality") / "readiness-latest.json"
 
 
 def record(cfg, verdict: Readiness, *, core_only: bool) -> None:
-    """Keep *verdict* for the console and MCP, which cannot spend half a minute judging.
+    """Keep *verdict* for the console and MCP, which should not recompute the gate.
 
     Best effort: a lake read from a read-only mount still answers ``status``.
     """

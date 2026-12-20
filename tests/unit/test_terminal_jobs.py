@@ -52,6 +52,7 @@ def test_every_command_is_queued_or_direct():
         (["sync", "--datasets", "daily_bars", "--start", "2024-01-02"], "lake-write"),
         (["sync", "--datasets", "daily_bars", "--outstanding"], "lake-write"),
         (["backfill", "daily_bars", "--start", "2024-01-02"], "lake-write"),
+        (["derive"], None),
         (["derive", "adj_factors"], "lake-write"),
         (["run", "events"], "ingest-events"),
         (["run", "maintain"], "ingest-daily"),

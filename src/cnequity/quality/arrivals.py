@@ -9,25 +9,20 @@ the time a source becomes ready from both sides.
 
 The first record of a dataset is a ``baseline``: the day may have been in
 the lake long before, so its time says nothing.
+
+The record itself is the core's. This market still decides which datasets
+are tracked, because a CNEquity spec may leave coverage to
+:func:`~cnequity.quality.planned_coverage.coverage_of`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from datetime import UTC, date, datetime
-from pathlib import Path
+from datetime import date
 
-import polars as pl
+from equitylake_core.arrivals import COLUMNS, TABLE, newest_day, recorded
+from equitylake_core.arrivals import attach as record
 
-TABLE = "_arrivals"
-
-COLUMNS = {
-    "dataset": "VARCHAR",
-    "period": "VARCHAR",
-    "run": "VARCHAR",
-    "first_at": "TIMESTAMPTZ",
-    "baseline": "BOOLEAN",
-}
+__all__ = ["COLUMNS", "TABLE", "attach", "newest_day", "recorded", "tracked"]
 
 
 def tracked(config, dataset: str, day: date) -> bool:
@@ -42,66 +37,6 @@ def tracked(config, dataset: str, day: date) -> bool:
     return coverage.by == "rows" and coverage.grain in ("session", "day")
 
 
-def newest_day(files: Iterable[Path | str], column: str) -> date | None:
-    """The latest *column* value in the staged parquet *files* (from their statistics)."""
-    import duckdb
-
-    paths = [Path(path).as_posix().replace("'", "''") for path in files]
-    if not paths:
-        return None
-    scan = ", ".join(f"'{path}'" for path in paths)
-    con = duckdb.connect()
-    try:
-        found = con.execute(
-            f'SELECT max(TRY_CAST("{column}" AS DATE)) FROM read_parquet([{scan}], '
-            "union_by_name = true, hive_partitioning = false)"
-        ).fetchone()[0]
-    except duckdb.Error:
-        return None
-    finally:
-        con.close()
-    return found
-
-
-def attach(write, run_id: str, newest: Mapping[str, date], at: datetime | None = None) -> int:
+def attach(write, run_id: str, newest, at=None) -> int:
     """Record the days in *newest* that move their dataset's newest day forward."""
-    if not newest:
-        return 0
-    catalog = write.catalog
-    latest: dict[str, str] = {}
-    if catalog.has_table(TABLE):
-        rows = catalog.records(TABLE, "dataset, period")
-        if not rows.is_empty():
-            latest = dict(rows.group_by("dataset").agg(pl.col("period").max()).iter_rows())
-    when = at or datetime.now(UTC)
-    rows = [
-        {
-            "dataset": dataset,
-            "period": day.isoformat(),
-            "run": f"run:{run_id}",
-            "first_at": when,
-            "baseline": dataset not in latest,
-        }
-        for dataset, day in sorted(newest.items())
-        if dataset not in latest or day.isoformat() > latest[dataset]
-    ]
-    if not rows:
-        return 0
-    frame = pl.DataFrame(rows).cast({"first_at": pl.Datetime("us", "UTC")})
-    write.create(TABLE, COLUMNS)
-    write.record_frame(TABLE, frame)
-    return frame.height
-
-
-def recorded(catalog) -> pl.DataFrame:
-    """Every arrival on record, baselines included."""
-    schema = {
-        "dataset": pl.String,
-        "period": pl.String,
-        "run": pl.String,
-        "first_at": pl.Datetime("us", "UTC"),
-        "baseline": pl.Boolean,
-    }
-    if not catalog.has_table(TABLE):
-        return pl.DataFrame(schema=schema)
-    return catalog.records(TABLE, ", ".join(COLUMNS)).cast(schema)
+    return record(write, f"run:{run_id}", newest, at)

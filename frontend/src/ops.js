@@ -2,14 +2,16 @@
 import { paintSchedulerStatus, renderSchedule } from "./schedule.js";
 import { renderBackups } from "./backups.js";
 import { renderSettings } from "./settings.js";
-import { choiceLabel, ds, locale, modeLabel, pick, tr } from "./i18n.js";
+import { choiceLabel, ds, locale, pick, tr } from "./i18n.js";
 import {
   barCoverageHtml,
   beijingDate,
   beijingMidnight,
+  coverageQuiet,
   digestJobs,
   jobTone,
   matrixHtml,
+  problemCounts,
   recentHtml,
   staleHtml,
   staleRows,
@@ -382,6 +384,7 @@ function moreMenu(home) {
 
 function intentBlock(home, escapeHtml) {
   const schedule = home.occupancy.schedule || {};
+  if (!home.mode.ops_enabled) return "";
   const actions = [
     dailyPrimaryAction(home, schedule, escapeHtml),
     opButton(home, "backfill.run", tr("补一段历史", "Fill a history range"), "button button-ghost"),
@@ -424,16 +427,20 @@ function launchButton(card, disabled, escapeHtml) {
 
 function checksBlock(home, escapeHtml) {
   const byId = new Map(home.operations.map((card) => [card.id, card]));
-  const cards = CHECK_IDS.map((id) => {
+  const rows = CHECK_IDS.map((id) => {
     const card = byId.get(id);
     if (!card) return "";
     const disabled = !card.available || !home.mode.ops_enabled;
-    return `<article class="ops-check-card" data-check="${escapeHtml(id)}">
-      <div><strong>${escapeHtml(pick(card, "title"))}</strong><p class="muted">${escapeHtml(pick(card, "summary"))}</p></div>
-      <p class="ops-check-last" id="ops-last-${escapeHtml(id)}">${tr("近期没有从页面运行过。", "Not run from the page lately.")}</p>
-      <div class="ops-actions">${launchButton(card, disabled, escapeHtml)}</div>
-    </article>`;
+    const action = home.mode.ops_enabled ? launchButton(card, disabled, escapeHtml) : "";
+    return `<tr data-check="${escapeHtml(id)}">
+      <td><strong>${escapeHtml(pick(card, "title"))}</strong><p class="muted">${escapeHtml(pick(card, "summary"))}</p></td>
+      <td class="ops-check-last" id="ops-last-${escapeHtml(id)}">${tr("近期没有从页面运行过。", "Not run from the page lately.")}</td>
+      <td class="ops-check-action">${action}</td>
+    </tr>`;
   }).join("");
+  const cards = rows
+    ? `<div class="scroll"><table class="ops-check-table"><thead><tr><th>${tr("检查", "Check")}</th><th>${tr("上次", "Last run")}</th><th>${home.mode.ops_enabled ? tr("操作", "Action") : ""}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : "";
   const groups = commandGroups().map(([title, ids]) => {
     const rows = ids
       .map((id) => {
@@ -453,8 +460,10 @@ function checksBlock(home, escapeHtml) {
     ([command, why]) => `<div class="ops-command ops-cli-only"><div><code>${escapeHtml(command)}</code><div class="muted">${escapeHtml(why)}</div></div></div>`,
   ).join("");
   return `<section class="ops-workflow" id="ops-commands-fold" data-workflow="commands">
-    <p class="ops-hint">${tr("没有参数、也不改数据的巡检直接运行；其余点「用这个」打开表单，确认命令后启动。", "A check with no parameters and no data change runs directly. Use this opens the form for the rest; check the command, then start.")}</p>
-    ${cards ? `<div class="ops-check-grid">${cards}</div>` : ""}
+    <p class="ops-hint">${home.mode.ops_enabled
+      ? tr("没有参数、也不改数据的巡检直接运行；其余点「用这个」打开表单，确认命令后启动。", "A check with no parameters and no data change runs directly. Use this opens the form for the rest; check the command, then start.")
+      : tr("只读模式只查看上次结果。", "Read-only mode shows the last result.")}</p>
+    ${cards}
     <details class="ops-fold" id="ops-reference"><summary>${tr("命令参考", "Command reference")}</summary>
       <div class="ops-workflow">
         <p class="ops-hint">${tr("和页面能启动的是同一套白名单。", "The same allowlist the page can start.")}</p>
@@ -473,6 +482,36 @@ function paintLastRuns(jobs) {
     const tone = jobTone(job.state);
     const when = jobStamp(job);
     node.innerHTML = `<i class="ops-dot tone-${tone}" aria-hidden="true"></i>${tr("上次", "Last")} <a href="#/ops/jobs/${encodeURIComponent(job.job_id)}">${esc(pick(job, "label") || job.state)}</a>${when ? ` · ${esc(when)}` : ""}`;
+  }
+}
+
+function paintProblemCard(jobs) {
+  const node = document.getElementById("ops-status-problems");
+  if (!node) return;
+  const { bad, warn } = problemCounts(jobs);
+  const tone = bad ? "bad" : warn ? "warn" : "ok";
+  const title = bad || warn
+    ? tr(`有问题 ${bad + warn} 次`, `${bad + warn} need a look`)
+    : tr("没有待处理", "Nothing open");
+  const detail = bad || warn
+    ? tr("点这里只看有问题的任务。", "Show only the jobs that need a look.")
+    : tr("最近任务里没有失败。", "No failed jobs in the recent list.");
+  node.className = `ops-status-card${tone === "bad" ? " ops-status-bad" : tone === "warn" ? " ops-status-alert" : ""}`;
+  node.innerHTML = `<span class="metric-label"><i class="ops-dot tone-${tone}" aria-hidden="true"></i>${tr("待处理", "Needs a look")}</span><strong>${esc(title)}</strong><p>${esc(detail)}</p>`;
+  node.onclick = () => {
+    jobFilter = bad || warn ? "problem" : "all";
+    const host = document.getElementById("ops-recent");
+    host?.scrollIntoView?.({ block: "start" });
+    host?.querySelector?.(`[data-job-filter="${jobFilter}"]`)?.click?.();
+  };
+}
+
+async function paintCheckHistory(ctx, alive) {
+  try {
+    const jobs = await ctx.api("/api/ops/jobs?limit=200");
+    if (alive()) paintLastRuns(jobs);
+  } catch {
+    /* the table still lists the checks */
   }
 }
 
@@ -568,8 +607,10 @@ function sourceGlance(sources) {
 }
 
 function statusCard(id, label, title, detail, tone = "ok") {
-  const accent = tone === "warn" ? " ops-status-alert" : tone === "live" ? " ops-status-live" : "";
-  return `<article class="ops-status-card${accent}" id="${id}"><span class="metric-label"><i class="ops-dot tone-${tone}" aria-hidden="true"></i>${label}</span><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ""}</article>`;
+  const accent = tone === "warn" ? " ops-status-alert" : tone === "bad" ? " ops-status-bad" : tone === "live" ? " ops-status-live" : "";
+  const tag = id === "ops-status-problems" ? "button" : "article";
+  const extra = tag === "button" ? ` type="button"` : "";
+  return `<${tag} class="ops-status-card${accent}" id="${id}"${extra}><span class="metric-label"><i class="ops-dot tone-${tone}" aria-hidden="true"></i>${label}</span><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ""}</${tag}>`;
 }
 
 function statusBar(home, escapeHtml) {
@@ -595,6 +636,7 @@ function statusBar(home, escapeHtml) {
     ${statusCard("ops-status-scheduler", tr("定时任务", "Schedule"), escapeHtml(tr("正在读取…", "Reading…")), "", "muted")}
     ${statusCard("ops-status-sources", tr("数据源", "Sources"), escapeHtml(sources.title), escapeHtml(sources.detail), sources.alert ? "warn" : "ok")}
     ${statusCard("ops-status-slot", tr("任务与写入", "Jobs & writes"), escapeHtml(lake), job, active ? "live" : "ok")}
+    ${statusCard("ops-status-problems", tr("待处理", "Needs a look"), escapeHtml(tr("正在读取…", "Reading…")), "", "muted")}
   </section>
   <nav class="tabs ops-tabs" role="tablist" aria-label="${tr("操作分区", "Operations sections")}">${tabs}</nav>`;
 }
@@ -629,38 +671,38 @@ export async function renderOps(ctx) {
   // The status cards already show the session, the sources and the slot; the
   // banner only carries what blocks starting anything from here.
   const alerts = (home.occupancy.hints || []).map((hint) => `<li>${esc(hint)}</li>`);
-  if (!home.mode.ops_enabled) alerts.push(`<li>${tr("当前模式不能从面板启动命令。", "This mode cannot start commands from the panel.")}</li>`);
   if (home.mode.config_drift) alerts.push(`<li>${tr("配置文件和这个控制台用的不是同一个数据湖，处理好之前不能从这里启动任务，见页面顶部的提示。", "The config file and this console disagree about the lake. Jobs cannot start from here until that is resolved; see the notice at the top of the page.")}</li>`);
   const attention = alerts.length
     ? `<section class="surface-panel report-panel ops-attention"><ul class="ops-status">${alerts.join("")}</ul></section>`
-    : "";
+    : !home.mode.ops_enabled
+      ? `<p class="ops-quiet">${tr("当前模式不能从面板启动命令。", "This mode cannot start commands from the panel.")}</p>`
+      : "";
   const deferredOpen = emptyLake
     ? `<details class="ops-secondary"><summary>${tr("空湖上的日更和补抓不会补历史。初始化完成后再用。", "A daily update or catch-up on an empty lake does not fill history. Use them after initialization.")}</summary>`
     : "";
   const deferredClose = emptyLake ? "</details>" : "";
   setPage(
     `<section class="page-heading ops-page-heading">
-      <div class="heading-row"><h1>${tr("操作", "Operations")}</h1><span class="status-pill">${esc(modeLabel(home.mode.label))}</span></div>
-      <p class="meta-row"><span>${tr("数据目录", "Data directory")}</span><code>${esc(home.mode.data_root || "—")}</code></p></section>
+      <div class="heading-row"><h1>${tr("操作", "Operations")}</h1></div></section>
     ${attention}
     <div class="ops-work" id="ops-work">${statusBar(home, esc)}
       <div id="ops-panel-today" data-ops-panel="today"${hide("today")}>${initBlock(home, esc)}
-        ${emptyLake ? "" : `<section class="surface-panel report-panel" id="ops-coverage">
+        ${emptyLake ? "" : `<section class="surface-panel report-panel ops-quiet-host" id="ops-coverage">
           <div class="panel-header"><h2>${tr("近期日线覆盖", "Recent daily bar coverage")}</h2><a class="panel-meta" href="#/quality">${tr("质量报告", "Quality reports")}</a></div>
           <div id="ops-coverage-body" aria-live="polite"><p class="muted">${tr("正在读取…", "Reading…")}</p></div>
-        </section>`}
+        </section>
+        <section class="surface-panel report-panel ops-quiet-host" id="ops-stale"><div class="panel-header"><h2>${tr("数据新鲜度", "Data freshness")}</h2></div><div id="ops-stale-body"><p class="muted">${tr("正在读取…", "Reading…")}</p></div></section>`}
         ${deferredOpen}${intentBlock(home, esc)}${deferredClose}
+        <div class="ops-today-main">
         <section class="surface-panel report-panel ops-timeline" id="ops-timeline">
           <div class="panel-header"><h2>${tr("任务时间线", "Job timeline")}</h2>
             <div class="ops-day-switch" role="group" aria-label="${tr("选择日期", "Pick a day")}"><span class="panel-meta">${tr("北京时间", "Beijing time")}</span>
               <button type="button" class="ops-filter" data-tl-day="1" aria-pressed="false">${tr("昨天", "Yesterday")}</button><button type="button" class="ops-filter on" data-tl-day="0" aria-pressed="true">${tr("今天", "Today")}</button></div></div>
           <div id="ops-timeline-body"><p class="muted">${tr("正在读取今天的任务…", "Reading today's jobs…")}</p></div>
         </section>
-        <div class="ops-split">
-          <section class="surface-panel report-panel" id="ops-stale"><div class="panel-header"><h2>${tr("数据新鲜度", "Data freshness")}</h2></div><div id="ops-stale-body"><p class="muted">${tr("正在读取…", "Reading…")}</p></div></section>
-          <section class="surface-panel report-panel" id="ops-matrix"><div class="panel-header"><h2>${tr("近 14 个交易日的日更", "Daily groups, last 14 sessions")}</h2><a class="panel-meta" href="#/runs">${tr("全部运行", "All runs")}</a></div><div id="ops-matrix-body"><p class="muted">${tr("正在读取…", "Reading…")}</p></div></section>
-        </div>
         <div id="ops-recent" hidden></div>
+        </div>
+        <section class="surface-panel report-panel" id="ops-matrix"><div class="panel-header"><h2>${tr("近 14 个交易日的日更", "Daily groups, last 14 sessions")}</h2><a class="panel-meta" href="#/runs">${tr("全部运行", "All runs")}</a></div><div id="ops-matrix-body"><p class="muted">${tr("正在读取…", "Reading…")}</p></div></section>
       </div>
       <div id="ops-panel-checks" data-ops-panel="checks"${hide("checks")}>${checksBlock(home, esc)}</div>
       <div id="ops-panel-schedule" data-ops-panel="schedule"${hide("schedule")}>
@@ -689,6 +731,8 @@ export async function renderOps(ctx) {
       void paintStale(ctx, home, current);
       void paintMatrix(ctx, alive);
       work = paintJobs(ctx, home, alive, scheduleStatus);
+    } else if (name === "checks") {
+      work = paintCheckHistory(ctx, alive);
     } else if (name === "schedule") {
       work = Promise.all([
         renderSchedule(ctx, home, alive),
@@ -723,6 +767,12 @@ async function paintJobs(ctx, home, alive, scheduleRequest) {
     if (!alive()) return;
     const body = document.getElementById("ops-timeline-body");
     if (body) body.innerHTML = `<p class="panel-note err">${esc(err.message)}</p>`;
+    paintProblemCard([]);
+    const card = document.getElementById("ops-status-problems");
+    if (card) {
+      card.className = "ops-status-card ops-status-alert";
+      card.innerHTML = `<span class="metric-label"><i class="ops-dot tone-warn" aria-hidden="true"></i>${tr("待处理", "Needs a look")}</span><strong>${esc(tr("读不到任务", "Jobs unavailable"))}</strong><p>${esc(err.message)}</p>`;
+    }
     return;
   }
   if (!alive()) return;
@@ -750,10 +800,12 @@ async function paintJobs(ctx, home, alive, scheduleRequest) {
       draw(selectedDay);
     });
   }
-  paintLastRuns(recent);
+  const jobs = [...(today || []), ...(recent || [])];
+  paintLastRuns(jobs);
+  paintProblemCard(jobs);
   const host = document.getElementById("ops-recent");
   if (!host) return;
-  const rows = digestJobs([...(today || []), ...(recent || [])]);
+  const rows = digestJobs(jobs);
   if (!rows.length) {
     host.hidden = true;
     host.innerHTML = "";
@@ -811,8 +863,12 @@ async function paintCoverage(ctx, home, current) {
   try {
     const report = await ctx.api("/api/coverage/recent");
     if (current !== generation) return;
-    body.innerHTML = barCoverageHtml(report, (action) => canRunSuggestion(home, action));
+    const quiet = coverageQuiet(report);
+    body.innerHTML = quiet
+      ? `<p class="ops-ok-line"><i class="ops-dot tone-ok"></i>${tr("日线和指数行情没有待补缺口。", "Daily and index bars have no gaps to backfill.")}</p>`
+      : barCoverageHtml(report, (action) => canRunSuggestion(home, action));
     bindSuggestions(ctx, home, current, body);
+    document.getElementById("ops-coverage")?.classList?.toggle("ops-quiet-panel", quiet);
   } catch (err) {
     if (current === generation) {
       body.innerHTML = `<p class="panel-note err">${tr("近期覆盖读取失败。", "Recent coverage is unavailable.")} ${esc(err.message)}</p>`;
@@ -826,8 +882,10 @@ async function paintStale(ctx, home, current) {
   try {
     const [health, datasets] = await Promise.all([ctx.api("/api/health"), ctx.api("/api/datasets")]);
     if (current !== generation) return;
-    body.innerHTML = staleHtml(staleRows(health, datasets), health.anchor, (action) => canRunSuggestion(home, action));
+    const rows = staleRows(health, datasets);
+    body.innerHTML = staleHtml(rows, health.anchor, (action) => canRunSuggestion(home, action));
     bindSuggestions(ctx, home, current, body);
+    document.getElementById("ops-stale")?.classList?.toggle("ops-quiet-panel", !rows.length);
   } catch (err) {
     if (current === generation) {
       body.innerHTML = `<p class="panel-note err">${tr("数据新鲜度读取失败。", "Data freshness is unavailable.")} ${esc(err.message)}</p>`;
@@ -1459,6 +1517,17 @@ async function renderJob(ctx, current) {
 
 function renderWizard(ctx, home, current) {
   const { api, setPage, esc } = ctx;
+  if (home.mode?.ops_enabled === false) {
+    setPage(
+      `<section class="page-heading"><div class="heading-row"><div><h1>${tr("建立数据湖", "Create the lake")}</h1></div></div></section>
+      <section class="surface-panel report-panel">
+        <p class="panel-note">${tr("这个进程不能建湖。用可写方式重新启动后再做首次配置。", "This process cannot create a lake. Restart it as a writable serve, then finish first-time setup.")}</p>
+        <p class="panel-note"><code>cne serve</code></p>
+      </section>`,
+      "ops",
+    );
+    return;
+  }
   setPage(
     `<section class="page-heading"><div class="heading-row"><div><h1>${tr("建立数据湖", "Create the lake")}</h1><p class="meta-row"><span>${tr("只能在本机完成。初始化包含全市场行情主干。", "This machine only. Initialization includes the full-market price spine.")}</span></p></div></div></section>
     <section class="surface-panel report-panel ops-form">

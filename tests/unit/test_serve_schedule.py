@@ -63,6 +63,23 @@ def preview(service, daily=True, stale=True):
     return service.preview(daily=daily, stale=stale, daily_run_at="18:10", stale_run_at="21:30")
 
 
+def test_unconfirmed_timer_is_removed(scheduler, monkeypatch):
+    plan = preview(scheduler)
+    original = scheduler.backend.observe
+
+    def observe():
+        seen = original()
+        if scheduler.backend.enabled:
+            return {**seen, "active": False, "matches": False, "state": "enabled=false"}
+        return seen
+
+    monkeypatch.setattr(scheduler.backend, "observe", observe)
+    with pytest.raises(OpsError, match="confirmed active|未能确认|paused|暂停"):
+        scheduler.apply(plan["token"], acknowledged=True, requested_by="test")
+    assert scheduler.backend.calls[-1][0] is False
+    assert scheduler.backend.enabled is False
+
+
 def test_enable_pause_and_preserve_config(scheduler):
     original = scheduler.path.read_bytes()
     plan = preview(scheduler)

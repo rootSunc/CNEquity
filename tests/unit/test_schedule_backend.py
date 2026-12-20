@@ -174,6 +174,14 @@ def test_native_command_timeout_and_errors_do_not_leak_output(backend, monkeypat
     assert "secret" not in str(caught.value)
 
 
+def test_windows_paths_ignore_case_and_slash_style():
+    from equitylake_core.app.schedule import _windows_same
+
+    assert _windows_same(r"C:\Lake\cne", "c:/lake/cne")
+    assert _windows_same('"C:\\Lake\\cne\\"', r"C:\Lake\cne")
+    assert not _windows_same(r"C:\Lake\cne", r"C:\Other")
+
+
 def test_corrupt_plist_is_reported_without_mutation(backend, monkeypatch):
     backend.platform = "darwin"
     backend.plist.parent.mkdir()

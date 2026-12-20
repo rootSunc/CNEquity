@@ -29,6 +29,9 @@ A write also says what it asked a source for and got nothing to store
 (:meth:`LakeWrite.empty`). That goes into ``_attempts`` in the same snapshot,
 so the planner does not take an empty cell for one nobody asked about.
 
+When a publication moves a dataset's newest session or day forward, the
+same snapshot records that moment in ``_arrivals``.
+
 Only the commit holds the lake lock. Merging runs without it and is
 protected by a check under the lock: a dataset another writer published to
 since this write looked at it refuses the commit, and the write is run again.
@@ -51,6 +54,7 @@ import duckdb
 import polars as pl
 
 from equitylake_core import adjust as adjusting
+from equitylake_core import arrivals
 from equitylake_core.catalog import (
     CATALOG_FILE,
     Catalog,
@@ -96,6 +100,7 @@ LOCK_FILE = LAKE_LOCK_FILE
 _RECORD_TABLES = {
     REJECTS: "dataset VARCHAR, run VARCHAR, reason VARCHAR, rows BIGINT, sample VARCHAR",
     ATTEMPTS: ATTEMPT_COLUMNS,
+    arrivals.TABLE: arrivals.TABLE_SQL,
 }
 _FLOATS = frozenset({"DOUBLE", "FLOAT"})
 _INTEGERS = frozenset(
@@ -1184,6 +1189,19 @@ class LakeWrite:
                                 "outcome": outcome,
                             },
                         )
+                    files_of = {
+                        dataset: [path for change in changes for path in change.add]
+                        for dataset, changes in plans.items()
+                    }
+                    files_of.update(
+                        {
+                            dataset: [path for part in found.partitions for path in part.add]
+                            for dataset, found in swaps.items()
+                        }
+                    )
+                    arrivals.attach(
+                        write, self.run, arrivals.published_days(registry, files_of), moment
+                    )
                     for name, check in self._checks:
                         write.check(name, check)
                     for record in self._on_commit:

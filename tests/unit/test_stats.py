@@ -548,6 +548,48 @@ def test_cli_if_stale_refuses_a_partial_rebuild(config, tmp_path):
     assert "--if-stale" in result.output
 
 
+def test_rebuild_lists_partitions_that_compaction_moved_into_merged_files(tmp_path, monkeypatch):
+    """Settled months leave their folders; coverage still has to name them."""
+    from datetime import date
+
+    from tests.catalog_seed import publish_rows
+
+    from cnequity.config import Config
+    from cnequity.storage import compaction
+    from cnequity.storage.compaction import compact_dataset
+
+    monkeypatch.setattr(compaction, "MIN_GROUP_FILES", 2)
+    cfg = Config(data_root=tmp_path / "lake")
+    days = [date(2024, month, 3) for month in range(1, 13)]
+    publish_rows(
+        cfg,
+        "daily_bars",
+        pl.DataFrame(
+            {
+                "symbol": ["600519.SH"] * len(days),
+                "trade_date": days,
+                "open": [10.0] * len(days),
+                "high": [10.0] * len(days),
+                "low": [10.0] * len(days),
+                "close": [10.0] * len(days),
+                "volume": [1000] * len(days),
+                "amount": [10_000.0] * len(days),
+                "source": ["tdx_protocol"] * len(days),
+                "data_version": ["v1"] * len(days),
+                "fetched_at": ["2024-12-01T00:00:00+00:00"] * len(days),
+            }
+        ).with_columns(pl.col("fetched_at").str.to_datetime(time_zone="UTC")),
+    )
+    compact_dataset(cfg, "daily_bars", apply=True, today=date(2024, 12, 20))
+
+    rebuild_stats(cfg, datasets=["daily_bars"])
+    partitions = load_partition_stats(cfg).filter(pl.col("dataset") == "daily_bars")
+    assert None not in partitions["partition"].to_list()
+    assert set(partitions["partition"]) == {f"2024-{month:02d}" for month in range(1, 13)}
+    assert partitions["row_count"].sum() == 12
+    assert partitions["period_start"].null_count() == 0
+
+
 def test_cli_if_stale_reports_machine_readably(config, tmp_path):
     import json
 

@@ -57,12 +57,30 @@ PRE_HISTORICAL_READER_REFACTOR_PARSER = (
 )
 
 
+#: Parsed receipts keyed by path, kept while the file's stamp is unchanged.
+#: A readiness pass reads tens of thousands of these; the files themselves
+#: change only when a session is fetched or settled.
+_JSON: dict[Path, tuple[tuple[int, int], dict]] = {}
+
+
 def read_json(path: Path) -> dict:
     try:
-        value = json.loads(path.read_text())
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+        info = path.stat()
+        stamp = (info.st_mtime_ns, info.st_size)
+    except OSError:
         return {}
+    hit = _JSON.get(path)
+    if hit is not None and hit[0] == stamp:
+        return dict(hit[1])
+    try:
+        value = json.loads(path.read_text())
+        parsed = value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        parsed = {}
+    if len(_JSON) > 65_536:
+        _JSON.clear()
+    _JSON[path] = (stamp, parsed)
+    return dict(parsed)
 
 
 def parser_version(dataset: str, exchange: str) -> str:
@@ -163,13 +181,75 @@ def session_matches(config, dataset: str, day: date, exchange: str, frame: pl.Da
 
 
 def _pending(config, dataset: str, through: date):
+    import os
+
     root = config.meta_root / "derivatives" / dataset
-    return [
-        (p, read_json(p))
-        for p in root.glob("*/*.json")
-        if date.fromisoformat(p.parent.name) <= through
-        and read_json(p).get("state") in {"owed", "captured"}
-    ]
+    stamps = []
+    paths = []
+    if root.is_dir():
+        with os.scandir(root) as days:
+            for day in days:
+                if not day.is_dir():
+                    continue
+                try:
+                    if date.fromisoformat(day.name) > through:
+                        continue
+                except ValueError:
+                    continue
+                with os.scandir(day.path) as entries:
+                    for entry in entries:
+                        if not entry.name.endswith(".json"):
+                            continue
+                        try:
+                            info = entry.stat()
+                        except OSError:
+                            continue
+                        paths.append(Path(entry.path))
+                        stamps.append((day.name, entry.name, info.st_mtime_ns, info.st_size))
+    order = sorted(range(len(paths)), key=lambda i: (stamps[i][0], stamps[i][1]))
+    paths = [paths[i] for i in order]
+    stamps = [stamps[i] for i in order]
+    cache_name = f"pending-{dataset}-{through.isoformat()}"
+    cached = _load_pending(config, cache_name, tuple(stamps))
+    if cached is not None:
+        return cached
+    found = []
+    for path in paths:
+        receipt = read_json(path)
+        if receipt.get("state") in {"owed", "captured"}:
+            found.append((path, receipt))
+    _save_pending(config, cache_name, tuple(stamps), found)
+    return found
+
+
+def _load_pending(config, name: str, stamps: tuple):
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    stored = snapshot_store.load_any(lake_root(config), name)
+    if snapshot_store.is_miss(stored) or not isinstance(stored, dict) or stored.get("version") != 1:
+        return None
+    if stored.get("stamps") != stamps:
+        return None
+    rows = stored.get("rows")
+    if not isinstance(rows, list):
+        return None
+    return [(Path(path), dict(receipt)) for path, receipt in rows]
+
+
+def _save_pending(config, name: str, stamps: tuple, found: list) -> None:
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core import snapshot_store
+
+    snapshot_store.save_any(
+        lake_root(config),
+        name,
+        {
+            "version": 1,
+            "stamps": stamps,
+            "rows": [(str(path), dict(receipt)) for path, receipt in found],
+        },
+    )
 
 
 def _committed_frames(config, dataset: str, dates: list[date]) -> dict:
@@ -345,6 +425,37 @@ def owed_sessions(config, dataset: str, through: date) -> list[date]:
             )
         }
     )
+
+
+def receipt_stamp(root: Path) -> tuple:
+    """File stamps of JSON receipts under *root*, for cache keys that follow those files."""
+    import os
+
+    stamps = []
+    if not root.is_dir():
+        return ()
+    with os.scandir(root) as entries:
+        children = list(entries)
+    files = [entry for entry in children if entry.is_file() and entry.name.endswith(".json")]
+    dirs = [entry for entry in children if entry.is_dir()]
+    for entry in files:
+        try:
+            info = entry.stat()
+        except OSError:
+            continue
+        stamps.append((entry.name, info.st_mtime_ns, info.st_size))
+    for day in dirs:
+        with os.scandir(day.path) as entries:
+            for entry in entries:
+                if not entry.name.endswith(".json"):
+                    continue
+                try:
+                    info = entry.stat()
+                except OSError:
+                    continue
+                stamps.append((f"{day.name}/{entry.name}", info.st_mtime_ns, info.st_size))
+    stamps.sort()
+    return tuple(stamps)
 
 
 def confirm_receipts(config, dataset: str) -> None:

@@ -10,7 +10,7 @@ cne status --datasets
 cne check
 ```
 
-On trading days, `cne sync` without extra options runs the daily groups and then the configured event streams; if an init did not finish and its process is gone, it resumes that first. On non-trading days, it skips the daily groups and can still run the event streams. `cne sync --datasets a,b` catches those datasets up to the last trading day. `cne run daily`, `cne backfill`, and `cne run retry` still work and print the matching `sync` form when run.
+On trading days, `cne sync` without extra options runs the daily groups and then the configured event streams; if an init did not finish and its process is gone, it resumes that first. On non-trading days, it skips the daily groups and can still run the event streams. `cne sync --plan` prints the day's update and fetches nothing. `cne sync --datasets a,b` catches those datasets up to the last trading day; add `--plan` to print that catch-up. `cne run daily`, `cne backfill`, and `cne run retry` still work and print the matching `sync` form when run.
 
 Use `cne schedule install` to install the current user's system timer and `cne schedule status` to inspect it. The system timer checks once per minute. Daily and catch-up `run_at` times use China Standard Time. See `cne schedule install --help` for research packs, event streams, and catch-up options. Custom schedulers use their own timezone settings.
 
@@ -20,13 +20,13 @@ Run `cne config path` to see the active config and `cne config validate` to chec
 
 | Signal | Meaning and next step |
 |---|---|
-| `success` or `degraded` | Both run statuses map to exit code 0. A degraded run produced usable partial results. Check the remaining gaps. A daily command takes the worst exit code across its stages. |
+| `success` or `degraded` | For the daily update, backfill, and event streams, both run statuses map to exit code 0. A degraded run produced usable partial results. Check the remaining gaps. A daily command takes the worst exit code across its stages. A degraded `cne derive` exits non-zero, and the run record stores the failed symbols or ratio. `cne derive` without a name lists the targets and writes nothing. |
 | `skipped` | Read the `reason_code`, for example `non_trading_day` or `locked`. |
 | `failed` or `blocked` | Inspect `cne status --run <run ID>` and the logs. Address the cause before retrying. |
 
 Freshness, coverage of the requested scope, and data quality are separate checks. Use `cne status --datasets` to inspect local coverage and `cne check` to evaluate readiness. For an individual run, check its result and the affected datasets.
 
-The Today tab in `cne serve` shows recent stock and index daily bar coverage, data freshness, and run history. Recent coverage gives the date range from the lake's coverage plan and opens a backfill preview for that range. Use the quality reports link to see existing findings.
+The Today tab in `cne serve` opens with the daily update, schedule, sources, writes, and failed jobs that still need a look. Coverage and freshness collapse to one line when nothing is behind; a gap or a stale dataset expands the range and the catch-up action. The job timeline sits beside recent jobs, with the last 14 sessions of daily groups below. Recent coverage gives the date range from the lake's coverage plan and opens a backfill preview for that range. Use the quality reports link to see existing findings.
 
 ## Backfill and retry {#backfill}
 

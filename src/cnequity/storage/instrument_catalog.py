@@ -12,6 +12,9 @@ from cnequity.config import Config
 from cnequity.query.parquet_scan import has_dataset
 from cnequity.storage.read_context import ReadContext
 
+_STATUS_MISS = object()
+_STATUS: dict[tuple, object] = {}
+
 
 def load_curated_instruments(
     config: Config, read_context: ReadContext | None = None
@@ -91,7 +94,54 @@ def load_curated_trading_status(
     ``normal``.  A corrupt or absent status root therefore returns ``None``
     and leaves the symbol in the strict unknown bucket.
     """
+    cache_key = None
+    root = None
+    if read_context is None and symbols is None:
+        from cnequity.storage.catalog_bridge import lake_root
+        from cnequity.storage.read_context import revision_store
+        from equitylake_core.catalog import CATALOG_FILE
+        from equitylake_core.catalog_cache import reading
+
+        root = lake_root(config)
+        snapshot = None
+        status_rev = notice_rev = calendar_rev = None
+        if (root / CATALOG_FILE).is_file():
+            with reading(root) as catalog:
+                snapshot = catalog.snapshot()
+            try:
+                store = revision_store(config)
+                status_rev = store.revision_id("trading_status")
+                if include_announced:
+                    notice_rev = store.revision_id("announcement_index")
+                    calendar_rev = store.revision_id("trading_calendar")
+            except (OSError, ValueError):
+                status_rev = notice_rev = calendar_rev = None
+        cache_key = (
+            str(config.data_root),
+            status_rev if status_rev is not None else snapshot,
+            notice_rev,
+            calendar_rev,
+            start,
+            end,
+            include_inferred,
+            include_announced,
+        )
+        hit = _STATUS.get(cache_key)
+        if hit is _STATUS_MISS:
+            return None
+        if isinstance(hit, pl.DataFrame):
+            return hit.clone()
+        stored = _load_status(root, cache_key)
+        if stored is _STATUS_MISS:
+            _STATUS[cache_key] = stored
+            return None
+        if isinstance(stored, pl.DataFrame):
+            _STATUS[cache_key] = stored
+            return stored.clone()
+
     if not has_dataset(config, "trading_status", context=read_context):
+        if cache_key is not None:
+            _STATUS[cache_key] = _STATUS_MISS
         return None
     try:
         from cnequity.domain.canonical import dedupe_by_primary_key
@@ -127,7 +177,49 @@ def load_curated_trading_status(
     frame = dedupe_by_primary_key(frame, "trading_status")
     if include_announced and start is not None and end is not None:
         frame = _with_announced_halts(config, frame, start, end, symbols, read_context)
+    if cache_key is not None and root is not None:
+        if len(_STATUS) > 64:
+            _STATUS.clear()
+        _STATUS[cache_key] = frame
+        _save_status(root, cache_key, frame)
+        return frame.clone()
     return frame
+
+
+_STATUS_DISK: dict[str, dict] = {}
+
+
+def _status_disk(root) -> dict:
+    from equitylake_core import snapshot_store
+
+    key = str(root)
+    found = _STATUS_DISK.get(key)
+    if found is None:
+        stored = snapshot_store.load_any(root, "trading_status")
+        found = (
+            dict(stored["items"])
+            if isinstance(stored, dict)
+            and stored.get("version") == 2
+            and isinstance(stored.get("items"), dict)
+            else {}
+        )
+        _STATUS_DISK[key] = found
+    return found
+
+
+def _load_status(root, cache_key: tuple):
+    found = _status_disk(root).get(cache_key)
+    if isinstance(found, str) and found == "miss":
+        return _STATUS_MISS
+    return found if isinstance(found, pl.DataFrame) else None
+
+
+def _save_status(root, cache_key: tuple, frame) -> None:
+    from equitylake_core import snapshot_store
+
+    payload = _status_disk(root)
+    payload[cache_key] = frame
+    snapshot_store.save_any(root, "trading_status", {"version": 2, "items": payload})
 
 
 def _with_announced_halts(

@@ -1,11 +1,18 @@
 # Publish a tag that is already on main.
 #
-# A publishing tag requires successful CI for the same commit, on main or on
-# the release/vX.Y.Z branch it was validated on. This workflow checks what a green checkout
-# does not: the tag matches the package version, the dataset contract is the
-# one being shipped, a clean install of the built wheel can open the offline
-# sample, and that install has no known vulnerable dependency. PyPI and the
-# GitHub Release are created only for a stable vMAJOR.MINOR.PATCH tag.
+# A cnequity tag (vX.Y.Z) requires successful CI for the same commit, on main
+# or on the release/vX.Y.Z branch it was validated on. This workflow checks
+# what a green checkout does not: the tag matches the package version, the
+# dataset contract is the one being shipped, a clean install of the built
+# wheel can open the offline sample, and that install has no known vulnerable
+# dependency. PyPI and the GitHub Release are created only for a stable
+# vMAJOR.MINOR.PATCH tag.
+#
+# A core tag (core-vX.Y.Z) publishes equitylake-core on its own, before
+# cnequity's pin moves to that version on a public branch. It cannot wait for
+# the CI job that requires the pin to be on PyPI already: that job is what
+# the publish is for. The core job builds the engine, runs its tests, and
+# refuses a tag that is not on main or does not match the engine version.
 
 name: Release
 
@@ -13,6 +20,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+      - "core-v*.*.*"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +31,102 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verify-core:
+    if: startsWith(github.ref, 'refs/tags/core-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Verify tag matches the engine version
+        env:
+          TAG_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG_VERSION" =~ ^core-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "only stable core-vMAJOR.MINOR.PATCH tags may publish the engine" >&2
+            exit 1
+          }
+          core_version=$(python - <<'PY'
+          import tomllib
+          with open("src/equitylake_core/pyproject.toml", "rb") as fh:
+              print(tomllib.load(fh)["project"]["version"])
+          PY
+          )
+          test "${TAG_VERSION#core-v}" = "$core_version" || {
+            echo "tag ${TAG_VERSION} does not match equitylake-core version ${core_version}" >&2
+            exit 1
+          }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "core release tag must point to a commit already on main" >&2
+            exit 1
+          }
+
+      - name: Build the engine
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build src/equitylake_core --outdir dist
+
+      - name: Check the engine distribution
+        run: |
+          set -euo pipefail
+          twine check dist/*
+          python scripts/dev/check_public_package.py dist/*
+          python scripts/dev/check_core_release.py dist --core-only
+
+      - name: Test the engine wheel alone
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/core-venv"
+          "$RUNNER_TEMP/core-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/core-venv/bin/pip" install dist/equitylake_core-*.whl pytest pytest-timeout
+          if "$RUNNER_TEMP/core-venv/bin/python" -c "import cnequity" 2>/dev/null; then
+            echo "cnequity must not be importable here" >&2
+            exit 1
+          fi
+          cp -r src/equitylake_core/tests "$RUNNER_TEMP/core-tests"
+          cd "$RUNNER_TEMP"
+          printf '[pytest]\nmarkers =\n    real_backoff: real retry backoffs\n' > core-tests/pytest.ini
+          "$RUNNER_TEMP/core-venv/bin/python" -m pytest -q core-tests
+
+      - name: Upload the engine distribution
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-core-dist
+          path: dist/*
+
+  publish-core:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core-v')
+    needs: verify-core
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/p/equitylake-core
+    steps:
+      - name: Download the engine distribution
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-core-dist
+          path: dist
+      - name: Publish the engine
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
+
   verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/core-'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -114,9 +217,10 @@ jobs:
           python -m build src/equitylake_core --outdir dist
 
       - name: Check the engine's version
-        # cnequity pins equitylake-core exactly. A version already on PyPI must
-        # be the same code, or the release would ship a pin to different files.
-        run: python scripts/dev/check_core_release.py dist
+        # cnequity pins equitylake-core exactly. The pin must already be on
+        # PyPI (publish core-vX.Y.Z first) and that version must be the same
+        # code, or the release would ship a pin to different files.
+        run: python scripts/dev/check_core_release.py dist --require-published
 
       - name: Validate distributions
         run: |

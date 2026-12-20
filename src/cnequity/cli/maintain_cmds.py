@@ -162,15 +162,61 @@ def _derive_trading_status(cfg, *, start: date | None, end: date | None) -> dict
         status = "degraded"
     else:
         status = "success"
+    # finish_run upgrades a completed skip with missing input to degraded.
+    aggregate = engine.manifest.aggregate_run_status(run_id)
+    if status != "failed" and aggregate["status"] == "degraded":
+        status = "degraded"
+    error_message = None
+    if status != "success":
+        error_message = (
+            derived.get("error_message")
+            or (summary.get("compact") or {}).get("error_message")
+            or _("trading_status derive finished {status}").format(status=status)
+        )
+        summary["error_message"] = error_message
     engine.manifest.finish_run(
         run_id,
         status,
         rows_written=summary["rows_staged"],
+        error_message=error_message,
     )
     persisted = engine.manifest.get_run(run_id)
     summary["status"] = str(persisted["status"]) if persisted is not None else status
+    if persisted is not None and persisted["error_message"] and not summary.get("error_message"):
+        summary["error_message"] = persisted["error_message"]
     summary.update(engine._public_outcome(run_id))
     return summary
+
+
+#: Targets `cne derive` accepts. Listing them writes nothing.
+_DERIVE_TARGETS = (
+    "adj_factors",
+    "adj_factor_source",
+    "industry_index",
+    "trading_status",
+    "futures_continuous",
+    "option_greeks",
+    *RESAMPLED_MINUTE_DATASETS,
+)
+
+
+def _list_derive_targets() -> None:
+    """Name every derive target. The daily update already computes some of them."""
+    click.echo(_("Derive targets (name one to write it):"))
+    for target in _DERIVE_TARGETS:
+        click.echo(f"  {target}")
+    click.echo(
+        _(
+            "The daily update already computes adj_factors, industry_index and trading_status. "
+            "A name is required to publish."
+        )
+    )
+
+
+def _exit_if_derive_degraded(outcome: dict) -> None:
+    """A degraded derive is a failed command: the run record and the exit code agree."""
+    if outcome.get("status") == "degraded":
+        raise SystemExit(1)
 
 
 def _require_minute_input(cfg, dataset: str) -> None:
@@ -204,7 +250,7 @@ def _published_derive(cfg, dataset: str):
 
     manifest = Manifest(cfg.manifest_path, config=cfg)
     run_id = manifest.start_run(f"derive:{dataset}", {"dataset": dataset})
-    outcome = {"status": "success", "rows_written": 0}
+    outcome = {"status": "success", "rows_written": 0, "error_message": None}
     try:
         with (
             run_lock(cfg.meta_root, run_id),
@@ -243,6 +289,11 @@ def _published_derive(cfg, dataset: str):
             if revision:
                 if revision["coverage_status"] == "partial":
                     outcome["status"] = "degraded"
+            if outcome["status"] in {"degraded", "warning"} and not outcome.get("error_message"):
+                outcome["error_message"] = _("{dataset} derive finished {status}").format(
+                    dataset=dataset, status=outcome["status"]
+                )
+            if revision:
                 _record_dataset_result(
                     cfg,
                     run_id,
@@ -264,8 +315,14 @@ def _published_derive(cfg, dataset: str):
                 criticality="research",
                 revision_id=revision["revision_id"] if revision else None,
                 rows_written=outcome["rows_written"],
+                error_message=outcome.get("error_message"),
             )
-            manifest.finish_run(run_id, outcome["status"], rows_written=outcome["rows_written"])
+            manifest.finish_run(
+                run_id,
+                outcome["status"],
+                rows_written=outcome["rows_written"],
+                error_message=outcome.get("error_message"),
+            )
             row = manifest.get_run(run_id)
             outcome.update(
                 {
@@ -301,7 +358,7 @@ def _published_derive(cfg, dataset: str):
 
 
 @cli.command()
-@click.argument("name", default="adj_factors")
+@click.argument("name", required=False, default=None)
 @config_option
 @click.option(
     "--full",
@@ -344,7 +401,7 @@ def _published_derive(cfg, dataset: str):
     ),
 )
 def derive(
-    name: str,
+    name: str | None,
     config_path: str,
     full: bool,
     start_str: str | None,
@@ -354,6 +411,7 @@ def derive(
     """Derive computed datasets.
 
     \b
+    Without a name, lists the targets and writes nothing. A name is required to publish.
     `adj_factors` and `industry_index` are already steps in the daily update (`derive_adj_factors`,
     `derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init
     and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.
@@ -367,6 +425,9 @@ def derive(
     a stock's day uses 1m when it has 1m, otherwise 5m. Without a window, only sessions not yet computed, or whose minute inputs changed, are recomputed.
 
     """
+    if not name:
+        _list_derive_targets()
+        return
     # Derive targets are lower case in the registry, and command names are
     # already case-insensitive; a target typed in caps should resolve the same.
     name = name.lower()
@@ -382,15 +443,17 @@ def derive(
             outcome["rows_written"] = result.rows
             if result.failed:
                 outcome["status"] = "degraded"
+                shown = ", ".join(result.failed[:8])
+                extra = "" if len(result.failed) <= 8 else f" (+{len(result.failed) - 8})"
+                outcome["error_message"] = (
+                    f"{len(result.failed)} symbol×type fetches failed "
+                    f"({result.fail_ratio:.1%}): {shown}{extra}"
+                )
         click.echo(_("Derived {name}: {rows} rows").format(name=name, rows=result.rows))
         if result.failed:
-            click.echo(
-                _("Warning: {value} symbol×type fetches failed ({fail_ratio:.1%})").format(
-                    value=len(result.failed), fail_ratio=result.fail_ratio
-                ),
-                err=True,
-            )
+            click.echo(outcome["error_message"], err=True)
             emit_json(outcome, indent=2, default=str, ensure_ascii=False)
+        _exit_if_derive_degraded(outcome)
     elif name == "adj_factor_source":
         from cnequity.derive.factor_arbitration import arbitrate_factor_sources
         from cnequity.storage.repairs.adj_factors import repair_adj_factors
@@ -412,6 +475,7 @@ def derive(
             summary = derive_industry_index(cfg, start=start, end=end, full=full, output=output)
             outcome["rows_written"] = summary.get("rows", 0)
         emit_json(summary, indent=2, default=str)
+        _exit_if_derive_degraded(outcome)
     elif name == "futures_continuous":
         if start or end:
             raise click.ClickException(
@@ -425,6 +489,7 @@ def derive(
             summary = derive_futures_continuous(cfg, output=output)
             outcome["rows_written"] = summary.get("rows", 0)
         emit_json(summary, indent=2, default=str)
+        _exit_if_derive_degraded(outcome)
     elif name == "option_greeks":
         from cnequity.derive.option_greeks import derive_option_greeks
 
@@ -432,6 +497,7 @@ def derive(
             summary = derive_option_greeks(cfg, start=start, end=end, full=full, output=output)
             outcome["rows_written"] = summary.get("rows", 0)
         emit_json(summary, indent=2, default=str)
+        _exit_if_derive_degraded(outcome)
     elif name in RESAMPLED_MINUTE_DATASETS:
         from cnequity.derive.minute_resample import derive_minute_resample, resample_has_gaps
         from equitylake_core.runs import run_lock
@@ -449,13 +515,18 @@ def derive(
             # resampler rejects, is a data problem.
             if resample_has_gaps(summary):
                 outcome["status"] = "degraded"
+                outcome["error_message"] = _(
+                    "{dataset}: resample left incomplete or invalid sessions"
+                ).format(dataset=name)
         emit_json(summary, indent=2, default=str, ensure_ascii=False)
+        _exit_if_derive_degraded(outcome)
     elif name == "trading_status":
         summary = _derive_trading_status(cfg, start=start, end=end)
         emit_json(summary, indent=2, default=str)
-        exit_code = _run_status_exit_code(
-            str(summary.get("status", "failed")), summary.get("reason_code")
-        )
+        status = str(summary.get("status", "failed"))
+        if status == "degraded":
+            raise SystemExit(1)
+        exit_code = _run_status_exit_code(status, summary.get("reason_code"))
         if exit_code:
             raise SystemExit(exit_code)
     elif name in ("industry_taxonomy", "industry_crosswalk"):

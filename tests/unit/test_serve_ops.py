@@ -555,7 +555,14 @@ def test_api_docs_open_in_first_time_setup(tmp_path, monkeypatch):
         create_app(None, setup=True, config_path=tmp_path / "cnequity.toml"),
         base_url="http://127.0.0.1",
     )
-    assert client.get("/api/docs").status_code == 200
+    docs = client.get("/api/docs")
+    assert docs.status_code == 200
+    assert "/static/swagger/swagger-ui-bundle.js" in docs.text
+    assert "/static/swagger/swagger-ui.css" in docs.text
+    assert "cdn.jsdelivr" not in docs.text
+    assert "fastapi.tiangolo.com" not in docs.text
+    assert client.get("/static/swagger/swagger-ui-bundle.js").status_code == 200
+    assert client.get("/static/swagger/swagger-ui.css").status_code == 200
     assert client.get("/api/openapi.json").status_code == 200
     assert client.get("/api/health").status_code == 409
 
