@@ -525,11 +525,15 @@ class Checkout:
             asked |= shared
             listed = files_literal(sorted(shared))
             for other in self._labels_where(f" WHERE {FILENAME} IN ({listed})"):
-                if other in self._checked:
+                if other in out:
                     continue
-                self._touch(other)
-                self._write_out(other)
-                self._checked[other] = {}
+                if other not in self._checked:
+                    self._touch(other)
+                    self._write_out(other)
+                    self._checked[other] = {}
+                # A partition checked out but left as it was also loses the
+                # shared file: its folder already holds its rows, so it goes
+                # in as written (share_structure lost 15 years, 2026-12-19).
                 self._split.add(other)
                 directory = self.root / other
                 out[other] = [directory / name for name in sorted(_stamps(directory))]

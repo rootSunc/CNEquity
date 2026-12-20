@@ -140,3 +140,26 @@ def test_a_write_to_a_recent_month_leaves_the_merged_file_alone(tmp_path):
 
     assert _folders(cfg) == ["2024-11", "2024-12", MERGED_FOLDER]
     assert load("daily_bars", data_root=cfg.data_root).height == 13
+
+
+def test_a_checked_out_merged_month_left_unchanged_keeps_its_rows(tmp_path):
+    """A writer checks out the months a scoped refetch touches; one it leaves
+    as it was still shares the merged file the changed one drops, so its rows
+    are written out too (share_structure lost 15 years this way, 2026-12-19)."""
+    from cnequity.storage.lake_write import DatasetPublish, LakeWrite
+
+    cfg = _seeded(tmp_path)
+    compact_dataset(cfg, "daily_bars", apply=True, today=TODAY)
+    catalog_read.close(cfg)
+    with LakeWrite(cfg, "scoped") as write:
+        checkout = write.checkout("daily_bars")
+        labels = checkout.labels()
+        changed, untouched = labels[2], labels[5]
+        checkout.partition(untouched)
+        checkout.rewrite(changed, checkout.rows(changed).with_columns(pl.col("volume") * 2))
+        write.publish({"daily_bars": DatasetPublish(1, "test")})
+    catalog_read.close(cfg)
+
+    rows = load("daily_bars", data_root=cfg.data_root)
+    assert rows.height == 12
+    assert rows.filter(pl.col("volume") == 2000).height == 1
