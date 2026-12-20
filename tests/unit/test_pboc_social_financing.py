@@ -246,3 +246,28 @@ def test_fresh_archived_pages_answer_the_next_run_and_a_failed_year_is_asked_aga
     # workbook, which failed, is asked again (its section and topic pages
     # answered last time and are still fresh).
     assert asked == [f"{_tables.BASE}/2025/wb.xlsx"]
+
+
+def test_item_row_reads_a_transposed_credit_table():
+    """住户存款: items down column 0, months across; October as the float 2026.1."""
+    sheet = [
+        ["金融机构人民币信贷收支表", None, None, None],
+        ["单位：亿元", None, None, None],
+        ["项目 Item", "2026.09", 2026.1, "2026.11"],
+        ["一、各项存款 Total Deposits", 3.0, 3.1, 3.2],
+        ["\u3000\u30001.住户存款 Deposits of Households", 1700000.5, 1710000.0, None],
+        ["1.住户贷款 Loans to Households", 9.0, 9.0, 9.0],
+    ]
+    buf = io.BytesIO()
+    pd.DataFrame(sheet).to_excel(buf, header=False, index=False)
+
+    assert _tables.parse_item_row(buf.getvalue(), "住户存款") == [
+        {"obs_date": date(2026, 9, 30), "value": 1700000.5},
+        {"obs_date": date(2026, 10, 31), "value": 1710000.0},
+    ]
+    # A sheet in another unit is refused rather than read.
+    other = io.BytesIO()
+    pd.DataFrame([sheet[0], ["单位：%", None, None, None], *sheet[2:]]).to_excel(
+        other, header=False, index=False
+    )
+    assert _tables.parse_item_row(other.getvalue(), "住户存款") == []

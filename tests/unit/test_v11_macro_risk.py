@@ -63,6 +63,12 @@ class FakeCninfoClient:
         return None
 
 
+@pytest.fixture(autouse=True)
+def _no_household_deposits(monkeypatch):
+    """Keep tests hermetic: 住户存款 walks the PBOC site."""
+    monkeypatch.setattr(indicators, "_household_deposits_rows", lambda _td, **_kwargs: [])
+
+
 def _no_social_financing(monkeypatch):
     """Keep tests hermetic — 社融 is a live MOFCOM call."""
     from cnequity.datasets.macro_indicators import source as macro_indicators
@@ -476,11 +482,11 @@ def test_canonical_social_financing_fetch_is_strict(monkeypatch):
 
     seen: dict[str, bool] = {}
 
-    def _fail(*, config=None, start_year=2015, strict=False, **_kwargs):
+    def _fail(_series, *, strict=False, **_kwargs):
         seen["strict"] = strict
         raise RuntimeError("partial PBOC series")
 
-    monkeypatch.setattr(macro_indicators, "fetch_social_financing", _fail)
+    monkeypatch.setattr(macro_indicators, "fetch_pboc_series", _fail)
     with pytest.raises(RuntimeError, match="partial PBOC series"):
         macro_indicators._social_financing_rows(date(2024, 6, 28))
     assert seen == {"strict": True}
@@ -489,12 +495,12 @@ def test_canonical_social_financing_fetch_is_strict(monkeypatch):
 def test_pboc_year_failure_retains_other_year_rows_and_records_specific_gap(monkeypatch):
     from cnequity.datasets.macro_indicators import source as indicators
 
-    def partial(*, failures_by_year, completed_years, **_kwargs):
+    def partial(_series, *, failures_by_year, completed_years, **_kwargs):
         failures_by_year[2025] = "workbook timeout"
         completed_years.add(2026)
         return [{"obs_date": date(2026, 1, 31), "value": 100.0}]
 
-    monkeypatch.setattr(indicators, "fetch_social_financing", partial)
+    monkeypatch.setattr(indicators, "fetch_pboc_series", partial)
     failures = []
     completed = set()
     rows = indicators._social_financing_rows(
@@ -553,6 +559,46 @@ def test_pboc_failure_keeps_eastmoney_rows_and_reports_the_failed_unit(tmp_path,
     # No unit ledger: the next run reads every source again, PBOC included.
     macro_risk.step_macro_indicators(cfg, day, "macro-next", {})
     assert calls == [day, day]
+
+
+def test_household_deposits_join_the_run_day_and_report_their_own_unit(monkeypatch):
+    _no_social_financing(monkeypatch)
+    calls = []
+
+    def walk(series, *, failures_by_year, completed_years, **_kwargs):
+        calls.append(series.indicator_id)
+        failures_by_year[2025] = "workbook timeout"
+        completed_years.add(2026)
+        return [
+            {"obs_date": date(2024, 5, 31), "value": 1500000.0},
+            # Past the run day: not published early.
+            {"obs_date": date(2024, 7, 31), "value": 1510000.0},
+        ]
+
+    monkeypatch.setattr(indicators, "fetch_pboc_series", walk)
+    # Put back the real run-day wrapper the autouse fixture stubbed out.
+    monkeypatch.setattr(
+        indicators,
+        "_household_deposits_rows",
+        lambda td, **kw: indicators._pboc_rows(
+            indicators.PBOC_SERIES["household_deposits"], td, **kw
+        ),
+    )
+    failures, completed = [], set()
+    df = fetch_macro_indicators(
+        date(2024, 6, 28),
+        client=FakeDatacenterClient(_EM_MONTHLY_BATCHES),  # type: ignore[arg-type]
+        failures=failures,
+        completed_units=completed,
+    )
+    rows = df.filter(pl.col("indicator_id") == "household_deposits")
+    assert rows.select("obs_date", "value", "frequency", "source").rows() == [
+        (date(2024, 5, 31), 1500000.0, "monthly", "pboc")
+    ]
+    assert calls == ["household_deposits"]
+    assert ("pboc:household_deposits:2025", "workbook timeout") in failures
+    assert "pboc:household_deposits:2026" in completed
+    assert "pboc:household_deposits" not in completed
 
 
 @pytest.mark.parametrize("enabled", [False])

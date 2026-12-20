@@ -191,6 +191,47 @@ def parse_month_column(content: bytes, value_column: int, *, unit: str = "亿元
     return rows
 
 
+def parse_item_row(content: bytes, item_label: str, *, unit: str = "亿元") -> list[dict]:
+    """One item of a transposed workbook as ``[{"obs_date", "value"}, ...]``.
+
+    The 信贷收支表 sheets put items down column 0 and months across a header
+    row (``2026.01`` … or the float ``2026.1`` for October). The item is the
+    first row whose label, spaces removed, contains *item_label*; the sheet
+    must declare *unit*, so a table in another unit is refused rather than
+    read. A blank month cell is a month not yet published.
+    """
+    import pandas as pd
+
+    pdf = pd.read_excel(io.BytesIO(content), header=None)
+    cells = pdf.astype(object).where(pdf.notna(), None).values.tolist()
+    if not any(unit in str(cell) for row in cells[:10] for cell in row if "单位" in str(cell)):
+        return []
+    months: dict[int, date] = {}
+    for row in cells:
+        found = {i: month_end(cell) for i, cell in enumerate(row) if i > 0}
+        found = {i: obs for i, obs in found.items() if obs is not None}
+        if found:
+            months = found
+            break
+    if not months:
+        return []
+    for row in cells:
+        label = re.sub(r"\s+", "", str(row[0] or ""))
+        if item_label not in label:
+            continue
+        rows: list[dict] = []
+        for i, obs in months.items():
+            raw = row[i] if i < len(row) else None
+            try:
+                value = float(raw)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value):
+                rows.append({"obs_date": obs, "value": value})
+        return rows
+    return []
+
+
 def policy(config) -> Policy:
     """PBOC requests: one attempt each, as before; a failed year is asked on the next run."""
     from curl_cffi import requests as cr

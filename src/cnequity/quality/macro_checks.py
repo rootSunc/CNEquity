@@ -53,6 +53,7 @@ MONTHLY_STALE_DAYS: dict[str, int] = {
     "fx_reserves": 45,
     "gold_reserves": 45,
     "rmb_loans_new": 75,
+    "household_deposits": 75,
 }
 
 # A restatement past this is worth a look rather than routine revision noise.

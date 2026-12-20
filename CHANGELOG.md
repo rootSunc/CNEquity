@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 新增（#73）：`macro_indicators` 收录居民存款 `household_deposits`：人行《金融机构人民币信贷收支表》中的住户存款余额（亿元，月度），从 2015-01 起（更早的年份人行页面没有表格附件）。和社融走同一套人行取数流程，下一次日更即补齐全部历史。
 - 新增（#73）：`macro_indicators` 收录外汇储备 `fx_reserves`、黄金储备 `gold_reserves`（亿美元，月度）、新增人民币贷款 `rmb_loans_new`（亿元，月度），以及存款准备金率 `rrr_large`、`rrr_small`（大型、中小型机构调整后的比率，按生效日记一行，`frequency=event`），均来自东财数据中心；日更每次取回各自的全部历史，升级后第一次日更即补齐。
 - 新增（#73）：`macro_indicators` 收录 Shibor 全部八个期限（`shibor_on`、`shibor_1w`、`shibor_2w`、`shibor_1m`、`shibor_3m`、`shibor_6m`、`shibor_9m`、`shibor_1y`），与原来的 3 个月期出自同一份东财报表、同一次请求，起点均为 2006-10-08；日更缺口检查覆盖全部期限。已有的湖用 `cne sync --datasets macro_indicators --start 2016-01-01` 回补新期限的历史。
 - 文档（#73）：字段页 `macro_indicators` 补上全部指标清单，写明每个 `indicator_id` 的含义、单位、频率、来源和来源端起点，并说明月度指标的 `obs_date` 是月末而不是公布日。

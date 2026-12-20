@@ -31,6 +31,8 @@ import calendar
 import logging
 import math
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 import polars as pl
@@ -581,17 +583,21 @@ def fetch_macro_indicators(
         completed_units.update(unit_of(r) for r in requests if unit_of(r) not in failed)
 
     rows = _frame(got.rows)
-    try:
-        social = _social_financing_rows(
-            trade_date, config=config, failures=failures, completed_units=completed_units
-        )
-    except Exception as exc:
-        if failures is None:
-            raise
-        failures.append(("pboc:social_financing", str(exc)))
-        social = []
-    if social:
-        rows = pl.concat([rows, pl.DataFrame(social, schema=ROW_SCHEMA)], how="vertical")
+    for unit, read in (
+        ("pboc:social_financing", _social_financing_rows),
+        ("pboc:household_deposits", _household_deposits_rows),
+    ):
+        try:
+            extra = read(
+                trade_date, config=config, failures=failures, completed_units=completed_units
+            )
+        except Exception as exc:
+            if failures is None:
+                raise
+            failures.append((unit, str(exc)))
+            extra = []
+        if extra:
+            rows = pl.concat([rows, pl.DataFrame(extra, schema=ROW_SCHEMA)], how="vertical")
     if rows.is_empty():
         return pl.DataFrame()
     # Daily reports come first, so an LPR already on the daily report wins
@@ -613,30 +619,69 @@ SOCIAL_FINANCING_TABLE = "社会融资规模增量统计表"
 SOCIAL_FINANCING_COLUMN = 1
 SOCIAL_FINANCING_START_YEAR = 2015
 
+# 住户存款 is the 余额 row of the PBOC's 金融机构人民币信贷收支表 (本外币 tables sit
+# beside it; this is the 人民币 one). Measured 2026-12-19: 2015 onward each year
+# has an .xlsx with items as rows and that year's months as columns, in 亿元,
+# under the row label ``1.住户存款``; before 2015 the topic page carries no
+# workbook link. The topic page also lists 存款类金融机构人民币信贷收支表, whose
+# name contains this one's, but it comes after it on every page checked.
+HOUSEHOLD_DEPOSITS_TOPIC = "金融机构信贷收支统计"
+HOUSEHOLD_DEPOSITS_TABLE = "金融机构人民币信贷收支表"
+HOUSEHOLD_DEPOSITS_ITEM = "住户存款"
+HOUSEHOLD_DEPOSITS_START_YEAR = 2015
+
 
 class PBOCSeriesError(RuntimeError):
     """The publisher did not provide a complete requested series."""
 
 
-class _SocialFinancing:
-    """The core ``Source`` for the per-year walks to each 社融 workbook."""
+@dataclass(frozen=True)
+class PBOCSeries:
+    """One PBOC statistic: where its workbook is and how to read it."""
 
-    def __init__(self, requests: list[Request]):
+    indicator_id: str
+    topic: str
+    table: str
+    start_year: int
+    read: Callable[[bytes], list[dict]]
+
+
+PBOC_SERIES = {
+    "social_financing": PBOCSeries(
+        "social_financing",
+        SOCIAL_FINANCING_TOPIC,
+        SOCIAL_FINANCING_TABLE,
+        SOCIAL_FINANCING_START_YEAR,
+        lambda body: pboc.parse_month_column(body, SOCIAL_FINANCING_COLUMN),
+    ),
+    "household_deposits": PBOCSeries(
+        "household_deposits",
+        HOUSEHOLD_DEPOSITS_TOPIC,
+        HOUSEHOLD_DEPOSITS_TABLE,
+        HOUSEHOLD_DEPOSITS_START_YEAR,
+        lambda body: pboc.parse_item_row(body, HOUSEHOLD_DEPOSITS_ITEM),
+    ),
+}
+
+
+class _PBOCWalk:
+    """The core ``Source`` for the per-year walks to one series' workbooks."""
+
+    def __init__(self, series: PBOCSeries, requests: list[Request]):
+        self.series = series
         self.requests = requests
 
     def plan(self, gaps: pl.DataFrame) -> list[Request]:
         return list(self.requests)
 
     def following(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
-        return pboc.following(
-            request, body, topic=SOCIAL_FINANCING_TOPIC, table_label=SOCIAL_FINANCING_TABLE
-        )
+        return pboc.following(request, body, topic=self.series.topic, table_label=self.series.table)
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
         schema = {"year": pl.Int32, "obs_date": pl.Date, "value": pl.Float64}
         if pboc.page_of(request) < 3:
             return pl.DataFrame(schema=schema)
-        rows = pboc.parse_month_column(body, SOCIAL_FINANCING_COLUMN)
+        rows = self.series.read(body)
         if not rows:
             raise FetchError(request, "parsed to no rows; layout may have changed")
         year = pboc.year_of(request)
@@ -665,16 +710,23 @@ def _pboc_archive(config):
     return PayloadArchive(kept, DATASET, source=pboc.SOURCE)
 
 
-def fetch_social_financing(
+def fetch_social_financing(*, start_year: int = SOCIAL_FINANCING_START_YEAR, **kwargs):
+    """社融增量 as ``[{"obs_date", "value"}, ...]``; see :func:`fetch_pboc_series`."""
+    return fetch_pboc_series(PBOC_SERIES["social_financing"], start_year=start_year, **kwargs)
+
+
+def fetch_pboc_series(
+    series: PBOCSeries,
     *,
     config=None,
-    start_year: int = SOCIAL_FINANCING_START_YEAR,
+    start_year: int | None = None,
     strict: bool = False,
     failures_by_year: dict[int, str] | None = None,
     completed_years: set[int] | None = None,
     today: date | None = None,
 ) -> list[dict]:
-    """社融增量 as ``[{"obs_date", "value"}, ...]``, every year from *start_year*.
+    """One PBOC series as ``[{"obs_date", "value"}, ...]``, every year from
+    *start_year* (the series' own first year by default).
 
     Newest year first, and the first reading of a month wins. Workbooks overlap:
     the 2019 file restates 2017-2019 under the 完善后 caliber (2017-01 = 37720)
@@ -698,15 +750,16 @@ def fetch_social_financing(
         return []
 
     on = today or date.today()
-    years = sorted((y for y in sections if y >= start_year), reverse=True)
-    requests = [pboc.table_request("social_financing", y, sections[y], today=on) for y in years]
-    got = gather(fetcher, _SocialFinancing(requests), pl.DataFrame())
+    first = series.start_year if start_year is None else start_year
+    years = sorted((y for y in sections if y >= first), reverse=True)
+    requests = [pboc.table_request(series.indicator_id, y, sections[y], today=on) for y in years]
+    got = gather(fetcher, _PBOCWalk(series, requests), pl.DataFrame())
     failures = {pboc.year_of(f.request): str(f) for f in got.failed}
     for year, reason in sorted(failures.items()):
-        logger.warning("PBOC %s %s skipped: %s", year, SOCIAL_FINANCING_TABLE, reason)
+        logger.warning("PBOC %s %s skipped: %s", year, series.table, reason)
     logger.info(
         "PBOC %s: %d request(s), %d answered from the archive",
-        SOCIAL_FINANCING_TABLE,
+        series.table,
         fetcher.requests.get(pboc.SOURCE, 0),
         fetcher.reused.get(pboc.SOURCE, 0),
     )
@@ -729,30 +782,43 @@ def fetch_social_financing(
         failures_by_year.update(failures)
     if strict and failures:
         details = "; ".join(f"{year}: {reason}" for year, reason in sorted(failures.items()))
-        raise PBOCSeriesError(f"PBOC {SOCIAL_FINANCING_TABLE} series is incomplete: {details}")
+        raise PBOCSeriesError(f"PBOC {series.table} series is incomplete: {details}")
     if not rows:
-        logger.warning("PBOC %s returned no usable rows", SOCIAL_FINANCING_TABLE)
+        logger.warning("PBOC %s returned no usable rows", series.table)
         if failures_by_year is not None and not failures:
-            failures_by_year[0] = f"PBOC {SOCIAL_FINANCING_TABLE} returned no usable rows"
+            failures_by_year[0] = f"PBOC {series.table} returned no usable rows"
         if strict:
-            raise PBOCSeriesError(f"PBOC {SOCIAL_FINANCING_TABLE} returned no usable rows")
+            raise PBOCSeriesError(f"PBOC {series.table} returned no usable rows")
     return rows
 
 
-def _social_financing_rows(
+def _social_financing_rows(trade_date: date, **kwargs) -> list[dict]:
+    """社融增量 rows for the run day; see :func:`_pboc_rows`."""
+    return _pboc_rows(PBOC_SERIES["social_financing"], trade_date, **kwargs)
+
+
+def _household_deposits_rows(trade_date: date, **kwargs) -> list[dict]:
+    """住户存款 rows for the run day; see :func:`_pboc_rows`."""
+    return _pboc_rows(PBOC_SERIES["household_deposits"], trade_date, **kwargs)
+
+
+def _pboc_rows(
+    series: PBOCSeries,
     trade_date: date,
     *,
     config=None,
     failures: list[tuple[str, str]] | None = None,
     completed_units: set[str] | None = None,
 ) -> list[dict]:
-    """社融增量 rows for the run day; see :func:`fetch_social_financing`."""
+    """One PBOC series' rows for the run day; see :func:`fetch_pboc_series`."""
     # Defaults on, like eastmoney: this is the primary feed for the indicator.
     if config is not None and not config.sources.get("pboc", True):
         return []
+    unit = f"pboc:{series.indicator_id}"
     year_failures: dict[int, str] = {}
     completed_years: set[int] = set()
-    series = fetch_social_financing(
+    rows = fetch_pboc_series(
+        series,
         config=config,
         strict=failures is None,
         failures_by_year=year_failures,
@@ -760,15 +826,14 @@ def _social_financing_rows(
     )
     if failures is not None:
         failures.extend(
-            (f"pboc:social_financing:{year or 'index'}", reason)
-            for year, reason in sorted(year_failures.items())
+            (f"{unit}:{year or 'index'}", reason) for year, reason in sorted(year_failures.items())
         )
     if completed_units is not None:
-        completed_units.update(f"pboc:social_financing:{year}" for year in completed_years)
+        completed_units.update(f"{unit}:{year}" for year in completed_years)
         if not year_failures:
-            completed_units.add("pboc:social_financing")
+            completed_units.add(unit)
     return [
-        _row("social_financing", item["obs_date"], item["value"], "monthly", "pboc")
-        for item in series
+        _row(series.indicator_id, item["obs_date"], item["value"], "monthly", "pboc")
+        for item in rows
         if item["obs_date"] <= trade_date
     ]

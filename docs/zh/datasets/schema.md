@@ -817,6 +817,7 @@ PIT 查询过滤 `announce_date <= as_of`。
 | `m1_yoy`、`m2_yoy` | M1、M2 同比 | % | monthly | eastmoney | — |
 | `pmi_manufacturing` | 制造业 PMI | 指数 | monthly | eastmoney | — |
 | `social_financing` | 社会融资规模当月增量 | 亿元 | monthly | pboc | — |
+| `household_deposits` | 住户存款余额（人行《金融机构人民币信贷收支表》） | 亿元 | monthly | pboc | 2015-01 |
 | `rmb_loans_new` | 新增人民币贷款（当月增量） | 亿元 | monthly | eastmoney | 2008-01 |
 | `fx_reserves`、`gold_reserves` | 外汇储备、黄金储备 | 亿美元 | monthly | eastmoney | 2008-01；黄金 2015-06 |
 | `rrr_large`、`rrr_small` | 大型、中小型金融机构存款准备金率（调整后）；`obs_date` 是生效日，两次调整之间没有行 | % | event | eastmoney | 2007-01-15 |

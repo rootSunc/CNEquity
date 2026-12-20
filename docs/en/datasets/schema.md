@@ -824,6 +824,7 @@ A long table: one row is one indicator's value on one observation date; filter b
 | `m1_yoy`, `m2_yoy` | M1 and M2, year on year | % | monthly | eastmoney | — |
 | `pmi_manufacturing` | Manufacturing PMI | index | monthly | eastmoney | — |
 | `social_financing` | Aggregate financing to the real economy, monthly increment | 100 million CNY | monthly | pboc | — |
+| `household_deposits` | Household deposits outstanding (PBOC Sources and Uses of Credit Funds of Financial Institutions, RMB) | 100 million CNY | monthly | pboc | 2015-01 |
 | `rmb_loans_new` | New RMB loans, monthly increment | 100 million CNY | monthly | eastmoney | 2008-01 |
 | `fx_reserves`, `gold_reserves` | Foreign exchange reserves and gold reserves | 100 million USD | monthly | eastmoney | 2008-01; gold 2015-06 |
 | `rrr_large`, `rrr_small` | Reserve requirement ratio for large and for small/medium institutions, after the change; `obs_date` is the effective date, with no rows between changes | % | event | eastmoney | 2007-01-15 |
