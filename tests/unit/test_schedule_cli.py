@@ -559,7 +559,9 @@ def test_maintain_leaves_owed_keys_of_a_dataset_the_lake_does_not_keep_current(
         lambda cfg, dataset, start, end: [("600000.SH", date(2026, 10, 19))],
     )
     # Switched off, or its only source has no working key: nothing fills it unasked.
-    monkeypatch.setattr("cnequity.quality.freshness.kept_current", lambda cfg, dataset: False)
+    monkeypatch.setattr(
+        "cnequity.orchestrator.upkeep.kept_current", lambda cfg, dataset, scheduled=None: False
+    )
 
     result = _maintain(config)
 

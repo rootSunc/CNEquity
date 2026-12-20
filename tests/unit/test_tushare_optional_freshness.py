@@ -101,13 +101,21 @@ def test_the_key_check_record_never_holds_the_key(config):
 
 
 def test_kept_current_needs_the_switch_the_schedule_and_a_working_key(config):
-    from cnequity.quality.freshness import kept_current
+    from cnequity.orchestrator.upkeep import kept_current
     from cnequity.storage.key_checks import save_check
 
+    config.schedule_groups = {"core": ScheduleGroup(steps=["daily_bars", "compact"])}
     assert kept_current(config, "daily_bars")
+    # Derived data is built after every update; only its switch counts.
+    assert kept_current(config, "adj_factors")
     # An opt-in capture left off owes cells to the planner, not to the lake.
     config.trade_ticks_enabled = False
     assert not kept_current(config, "trade_ticks")
+    # Opted in, but no daily or events group runs it.
+    config.best_effort_enabled = frozenset({"economic_calendar"})
+    assert not kept_current(config, "economic_calendar")
+    config.events_groups = {"macro": ScheduleGroup(steps=["economic_calendar", "compact"])}
+    assert kept_current(config, "economic_calendar")
     assert not kept_current(config, "limit_prices")
     _token(config)
     config.schedule_groups = {"research": ScheduleGroup(steps=["limit_prices", "compact"])}

@@ -172,15 +172,16 @@ def _owed_datasets(cfg) -> list[str]:
         return []
     from cnequity.domain.datasets import DATASETS
     from cnequity.domain.market_time import shanghai_today
-    from cnequity.quality.freshness import kept_current
+    from cnequity.orchestrator import upkeep
     from cnequity.quality.planned_coverage import coverage_of, owed_cells
 
     today = shanghai_today()
+    scheduled = upkeep.scheduled_outputs(cfg)
     return sorted(
         name
         for name, spec in DATASETS.items()
         if coverage_of(spec, today, cfg).entity is not None
-        and kept_current(cfg, name)
+        and upkeep.kept_current(cfg, name, scheduled=scheduled)
         and owed_cells(cfg, name, None, today)
     )
 
