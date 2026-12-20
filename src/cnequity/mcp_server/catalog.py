@@ -145,6 +145,12 @@ TOOLS: list[dict] = [
                 "limit": _LIMIT,
                 "offset": _OFFSET,
                 "include_provenance": _PROVENANCE,
+                "include_now": {
+                    "type": "boolean",
+                    "description": "daily_bars/index_bars with symbols: append today's "
+                    "session so far from the live quote (origin='realtime'), adjusted "
+                    "the way the lake will adjust it. Not with universe.",
+                },
             },
         },
         "handler": tools.query_bars,

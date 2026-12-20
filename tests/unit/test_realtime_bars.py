@@ -188,3 +188,49 @@ def test_bars_need_a_lake():
     client.config = None
     with pytest.raises(ValueError, match="reads the lake"):
         bars(client, "600519.SH")
+
+
+# --- MCP query_bars(include_now=True) ---------------------------------------
+
+
+@pytest.fixture
+def mcp(monkeypatch):
+    import cnequity.mcp_server.realtime as mcp_realtime
+    import cnequity.mcp_server.tools as tools
+
+    def read(config, dataset, *, receipt_sink=None, symbols=None, profile=None, **kwargs):
+        kwargs.pop("strict_universe", None)
+        return lake_load(dataset, symbols=symbols, **kwargs)
+
+    monkeypatch.setattr(tools, "_read", read)
+    monkeypatch.setattr(mcp_realtime, "_client", lambda config: Client())
+    return tools
+
+
+def test_query_bars_appends_the_live_session(mcp):
+    payload = mcp.query_bars(object(), symbols=["600519.SH"], adjust="hfq", include_now=True)
+    rows = [dict(zip(payload["columns"], row, strict=True)) for row in payload["rows"]]
+    assert [row["origin"] for row in rows] == ["lake"] * 3 + ["realtime"]
+    assert rows[-1]["close"] == 1516.44
+    assert rows[-1]["adj_close"] == pytest.approx(1516.44 * 9.035495, rel=1e-6)
+    assert payload["realtime_rows"] == 1
+    assert payload["origin"] == "lake"
+
+
+def test_query_bars_without_include_now_has_no_realtime(mcp):
+    payload = mcp.query_bars(object(), symbols=["600519.SH"])
+    assert "realtime_rows" not in payload
+    assert "origin" not in payload["columns"]
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"dataset": "minute_bars", "symbols": ["600519.SH"]}, "daily_bars or index_bars"),
+        ({"symbols": ["600519.SH"], "universe": "all_a"}, "universe"),
+        ({}, "needs symbols"),
+    ],
+)
+def test_query_bars_include_now_refusals(mcp, kwargs, message):
+    with pytest.raises(mcp.ToolError, match=message):
+        mcp.query_bars(object(), include_now=True, **kwargs)

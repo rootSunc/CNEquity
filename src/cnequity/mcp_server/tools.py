@@ -378,6 +378,7 @@ def query_bars(
     limit: int | None = None,
     offset: int = 0,
     include_provenance: bool = False,
+    include_now: bool = False,
 ) -> dict:
     """Price bars with the adjustment and universe contract applied.
 
@@ -393,6 +394,16 @@ def query_bars(
         raise ToolError(f"adjust must be 'qfq', 'hfq', 'total_return' or omitted, got {adjust!r}")
     if universe not in (None, "all_a", "all_a_sh_sz"):
         raise ToolError(f"universe must be 'all_a', 'all_a_sh_sz' or omitted, got {universe!r}")
+    if include_now:
+        if dataset not in ("daily_bars", "index_bars"):
+            raise ToolError("include_now adds today's session to daily_bars or index_bars only")
+        if universe:
+            raise ToolError(
+                "include_now cannot honour universe: today's trading_status is not "
+                "known until the lake updates. Drop one of the two."
+            )
+        if not _symbols(symbols):
+            raise ToolError("include_now needs symbols: it fetches one quote per symbol")
 
     origin = "lake"
     read_receipt = {}
@@ -429,6 +440,9 @@ def query_bars(
             df = live.daily_bars(config, symbols=_symbols(symbols), start=start, end=end)
         except live.LiveUnavailable as exc:
             raise ToolError(str(exc)) from exc
+    now_rows = 0
+    if include_now and origin == "lake":
+        df, now_rows = _with_now(config, df, symbols, adjust=adjust, end=end)
     payload = _frame_payload(
         df, limit=_clamp_limit(limit), offset=offset, include_provenance=include_provenance
     )
@@ -441,6 +455,13 @@ def query_bars(
     if origin == "live":
         payload["warning"] = live.LIVE_WARNING
         return payload
+    if now_rows:
+        payload["realtime_rows"] = now_rows
+        payload["realtime_note"] = (
+            f"{now_rows} row(s) with origin='realtime' are today's session so far, "
+            "built from the live quote: close is the latest price, volume and "
+            "amount are running totals. The lake replaces them after the close."
+        )
     if adjust is None and not df.is_empty():
         payload["warning"] = (
             "Unadjusted prices. Any comparison across an ex-dividend or split "
@@ -454,6 +475,25 @@ def query_bars(
                 "1.0 (adj_is_exact=false). Treat those prices as unadjusted."
             )
     return payload
+
+
+def _with_now(config: Config, df, symbols: Any, *, adjust: str | None, end: str | None):
+    """*df* plus each symbol's live session bar (``origin`` marks which is which)."""
+    from cnequity.mcp_server.realtime import _client
+    from cnequity.realtime.bars import _day
+    from cnequity.realtime.bars import _with_now as with_now
+    from equitylake_core.realtime import RealtimeUnavailable, UnknownSymbol
+
+    client = _client(config)
+    try:
+        resolved = list(dict.fromkeys(client._market.resolve(_symbols(symbols))))
+        marked = df.with_columns(origin=pl.lit("lake"))
+        out = with_now(client, marked, resolved, adjust=adjust, end=_day(end))
+    except (RealtimeUnavailable, UnknownSymbol) as exc:
+        raise ToolError(f"include_now: no live quote ({exc})") from exc
+    if out.height:
+        out = out.sort("symbol", "trade_date", maintain_order=True)
+    return out, out.height - marked.height
 
 
 # ---------------------------------------------------------------------------
