@@ -56,9 +56,20 @@ class GetSecurityQuotesCmd(BaseParser):
             b_vol, pos = get_price(body_buf, pos)
             _r2, pos = get_price(body_buf, pos)
             _r3, pos = get_price(body_buf, pos)
-            for _level in range(5):  # bid, ask, bid_vol, ask_vol per level
-                for _ in range(4):
-                    _value, pos = get_price(body_buf, pos)
+            # Each level: bid and ask as offsets from the last price, then
+            # their volumes in lots.
+            book = []
+            for level in range(1, 6):
+                bid, pos = get_price(body_buf, pos)
+                ask, pos = get_price(body_buf, pos)
+                bid_vol, pos = get_price(body_buf, pos)
+                ask_vol, pos = get_price(body_buf, pos)
+                book += [
+                    (f"bid{level}_raw", price + bid),
+                    (f"ask{level}_raw", price + ask),
+                    (f"bid_vol{level}", bid_vol),
+                    (f"ask_vol{level}", ask_vol),
+                ]
             pos += 2  # reversed_bytes4
             for _ in range(4):  # reversed_bytes5..8
                 _value, pos = get_price(body_buf, pos)
@@ -83,6 +94,7 @@ class GetSecurityQuotesCmd(BaseParser):
                         ("amount", get_volume(amount_raw)),
                         ("s_vol", s_vol),
                         ("b_vol", b_vol),
+                        *book,
                     ]
                 )
             )

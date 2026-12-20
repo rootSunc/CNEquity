@@ -78,6 +78,7 @@ SOURCE_FAILURE_DOMAINS: dict[str, str] = {
     "ths": "ths",
     "ths_pages": "ths_pages",
     "jin10": "jin10",
+    "tencent": "tencent",
     "tushare": "tushare",
     # One label for the futures exchanges' own files.
     "futures_exchange": "futures_exchange",

@@ -28,6 +28,8 @@ DEFAULT_SOURCE_INTERVALS: dict[str, float] = {
     "tdx_fin": 1.0,
     "sina": 0.3,
     "sina_bars": 1.0,
+    # Realtime quotes only (cnequity.realtime).
+    "tencent": 0.3,
     "bse": 1.0,
     "baostock": 1.0,
     "tushare": 1.0,
@@ -51,6 +53,7 @@ DEFAULT_SOURCE_CONCURRENCY: dict[str, int] = {
     "cni": 1,
     "tdx_fin": 1,
     "sina": 2,
+    "tencent": 2,
     "bse": 2,
     "baostock": 1,
     "tushare": 2,

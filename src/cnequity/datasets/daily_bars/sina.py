@@ -65,6 +65,7 @@ __all__ = [
     "fetch_daily_bars_sina",
     "fetch_daily_bars_sina_quotes",
     "parse_quote_lines",
+    "quote_lines",
     "symbol_exists",
     "SinaBarsError",
     "SinaQuotesError",
@@ -381,13 +382,16 @@ def _number(text: str) -> float | None:
     return value if value == value else None
 
 
-def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
-    """Rows for *trade_date* from a ``hq.sinajs.cn`` response body.
+def quote_lines(text: str) -> list[tuple[str, list[str]]]:
+    """``(symbol, fields)`` of each quote line in a ``hq.sinajs.cn`` body, in order.
 
     Fields: name, open, prev_close, last, high, low, bid, ask, volume (shares),
-    amount (yuan), five bid and five ask levels, date, time, ...
+    amount (yuan), five levels of (bid volume, bid) then of (ask volume, ask),
+    date, time, status, and per-board extras. A code Sina does not know
+    answers with an empty string and is left out. The one line reader for
+    both the daily-bar peer and realtime quotes.
     """
-    rows: list[dict] = []
+    out: list[tuple[str, list[str]]] = []
     seen = 0
     for raw in text.splitlines():
         line = raw.strip()
@@ -400,6 +404,17 @@ def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
         fields = match.group("body").split(",")
         if len(fields) < 32:
             continue  # an unknown or retired code answers with an empty string
+        code = match.group("code")
+        out.append((f"{code[2:]}.{_SUFFIX[code[:2]]}", fields))
+    if text.strip() and not seen:
+        raise SinaQuotesError("Sina quote response has no quote lines")
+    return out
+
+
+def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
+    """Rows for *trade_date* from a ``hq.sinajs.cn`` response body (see :func:`quote_lines`)."""
+    rows: list[dict] = []
+    for symbol, fields in quote_lines(text):
         try:
             quoted = date.fromisoformat(fields[30])
         except ValueError:
@@ -408,10 +423,9 @@ def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
         volume, amount = _number(fields[8]), _number(fields[9])
         if quoted != trade_date or not volume or None in (open_, last, high, low):
             continue
-        code = match.group("code")
         rows.append(
             {
-                "symbol": f"{code[2:]}.{_SUFFIX[code[:2]]}",
+                "symbol": symbol,
                 "trade_date": quoted,
                 "open": open_,
                 "high": high,
@@ -421,8 +435,6 @@ def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
                 "amount": amount,
             }
         )
-    if text.strip() and not seen:
-        raise SinaQuotesError("Sina quote response has no quote lines")
     return rows
 
 

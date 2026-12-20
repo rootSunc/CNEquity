@@ -85,6 +85,9 @@ _RANKS: dict[str, int] = {
     "cnequity.query.catalog_read": 40,
     "cnequity.query.calendar": 40,
     "cnequity.query": 50,
+    # Realtime quotes: the vendors' quote sources, and the lake reads that fill
+    # in names and limits. Nothing writes; the entry points call it.
+    "cnequity.realtime": 55,
     "cnequity.quality": 60,
     "cnequity.derive": 60,
     # Offline repairs and the migrations that replay them: each publishes
