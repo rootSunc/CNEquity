@@ -1915,6 +1915,8 @@ MODERN_STATEMENT_YEAR = 2011
 # this before a change is presumed missing. Convertible-bond conversions move
 # the count by fractions of a percent between disclosures.
 SHARE_COUNT_TOLERANCE = 0.01
+#: Days after a recorded share change during which a vendor cap may still use the old count.
+VENDOR_LAG_DAYS = 7
 SHARE_COUNT_LOOKBACK_DAYS = 30
 
 
@@ -1982,6 +1984,7 @@ def share_structure_vendor_findings(config: Config, trade_date: date) -> list[di
         .last()
         .select("symbol", pl.col("change_date").cast(pl.Date), "total_shares")
         .sort("symbol", "change_date")
+        .with_columns(pl.col("total_shares").shift(1).over("symbol").alias("_prior_shares"))
     )
     compared = latest.join_asof(
         shares,
@@ -1993,9 +1996,18 @@ def share_structure_vendor_findings(config: Config, trade_date: date) -> list[di
     ).with_columns(
         (pl.col("total_mv") / pl.col("close")).alias("vendor_shares"),
     )
+    # A vendor cap still on the count before a change the lake recorded in the
+    # last few days is the vendor lagging, not the lake (920309.BJ 2026-12-17).
+    vendor_behind = (
+        (pl.col("trade_date") - pl.col("change_date") <= timedelta(days=VENDOR_LAG_DAYS))
+        & ((pl.col("vendor_shares") / pl.col("_prior_shares") - 1).abs() <= SHARE_COUNT_TOLERANCE)
+    ).fill_null(False)
     lagging = compared.filter(
         pl.col("total_shares").is_null()
-        | ((pl.col("vendor_shares") / pl.col("total_shares") - 1).abs() > SHARE_COUNT_TOLERANCE)
+        | (
+            ((pl.col("vendor_shares") / pl.col("total_shares") - 1).abs() > SHARE_COUNT_TOLERANCE)
+            & ~vendor_behind
+        )
     ).sort("symbol")
     if lagging.is_empty():
         return []

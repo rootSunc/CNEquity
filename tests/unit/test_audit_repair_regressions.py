@@ -198,7 +198,12 @@ def test_share_count_lagging_the_vendor_is_reported(tmp_path):
                 "total_mv_basis": "vendor_reported",
                 **provenance,
             }
-            for s, mv in (("603014.SH", 31.15 * 694_798_783), ("600000.SH", 10.0 * 1e9))
+            for s, mv in (
+                ("603014.SH", 31.15 * 694_798_783),
+                ("600000.SH", 10.0 * 1e9),
+                # The vendor still caps on the count before the lake's change of 3 days ago.
+                ("920309.BJ", 20.0 * 104_240_582),
+            )
         ],
     )
     write(
@@ -206,7 +211,7 @@ def test_share_count_lagging_the_vendor_is_reported(tmp_path):
         f"trade_date={day}",
         [
             {"symbol": s, "trade_date": day, "close": c, **provenance}
-            for s, c in (("603014.SH", 31.15), ("600000.SH", 10.0))
+            for s, c in (("603014.SH", 31.15), ("600000.SH", 10.0), ("920309.BJ", 20.0))
         ],
     )
     write(
@@ -220,6 +225,19 @@ def test_share_count_lagging_the_vendor_is_reported(tmp_path):
                 "announce_date": date(2026, 5, 12),
                 **provenance,
             },
+            *(
+                {
+                    "symbol": "920309.BJ",
+                    "change_date": changed,
+                    "total_shares": shares,
+                    "announce_date": changed,
+                    **provenance,
+                }
+                for changed, shares in (
+                    (date(2026, 8, 17), 104_240_582.0),
+                    (date(2026, 9, 25), 106_004_243.0),
+                )
+            ),
             {
                 "symbol": "600000.SH",
                 "change_date": date(2026, 1, 5),
