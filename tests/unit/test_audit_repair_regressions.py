@@ -26,6 +26,54 @@ def test_pk_audit_checks_cross_partition_duplicates(tmp_path, layout):
     assert _partitioned_pk_duplicate_count([first, second], dataset, pcol, tmp_path) == 1
 
 
+def test_merged_files_are_checked_one_at_a_time_when_their_dates_are_disjoint(
+    tmp_path, monkeypatch
+):
+    """Compaction's merged files sit outside partition folders. Lumped into one
+    query, minute_bars' 258M merged rows overran the audit's memory."""
+    import duckdb
+
+    def bars(days, symbols=("600000.SH",)):
+        return pl.DataFrame(
+            {
+                "symbol": [s for _ in days for s in symbols],
+                "trade_date": [d for d in days for _ in symbols],
+            }
+        )
+
+    merged = tmp_path / "merged"
+    merged.mkdir()
+    early, late = merged / "merged-a.parquet", merged / "merged-b.parquet"
+    bars([date(2026, 1, 1), date(2026, 1, 2)]).write_parquet(early)
+    # One duplicate inside the second merged file.
+    pl.concat([bars([date(2026, 1, 5)]), bars([date(2026, 1, 5), date(2026, 1, 6)])]).write_parquet(
+        late
+    )
+    day = tmp_path / "trade_date=2026-01-07" / "part.parquet"
+    day.parent.mkdir()
+    bars([date(2026, 1, 7)]).write_parquet(day)
+
+    asked = []
+    connect = duckdb.connect
+
+    class Spy:
+        def __init__(self, con):
+            self._con = con
+
+        def execute(self, query, *args):
+            if "COUNT(DISTINCT" in query:
+                asked.append(len(args[0][0]))
+            return self._con.execute(query, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._con, name)
+
+    monkeypatch.setattr(duckdb, "connect", lambda *a, **k: Spy(connect(*a, **k)))
+    files = [early, late, day]
+    assert _partitioned_pk_duplicate_count(files, "daily_bars", "trade_date", tmp_path) == 1
+    assert asked == [1, 1, 1]
+
+
 def test_offline_audit_never_calls_live_close_check(tmp_path, monkeypatch):
     import cnequity.quality.audit as audit
 

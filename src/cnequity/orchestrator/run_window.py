@@ -136,6 +136,43 @@ def pending_full_audit(config, today: date | None = None) -> date | None:
     return due
 
 
+#: Timer attempts at one week's audit, and the least time between them. An
+#: audit that crashes records no completion, so without a limit every timer
+#: check queued it again: eight out-of-memory failures in 50 minutes on
+#: 2026-12-19. ``cne run maintain --full-audit-only`` is not limited.
+FULL_AUDIT_ATTEMPTS = 3
+FULL_AUDIT_RETRY_AFTER = timedelta(hours=1)
+
+
+def _audit_attempts_path(meta_root: Path, due: date) -> Path:
+    return marker_path(meta_root, FULL_AUDIT_JOB, due).with_suffix(".attempts")
+
+
+def full_audit_attempts(meta_root: Path, due: date) -> list[datetime]:
+    """When the timer started the audit due on *due*, oldest first."""
+    path = _audit_attempts_path(meta_root, due)
+    if not path.exists():
+        return []
+    return [datetime.fromisoformat(line) for line in path.read_text().split() if line]
+
+
+def record_full_audit_attempt(meta_root: Path, due: date, now: datetime | None = None) -> None:
+    path = _audit_attempts_path(meta_root, due)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(stamp + "\n")
+
+
+def full_audit_retry_due(config, due: date, now: datetime | None = None) -> bool:
+    """Whether the timer may start the audit due on *due* again now."""
+    attempts = full_audit_attempts(config.meta_root, due)
+    if len(attempts) >= FULL_AUDIT_ATTEMPTS:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return not attempts or now - attempts[-1] >= FULL_AUDIT_RETRY_AFTER
+
+
 def current_anchor(config, now: datetime | None = None) -> date:
     """The trading day freshness is judged against at *now* (default: now).
 

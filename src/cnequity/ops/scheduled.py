@@ -21,11 +21,13 @@ from cnequity.ops.scheduler import settings, state_dir
 from cnequity.orchestrator.run_window import (
     CST,
     FULL_AUDIT_JOB,
+    full_audit_retry_due,
     is_done,
     mark_done,
     parse_run_at,
     pending_full_audit,
     pending_session,
+    record_full_audit_attempt,
 )
 from cnequity.terminal_log import diagnostic_formatter
 from equitylake_core.files import raise_open_file_limit
@@ -100,7 +102,9 @@ def claim_session(config, scheduled: dict) -> None:
             due = pending_full_audit(config)
             if due is None or due.isoformat() != scheduled.get("session"):
                 raise OpsError(_("This full audit is no longer due."))
-            # The audit records completion after evaluating the lake.
+            # The audit records completion after evaluating the lake; the
+            # attempt is recorded now, so a crash is not retried every check.
+            record_full_audit_attempt(config.meta_root, due)
             return
         if job == "events" and scheduled.get("schedule"):
             from cnequity.ops import event_schedules
@@ -251,7 +255,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
                         }
                     elif job == FULL_AUDIT_JOB:
                         due = pending_full_audit(config, shanghai_today(now))
-                        if due is None:
+                        if due is None or not full_audit_retry_due(config, due, now):
                             continue
                         params = {"full_audit_only": True}
                         if notify_available():

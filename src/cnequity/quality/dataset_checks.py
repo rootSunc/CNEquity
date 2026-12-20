@@ -422,9 +422,14 @@ def _partitioned_pk_duplicate_count(
     groups: dict[str, list[Path]] = {}
     for path in files:
         relative = _relative(path, root, partition_col)
+        # A file outside any partition folder (compaction's merged files, a
+        # range of settled partitions each) is its own group; the date bounds
+        # below prove the groups disjoint. Lumped together, minute_bars' 117
+        # merged files (258M rows) were one COUNT DISTINCT past the audit's
+        # 512MB and every full audit failed (2026-12-19).
         partition = next(
             (part for part in relative.parts if part.startswith(prefix)),
-            "__root__",
+            f"__file__/{relative}" if partition_col else "__root__",
         )
         groups.setdefault(partition, []).append(path)
 
