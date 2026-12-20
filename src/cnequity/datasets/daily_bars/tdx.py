@@ -37,6 +37,7 @@ from datetime import date, datetime
 import polars as pl
 
 from cnequity.domain.numeric import finite_int64
+from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 from cnequity.domain.units import lots_to_shares
 from cnequity.sources import tdx
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
@@ -127,6 +128,17 @@ def _parse_bar_rows(
         # rather than publishing a false suspension bar or guessing shares.
         if raw_volume == 0 and amount > 0:
             continue
+        # A fund that did not trade has no bar. TDX sometimes answers with a
+        # flat NAV print (volume 0, amount 0); publishing it makes a quote out
+        # of a price nobody traded at. Stock halt placeholders stay: a listed
+        # share can sit a session with no print.
+        if raw_volume == 0 and amount == 0:
+            try:
+                info = parse_symbol(sym)
+            except ValueError:
+                info = None
+            if info is not None and is_etf_symbol(info.code, info.exchange):
+                continue
         rows.append(
             {
                 "symbol": sym,

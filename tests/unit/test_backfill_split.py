@@ -60,7 +60,7 @@ def captured(monkeypatch):
             "corporate_actions",
             "ex-dates",
             {"ca_eastmoney_date_repair": [date(2013, 5, 2), date(2014, 6, 30)]},
-            {},
+            {"start": date(2013, 5, 2), "end": date(2014, 6, 30)},
         ),
         (
             ["repair", "bar-amounts", "--start", "2024-01-01", "--end", "2024-01-31"],

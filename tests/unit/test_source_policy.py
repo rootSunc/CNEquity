@@ -139,14 +139,50 @@ def test_corporate_action_notice_sources_are_repair_only():
     from cnequity.diagnostics.substitutes import _declared_sources
     from cnequity.domain.datasets import DATASETS
 
-    assert DATASETS["corporate_actions"].sources.repair_sources == ("cninfo", "exchange")
+    assert DATASETS["corporate_actions"].sources.repair_sources == (
+        "cninfo",
+        "exchange",
+        "tushare",
+    )
     assert {item.name for item in policies_for_dataset("corporate_actions").repair} == {
         "cninfo",
         "exchange",
+        "tushare",
     }
-    assert not {"cninfo", "exchange"} & {
+    assert not {"cninfo", "exchange", "tushare"} & {
         source for source, _role in _declared_sources("corporate_actions")
     }
+
+
+def test_retired_leftover_sources_are_declared_without_becoming_fallbacks():
+    """Rows already in the lake keep their writer labels after a source retires.
+
+    `unrouted_source` asks the compliance matrix to speak for those labels.
+    Declaring them as repair sources does that without telling the resilience
+    report the retired writer is still a live fallback.
+    """
+    from cnequity.compliance.source_policy import policies_for_dataset
+    from cnequity.diagnostics.substitutes import _declared_sources
+    from cnequity.domain.datasets import DATASETS
+
+    leftovers = {
+        "daily_bars": "tushare",
+        "trading_status": "tdx_protocol",
+        "corporate_actions": "tushare",
+        "option_bars": "tushare",
+        "option_contracts": "tushare",
+        "index_constituents": "tushare",
+        "macro_indicators": "tushare",
+        "margin_trading": "tushare",
+        "northbound_holdings": "tushare",
+        "sector_fund_flow_ths": "tushare",
+        "news_headlines": "eastmoney",
+        "flash_news_wire": "eastmoney",
+    }
+    for dataset, source in leftovers.items():
+        assert source in DATASETS[dataset].sources.repair_sources
+        assert source in {item.name for item in policies_for_dataset(dataset).repair}
+        assert source not in {name for name, _role in _declared_sources(dataset)}
 
 
 def test_the_audit_no_longer_calls_a_declared_repair_source_unrouted(tmp_path):

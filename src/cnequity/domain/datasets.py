@@ -1353,6 +1353,10 @@ _SPECS = [
             # TDX has no ST or halt feed). Asked only for what the boards leave.
             backup_source="eastmoney",
             backfill_source="baostock",
+            # Five leftover 2026-07-14..17 rows still carry the old
+            # `tdx_protocol` label. Declaring it here keeps those terms in the
+            # compliance matrix without putting TDX back on the live route.
+            repair_sources=("tdx_protocol",),
         ),
         tier="L0",
         partition_col="trade_date",
@@ -1410,6 +1414,9 @@ _SPECS = [
             # Each of these lands rows under its own label through
             # `_finish_daily_bars`' recovery chain.
             supplementary_sources=("exchange", "bse", "sina", "ths", "ths_official", "baostock"),
+            # Tushare history through 2015 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("tushare",),
         ),
         tier="L1",
         partition_col="trade_date",
@@ -1698,7 +1705,12 @@ _SPECS = [
             "multiplier": "quote_unit_to_CNY",
             "tick_size": "source_native",
         },
-        sources=Sources(primary_source="futures_exchange"),
+        sources=Sources(
+            primary_source="futures_exchange",
+            # SSE/SZSE ETF option contracts arrive with
+            # `cne backfill option_bars --source tushare`.
+            repair_sources=("tushare",),
+        ),
         tier="L9",
         partition_col=None,
         date_col="list_date",
@@ -1779,7 +1791,12 @@ _SPECS = [
             backfill_chunk_days=90,
         ),
         partial_rows=True,
-        sources=Sources(primary_source="futures_exchange"),
+        sources=Sources(
+            primary_source="futures_exchange",
+            # SSE/SZSE ETF option bars arrive only through
+            # `cne backfill option_bars --source tushare`.
+            repair_sources=("tushare",),
+        ),
         tier="L9",
         partition_col="trade_date",
         partition_granularity="day",
@@ -1827,7 +1844,7 @@ _SPECS = [
             supplementary_sources=("baostock", "ths"),
             # Issuer payment-date repair can publish CNINFO and exchange notice
             # evidence, but neither is an automatic failover for daily actions.
-            repair_sources=("cninfo", "exchange"),
+            repair_sources=("cninfo", "exchange", "tushare"),
             backfill_source="tdx_protocol",
         ),
         tier="L2",
@@ -2149,6 +2166,9 @@ _SPECS = [
             # non-mainland egress. Both are declared because either can own these
             # rows depending on that choice.
             supplementary_sources=("eastmoney",),
+            # Tushare history through 2026-11 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("tushare",),
         ),
         tier="L4",
         partition_col="trade_date",
@@ -2167,7 +2187,12 @@ _SPECS = [
             "holding_mv": "CNY",
             "holding_ratio": "fraction",
         },
-        sources=Sources(primary_source="eastmoney"),
+        sources=Sources(
+            primary_source="eastmoney",
+            # Tushare history through 2025 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("tushare",),
+        ),
         tier="L4",
         partition_col="trade_date",
         max_staleness_days=100,
@@ -2287,7 +2312,9 @@ _SPECS = [
             # daily snapshots.
             backfill_source="cni",
             # `cne repair index-snapshots` replays dated exchange index books.
-            repair_sources=("exchange",),
+            # Tushare history through 2026-10 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("exchange", "tushare"),
         ),
         tier="L5",
         partition_col="as_of_date",
@@ -2320,6 +2347,9 @@ _SPECS = [
             primary_source="eastmoney",
             backup_source="pboc",
             supplementary_sources=("sina", "safe"),
+            # Tushare history through 2025 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("tushare",),
         ),
         tier="L6",
         partition_col="obs_date",
@@ -2450,7 +2480,12 @@ _SPECS = [
             "company_count": "count",
         },
         partial_rows=True,
-        sources=Sources(primary_source="ths"),
+        sources=Sources(
+            primary_source="ths",
+            # Tushare history through 2026-09 remains after that source was
+            # retired. It is not a live recovery route.
+            repair_sources=("tushare",),
+        ),
         tier="L7",
         partition_col="trade_date",
         partition_granularity="month",
@@ -2467,6 +2502,10 @@ _SPECS = [
             # 2026-11-04 keep source=eastmoney); 同花顺 pages back ~25 days.
             primary_source="sina",
             backfill_source="ths",
+            # EastMoney rows up to 2026-11-04 remain after that list refused
+            # this market. Declaring the retired writer keeps its terms in the
+            # compliance matrix without putting it back on the live route.
+            repair_sources=("eastmoney",),
         ),
         schema_version=2,
         # 同花顺 replays only ~25 days: anything older exists only as captured.
@@ -2482,7 +2521,13 @@ _SPECS = [
         "flash_news_wire",
         read=ReadRules(read_also=FLASH_FROM_NEWS),
         support="best_effort",
-        sources=Sources(primary_source="sina"),
+        sources=Sources(
+            primary_source="sina",
+            # EastMoney rows up to 2026-09-27 remain after that list refused
+            # this market. Declaring the retired writer keeps its terms in the
+            # compliance matrix without putting it back on the live route.
+            repair_sources=("eastmoney",),
+        ),
         tier="L7",
         partition_col="publish_date",
         partition_granularity="month",

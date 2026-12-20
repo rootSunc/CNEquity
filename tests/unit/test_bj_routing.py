@@ -520,6 +520,40 @@ def test_a_beijing_board_outage_leaves_the_snapshot_exactly_as_it_was(tmp_path, 
     assert _merge_bse_instruments(cfg, live, date(2026, 9, 15)).equals(live)
 
 
+def test_a_beijing_board_outage_keeps_listings_the_sweep_never_knew(tmp_path, monkeypatch):
+    """Board-discovered names are absent from the 327-name sweep replay.
+
+    On 2026-12-16 and 12-17 the board answered 403, the snapshot fell back to
+    those 327, and compact inferred delist_date=2026-12-15 for 32 names that
+    were still trading.
+    """
+    from datetime import datetime, timezone
+
+    from cnequity.domain.schemas import with_provenance
+    from cnequity.steps.reference import _merge_bse_instruments
+
+    cfg = Config(data_root=tmp_path / "data", sources={"bse": True})
+    root = cfg.curated_root / "instruments"
+    root.mkdir(parents=True)
+    held = with_provenance(
+        _live_instruments(["600519.SH", "920025.BJ", "920099.BJ"]).with_columns(
+            pl.when(pl.col("symbol") == "920099.BJ")
+            .then(pl.lit(date(2026, 9, 1)))
+            .otherwise(pl.col("delist_date"))
+            .alias("delist_date")
+        ),
+        source="bse",
+        data_version="v1",
+    ).with_columns(pl.lit(datetime(2026, 12, 15, tzinfo=timezone.utc)).alias("fetched_at"))
+    held.write_parquet(root / "part-0.parquet")
+    live = _live_instruments(["600519.SH"])
+    _patch_board(monkeypatch, RuntimeError("bse down"))
+
+    out = _merge_bse_instruments(cfg, live, date(2026, 12, 16))
+
+    assert set(out["symbol"]) == {"600519.SH", "920025.BJ"}
+
+
 def test_a_disabled_bse_source_is_not_consulted(tmp_path, monkeypatch):
     from cnequity.steps.reference import _merge_bse_instruments
 

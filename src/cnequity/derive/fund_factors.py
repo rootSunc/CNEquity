@@ -19,8 +19,9 @@ def fund_share_series(
     """Correct share-event steps, preserving every other vendor step.
 
     Input vendor factors must be the original series, never a repaired output.
-    Cash distributions do not change the fund unit multiplier. Events inside
-    a halt take effect on resumption; distinct conversions compose by product.
+    Cash distributions do not change the fund unit multiplier, so a vendor
+    step on a cash-only session is removed. Events inside a halt take effect
+    on resumption; distinct conversions compose by product.
     The first observed factor level is retained.
     """
     if (
@@ -45,26 +46,44 @@ def fund_share_series(
     if series.filter(~pl.col("factor").is_finite() | (pl.col("factor") <= 0)).height:
         raise ValueError("invalid vendor fund factor")
     first = series["trade_date"].min()
+    cash_terms = terms.filter(
+        (pl.col("_dividend").fill_null(0.0) != 0.0)
+        & (pl.col("_split").fill_null(1.0) == 1.0)
+        & (pl.col("_bonus").fill_null(0.0) == 0.0)
+        & (pl.col("_transfer").fill_null(0.0) == 0.0)
+        & (pl.col("_allotment").fill_null(0.0) == 0.0)
+    )
     terms = terms.filter(
         (pl.col("_split").fill_null(1.0) != 1.0)
         | (pl.col("_bonus").fill_null(0.0) != 0.0)
         | (pl.col("_transfer").fill_null(0.0) != 0.0)
     )
-    if terms.is_empty():
+    if terms.is_empty() and cash_terms.is_empty():
         return series, []
-    events = effective_session(
-        terms.with_columns(pl.lit("_").alias("symbol")),
-        series.with_columns(pl.lit("_").alias("symbol")),
+    events = (
+        effective_session(
+            terms.with_columns(pl.lit("_").alias("symbol")),
+            series.with_columns(pl.lit("_").alias("symbol")),
+        )
+        if not terms.is_empty()
+        else pl.DataFrame()
     )
     levels = dict(series.iter_rows())
     closes = dict(bars.select("trade_date", "close").iter_rows())
     dates = series["trade_date"].to_list()
     previous = dict(zip(dates[1:], dates[:-1], strict=True))
     following = dict(zip(dates[:-1], dates[1:], strict=True))
-    event_days = set(events["effective_session"].drop_nulls().to_list())
+    event_days = (
+        set(events["effective_session"].drop_nulls().to_list()) if not events.is_empty() else set()
+    )
     adjustments = {}
     findings = []
-    for key, group in events.partition_by("effective_session", as_dict=True).items():
+    share_groups = (
+        events.partition_by("effective_session", as_dict=True).items()
+        if not events.is_empty()
+        else ()
+    )
+    for key, group in share_groups:
         day = key[0]
         if day is None or day <= first:
             continue
@@ -133,6 +152,36 @@ def fund_share_series(
                     **relocation,
                 }
             )
+    if not cash_terms.is_empty():
+        cash_events = effective_session(
+            cash_terms.with_columns(pl.lit("_").alias("symbol")),
+            series.with_columns(pl.lit("_").alias("symbol")),
+        )
+        # Share corrections change later levels; judge the cash-day step on
+        # the series those corrections already produced.
+        scale = 1.0
+        corrected = {}
+        for day, factor in series.iter_rows():
+            scale *= adjustments.get(day, 1.0)
+            corrected[day] = factor * scale
+        for day in cash_events["effective_session"].drop_nulls().unique().to_list():
+            if day is None or day <= first or day in event_days or day in adjustments:
+                continue
+            prior = previous.get(day)
+            if prior is None or prior not in corrected or day not in corrected:
+                continue
+            actual = corrected[day] / corrected[prior]
+            if abs(actual - 1.0) * 10_000 <= tolerance_bps:
+                continue
+            adjustments[day] = 1.0 / actual
+            findings.append(
+                {
+                    "trade_date": str(day),
+                    "vendor_step": actual,
+                    "expected_step": 1.0,
+                    "correction": 1.0 / actual,
+                }
+            )
     if not adjustments:
         return series, findings
     scale = 1.0
@@ -169,7 +218,10 @@ def apply_fund_share_factors(
         return out, []
     action_symbols = (
         terms.filter(
-            (pl.col("_split") != 1.0) | (pl.col("_bonus") != 0.0) | (pl.col("_transfer") != 0.0)
+            (pl.col("_split") != 1.0)
+            | (pl.col("_bonus") != 0.0)
+            | (pl.col("_transfer") != 0.0)
+            | (pl.col("_dividend") != 0.0)
         )["symbol"]
         .unique()
         .to_list()

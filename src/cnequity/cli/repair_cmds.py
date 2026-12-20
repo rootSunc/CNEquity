@@ -750,15 +750,19 @@ def repair_ex_dates(config_path, ex_dates_str, symbols_str, apply):
     """Request historical ex-rights rows from EastMoney for the given ex-dates, day by day.
 
     The backfill path's primary source is TDX; only EastMoney's per-day filter reaches rows
-    before 2015-09-29.
+    before 2015-09-29. The request window is the named dates, so a 1990s ex-date is not
+    refused by the default 2001 backfill floor.
     """
     raw_dates = [d.strip() for d in ex_dates_str.split(",") if d.strip()]
+    dates = tuple(parse_date_option(value, "--ex-dates") for value in raw_dates)
     _run_repair(
         "ex-dates",
         config_path,
         apply,
+        start_str=min(dates).isoformat(),
+        end_str=max(dates).isoformat(),
         symbols_str=symbols_str,
-        ex_dates=tuple(parse_date_option(value, "--ex-dates") for value in raw_dates),
+        ex_dates=dates,
     )
 
 

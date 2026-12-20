@@ -453,9 +453,10 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
         board = fetch_bse_instruments(trade_date, config=config)
     except Exception as exc:  # noqa: BLE001 — the sweep replay is the floor
         logger.warning("instruments: BSE board unavailable for %s: %s", trade_date, exc)
-        return df
+        return _carry_listed_beijing(config, df, trade_date)
     if board.is_empty():
-        return df
+        logger.warning("instruments: BSE board empty for %s", trade_date)
+        return _carry_listed_beijing(config, df, trade_date)
 
     known = set(df["symbol"].to_list()) if not df.is_empty() else set()
     fresh = board.filter(~pl.col("symbol").is_in(list(known)))
@@ -471,6 +472,31 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
     return pl.concat(
         [with_provenance(board, source="bse", data_version="v1"), df], how="diagonal_relaxed"
     )
+
+
+def _carry_listed_beijing(config: Config, df: pl.DataFrame, trade_date: date) -> pl.DataFrame:
+    """Keep currently listed Beijing names when the board cannot be read.
+
+    The code-space sweep replay only knows the last discover run. Names that
+    entered through the daily board — 32 of them on 2026-12-15 — vanish from
+    the snapshot when the board answers 403, and two such days stamp a sticky
+    ``delist_date`` on stocks that are still trading.
+    """
+    held = load_curated_instruments(config)
+    if held is None or held.is_empty() or "symbol" not in held.columns:
+        return df
+    live = held.filter(pl.col("symbol").str.ends_with(".BJ"))
+    if "delist_date" in live.columns:
+        live = live.filter(pl.col("delist_date").is_null() | (pl.col("delist_date") >= trade_date))
+    known = set(df["symbol"].to_list()) if not df.is_empty() else set()
+    missing = live.filter(~pl.col("symbol").is_in(sorted(known)))
+    if missing.is_empty():
+        return df
+    logger.warning(
+        "instruments: carried %d listed Beijing name(s) from the lake while the board was unread",
+        missing.height,
+    )
+    return pl.concat([df, missing], how="diagonal_relaxed")
 
 
 def _merge_untdxable_instruments(config: Config, df: pl.DataFrame) -> pl.DataFrame:

@@ -35,6 +35,14 @@ def test_missing_split_composes_with_existing_vendor_steps(ratio):
     assert events[0]["expected_step"] == ratio
 
 
+def test_cash_distribution_removes_a_vendor_step():
+    raw = pl.DataFrame({"trade_date": DAYS, "factor": [1.0, 1.0, 1.0, 0.0298, 0.0298]})
+    result, events = fund_share_series(_bars(), raw, _terms([DAYS[3]], dividends=[0.026]))
+    assert result["factor"].to_list() == pytest.approx([1.0, 1.0, 1.0, 1.0, 1.0])
+    assert events[0]["expected_step"] == 1.0
+    assert events[0]["vendor_step"] == pytest.approx(0.0298)
+
+
 def test_existing_split_is_not_doubled_and_cash_does_not_step():
     raw = pl.DataFrame({"trade_date": DAYS, "factor": [1, 1, 2, 2, 2]})
     result, events = fund_share_series(

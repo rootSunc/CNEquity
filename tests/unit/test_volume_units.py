@@ -101,11 +101,26 @@ def test_tdx_lot_rounded_zero_with_turnover_needs_another_source(volume, amount)
         ]
     )
     rows = _parse_bar_rows(pdf, "160806.SZ", date(2026, 9, 8), date(2026, 9, 8))
-    if amount > 0:
-        assert rows == []
-    else:
-        assert rows[0]["volume"] == 0
-        assert rows[0]["amount"] == 0
+    assert rows == []
+
+
+def test_tdx_keeps_a_stock_halt_placeholder():
+    pdf = pl.DataFrame(
+        [
+            {
+                "datetime": date(2026, 9, 8),
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "close": 10.0,
+                "volume": 0.0,
+                "amount": 0.0,
+            }
+        ]
+    )
+    rows = _parse_bar_rows(pdf, "600519.SH", date(2026, 9, 8), date(2026, 9, 8))
+    assert rows[0]["volume"] == 0
+    assert rows[0]["amount"] == 0
 
 
 def test_sina_passes_shares_through(monkeypatch):
