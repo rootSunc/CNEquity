@@ -15,7 +15,7 @@ and meaning is the whole reason an agent picks the right argument.
 
 from __future__ import annotations
 
-from cnequity.mcp_server import tools
+from cnequity.mcp_server import realtime, tools
 
 _LIMIT = {
     "type": "integer",
@@ -52,7 +52,8 @@ TOOLS: list[dict] = [
             "on, some answers come from the vendor rather than the lake and say so. "
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
-            "run_sql for aggregation."
+            "run_sql for aggregation, and get_quote / get_market_snapshot for "
+            "what is trading right now (no lake holds that)."
         ),
         "inputSchema": {
             "type": "object",
@@ -256,6 +257,70 @@ TOOLS: list[dict] = [
             "required": ["sql"],
         },
         "handler": tools.run_sql,
+    },
+]
+
+TOOLS += [
+    {
+        "name": "get_quote",
+        "description": (
+            "The current quote of up to 80 securities, fetched from the vendors now and "
+            "not stored: last price, change and percent change, open/high/low, previous "
+            "close, volume, amount, price limits, turnover rate, volume ratio and market "
+            "caps. Use it for 'what is X trading at', never query_bars, whose newest bar "
+            "is the last close. Symbols in any spelling: '600519.SH', '600519', '茅台', "
+            "'gzmt'; an index needs its suffix ('000300.SH'). An ambiguous name is refused "
+            "with candidates. Read `session`: when `live` is false the prices are that "
+            "session's last ones (a weekend, before the open, after the close) and the "
+            "payload says so in `warning`. Unadjusted; for history use query_bars."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Codes or names, at most 80, e.g. ['600519.SH', '宁德时代'].",
+                },
+                "depth": {
+                    "type": "boolean",
+                    "description": "Add the five-level order book (bid1..5, ask1..5 and volumes).",
+                },
+            },
+            "required": ["symbols"],
+        },
+        "handler": realtime.get_quote,
+    },
+    {
+        "name": "get_market_snapshot",
+        "description": (
+            "Every listed security on a board, fetched now, ranked by one column and cut "
+            "to the first `top` rows (default 20, cap 200): today's top gainers, losers, "
+            "most traded. Not stored, and reused for 10 seconds, so asking again with "
+            "another sort costs nothing. Boards: all (every A-share stock), sh, sz, bj, "
+            "main, chinext, star, etf. For a ranking over history use run_sql on the lake."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "board": {
+                    "type": "string",
+                    "enum": list(realtime.BOARDS),
+                    "description": "Default all.",
+                },
+                "sort": {
+                    "type": "string",
+                    "description": "Column to rank by: pct_change (default), amount, volume, "
+                    "turnover_rate, volume_ratio, total_mcap, last...",
+                },
+                "descending": {
+                    "type": "boolean",
+                    "description": "Largest first (default); false for the smallest, e.g. losers.",
+                },
+                "top": {"type": "integer", "description": "Rows to return, default 20, cap 200."},
+            },
+        },
+        "handler": realtime.get_market_snapshot,
     },
 ]
 

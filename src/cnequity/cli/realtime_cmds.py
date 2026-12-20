@@ -1,0 +1,323 @@
+"""`cne quote`: realtime quotes in the terminal, straight from the vendors.
+
+It works with no lake at all; with one, the lake fills in names, limits and
+share-based columns. Nothing is written. The Python side is ``cne.quote``
+(:mod:`cnequity.realtime.api`); this is a thin rendering of it.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import click
+
+from cnequity.cli._root import cli
+from cnequity.cli._shared import _cfg, config_is_implicit, config_option
+from cnequity.i18n import N_, _
+
+#: Boards `--board` takes; :data:`cnequity.realtime.market.BOARDS` holds their rules.
+BOARD_CHOICES = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf")
+SOURCE_CHOICES = ("auto", "tencent", "sina", "tdx_protocol")
+#: The table's columns; csv and json carry every column.
+TABLE_COLUMNS = (
+    "symbol",
+    "name",
+    "last",
+    "change",
+    "pct_change",
+    "open",
+    "high",
+    "low",
+    "prev_close",
+    "volume",
+    "amount",
+    "turnover_rate",
+)
+DEFAULT_BOARD_TOP = 30
+
+_STATES = {
+    "pre_open": N_("before the open"),
+    "opening_auction": N_("opening auction"),
+    "pre_market": N_("pre-market"),
+    "continuous": N_("trading"),
+    "break": N_("break"),
+    "closing_auction": N_("closing auction"),
+    "post_market": N_("after hours"),
+    "closed": N_("closed"),
+    "non_trading_day": N_("no session today"),
+}
+
+
+@cli.command("quote")
+@config_option
+@click.argument("symbols", nargs=-1)
+@click.option(
+    "--file",
+    "symbol_file",
+    type=click.Path(exists=True, dir_okay=False),
+    help=N_("Read more symbols from a file: one per line, or separated by commas or spaces."),
+)
+@click.option(
+    "--board",
+    type=click.Choice(BOARD_CHOICES),
+    default=None,
+    help=N_("Quote a whole board instead of symbols, ranked by --sort."),
+)
+@click.option(
+    "--sort",
+    default=None,
+    help=N_("Sort by this column, largest first (default pct_change with --board)."),
+)
+@click.option("--asc", is_flag=True, help=N_("Sort smallest first."))
+@click.option(
+    "--top",
+    type=click.IntRange(min=1),
+    default=None,
+    help=N_("Keep the first N rows (default 30 with --board)."),
+)
+@click.option("--depth", is_flag=True, help=N_("Add the five-level order book."))
+@click.option(
+    "--watch",
+    "interval",
+    type=float,
+    default=None,
+    metavar="SECONDS",
+    help=N_("Refresh every SECONDS (3 at least) until the close or Ctrl-C."),
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(("table", "csv", "json")),
+    default="table",
+    show_default=True,
+    help=N_("Output format; csv and json carry every column."),
+)
+@click.option(
+    "--source",
+    type=click.Choice(SOURCE_CHOICES),
+    default="auto",
+    show_default=True,
+    help=N_("Ask only this source (auto: Tencent, then Sina, then TDX)."),
+)
+def quote_cmd(
+    config_path: str,
+    symbols: tuple[str, ...],
+    symbol_file: str | None,
+    board: str | None,
+    sort: str | None,
+    asc: bool,
+    top: int | None,
+    depth: bool,
+    interval: float | None,
+    fmt: str,
+    source: str,
+):
+    """Show realtime quotes, fetched now and not stored.
+
+    \b
+    Symbols in any spelling: 600519, 600519.SH, sh600519, 贵州茅台, 茅台, gzmt.
+    An index takes its suffix: 000300.SH. Works without a lake; with one, the
+    lake adds names, price limits, market caps and turnover.
+
+    \b
+      cne quote 600519 000001 茅台
+      cne quote 600519 --depth
+      cne quote 600519 000001 --watch 3
+      cne quote --board star --top 20
+    """
+    from cnequity.realtime import Client
+    from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
+
+    wanted = list(symbols)
+    if symbol_file:
+        wanted += _symbols_in(Path(symbol_file))
+    if board and wanted:
+        raise click.UsageError(_("give symbols or --board, not both"))
+    if not board and not wanted:
+        raise click.UsageError(_("give at least one symbol, or --board"))
+    if board and interval is not None:
+        raise click.UsageError(_("--watch follows symbols, not a whole board"))
+
+    config = False
+    if not (config_is_implicit() and not Path(config_path).expanduser().exists()):
+        config = _cfg(config_path)
+
+    try:
+        with Client(config) as client:
+            if interval is not None:
+                _watch(client, wanted, interval, depth=depth, source=source, fmt=fmt)
+                return
+            if board:
+                result = client.market_with_receipt(
+                    board=board,
+                    sort=sort or "pct_change",
+                    descending=not asc,
+                    top=top or DEFAULT_BOARD_TOP,
+                    depth=depth,
+                    source=source,
+                )
+            else:
+                result = client.quote_with_receipt(wanted, depth=depth, source=source)
+                frame = result.frame
+                if sort:
+                    _require_column(frame, sort)
+                    frame = frame.sort(sort, descending=not asc, nulls_last=True)
+                if top:
+                    frame = frame.head(top)
+                result = type(result)(frame, result.receipt)
+    except UnknownSymbol as exc:
+        message = _("Unknown symbol {query}").format(query=exc.query)
+        if exc.candidates:
+            message += _("; did you mean: {candidates}").format(
+                candidates=", ".join(exc.candidates)
+            )
+        raise click.ClickException(message) from None
+    except RealtimeLimitError as exc:
+        raise click.UsageError(str(exc)) from None
+    except RealtimeUnavailable as exc:
+        raise click.ClickException(_("No source answered: {reason}").format(reason=exc)) from None
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from None
+    _emit(result.frame, result.receipt, fmt=fmt, depth=depth)
+
+
+def _symbols_in(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    return [part for part in text.replace(",", " ").split() if part]
+
+
+def _require_column(frame, column: str) -> None:
+    if column not in frame.columns:
+        raise click.UsageError(_("cannot sort by {column}: no such column").format(column=column))
+
+
+def _session_line(receipt) -> str:
+    session = receipt.session
+    state = _(_STATES.get(session.state, session.state))
+    line = _("Session {date}: {state}").format(date=session.date.isoformat(), state=state)
+    if not session.live:
+        line += _(" — these are that session's last prices, not moving now")
+    return line
+
+
+def _notes(receipt) -> list[str]:
+    return [
+        _("No quote for {symbol}: {reason}").format(symbol=symbol, reason=reason)
+        for symbol, reason in receipt.missing.items()
+    ]
+
+
+def _emit(frame, receipt, *, fmt: str, depth: bool) -> None:
+    if fmt == "json":
+        click.echo(json.dumps(_json_payload(frame, receipt), ensure_ascii=False, default=str))
+        for note in _notes(receipt):
+            click.echo(note, err=True)
+        return
+    if fmt == "csv":
+        click.echo(frame.write_csv(), nl=False)
+        for note in [_session_line(receipt), *_notes(receipt)]:
+            click.echo(note, err=True)
+        return
+    click.echo(_session_line(receipt))
+    click.echo(_table(frame))
+    if depth:
+        for row in frame.head(10).iter_rows(named=True):
+            click.echo(_book(row))
+    for note in _notes(receipt):
+        click.echo(note, err=True)
+
+
+def _json_payload(frame, receipt) -> dict:
+    session = receipt.session
+    return {
+        "session": {"date": session.date, "state": session.state, "live": session.live},
+        "asked_at": receipt.asked_at,
+        "columns": frame.columns,
+        "rows": frame.rows(),
+        "missing": dict(receipt.missing),
+        "origin": "realtime",
+    }
+
+
+def _table(frame) -> str:
+    import polars as pl
+
+    shown = frame.select([name for name in TABLE_COLUMNS if name in frame.columns])
+    if "amount" in shown.columns:
+        # Turnover to the yuan; the fen only add width.
+        shown = shown.with_columns(pl.col("amount").round(0).cast(pl.Int64, strict=False))
+    with pl.Config(
+        tbl_rows=max(shown.height, 1),
+        tbl_cols=len(shown.columns),
+        tbl_hide_dataframe_shape=True,
+        tbl_hide_column_data_types=True,
+        thousands_separator=",",
+        float_precision=2,
+        tbl_width_chars=200,
+    ):
+        return str(shown)
+
+
+def _book(row: dict) -> str:
+    """One symbol's order book, asks over bids, as a quote screen shows it."""
+    lines = [f"{row['symbol']} {row.get('name') or ''}".rstrip()]
+    for level in range(5, 0, -1):
+        lines.append(_level(_("ask"), level, row.get(f"ask{level}"), row.get(f"ask_vol{level}")))
+    for level in range(1, 6):
+        lines.append(_level(_("bid"), level, row.get(f"bid{level}"), row.get(f"bid_vol{level}")))
+    return "\n".join(lines)
+
+
+def _level(side: str, level: int, price, volume) -> str:
+    # Three decimals for a fund's tick, two for a stock's.
+    shown_price = "-" if price is None else f"{price:.3f}".removesuffix("0")
+    shown_volume = "-" if volume is None else f"{volume:,}"
+    return f"  {side}{level}  {shown_price:>10}  {shown_volume:>14}"
+
+
+def _watch(client, symbols, interval: float, *, depth: bool, source: str, fmt: str) -> None:
+    """Redraw the table on a terminal; elsewhere print each round's moved rows."""
+    import polars as pl
+
+    redraw = fmt == "table" and sys.stdout.isatty()
+    state: pl.DataFrame | None = None
+    try:
+        for frame in client.watch(symbols, interval=interval, depth=depth, source=source) or ():
+            if not redraw:
+                if fmt == "json":
+                    for row in frame.iter_rows(named=True):
+                        click.echo(json.dumps(row, ensure_ascii=False, default=str))
+                elif fmt == "csv":
+                    click.echo(frame.write_csv(include_header=state is None), nl=False)
+                else:
+                    click.echo(_table(frame))
+                state = frame
+                continue
+            state = frame if state is None else _merge(state, frame)
+            click.clear()
+            stamp = datetime.now().strftime("%H:%M:%S")
+            click.echo(
+                _("Updated {time}; every {seconds}s, Ctrl-C to stop").format(
+                    time=stamp, seconds=f"{interval:g}"
+                )
+            )
+            click.echo(_table(state))
+            if depth:
+                for row in state.head(10).iter_rows(named=True):
+                    click.echo(_book(row))
+    except KeyboardInterrupt:
+        click.echo("", err=True)
+
+
+def _merge(state, moved):
+    """*state* with the rows of *moved* replaced, keeping the symbols' order."""
+    import polars as pl
+
+    order = state["symbol"].to_list()
+    kept = state.filter(~pl.col("symbol").is_in(moved["symbol"].to_list()))
+    merged = pl.concat([kept, moved.select(state.columns)], how="vertical_relaxed")
+    rank = {symbol: at for at, symbol in enumerate(order)}
+    return merged.sort(pl.col("symbol").replace_strict(rank, default=len(rank)))

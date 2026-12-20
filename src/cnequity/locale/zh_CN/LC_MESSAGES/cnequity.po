@@ -760,6 +760,10 @@ msgstr " · 已有 %s"
 msgid " · ~%s left"
 msgstr " · 约剩 %s"
 
+#: cnequity/cli/realtime_cmds.py
+msgid " — these are that session's last prices, not moving now"
+msgstr " —— 这是该交易日的最后价格，当前不在变动"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid " … {value} more days"
@@ -1225,6 +1229,10 @@ msgstr "--symbols 至少要给一只标的"
 msgid "--symbols only applies to datasets with a scope in the config ({value}); {dataset} does not support overriding the scope by symbol."
 msgstr "--symbols 只适用于配置里有 scope 的数据集（{value}）；{dataset} 不支持按标的覆盖范围。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--watch follows symbols, not a whole board"
+msgstr "--watch 只跟踪代码，不跟踪整个板块"
+
 #: cnequity/orchestrator/backfill_request.py
 msgid "--workers > 1 is only supported for margin_trading for now; other backfills use a single date-advancing lane"
 msgstr "--workers > 1 目前只支持 margin_trading；其它回填只用一条日期推进通道"
@@ -1245,6 +1253,11 @@ msgstr "399001.SZ 历史成分 %d 行"
 #: cnequity/cli/demo.py cnequity/cli/quality_cmds.py
 msgid "; "
 msgstr "；"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "; did you mean: {candidates}"
+msgstr "；是否指：{candidates}"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -1414,6 +1427,10 @@ msgstr "补调度组：[{table}]"
 msgid "Add steps: {label} += {value}"
 msgstr "补 step：{label} += {value}"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Add the five-level order book."
+msgstr "附加五档盘口。"
+
 #: cnequity/cli/setup_cmds.py
 msgid "Add the schedule steps and groups this version brings, backing the config up first."
 msgstr "把这个版本新增的调度步骤和调度组加进配置，先备份原文件。"
@@ -1556,6 +1573,10 @@ msgstr "init 各阶段的 as-of 交易日（YYYY-MM-DD）；默认今天。"
 #: cnequity/cli/run_cmds.py cnequity/cli/sync_cmds.py
 msgid "As-of trading day YYYY-MM-DD (default today). Use for catch-up runs on weekends / holidays."
 msgstr "as-of 交易日 YYYY-MM-DD（默认今天）。周末 / 节假日补跑时用。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Ask only this source (auto: Tencent, then Sina, then TDX)."
+msgstr "只请求这个源（auto：腾讯，其次新浪，再次通达信）。"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
 msgid "Ask only what the coverage planner says is owed (gaps), also the days it recorded as empty (empty), or every day in the range (all)."
@@ -3435,6 +3456,10 @@ msgstr "保留已有湖，交付本次通过校验的数据；缺口留在覆盖
 msgid "Keep the existing snapshot; add this dataset to the daily configuration so it accumulates from later collections."
 msgstr "保留已有快照；将该数据集加入日更配置，从后续采集开始积累。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Keep the first N rows (default 30 with --board)."
+msgstr "只保留前 N 行（用 --board 时默认 30）。"
+
 #: cnequity/cli/maintain_cmds.py
 msgid "Keep this many recent generations in addition to the current version and holds. Defaults to [storage.retention].keep_generations. 0 skips version handling."
 msgstr "除当前版本和 hold 外，额外保留最近指定代数。默认取 [storage.retention].keep_generations。0 跳过版本清理。"
@@ -3795,6 +3820,11 @@ msgstr "{path} 下没有 vantage {vantage!r} 的探测报告。先跑 `cne sourc
 msgid "No published data yet."
 msgstr "还没有已发布的数据。"
 
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "No quote for {symbol}: {reason}"
+msgstr "{symbol} 没有行情：{reason}"
+
 #: cnequity/ops/catalog.py
 msgid "No run records yet."
 msgstr "还没有运行记录。"
@@ -3807,6 +3837,11 @@ msgstr "没有 run {value}。"
 #: cnequity/cli/quality_cmds.py
 msgid "No runs yet."
 msgstr "还没有任何 run。"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "No source answered: {reason}"
+msgstr "没有数据源应答：{reason}"
 
 #: cnequity/cli/maintain_cmds.py
 msgid "No stats tables: scanned the published files directly; adding --dataset or --by-source generates the stats automatically"
@@ -4117,6 +4152,10 @@ msgstr "其它"
 #, python-brace-format
 msgid "Other clients: {MCP_GUIDE_URL}"
 msgstr "其他客户端的写法：{MCP_GUIDE_URL}"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Output format; csv and json carry every column."
+msgstr "输出格式；csv 和 json 包含全部列。"
 
 #: cnequity/cli/govern_cmds.py
 msgid "Output machine-readable JSON (default)."
@@ -4483,6 +4522,10 @@ msgstr "排队中"
 msgid "Queued as job {job_id}. Output: {out} (log: {err}); `cne serve` shows it under Operations."
 msgstr "已排队，任务号 {job_id}。输出：{out}（日志：{err}）；`cne serve` 的「操作」页可以看到它。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Quote a whole board instead of symbols, ranked by --sort."
+msgstr "查询整个板块而不是指定代码，按 --sort 排序。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
 msgstr "原文存档备份"
@@ -4557,6 +4600,10 @@ msgstr ""
 #: cnequity/diagnostics/source_health.py
 msgid "Reached but refused (403 / risk-control page / CAPTCHA). Common from outside mainland China."
 msgstr "到达了但被拒绝（403 / 风控页 / 人机验证）。常见于非大陆出口。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Read more symbols from a file: one per line, or separated by commas or spaces."
+msgstr "从文件读取更多代码：每行一个，或用逗号、空格分隔。"
 
 #: cnequity/cli/delisted_cmds.py
 msgid ""
@@ -4678,6 +4725,10 @@ msgstr "基础参考"
 #: cnequity/cli/run_cmds.py cnequity/cli/sync_cmds.py
 msgid "Refetch only datasets still behind the last trading day. Run it a few hours after the main pipeline: once a snapshot dataset loses the day's window to a source outage, it cannot be recovered the next day."
 msgstr "只重抓仍然落后于最后交易日的数据集。挂在主 pipeline 几小时之后跑：snapshot 类数据集一旦因源端中断丢掉当天窗口，第二天就补不回来了。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Refresh every SECONDS (3 at least) until the close or Ctrl-C."
+msgstr "每 SECONDS 秒刷新一次（至少 3 秒），直到收盘或按 Ctrl-C。"
 
 #: cnequity/cli/consume_cmds.py
 msgid "Refresh the on-demand cache before fetching (requires both --dataset and --symbol)."
@@ -5337,6 +5388,11 @@ msgstr "舆情 / 轮动"
 msgid "Service start date."
 msgstr "服务起点。"
 
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "Session {date}: {state}"
+msgstr "交易日 {date}：{state}"
+
 #: cnequity/cli/setup_cmds.py
 msgid "Set [data].root (defaults to ./data/cnequity resolved to an absolute path)."
 msgstr "设置 [data].root（默认 ./data/cnequity，解析为绝对路径）。"
@@ -5373,6 +5429,34 @@ msgstr "只留 warning 及以上，不打逐批进度。"
 #: cnequity/cli/run_cmds.py cnequity/cli/sync_cmds.py
 msgid "Show only warnings and above; no per-step progress."
 msgstr "只留 warning 及以上，不打逐步进度。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid ""
+"Show realtime quotes, fetched now and not stored.\n"
+"\n"
+"\n"
+"Symbols in any spelling: 600519, 600519.SH, sh600519, 贵州茅台, 茅台, gzmt.\n"
+"An index takes its suffix: 000300.SH. Works without a lake; with one, the\n"
+"lake adds names, price limits, market caps and turnover.\n"
+"\n"
+"\n"
+"  cne quote 600519 000001 茅台\n"
+"  cne quote 600519 --depth\n"
+"  cne quote 600519 000001 --watch 3\n"
+"  cne quote --board star --top 20"
+msgstr ""
+"显示实时行情：当场获取，不写入湖。\n"
+"\n"
+"\n"
+"代码可用任意写法：600519、600519.SH、sh600519、贵州茅台、茅台、gzmt。\n"
+"指数需带后缀：000300.SH。没有湖也能用；有湖时由湖补充名称、涨跌停价、\n"
+"市值和换手率。\n"
+"\n"
+"\n"
+"  cne quote 600519 000001 茅台\n"
+"  cne quote 600519 --depth\n"
+"  cne quote 600519 000001 --watch 3\n"
+"  cne quote --board star --top 20"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Show shared cooldowns, egress budgets, recent request telemetry and debt-resume entry points, offline."
@@ -5522,6 +5606,14 @@ msgstr "只重抓快照"
 #: cnequity/ops/settings.py
 msgid "Some settings are not accepted by the page."
 msgstr "有页面不接受的设置。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Sort by this column, largest first (default pct_change with --board)."
+msgstr "按此列从大到小排序（用 --board 时默认 pct_change）。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Sort smallest first."
+msgstr "从小到大排序。"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "Source SLO"
@@ -6567,6 +6659,11 @@ msgstr "未知的补抓数据集：{value}"
 msgid "Unknown stale schedule groups: {value}"
 msgstr "未知的 stale 调度组：{value}"
 
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "Unknown symbol {query}"
+msgstr "未知代码 {query}"
+
 #: cnequity/ops/catalog.py
 #, python-brace-format
 msgid "Unrecognized symbol {part}"
@@ -6589,6 +6686,11 @@ msgstr "只更新这些研究包的调度组，不含事件流。可重复。默
 #, python-brace-format
 msgid "Updated {path} (the original was backed up as {name})"
 msgstr "已更新 {path}（原文件备份为 {name}）"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "Updated {time}; every {seconds}s, Ctrl-C to stop"
+msgstr "更新于 {time}；每 {seconds} 秒刷新，Ctrl-C 停止"
 
 #: cnequity/cli/repair_cmds.py
 msgid ""
@@ -7034,9 +7136,17 @@ msgstr "adj_factor_source：写入逐证券来源覆盖并重算这些证券的�
 msgid "adjustment factors"
 msgstr "复权因子"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "after hours"
+msgstr "盘后"
+
 #: cnequity/cli/_shared.py
 msgid "all A shares in Shanghai, Shenzhen and Beijing"
 msgstr "沪深京全市场 A 股"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "ask"
+msgstr "卖"
 
 #: cnequity/diagnostics/source_health.py
 msgid "available"
@@ -7050,10 +7160,22 @@ msgstr "baostock（估值 / ST / 退市股历史）"
 msgid "baostock for delisted Shanghai/Shenzhen symbols; ths for delisted Beijing symbols."
 msgstr "baostock 用于已退市的沪深证券；ths 用于已退市的北交所证券。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "before the open"
+msgstr "开盘前"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "bid"
+msgstr "买"
+
 #: cnequity/progress.py
 msgctxt "progress unit"
 msgid "boards"
 msgstr "个板块"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "break"
+msgstr "午间休市"
 
 #: cnequity/serve/ops/routes.py
 msgid "can start fetches"
@@ -7062,6 +7184,19 @@ msgstr "可发起取数"
 #: cnequity/diagnostics/render.py
 msgid "cannot be imported"
 msgstr "无法导入"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "cannot sort by {column}: no such column"
+msgstr "无法按 {column} 排序：没有这一列"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "closed"
+msgstr "已收盘"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "closing auction"
+msgstr "收盘集合竞价"
 
 #: cnequity/diagnostics/report.py
 msgid "cne init --config <config path>"
@@ -7285,6 +7420,14 @@ msgstr "futures_continuous 必须全量重算，不支持 --start / --end"
 msgid "gaps inside the range"
 msgstr "区间内缺口"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "give at least one symbol, or --board"
+msgstr "至少给出一个代码，或使用 --board"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "give symbols or --board, not both"
+msgstr "代码和 --board 只能二选一"
+
 #: cnequity/cli/setup_cmds.py
 msgid "given with --config"
 msgstr "由 --config 指定"
@@ -7412,6 +7555,10 @@ msgstr "没有覆盖整个股票池的历史 ST 收据"
 msgid "no response within %g seconds"
 msgstr "%g 秒内没有响应"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "no session today"
+msgstr "今日休市"
+
 #: cnequity/diagnostics/substitutes.py
 msgid "no substitute available"
 msgstr "无可用替代"
@@ -7449,6 +7596,10 @@ msgstr "on-demand stock_news 情绪（[sentiment] use_snownlp）"
 msgid "open by: {who}"
 msgstr "打开该文件的进程：{who}"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "opening auction"
+msgstr "开盘集合竞价"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "option_greeks: {value} sessions lack results or have changed dependencies; run cne derive option_greeks"
@@ -7457,6 +7608,10 @@ msgstr "option_greeks：{value} 个交易日缺结果或依赖已变化；运行
 #: cnequity/diagnostics/health_page.py
 msgid "overseas egress"
 msgstr "海外出口"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "pre-market"
+msgstr "盘前"
 
 #: cnequity/cli/init_summary.py
 msgid "publish to the lake"
@@ -7594,6 +7749,10 @@ msgstr "源的形态，无法回填"
 #: cnequity/diagnostics/health_page.py
 msgid "this machine"
 msgstr "本机"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "trading"
+msgstr "连续竞价"
 
 #: cnequity/cli/init_summary.py
 msgid "trading calendar"

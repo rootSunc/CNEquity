@@ -160,6 +160,18 @@ cne query --dataset
 cne query --refresh
 cne query --sql
 cne query --symbol
+cne quote
+cne quote --asc
+cne quote --board
+cne quote --config
+cne quote --depth
+cne quote --file
+cne quote --format
+cne quote --sort
+cne quote --source
+cne quote --top
+cne quote --watch
+cne quote <symbols>
 cne repair
 cne repair adj-factors
 cne repair adj-factors --apply

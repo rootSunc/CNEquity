@@ -31,6 +31,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne profile list` | none | Lists built-in scopes |
 | `cne profile show` | none | Shows a built-in scope |
 | `cne query` | conditional | SQL reads the lake; fetches data on an on-demand cache miss or refresh |
+| `cne quote` | when run | Requests realtime quotes from Tencent/Sina/TDX and prints them; with a lake, reads names, price limits and market caps from it; writes nothing |
 | `cne repair adj-factors` | --refresh-sources only | Offline preview with a saved plan by default; --apply publishes supported corrections, retains old revisions and unresolved diagnostics, and saves bounded historical progress |
 | `cne repair bar-amounts` | only with --apply | Read-only preview by default; --apply requests TDX to cross-check Sina-filled daily bars and fills turnover only, never prices or volumes |
 | `cne repair bar-turnover` | only with --apply | Read-only preview by default; --apply requests Baostock (with --peer-review also exchange history, TDX and EastMoney) and replaces whole Shanghai/Shenzhen stock bars with bad turnover |

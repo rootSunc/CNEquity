@@ -121,7 +121,8 @@ def quote_row(symbol: str, fields: list[str]) -> dict:
 
     def caps(position: int) -> float | None:
         value = positive(at(position))
-        return value * _HUNDRED_MILLION if value is not None and not index else None
+        # Sent to 0.01 of 100 million yuan: whole yuan is already more than it says.
+        return round(value * _HUNDRED_MILLION) if value is not None and not index else None
 
     row: dict[str, Any] = {
         "symbol": symbol,

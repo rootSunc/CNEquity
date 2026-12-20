@@ -38,7 +38,7 @@ SECTIONS: list[tuple[str, tuple[str, ...]]] = [
     # routine path (sync, maintenance) needs none of them.
     (N_("Advanced recovery"), ("repair",)),
     (N_("Check the lake"), ("check", "status", "locks", "verify", "audit", "decision-data")),
-    (N_("Use the lake"), ("query", "serve", "mcp")),
+    (N_("Use the lake"), ("query", "quote", "serve", "mcp")),
     (
         N_("Governance and inspection"),
         (

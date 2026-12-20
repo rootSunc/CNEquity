@@ -23,6 +23,7 @@ from cnequity.cli import (  # noqa: F401
     govern_cmds,
     maintain_cmds,
     quality_cmds,
+    realtime_cmds,
     repair_cmds,
     run_cmds,
     schedule_cmds,
