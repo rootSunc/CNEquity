@@ -551,14 +551,23 @@ def run_tushare_peer_checks(
     try:
         client = client or TushareClient(config)
         apis = sorted({api for needed, _ in CHECKS.values() for api in needed})
+        skipped = None
         try:
             allowed = probe_permissions(
                 config, {api: _probe_params(api, trade_date) for api in apis}, client=client
             )
         except SourceCoolingDown as exc:
             logger.warning("tushare peer checks skipped: %s", exc)
-            allowed = {}
+            allowed, skipped = {}, f"cooling_down: {exc}"
+        except Exception as exc:
+            # As for a check below: an unreachable peer (a server that no
+            # longer resolves, say) must not fail the audit it feeds.
+            logger.warning("tushare peer checks skipped, the source is unreachable: %s", exc)
+            allowed, skipped = {}, f"unreachable: {type(exc).__name__}: {exc}"
         for name, (needed, check) in CHECKS.items():
+            if skipped is not None:
+                ran[name] = skipped
+                continue
             if any(allowed.get(api) != "ok" for api in needed):
                 ran[name] = "skipped_permission"
                 continue
