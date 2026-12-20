@@ -696,3 +696,19 @@ def test_an_ine_receipt_after_its_own_route_ended_is_not_owed(cfg):
     record_session(cfg, "futures_bars", date(2021, 7, 28), "INE", None, error="x")
 
     assert owed_sessions(cfg, "futures_bars", date(2021, 12, 31)) == [date(2018, 12, 28)]
+
+
+def test_an_older_sina_dce_quarantine_is_a_source_limit_not_debt(cfg):
+    """Sina's DCE history serves the same impossible rows on every ask; past
+    the days a session can still change, they stay quarantined but not owed."""
+    from cnequity.storage.derivative_evidence import owed_sessions, record_session
+
+    day = date(2019, 2, 15)
+    rows = _bars([("Y1909.DCE", "Y1909", day)]).collect()
+    record_session(cfg, "futures_bars", day, "DCE", rows, error="rows quarantined", original_rows=2)
+    # Recent: the session may still change, so it is still asked.
+    assert owed_sessions(cfg, "futures_bars", date(2019, 2, 20)) == [day]
+    assert owed_sessions(cfg, "futures_bars", date(2019, 3, 1)) == []
+    # An official file's quarantine keeps the day owed, however old.
+    record_session(cfg, "futures_bars", day, "SHF", rows, error="rows quarantined", original_rows=2)
+    assert owed_sessions(cfg, "futures_bars", date(2019, 3, 1)) == [day]

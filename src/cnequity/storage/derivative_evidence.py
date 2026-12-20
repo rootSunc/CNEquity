@@ -232,6 +232,28 @@ def _only_known_anomalies(config, dataset: str, day: date, exchange: str) -> boo
     return bool(rejected) and rejected <= known
 
 
+#: Days a Sina DCE session can still change: the daily batch quote serves the
+#: latest one, the per-contract history the rest.
+SINA_SETTLED_AFTER_DAYS = 7
+
+
+def _vendor_limit(exchange: str, receipt: dict, day: date, through: date) -> bool:
+    """Quarantined rows of an older Sina DCE session: a limit of the source, not debt.
+
+    Sina's per-contract history is a fixed record, so asking again serves the
+    same rows. Some it serves cannot be true (fields of different days on one
+    row, a close outside the candle); they stay quarantined, and the session
+    keeps the rest without staying owed. Decided 2026-12-19 for the 27
+    sessions of 2018-2021 left after copies of the last trade were read as
+    no trade.
+    """
+    return (
+        exchange == "DCE"
+        and receipt.get("route") == "sina"
+        and (through - day).days > SINA_SETTLED_AFTER_DAYS
+    )
+
+
 def owed_sessions(config, dataset: str, through: date) -> list[date]:
     from cnequity.datasets.derivatives.shfe import INE_DIRECT_LAST_SESSION
     from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
@@ -249,8 +271,11 @@ def owed_sessions(config, dataset: str, through: date) -> list[date]:
         return day not in unpublished.get(path.stem, ())
 
     def settled(path: Path, receipt: dict) -> bool:
-        return receipt.get("error") == "rows quarantined" and _only_known_anomalies(
-            config, dataset, date.fromisoformat(path.parent.name), path.stem
+        if receipt.get("error") != "rows quarantined":
+            return False
+        day = date.fromisoformat(path.parent.name)
+        return _only_known_anomalies(config, dataset, day, path.stem) or _vendor_limit(
+            path.stem, receipt, day, through
         )
 
     pending = [

@@ -69,7 +69,6 @@ HISTORY_URL = (
 QUOTE_URL = "https://hq.sinajs.cn/list={codes}"
 _HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
 _QUOTE_BATCH = 100
-_QUOTE_RECENT_DAYS = 7
 
 #: DCE futures products, upper case, as Sina and the lake spell them.
 PRODUCTS: tuple[str, ...] = (
