@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：期货、期权日线里已用 `cne repair mark-lost` 记为丢失的交易所交易日，审计不再报成待补的缺口（`futures_exchange_session_gap` 警告，还提示用 `cne backfill` 重取），改为一条 info（`futures_exchange_sessions_lost`），写明记下的原因。例如大商所 2019-04-22：新浪没有这天的合约，大商所官网返回 412。
 - 修复：期货、期权合约规格表补上 2026 年 11–12 月新上市的三个品种：郑商所葵花籽油 `SO`（20 吨/手，期权最小变动 0.5）、广期所氢氧化锂 `LI`（1 吨/手、最小变动 20，期权 10）、上期所瓦楞原纸 `CM`（60 吨/手，期权 0.5）。手数和最小变动按成交额与成交价实测，与交易所公告一致；原先这些合约的 `multiplier`、`tick_size` 为空，审计报 `futures_unknown_product`，下一次日更即补齐。大商所纤维板 `FB` 跨 2019 年改单位的合约是有意不给规格，不再报成未知品种。
 - 修复：`cne quote` 也接受逗号分隔的代码（`cne quote 600519,000001`），与其他命令的 `--symbols a,b` 一致；原先整串被当成一个代码，报「Unknown symbol」。空格分隔照旧可用。
 - 修复：来源权利表 `sources/SOURCES.yml` 补上 `safe`（国家外汇管理局，人民币汇率中间价）。`macro_indicators` 写入了 `source=safe` 的行，表里却没有它的条目，审计报 `unregistered_source` 错误、健康状态为不健康。表的完整性检查原先只看数据集的主、备、回补来源，现在也覆盖补充来源和修复来源，漏登记的来源在加载时即报错。

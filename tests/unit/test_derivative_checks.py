@@ -137,6 +137,26 @@ def test_an_exchange_hole_inside_its_span_is_reported(cfg):
     assert "derivative_contracts_missing" in checks
 
 
+def test_a_session_recorded_lost_is_reported_with_its_reason_not_as_a_gap(cfg):
+    from cnequity.storage.derivative_evidence import receipt_path
+    from equitylake_core.files import write_json_atomic
+
+    _write(
+        cfg,
+        "futures_bars",
+        [_bar("IF2610.CFE", date(2026, 9, d)) for d in (21, 23, 24)],
+    )
+    path = receipt_path(cfg, "futures_bars", date(2026, 9, 22), "CFE")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(path, {"state": "lost", "note": "no source has it"})
+    findings = {f["check"]: f for f in derivative_findings(cfg)}
+    assert "futures_exchange_session_gap" not in findings
+    lost = findings["futures_exchange_sessions_lost"]
+    assert lost["severity"] == "info"
+    assert lost["sample_dates"] == ["2026-09-22"]
+    assert "no source has it" in lost["message"]
+
+
 def test_a_session_the_exchange_never_published_is_not_a_gap(cfg):
     cfg.futures_exchanges = ["SHF"]
     rows = []

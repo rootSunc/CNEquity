@@ -406,13 +406,49 @@ def spec_findings(config: Config, dataset: str = "futures_bars") -> list[dict]:
     return findings
 
 
+def _lost_notes(config: Config, dataset: str, exchange: str, days: list[date]) -> dict[date, str]:
+    """The *days* whose session receipt is recorded ``lost``, with the reason."""
+    from cnequity.storage.derivative_evidence import read_json, receipt_path
+
+    found: dict[date, str] = {}
+    for day in days:
+        receipt = read_json(receipt_path(config, dataset, day, exchange))
+        if receipt.get("state") == "lost":
+            found[day] = str(receipt.get("note") or "no reason recorded")
+    return found
+
+
 def derivative_findings(config: Config) -> list[dict]:
     """Audit findings for the enabled futures/option datasets."""
     findings: list[dict] = []
     for dataset in DERIVATIVE_BAR_CONTRACTS:
         if not is_dataset_enabled(dataset, config):
             continue
-        for exchange, missing in sorted(exchange_session_gaps(config, dataset).items()):
+        for exchange, gaps in sorted(exchange_session_gaps(config, dataset).items()):
+            lost = _lost_notes(config, dataset, exchange, gaps)
+            # A session someone recorded lost (``cne repair mark-lost``) is
+            # settled; it is reported with its reason, not as a gap to fill.
+            missing = [d for d in gaps if d not in lost]
+            settled = [d for d in gaps if d in lost]
+            if settled:
+                notes = sorted({lost[d] for d in settled})
+                findings.append(
+                    {
+                        "dataset": dataset,
+                        "severity": "info",
+                        "check": "futures_exchange_sessions_lost",
+                        "message": (
+                            f"{dataset}: {exchange} has {len(settled)} session(s) recorded lost "
+                            f"(e.g. {', '.join(d.isoformat() for d in settled[:5])}): "
+                            f"{'; '.join(notes)[:300]}"
+                        ),
+                        "exchange": exchange,
+                        "days_lost": len(settled),
+                        "sample_dates": [d.isoformat() for d in settled[:8]],
+                    }
+                )
+            if not missing:
+                continue
             findings.append(
                 {
                     "dataset": dataset,
