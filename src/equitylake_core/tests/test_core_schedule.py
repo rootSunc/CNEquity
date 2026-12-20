@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import plistlib
 import subprocess
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -156,6 +158,17 @@ def test_each_commit_is_pinned_once_in_its_own_folder_and_old_pins_are_pruned(
     monkeypatch.setattr(install, "_git", fake_git)
     monkeypatch.setattr(install, "_run", lambda arguments, env=None: f"{tools}\n")
     monkeypatch.setattr(install, "_install", fake_install)
+    frozen = 1_700_000_000_000_000_000
+
+    def frozen_touch(self, mode=0o666, exist_ok=True):
+        del mode, exist_ok
+        if not self.exists():
+            self.parent.mkdir(parents=True, exist_ok=True)
+            self.write_bytes(b"")
+        os.utime(self, ns=(frozen, frozen))
+
+    # Same clock tick for every pin: pruning must still keep the two last used.
+    monkeypatch.setattr(Path, "touch", frozen_touch)
     pins = tmp_path / "uv" / "tool-pins" / "market"
 
     first = install.pin("market", "market")

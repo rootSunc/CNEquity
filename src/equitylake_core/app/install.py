@@ -180,7 +180,7 @@ def pin(package: str, script: str, *, unpinned: tuple[str, ...] = ()) -> Pinned:
             raise
         if not executable.is_file():
             raise InstallError(f"uv installed {package}, but {executable} is not there")
-    folder.touch()
+    _mark_used(folder, pins)
     _prune(pins, keep=folder)
     return Pinned(str(executable), commit[:12], edits)
 
@@ -203,6 +203,23 @@ def _install(
         # Its own folder, and its command links kept inside it, off the user's PATH.
         env = {"UV_TOOL_DIR": str(folder), "UV_TOOL_BIN_DIR": str(folder / "links")}
         _run(tool_install(uv, package, checkout, commit, constraints), env)
+
+
+def _mark_used(folder: Path, pins: Path) -> None:
+    """Record *folder* as used more recently than every other pin.
+
+    Directory mtimes can stay put when two pins land in the same clock tick.
+    Pruning then follows directory order and can drop the newer pin.
+    """
+    folder.touch()
+    newest_other = 0
+    for entry in pins.iterdir():
+        if entry.is_dir() and entry != folder:
+            newest_other = max(newest_other, entry.stat().st_mtime_ns)
+    current = folder.stat().st_mtime_ns
+    if current <= newest_other:
+        stamp = newest_other + 1
+        os.utime(folder, ns=(stamp, stamp))
 
 
 def _prune(pins: Path, *, keep: Path) -> None:
