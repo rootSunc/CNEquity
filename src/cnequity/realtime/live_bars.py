@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
 
-from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.market_time import SHANGHAI_TZ, shanghai_today
 from cnequity.realtime._symbols import asset
 
 logger = logging.getLogger(__name__)
@@ -84,8 +84,9 @@ def _read_cache(symbol: str, start: date, end: date) -> pl.DataFrame | None:
     path = _cache_path(symbol, start, end)
     if not path.is_file():
         return None
-    # Same calendar day: the vendor's history for completed sessions does not move.
-    if date.fromtimestamp(path.stat().st_mtime) != shanghai_today():
+    # Same Shanghai calendar day: the vendor's history for completed sessions does not move.
+    written = datetime.fromtimestamp(path.stat().st_mtime, SHANGHAI_TZ).date()
+    if written != shanghai_today():
         return None
     return pl.read_parquet(path)
 

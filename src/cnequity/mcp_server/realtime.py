@@ -237,7 +237,10 @@ def payload(result: RealtimeResult, *, depth: bool, columns=COLUMNS, units: str 
     frame = result.frame
     wanted = [*columns, *(DEPTH_COLUMNS if depth else ())]
     page = frame.select([name for name in wanted if name in frame.columns])
-    if "origin" not in page.columns:
+    # Quote rows name their origin so a lake name and a live quote stay apart.
+    # The minute line and the trade list are always fetched just now; their
+    # column lists do not carry that field.
+    if "origin" in columns and "origin" not in page.columns:
         import polars as pl
 
         page = page.with_columns(origin=pl.lit("realtime"))

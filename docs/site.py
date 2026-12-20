@@ -180,7 +180,7 @@ def on_post_build(config):
     if config.theme["language"] == "zh":
         versions_file = site_dir / "versions.json"
         if not versions_file.exists():
-            doc_version = config.extra.get("doc_version", "0.29.0")
+            doc_version = config.extra.get("doc_version", "0.30.0")
             versions_file.write_text(
                 json.dumps([_version_entry(doc_version)], indent=2) + "\n",
                 encoding="utf-8",

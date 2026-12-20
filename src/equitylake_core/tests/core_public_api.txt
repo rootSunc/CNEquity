@@ -311,6 +311,7 @@ equitylake_core.records.LakeMigrationRequired
 equitylake_core.records.READS_TABLE
 equitylake_core.records.Records
 equitylake_core.records.Revision
+equitylake_core.records.catalog_stamp
 equitylake_core.records.changed_partitions
 equitylake_core.records.content_digest
 equitylake_core.records.current_revision_id
@@ -339,6 +340,12 @@ equitylake_core.runs.is_run_locked
 equitylake_core.runs.reentrant_run_lock
 equitylake_core.runs.run_lock
 equitylake_core.runs.run_state
+equitylake_core.snapshot_store.identity
+equitylake_core.snapshot_store.is_miss
+equitylake_core.snapshot_store.load
+equitylake_core.snapshot_store.load_any
+equitylake_core.snapshot_store.save
+equitylake_core.snapshot_store.save_any
 equitylake_core.source.Archive
 equitylake_core.source.BudgetExhausted
 equitylake_core.source.DrivenSource
