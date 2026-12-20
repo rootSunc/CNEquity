@@ -90,6 +90,33 @@ def test_a_write_to_a_merged_month_splits_the_file_back(tmp_path):
     assert rows.filter(pl.col("close") == 11.0)["trade_date"].to_list() == [date(2024, 3, 3)]
 
 
+def test_rewriting_every_merged_month_asks_the_catalog_once(tmp_path, monkeypatch):
+    """Which partitions share a merged file is one question for all of them,
+    not one per partition: a full rebuild of a daily dataset has thousands."""
+    from cnequity.storage import lake_write
+    from cnequity.storage.lake_write import LakeWrite
+
+    cfg = _seeded(tmp_path)
+    compact_dataset(cfg, "daily_bars", apply=True, today=TODAY)
+    asked = []
+    original = lake_write.Checkout._labels_where
+    monkeypatch.setattr(
+        lake_write.Checkout,
+        "_labels_where",
+        lambda self, scope: asked.append(scope) or original(self, scope),
+    )
+    catalog_read.close(cfg)
+    with LakeWrite(cfg, "rebuild") as write:
+        checkout = write.checkout("daily_bars")
+        labels = checkout.labels()
+        for label in labels[:6]:
+            checkout.rewrite(label, checkout.rows(label))
+        asked.clear()
+        changed = checkout.changed()
+    # The six rewritten, and the other four months the merged file held.
+    assert len(asked) == 1 and len(changed) == 10
+
+
 def test_a_snapshot_of_a_merged_dataset_restores_its_rows(tmp_path):
     cfg = _seeded(tmp_path)
     compact_dataset(cfg, "daily_bars", apply=True, today=TODAY)

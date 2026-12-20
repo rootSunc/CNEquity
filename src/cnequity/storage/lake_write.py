@@ -508,15 +508,22 @@ class Checkout:
         """Write out the partitions that share a not-laid-out file with a changed one."""
         if not self.spec.partition_col:
             return
-        pending = list(out)
+        # One catalog query per round for every shared file, not one per
+        # partition: a rewrite of all 2,700 option_greeks sessions, most in
+        # merged files, asked 2,700 times (2026-12-18).
+        pending, asked = list(out), set()
         while pending:
-            label = pending.pop()
-            shared = [
-                path for path in self._files.get(label, []) if not self._laid_out(path, label)
-            ]
+            shared = {
+                path
+                for label in pending
+                for path in self._files.get(label, [])
+                if not self._laid_out(path, label)
+            } - asked
+            pending = []
             if not shared:
-                continue
-            listed = files_literal(shared)
+                break
+            asked |= shared
+            listed = files_literal(sorted(shared))
             for other in self._labels_where(f" WHERE {FILENAME} IN ({listed})"):
                 if other in self._checked:
                     continue
