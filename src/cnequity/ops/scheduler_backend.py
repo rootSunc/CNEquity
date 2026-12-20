@@ -54,6 +54,26 @@ _MESSAGES = {
 }
 
 
+#: Arguments older versions put on the timer's command, each with one value,
+#: that the scheduled entry point no longer takes. ``--scheduler-lock-dir``
+#: went with the scheduler lock (the job queue decides what runs).
+RETIRED_ARGUMENTS = ("--scheduler-lock-dir",)
+
+
+def _current(arguments: list[str]) -> list[str]:
+    """*arguments* without the retired ones and their values."""
+    out: list[str] = []
+    skip = False
+    for argument in arguments:
+        if skip:
+            skip = False
+        elif argument in RETIRED_ARGUMENTS:
+            skip = True
+        else:
+            out.append(argument)
+    return out
+
+
 class SchedulerBackend(Timer):
     def __init__(
         self,
@@ -93,7 +113,9 @@ class SchedulerBackend(Timer):
         """As the core's, with the installed entry's own python when it runs this command.
 
         A pinned timer runs a python other than this process's; it is still ours
-        when everything after the python matches.
+        when everything after the python matches. One an older version wrote
+        with arguments since retired (:data:`RETIRED_ARGUMENTS`) is ours too,
+        and does not match, so installing again rewrites it without them.
         """
         found = self.installed_argv()
         if found and found[0] != self.argv[0]:
@@ -103,6 +125,13 @@ class SchedulerBackend(Timer):
             if seen.get("owned"):
                 return seen
             self.argv = mine
+        if found and found[1:] != self._arguments and _current(found[1:]) == self._arguments:
+            mine = self.argv
+            self.argv = found
+            seen = super().observe()
+            self.argv = mine
+            if seen.get("owned"):
+                return {**seen, "matches": False}
         return super().observe()
 
     def message(self, reason: str, **fields: object) -> str:

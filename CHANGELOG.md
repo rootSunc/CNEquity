@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：0.29.0 装的定时任务，命令里带着已退役的 `--scheduler-lock-dir`，升级后 `cne schedule install` 认不出是自己装的，报「同名系统任务被改过」而拒绝重装；现在认作自己的旧任务，重装时去掉这个参数。
 - 变更：`cne backfill … --outstanding`（含 `cne run maintain` 每晚的旧欠账重问）改为每年一批，不再每月一批：每批都有固定开销（一次运行、一次发布），稀疏分布在多年里的旧欠账原先按月要跑上百批。按日期或按证券分片的回补和这类多批命令，历史版本清理（`[storage.retention].keep_generations`）改为整条命令结束时做一次，不再每批都扫一遍全湖文件（每批约半分钟）。
 - 新增：`cne repair mark-lost <数据集> --start … [--end …] [--symbols …] --reason "…" [--apply]`：来源已不再提供、确认取不到的格子（如某几天的新闻），记为「已确认丢失」并附原因。默认只预览窗口里仍欠着的格；`--apply` 写进湖的答复账，规划器不再问（日更、回补、`cne sync` 都跳过；只有全部重取才会再问），审计多一条 info（`planner_lost_cells`，带原因），数据集列表多一列 `known_lost`。之后真有数据写入照常算已有；`--withdraw --apply` 撤回，重新算欠。
 - 新增：`equitylake-core` 的覆盖台账 `_attempts` 增加 `note` 列和答复 `lost`（必须写明原因），规划器多一个状态 `lost`：已结清，只有 `redo="all"` 才再问；`coverage.attempted` 多返回 `run`、`note`，不传数据集时返回全部；新增 `coverage.lost`、`coverage.lost_summary`。旧湖第一次写入时自动加列。只读控制台的覆盖数和每月热图分开显示「已确认丢失」。

@@ -231,3 +231,24 @@ def test_an_entry_running_a_pinned_python_with_this_command_is_ours(backend, mon
     )
     assert not backend.observe()["owned"]
     assert backend.argv[0] == here
+
+
+def test_an_entry_an_older_version_wrote_with_retired_arguments_is_ours_and_stale(
+    backend, monkeypatch
+):
+    backend.platform = "darwin"
+    monkeypatch.setattr("equitylake_core.app.schedule.os.getuid", lambda: 501, raising=False)
+    monkeypatch.setattr(
+        "equitylake_core.app.schedule.subprocess.run",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0),
+    )
+    here = list(backend.argv)
+    backend.plist.parent.mkdir()
+    older = ["/pins/abc/bin/python", *here[1:], "--scheduler-lock-dir", "/lake/locks"]
+    backend.plist.write_bytes(
+        plistlib.dumps({**plistlib.loads(backend.render().encode()), "ProgramArguments": older})
+    )
+    seen = backend.observe()
+    # Ours, so installing again may replace it; not matching, so it is rewritten.
+    assert seen["owned"] and not seen["matches"]
+    assert backend.argv == here
