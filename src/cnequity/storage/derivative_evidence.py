@@ -254,7 +254,53 @@ def _vendor_limit(exchange: str, receipt: dict, day: date, through: date) -> boo
     )
 
 
-def owed_sessions(config, dataset: str, through: date) -> list[date]:
+#: Datasets whose sessions are owed by per-exchange receipts, not by the planner.
+RECEIPT_DATASETS = ("futures_bars", "option_bars")
+
+
+def owed_receipts(config, dataset: str, start: date, end: date) -> list[tuple[date, str]]:
+    """The (session, exchange) receipts in [*start*, *end*] still owed for want of rows.
+
+    Only ``owed`` receipts: one ``captured`` but not matching what is
+    published is a refetch away, not unanswerable.
+    """
+    return sorted(
+        (date.fromisoformat(path.parent.name), path.stem)
+        for path, receipt in _counted(config, dataset, end)
+        if receipt.get("state") == "owed" and date.fromisoformat(path.parent.name) >= start
+    )
+
+
+def mark_receipts(
+    config, dataset: str, keys: list[tuple[date, str]], *, lost: bool, note: str | None, run: str
+) -> None:
+    """Record receipts *keys* ``lost`` with *note*, or (not *lost*) owed again.
+
+    A lost receipt is no debt; a later fetch that returns rows replaces it
+    like any other receipt.
+    """
+    for day, exchange in keys:
+        path = receipt_path(config, dataset, day, exchange)
+        receipt = read_json(path)
+        if lost:
+            receipt.update(state="lost", note=note, lost_by=run)
+        else:
+            receipt.update(state="owed", withdrawn_by=run)
+        write_json_atomic(path, receipt)
+
+
+def lost_receipts(config, dataset: str, start: date, end: date) -> list[tuple[date, str]]:
+    """The receipts in [*start*, *end*] recorded ``lost``."""
+    root = config.meta_root / "derivatives" / dataset
+    return sorted(
+        (date.fromisoformat(p.parent.name), p.stem)
+        for p in root.glob("*/*.json")
+        if start <= date.fromisoformat(p.parent.name) <= end and read_json(p).get("state") == "lost"
+    )
+
+
+def _counted(config, dataset: str, through: date) -> list[tuple[Path, dict]]:
+    """Pending receipts through *through* that a fetch could still settle."""
     from cnequity.datasets.derivatives.shfe import INE_DIRECT_LAST_SESSION
     from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
 
@@ -278,9 +324,11 @@ def owed_sessions(config, dataset: str, through: date) -> list[date]:
             path.stem, receipt, day, through
         )
 
-    pending = [
-        (p, r) for p, r in _pending(config, dataset, through) if owes(p) and not settled(p, r)
-    ]
+    return [(p, r) for p, r in _pending(config, dataset, through) if owes(p) and not settled(p, r)]
+
+
+def owed_sessions(config, dataset: str, through: date) -> list[date]:
+    pending = _counted(config, dataset, through)
     dates = [date.fromisoformat(p.parent.name) for p, r in pending if r.get("state") == "captured"]
     frames = _committed_frames(config, dataset, dates)
     return sorted(

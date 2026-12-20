@@ -93,3 +93,30 @@ def test_the_command_refuses_a_mark_without_a_reason(cfg, tmp_path):
     shown = CliRunner().invoke(cli, [*args, "--end", "2026-11-09", "--reason", WHY])
     assert shown.exit_code == 0, shown.output
     assert '"cells": 5' in shown.output
+
+
+def test_a_futures_session_owed_by_its_receipt_is_marked_and_withdrawn(cfg):
+    """Futures are owed per exchange by receipts; the planner's day is covered
+    once other exchanges filled it, so the receipt is what is marked."""
+    from cnequity.storage.derivative_evidence import (
+        owed_sessions,
+        read_json,
+        receipt_path,
+        record_session,
+    )
+
+    day = date(2019, 4, 22)
+    record_session(cfg, "futures_bars", day, "DCE", None, error="not published: Sina has none")
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+    preview = mark_lost(cfg, "futures_bars", day, day, reason=WHY)
+    assert preview["sessions"] == [{"date": "2019-04-22", "exchange": "DCE"}]
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+
+    done = mark_lost(cfg, "futures_bars", day, day, reason=WHY, apply=True)
+    receipt = read_json(receipt_path(cfg, "futures_bars", day, "DCE"))
+    assert (receipt["state"], receipt["note"]) == ("lost", WHY)
+    assert receipt["lost_by"] == f"repair:{done['run_id']}"
+    assert owed_sessions(cfg, "futures_bars", day) == []
+
+    mark_lost(cfg, "futures_bars", day, day, reason=None, withdraw=True, apply=True)
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
