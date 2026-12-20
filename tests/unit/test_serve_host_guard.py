@@ -25,6 +25,8 @@ READ_ROUTES = [
     "/api/quality",
     "/api/runs",
     "/api/stream/runs/some-run",
+    "/api/realtime/market",
+    "/api/stream/realtime?symbols=600519",
     "/api/ops",
     "/api/storage",
     "/api/openapi.json",

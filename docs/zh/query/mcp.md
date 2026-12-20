@@ -71,7 +71,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 
 口径写在响应里，而不只写在文档里：
 
-- `query_bars` 不带 `adjust` 时返回提示，带了但有行缺因子时报出 `adj_is_exact=false` 的行数；响应回显 `adjust` 与 `universe`。
+- `query_bars` 不带 `adjust` 时返回提示，带了但有行缺因子时报出 `adj_is_exact=false` 的行数；响应回显 `adjust` 与 `universe`。`include_now=true`（`daily_bars`、`index_bars`，须给代码）用实时行情补上湖里还没有的当前交易日，这一行 `origin=realtime`，收盘价是最新价，量额是当日累计。
 - `query_fundamentals` 不给 `as_of` 直接报错：默认成今天等于用今天的信息回答历史问题。严格模式结果为空而有回填行时，`note` 会说明。
 - 每个响应都带 `total`、`returned`、`truncated`。被截断时应改用 `run_sql` 聚合，而不是对截断的结果求均值。
 - 溯源默认按来源汇总在 `sources` 里；要逐行溯源传 `include_provenance: true`。

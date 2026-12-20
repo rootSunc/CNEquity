@@ -685,6 +685,9 @@ def create_app(
         ),
     )
     install_ops_routes(app, mutations=not read_only)
+    from cnequity.serve.realtime_routes import install_realtime_routes
+
+    install_realtime_routes(app)
 
     @app.middleware("http")
     async def _authenticate(request: Request, call_next):

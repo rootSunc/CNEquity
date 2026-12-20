@@ -918,3 +918,9 @@ a.ops-cell:hover { outline: 1.5px solid var(--fg); outline-offset: 1px; }
   .ops-data-row { align-items: end; }
   .ops-split { grid-template-columns: 1fr; }
 }
+
+/* Realtime quotes: up red, down green, as A-share screens show them. */
+.rt-up { color: var(--error); }
+.rt-down { color: var(--fresh); }
+.rt-row { cursor: pointer; }
+.rt-row:hover td { background: var(--hover); }

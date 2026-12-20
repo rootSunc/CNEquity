@@ -282,6 +282,20 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `stale_after` | 60.0 | Seconds behind after which a quote in continuous trading is stale (`is_stale`) |
 | `breaker_failures`, `breaker_cooldown` | 3, 30.0 | Failures in a row that rest a source, and for how many seconds |
 
+## cne serve {#serve}
+
+`cne serve`'s Quotes page (`#/realtime`) shows a watchlist, refreshed every 3 seconds until the close (the list is kept in the browser). Click a row to see its minute chart and latest 20 trades. There is also a board ranking. The endpoints behind the page return what the MCP tools return, and can be called directly:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/realtime/quote?symbols=600519,茅台&depth=false` | Quotes, up to 80 symbols |
+| `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | A board ranking, `top` up to 200 |
+| `GET /api/realtime/intraday/{symbol}?every=1` | The minute line, `every` 1, 5, 15, 30 or 60 minutes |
+| `GET /api/realtime/ticks/{symbol}?last=100` | The latest trades, up to 2,000 |
+| `GET /api/stream/realtime?symbols=…&interval=3` | Server-sent events. The first frame has every row, later frames only rows that changed. The stream continues through the lunch break and sends an `end` event after the close. The interval is at least 3 seconds |
+
+A bad argument, or no source answering, returns 400. With `--token` set, a token is required here too.
+
 ## Errors {#errors}
 
 | Exception | When |

@@ -4,6 +4,7 @@ import { renderStorage, closeStorage } from "./storage.js";
 import { closeOps, renderOps, setRunBoardPainter } from "./ops.js";
 import { configDriftBanner } from "./drift.js";
 import { closeRunStream, renderRunDetail, renderRuns } from "./runs.js";
+import { closeRealtime, renderRealtime } from "./realtime.js";
 import { disposeAll, heatmap, partitionSeries, provenanceSeries, runGantt, severityTimeline } from "./charts.js";
 import {
   ds,
@@ -34,6 +35,7 @@ function navItems() {
   return [
     ["overview", tr("概览", "Overview"), "#/"],
     ["ops", tr("操作", "Operations"), "#/ops"],
+    ["realtime", tr("行情", "Quotes"), "#/realtime"],
     ["datasets", tr("数据集", "Datasets"), "#/datasets"],
     ["runs", tr("运行", "Runs"), "#/runs"],
     ["quality", tr("质量", "Quality"), "#/quality"],
@@ -1413,6 +1415,7 @@ async function route() {
   closeRunStream();
   closeStorage();
   closeOps();
+  closeRealtime();
   const dataset = location.hash.match(/^#\/dataset\/([^/]+)(?:\/(state|meta|data))?/);
   const run = location.hash.match(/^#\/runs\/([^/?]+)/);
   const qrun = location.hash.match(/^#\/quality\/(.+)$/);
@@ -1424,6 +1427,7 @@ async function route() {
     if (opsJob) await renderOps({ ...ctx, jobId: decodeURIComponent(opsJob[1]) });
     else if (opsPage) await renderOps(ctx);
     else if (location.hash === "#/storage") await renderStorage(ctx);
+    else if (location.hash === "#/realtime") await renderRealtime({ ...ctx, token: TOKEN });
     else if (dataset) await renderDetail(decodeURIComponent(dataset[1]), dataset[2] || "state", view);
     else if (run) await renderRunDetail(decodeURIComponent(run[1]), runCtx(view));
     else if (location.hash.startsWith("#/runs")) await renderRuns(runCtx(view));

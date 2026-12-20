@@ -3905,7 +3905,8 @@ msgstr "没有可选的{value}。"
 msgid "None of this data yet: {datasets}"
 msgstr "还没有这些数据：{datasets}"
 
-#: cnequity/serve/app.py cnequity/serve/storage_routes.py
+#: cnequity/serve/app.py cnequity/serve/realtime_routes.py
+#: cnequity/serve/storage_routes.py
 msgid "Not configured yet"
 msgstr "尚未配置"
 

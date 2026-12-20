@@ -387,3 +387,88 @@ def test_mcp_intraday_refusals(fake, kwargs):
     with pytest.raises(ToolError):
         mcp_realtime.get_intraday(object(), **kwargs)
     assert fake.calls == []
+
+
+# --- MCP get_ticks and the cne serve endpoints ------------------------------
+
+
+def test_mcp_ticks_payload(fake):
+    fake.answer = series("ticks")
+    out = mcp_realtime.get_ticks("lake-config", symbol="茅台", last=5000)
+    assert out["columns"] == list(mcp_realtime.TICK_COLUMNS)
+    assert out["last"] == mcp_realtime.MAX_TICKS
+    assert fake.calls[-1] == ("ticks", {"symbol": "茅台", "last": mcp_realtime.MAX_TICKS})
+
+
+@pytest.fixture
+def served(fake, config):
+    from fastapi.testclient import TestClient
+
+    from cnequity.serve.app import create_app
+
+    return TestClient(create_app(config), base_url="http://127.0.0.1:8787")
+
+
+def test_serve_quote_and_market(served, fake):
+    body = served.get("/api/realtime/quote", params={"symbols": "600519，000001"}).json()
+    assert body["origin"] == "realtime" and body["returned"] == 2
+    assert fake.calls[-1][1]["symbols"] == ["600519", "000001"]
+    body = served.get("/api/realtime/market", params={"board": "star", "top": 5}).json()
+    assert body["board"] == "star"
+    assert served.get("/api/realtime/market", params={"board": "moon"}).status_code == 400
+
+
+def test_serve_intraday_and_ticks(served, fake):
+    fake.answer = series("intraday")
+    body = served.get("/api/realtime/intraday/600519.SH", params={"every": 5}).json()
+    assert body["returned"] == 48 and body["every"] == 5
+    fake.answer = series("ticks")
+    body = served.get("/api/realtime/ticks/600519.SH", params={"last": 3}).json()
+    assert body["columns"][0] == "time" and body["last"] == 3
+
+
+def test_serve_realtime_errors_are_400(served, fake):
+    from equitylake_core.realtime import RealtimeUnavailable
+
+    fake.error = RealtimeUnavailable("all sources down")
+    response = served.get("/api/realtime/quote", params={"symbols": "600519"})
+    assert response.status_code == 400
+    assert "no realtime source" in response.json()["detail"]
+
+
+def test_serve_stream_ends_when_the_session_is_closed(served, fake):
+    fake.answer = result(["600519.SH"], [1.0], state="closed")
+    with served.stream("GET", "/api/stream/realtime", params={"symbols": "600519"}) as response:
+        text = "".join(response.iter_text())
+    frames = [line[6:] for line in text.splitlines() if line.startswith("data: ")]
+    import json
+
+    assert json.loads(frames[0])["returned"] == 1
+    assert "event: end" in text
+
+
+def test_serve_stream_sends_only_changes(served, fake, monkeypatch):
+    import cnequity.serve.realtime_routes as routes
+
+    answers = iter(
+        [
+            result(["600519.SH", "000001.SZ"], [1.0, 2.0]),
+            result(["600519.SH", "000001.SZ"], [1.0, 2.5], state="closed"),
+        ]
+    )
+    monkeypatch.setattr(routes, "MIN_STREAM_INTERVAL", 0.0)
+    real = mcp_realtime.get_quote
+
+    def quote(config, **kwargs):
+        fake.answer = next(answers)
+        return real(config, **kwargs)
+
+    monkeypatch.setattr(routes.rt, "get_quote", quote)
+    params = {"symbols": "600519,000001", "interval": 0}
+    with served.stream("GET", "/api/stream/realtime", params=params) as response:
+        text = "".join(response.iter_text())
+    import json
+
+    frames = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
+    assert [frame["returned"] for frame in frames[:2]] == [2, 1]
+    assert frames[1]["rows"][0][0] == "000001.SZ"

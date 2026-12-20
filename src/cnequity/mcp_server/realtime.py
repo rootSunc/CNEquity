@@ -76,6 +76,15 @@ INTRADAY_UNITS = (
     "running average price, volume (shares; an index: the vendor's units) and amount (yuan) "
     "the bar's own. During the session the last bar may still be forming."
 )
+TICK_COLUMNS = ("time", "price", "volume", "amount", "side", "source")
+TICK_UNITS = (
+    "Fetched from the vendor just now; not stored in the lake. One row per trade, oldest "
+    "first: price in yuan, volume in shares, amount in yuan (null where the source gives "
+    "none), side buy, sell or neutral. time is to the second (Tencent) or the minute "
+    "(TDX; see precision)."
+)
+#: The most trades one ``get_ticks`` call returns.
+MAX_TICKS = 2000
 #: Minutes a bar of ``get_intraday`` may span: each divides a half-session (120).
 EVERY = (1, 5, 15, 30, 60)
 
@@ -155,6 +164,26 @@ def get_intraday(config: Config, *, symbol: Any, every: int | None = None) -> di
 
     out = _answer(ask, depth=False, columns=INTRADAY_COLUMNS, units=INTRADAY_UNITS)
     out["every"] = span
+    return out
+
+
+def get_ticks(config: Config, *, symbol: Any, last: int | None = None) -> dict:
+    """One symbol's latest *last* trades of the session (default 100)."""
+    wanted = _symbols(symbol)
+    if not wanted or len(wanted) != 1:
+        raise ToolError("symbol is required: one code such as '600519.SH', or a name")
+    try:
+        count = 100 if last is None else max(1, min(int(last), MAX_TICKS))
+    except (TypeError, ValueError):
+        raise ToolError(f"last must be an integer, got {last!r}") from None
+    (one,) = wanted
+    out = _answer(
+        lambda: _client(config).ticks_with_receipt(one, last=count),
+        depth=False,
+        columns=TICK_COLUMNS,
+        units=TICK_UNITS,
+    )
+    out["last"] = count
     return out
 
 

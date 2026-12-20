@@ -282,6 +282,20 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `stale_after` | 60.0 | 连续竞价时行情落后几秒算过期（`is_stale`） |
 | `breaker_failures`、`breaker_cooldown` | 3、30.0 | 一个源连续失败几次后歇几秒 |
 
+## cne serve {#serve}
+
+`cne serve` 的「行情」页（`#/realtime`）显示自选行情（每 3 秒刷新，收盘后停止；代码表存在浏览器里），点一行看分时图和最新 20 笔成交，另有板块排行。页面背后的接口与 MCP 工具返回相同的内容，可直接调用：
+
+| 接口 | 内容 |
+|---|---|
+| `GET /api/realtime/quote?symbols=600519,茅台&depth=false` | 行情，最多 80 只 |
+| `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | 板块排行，`top` 最多 200 |
+| `GET /api/realtime/intraday/{symbol}?every=1` | 分时，`every` 为 1、5、15、30、60 分钟 |
+| `GET /api/realtime/ticks/{symbol}?last=100` | 最新逐笔，最多 2000 笔 |
+| `GET /api/stream/realtime?symbols=…&interval=3` | 服务器推送事件：第一帧是全部行，之后只推有变化的行；午休时继续，收盘后发 `end` 事件并结束；间隔至少 3 秒 |
+
+参数有误或没有源给出行情时返回 400。设置了 `--token` 时同样需要令牌。
+
 ## 错误 {#errors}
 
 | 异常 | 何时 |
