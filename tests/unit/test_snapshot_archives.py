@@ -90,6 +90,20 @@ def test_snapshot_archive_rejects_tampered_manifest_before_overwrite(_catalog, t
     assert not store.path("tampered").exists()
 
 
+@pytest.mark.parametrize("suffix", [".tar.gz", ".tar.zst"])
+def test_snapshot_archive_rejects_a_flipped_compressed_byte(_catalog, tmp_path, suffix):
+    _, store = _lake(tmp_path)
+    archive = store.export_archive("base", tmp_path / f"base{suffix}")
+    raw = bytearray(archive.read_bytes())
+    # Past the gzip header, in the compressed payload. Tar can finish before
+    # the checksum, so this has to be rejected by reading the stream out.
+    raw[max(10, len(raw) // 2)] ^= 0xFF
+    archive.write_bytes(raw)
+    with pytest.raises((OSError, RuntimeError, ValueError, EOFError, tarfile.ReadError)):
+        store.import_archive(archive, name="flipped")
+    assert not store.path("flipped").exists()
+
+
 @pytest.mark.parametrize(
     ("limit", "kwargs"),
     [

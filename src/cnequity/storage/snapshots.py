@@ -189,6 +189,7 @@ def _archive_reader(path: Path, compression: str):
     raw = path.open("rb")
     stream = raw
     process: subprocess.Popen[bytes] | None = None
+    failed = False
     try:
         if compression == "zstd":
             backend = _zstd_backend()
@@ -223,17 +224,23 @@ def _archive_reader(path: Path, compression: str):
             if return_code:
                 raise OSError(f"zstd decompressor exited with status {return_code}")
     except BaseException:
+        failed = True
         if process is not None and process.poll() is None:
             process.kill()
             process.wait()
         raise
     finally:
+        close_error: BaseException | None = None
         if stream is not raw:
             try:
                 stream.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                # Gzip reports a bad checksum when the compressed stream is
+                # closed. Swallowing that accepted a damaged archive.
+                close_error = exc
         raw.close()
+        if close_error is not None and not failed:
+            raise close_error
 
 
 def _archive_compression(path: Path, requested: str) -> tuple[str, Path]:
@@ -1585,6 +1592,21 @@ class SnapshotStore:
                                 f"archive member size mismatch: {key} ({copied} != {declared_size})"
                             )
                         total_bytes += copied
+                # The tar reader stops at the end-of-archive marker. Gzip and
+                # zstd checksums sit after that, and a flipped byte in the
+                # compressed tail can leave every member unchanged. Read the
+                # rest so the decompressor checks the stream, and count that
+                # padding against the same uncompressed budget as the members.
+                while True:
+                    chunk = stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > total_bytes_limit:
+                        raise ValueError(
+                            "archive uncompressed size exceeds total limit: "
+                            f"{total_bytes} > {total_bytes_limit}"
+                        )
             manifest_path = temporary / "manifest.json"
             if not manifest_path.is_file():
                 raise ValueError("archive does not contain manifest.json")
