@@ -56,11 +56,11 @@ def quotes(rows: list[tuple[str, float | None, datetime | None]], *, day: date =
     return frame
 
 
-def answer(frame: pl.DataFrame, state: str) -> RealtimeResult:
+def answer(frame: pl.DataFrame, state: str, asked: datetime | None = None) -> RealtimeResult:
     receipt = RealtimeReceipt(
         kind="quote",
         session=Session(FRIDAY, state),
-        asked_at=datetime(2026, 12, 18, 2, 0, tzinfo=UTC),
+        asked_at=asked or datetime(2026, 12, 18, 2, 0, tzinfo=UTC),
         attempts=(),
         missing={},
         precision={},
@@ -148,22 +148,36 @@ def test_the_recorder_spools_changes_from_the_open_and_stops_at_the_close(cfg):
             RealtimeUnavailable("all sources down"),
             answer(quotes([("600519.SH", 1490.0, bj(9, 25))]), "opening_auction"),
             answer(quotes([("600519.SH", 1490.0, bj(9, 25))]), "continuous"),
-            answer(quotes([("600519.SH", 1516.44, bj(14, 59, 57))]), "continuous"),
-            answer(quotes([("600519.SH", 1516.44, bj(15, 0, 2))]), "closed"),
+            answer(quotes([("600519.SH", 1520.98, bj(14, 56, 59))]), "continuous"),
+            # 15:00:01: closed, the closing auction's print not out yet
+            answer(quotes([("600519.SH", 1520.98, bj(14, 56, 59))]), "closed", bj(15, 0, 1)),
+            answer(quotes([("600519.SH", 1516.44, bj(15, 0, 2))]), "closed", bj(15, 0, 11)),
+            answer(quotes([("600519.SH", 1516.44, bj(15, 0, 2))]), "closed", bj(15, 1, 1)),
         ]
     )
     pauses = []
     report = rec.record(cfg, client=script, sleep=pauses.append)
-    assert report == {"polls": 6, "rows": 2, "files": 2, "failures": 1, "state": "closed"}
-    assert pauses == [10.0] * 5
+    assert report == {"polls": 8, "rows": 3, "files": 3, "failures": 1, "state": "closed"}
+    assert pauses == [10.0] * 7
     assert script.calls[0] == ("quote", ("600519.SH", "000001.SZ"), {"depth": True})
     spooled = rec.spooled(cfg, FRIDAY)
-    assert spooled["last"].to_list() == [1490.0, 1516.44]
+    assert spooled["last"].to_list() == [1490.0, 1520.98, 1516.44]
+
+
+def test_a_recorder_started_after_the_close_takes_the_close_and_stops(cfg):
+    script = Script([answer(quotes([("600519.SH", 1516.44, bj(15, 0, 2))]), "closed", bj(20, 0))])
+    report = rec.record(cfg, client=script, sleep=lambda _: None)
+    assert (report["polls"], report["rows"]) == (1, 1)
+
+
+def test_a_non_trading_day_records_nothing(cfg):
+    script = Script([answer(quotes([("600519.SH", 1516.44, bj(15, 0, 2))]), "non_trading_day")])
+    assert rec.record(cfg, client=script, sleep=lambda _: None)["rows"] == 0
 
 
 def test_scope_all_polls_the_whole_market_every_minute(cfg):
     whole = replace(cfg, quote_snapshots_scope="all", quote_snapshots_symbols=[])
-    script = Script([answer(quotes([("600519.SH", 1.0, bj(10, 0))]), "closed")])
+    script = Script([answer(quotes([("600519.SH", 1.0, bj(10, 0))]), "closed", bj(15, 2))])
     rec.record(whole, client=script, sleep=lambda _: None)
     assert script.calls == [("market", {"board": "all", "depth": True})]
     assert rec.interval_of(whole) == 60.0

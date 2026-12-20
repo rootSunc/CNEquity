@@ -294,7 +294,7 @@ symbols = ["600519", "茅台", "000300.SH"]
 interval = 10                # seconds; a watchlist at least 3, the whole market 60 by default and at least 30
 ```
 
-Once `cne schedule` has installed the timer, it starts `cne realtime record` between 09:14 and 15:00 on trading days (only one runs at a time), and the recorder exits after the close. While it runs, it writes only rows that changed since the previous poll, under `spool/quote_snapshots/` in the data root. The next daily update's `quote_snapshots` step publishes each finished session to the `quote_snapshots` dataset, keyed `(symbol, trade_date, quote_time)`, with five levels of depth. You can also run `cne realtime record` by hand; `--once` polls once, to check the scope and the sources.
+Once `cne schedule` has installed the timer, it starts `cne realtime record` between 09:14 and 15:00 on trading days (only one runs at a time), and the recorder exits at 15:01, once the closing auction's price is in. While it runs, it writes only rows that changed since the previous poll, under `spool/quote_snapshots/` in the data root. The next daily update's `quote_snapshots` step publishes each finished session to the `quote_snapshots` dataset, keyed `(symbol, trade_date, quote_time)`, with five levels of depth. You can also run `cne realtime record` by hand; `--once` polls once, to check the scope and the sources.
 
 A missed stretch cannot be recovered, because no vendor replays its quote page. Only the latest session is owed. A session with nothing recorded is marked `lost` with its reason, which `cne check` does not report as owed and `cne sync` does not chase. The columns are in [Fields and units](../datasets/schema.md#quote_snapshots).
 

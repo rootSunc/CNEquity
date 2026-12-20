@@ -36,9 +36,10 @@ DATASET = "quote_snapshots"
 SHANGHAI = "Asia/Shanghai"
 #: Seconds between polls when the config names none.
 DEFAULT_INTERVAL = {"all": 60.0, "watchlist": 10.0}
-#: States after which the day's session will not change again.
-DONE_STATES = frozenset({"closed", "non_trading_day"})
-#: Beijing time from which today's spool counts as finished, recorder or not.
+#: Beijing time from which the session's quotes stop changing: the closing
+#: auction's print lands a few seconds after 15:00 (15:00:02 on 2026-12-18),
+#: so the recorder polls through the first closed minute and today's spool
+#: counts as finished only after it.
 SESSION_END = (15, 1)
 LOST_NOTE = "the quote recorder did not run this session; no source replays a quote page"
 
@@ -164,7 +165,7 @@ def _record(config, root: Path, *, client, rounds, sleep) -> dict:
             continue
         session = result.receipt.session
         report["state"] = session.state
-        if session.state in DONE_STATES:
+        if session.state == "non_trading_day":
             break
         if session.state != "pre_open":
             rows = snapshot_rows(result.frame, seen)
@@ -172,8 +173,16 @@ def _record(config, root: Path, *, client, rounds, sleep) -> dict:
                 _write_chunk(root, rows)
                 report["rows"] += rows.height
                 report["files"] += 1
+        if session.state == "closed" and _settled(result.receipt.asked_at, session.date):
+            break
         sleep(pause)
     return report
+
+
+def _settled(asked_at: datetime, day: date) -> bool:
+    """Whether the closing auction's print is in by *asked_at*."""
+    beijing = asked_at.astimezone(_beijing())
+    return beijing.date() > day or (beijing.hour, beijing.minute) >= SESSION_END
 
 
 # --- publishing ---------------------------------------------------------------
