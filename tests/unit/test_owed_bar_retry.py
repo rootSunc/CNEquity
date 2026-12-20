@@ -106,12 +106,13 @@ def test_owed_keys_are_counted_not_recorded_and_no_absence_is_cached(tmp_path):
     assert not (cfg.meta_root / "state" / "daily_bars.json").exists()
 
 
-def test_the_repair_derives_factors_once_after_every_monthly_pass(tmp_path, monkeypatch):
+def test_the_repair_derives_factors_once_after_every_yearly_pass(tmp_path, monkeypatch):
     """2026-11-23: twelve 1991-94 months each paid a ~4-minute factor sync.
 
     The passes now only note what changed; factors are realigned once for the
     union of symbols, and suspensions once per window, overlapping months
     merged. A pass that failed but published bars still gets its lineage.
+    The keys go a year per pass: 1991's two months share one.
     """
     from cnequity.derive import lineage
 
@@ -126,14 +127,13 @@ def test_the_repair_derives_factors_once_after_every_monthly_pass(tmp_path, monk
         planned_coverage, "owed_cells", lambda c, ds, start, end: owed if start is None else []
     )
     monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *a, **k: object())
-    statuses = iter(["success", "failed", "success"])
+    statuses = iter(["success", "failed"])
     monkeypatch.setattr(
         backfill_cmds, "_backfill_once", lambda c, ds: {"status": next(statuses), "rows_written": 1}
     )
     scopes = iter(
         [
-            (["000004.SZ"], date(1991, 10, 1), date(1991, 10, 1)),
-            (["000003.SZ"], date(1991, 11, 1), date(1991, 11, 1)),
+            (["000003.SZ", "000004.SZ"], date(1991, 10, 1), date(1991, 11, 1)),
             (["600652.SH"], date(1994, 4, 1), date(1994, 4, 1)),
         ]
     )
@@ -154,11 +154,11 @@ def test_the_repair_derives_factors_once_after_every_monthly_pass(tmp_path, monk
 
     assert synced == [["000003.SZ", "000004.SZ", "600652.SH"]]
     assert derived == [
-        (date(1991, 7, 3), date(1991, 11, 7)),  # 1991-10 and 1991-11 overlap: one window
+        (date(1991, 7, 3), date(1991, 11, 7)),
         (date(1994, 1, 1), date(1994, 4, 4)),
     ]
-    assert out["passes"] == 3
-    assert out["followups"][0]["months"] == ["1991-10", "1991-11", "1994-04"]
+    assert out["passes"] == 2
+    assert out["followups"][0]["months"] == ["1991-10", "1994-04"]
 
 
 def test_suspension_windows_merge_only_when_they_overlap():

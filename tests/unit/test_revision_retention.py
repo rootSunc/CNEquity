@@ -291,3 +291,28 @@ def test_keep_days_loads_from_config_defaults_to_seven_and_rejects_negative(tmp_
     path.write_text(head + "[storage.retention]\nkeep_days = -1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="keep_days"):
         load_config(path)
+
+
+def test_a_command_of_many_passes_applies_retention_once_at_its_end(monkeypatch):
+    from cnequity.cli._shared import retention_once
+
+    calls = []
+
+    def apply(config):
+        calls.append(config)
+        return {"status": "ok", "removed": 0, "keep": 5}
+
+    monkeypatch.setattr("cnequity.storage.revisions.apply_configured_revision_retention", apply)
+    config = object()
+    with retention_once(config) as report:
+        with retention_once(config) as inner:
+            for _ in range(3):
+                attach_revision_retention(config, {})
+        assert calls == [] and inner == {}
+    assert calls == [config]
+    with retention_once(config) as nothing:
+        pass  # no pass published: nothing to expire
+    assert len(calls) == 1 and nothing == {}
+    assert report["revision_retention"]["status"] == "ok"
+    attach_revision_retention(config, {})
+    assert len(calls) == 2

@@ -6961,8 +6961,8 @@ msgstr "申万 / 国证成分历史的 XLS·XLSX 解析"
 
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
-msgid "[{dataset}] owes {value} keys across {value2} symbols; repairing in {value3} monthly batches"
-msgstr "[{dataset}] 欠着 {value} 个 key，涉及 {value2} 只标的；分 {value3} 个月度批次修复"
+msgid "[{dataset}] owes {value} keys across {value2} symbols; repairing in {value3} yearly batches"
+msgstr "[{dataset}] 欠着 {value} 个 key，涉及 {value2} 只标的；分 {value3} 个年度批次修复"
 
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
@@ -6991,8 +6991,8 @@ msgstr "[{dataset}] 有 {deferred} 个 key 属于尚未收定的交易日；继�
 
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
-msgid "[{dataset}] {index}/{value} {month}: {value2} symbols {lo}..{hi}"
-msgstr "[{dataset}] {index}/{value} {month}：{value2} 只标的 {lo}..{hi}"
+msgid "[{dataset}] {index}/{value} {year}: {value2} symbols {lo}..{hi}"
+msgstr "[{dataset}] {index}/{value} {year}：{value2} 只标的 {lo}..{hi}"
 
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format

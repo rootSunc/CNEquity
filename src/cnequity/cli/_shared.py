@@ -9,6 +9,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -404,14 +407,46 @@ def parse_date_option(value: str | None, flag: str) -> date | None:
         ) from None
 
 
+#: Set while a command publishes in many passes: retention waits for its end.
+#: Holds whether a pass asked for it, and the config it asked with.
+_RETENTION_DEFERRED: ContextVar[dict | None] = ContextVar("retention_deferred", default=None)
+
+
+@contextmanager
+def retention_once(config) -> Iterator[dict]:
+    """Apply revision retention once, when a command of many publishing passes ends.
+
+    Retention walks every file of the lake's catalog; after each monthly or
+    sliced pass it cost about half a minute, more than most passes themselves.
+    The passes inside skip it, and it runs at the end if any of them asked.
+    The yielded dict gets the one report, for the command's payload. Nested
+    uses leave it to the outermost.
+    """
+    outer = _RETENTION_DEFERRED.get()
+    asked: dict = {} if outer is None else outer
+    token = _RETENTION_DEFERRED.set(asked)
+    report: dict = {}
+    try:
+        yield report
+    finally:
+        _RETENTION_DEFERRED.reset(token)
+        if outer is None and "config" in asked:
+            attach_revision_retention(asked["config"], report)
+
+
 def attach_revision_retention(config, payload: dict) -> None:
     """Expire catalog snapshots beyond ``[storage.retention].keep_generations`` after a publish.
 
     On by default (keep 5); 0 turns it off. A failure is written onto *payload*
-    and stderr; it does not change the publish that already completed.
+    and stderr; it does not change the publish that already completed. Inside
+    :func:`retention_once` it waits for the command's end.
     """
     from cnequity.storage.revisions import apply_configured_revision_retention
 
+    deferred = _RETENTION_DEFERRED.get()
+    if deferred is not None:
+        deferred["config"] = config
+        return
     report = apply_configured_revision_retention(config)
     if report is None:
         return

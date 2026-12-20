@@ -27,6 +27,7 @@ from cnequity.cli._shared import (
     config_option,
     emit_json,
     parse_date_option,
+    retention_once,
 )
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.market_time import shanghai_today
@@ -306,14 +307,18 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         bars_before = _bar_fingerprint(cfg, bar_window)
     # Offset-paged sources (intraday) chunk by symbol, not by date, so each
     # symbol pays for locating the window only once.
-    if spec.backfill.backfill_chunk_symbols and start_d and end_d:
-        result = _backfill_symbol_chunked(
-            cfg, dataset, start_d, end_d, spec.backfill.backfill_chunk_symbols
-        )
-    elif spec.backfill.backfill_chunk_days and start_d and end_d:
-        result = _backfill_chunked(cfg, dataset, start_d, end_d, spec.backfill.backfill_chunk_days)
-    else:
-        result = _backfill_once(cfg, dataset)
+    with retention_once(cfg) as retention:
+        if spec.backfill.backfill_chunk_symbols and start_d and end_d:
+            result = _backfill_symbol_chunked(
+                cfg, dataset, start_d, end_d, spec.backfill.backfill_chunk_symbols
+            )
+        elif spec.backfill.backfill_chunk_days and start_d and end_d:
+            result = _backfill_chunked(
+                cfg, dataset, start_d, end_d, spec.backfill.backfill_chunk_days
+            )
+        else:
+            result = _backfill_once(cfg, dataset)
+    result.update(retention)
     if dataset in {"minute_bars", "minute_bars_5m"} and result.get("rows_written"):
         from cnequity.steps.minute_resamples import MINUTE_RESAMPLE_STEPS
 
@@ -1006,7 +1011,22 @@ def _repair_outstanding(
     since: date | None = None,
     owed_rows: list[dict] | None = None,
 ) -> dict:
-    """Repair monthly key scopes and close with truthful remaining coverage.
+    """:func:`_repair_passes`, with revision retention applied once at the end."""
+    with retention_once(cfg) as retention:
+        result = _repair_passes(cfg, dataset, workers, since=since, owed_rows=owed_rows)
+    result.update(retention)
+    return result
+
+
+def _repair_passes(
+    cfg,
+    dataset: str,
+    workers: int,
+    *,
+    since: date | None = None,
+    owed_rows: list[dict] | None = None,
+) -> dict:
+    """Repair the owed keys a year at a time and close with truthful remaining coverage.
 
     The keys are what the coverage planner owes (*owed_rows* names them
     instead). With *since*, only keys of that day or later are repaired;
@@ -1039,8 +1059,10 @@ def _repair_outstanding(
         if final and day > final:
             deferred += 1
             continue
-        buckets[day[:7]].add(symbol)
-        days_in[day[:7]].append(day)
+        # A year per pass: each pass has a fixed cost (a run, a publish), and
+        # old keys spread thinly over many months paid it once per month.
+        buckets[day[:4]].add(symbol)
+        days_in[day[:4]].append(day)
     if deferred:
         click.echo(
             _(
@@ -1058,7 +1080,7 @@ def _repair_outstanding(
 
     click.echo(
         _(
-            "[{dataset}] owes {value} keys across {value2} symbols; repairing in {value3} monthly batches"
+            "[{dataset}] owes {value} keys across {value2} symbols; repairing in {value3} yearly batches"
         ).format(
             dataset=dataset,
             value=len(owed),
@@ -1078,15 +1100,15 @@ def _repair_outstanding(
     passes = 0
     filled = 0
     fatal = False
-    for index, month in enumerate(sorted(buckets), start=1):
-        symbols = sorted(buckets[month])
-        lo, hi = min(days_in[month]), max(days_in[month])
+    for index, year in enumerate(sorted(buckets), start=1):
+        symbols = sorted(buckets[year])
+        lo, hi = min(days_in[year]), max(days_in[year])
         click.echo(
-            _("[{dataset}] {index}/{value} {month}: {value2} symbols {lo}..{hi}").format(
+            _("[{dataset}] {index}/{value} {year}: {value2} symbols {lo}..{hi}").format(
                 dataset=dataset,
                 index=index,
                 value=len(buckets),
-                month=month,
+                year=year,
                 value2=len(symbols),
                 lo=lo,
                 hi=hi,
@@ -1115,7 +1137,7 @@ def _repair_outstanding(
                 spans.append((first, last, window[1]))
         passes += 1
         if out.get("status") not in ("success", "degraded"):
-            failures.append(f"{month}: {out.get('status')}")
+            failures.append(f"{year}: {out.get('status')}")
         # Each pass publishes what it fetched, so interrupting this costs only
         # the pass in flight; the planner owes what is still missing.
         if out.get("status") == "failed" and out.get("run_id"):
