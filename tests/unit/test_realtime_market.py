@@ -28,7 +28,7 @@ SEARCH_HS300 = (
 LISTING = pl.DataFrame(
     {
         "symbol": ["600519.SH", "000001.SZ", "688981.SH", "300750.SZ", "920002.BJ", "159915.SZ"],
-        "name": ["XD贵州茅", "平安银行", "中芯国际", "宁德时代", None, "创业板"],
+        "name": ["贵州茅台", "平安银行", "中芯国际", "宁德时代", None, "创业板"],
         "asset_type": ["stock", "stock", "stock", "stock", "stock", "etf"],
         "list_date": [date(2001, 8, 27)] * 6,
         "delist_date": [None] * 6,
@@ -194,7 +194,7 @@ def test_enrich_fills_names_limits_and_share_based_columns_without_overwriting()
     assert (bank["name"], bank["name_flag"], moutai["name"], moutai["name_flag"]) == (
         "平安银行",
         None,
-        "贵州茅",
+        "贵州茅台",
         "XD",
     )
     assert (bank["limit_up"], moutai["limit_up"]) == (12.96, 1635.04)

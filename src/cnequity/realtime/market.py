@@ -85,6 +85,18 @@ def infer_symbol(code: str, *, kind: str | None = None) -> str:
     return f"{code}.SZ"
 
 
+def _uncut(name: str | None, flag: str | None, listed: str | None) -> str | None:
+    """The lake's name where the vendor's lost its end to a flag.
+
+    Tencent's names hold four characters, prefix included: ``XD贵州茅`` is
+    贵州茅台 on its ex-dividend day. The vendor's name wins otherwise, as it
+    follows a rename (an ST added or removed) before the lake does.
+    """
+    if flag and name and listed and len(listed) > len(name) and listed.startswith(name):
+        return listed
+    return name
+
+
 def strip_flag(name: str | None) -> tuple[str | None, str | None]:
     """``("贵州茅", "XD")`` from ``"XD贵州茅"``: the name and its vendor flag."""
     if not name:
@@ -298,12 +310,21 @@ class AShareMarket:
                 on="symbol",
                 how="left",
             ).with_columns(name=pl.coalesce("name", "_listed_name"))
-            frame = frame.drop("_listed_name")
+        else:
+            frame = frame.with_columns(_listed_name=pl.lit(None, dtype=pl.Utf8))
         flags = [strip_flag(name) for name in frame["name"].to_list()]
         frame = frame.with_columns(
-            name=pl.Series([name for name, _ in flags], dtype=pl.Utf8),
+            name=pl.Series(
+                [
+                    _uncut(name, flag, listed)
+                    for (name, flag), listed in zip(
+                        flags, frame["_listed_name"].to_list(), strict=True
+                    )
+                ],
+                dtype=pl.Utf8,
+            ),
             name_flag=pl.Series([flag for _, flag in flags], dtype=pl.Utf8),
-        )
+        ).drop("_listed_name")
         limits, counts = self._lake_extras(session.date)
         if limits is not None and limits.height:
             frame = frame.join(limits, on="symbol", how="left").with_columns(
