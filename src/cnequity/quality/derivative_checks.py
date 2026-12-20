@@ -279,8 +279,10 @@ def exchange_session_gaps(
 
 
 def _unknown_product_findings(config: Config) -> list[dict]:
+    from cnequity.domain.futures_products import PRODUCTS
+
     findings: list[dict] = []
-    for table in ("futures_contracts", "option_contracts"):
+    for table, kind in (("futures_contracts", "future"), ("option_contracts", "option")):
         contracts = _scan(config, table)
         if contracts is None:
             continue
@@ -290,9 +292,12 @@ def _unknown_product_findings(config: Config) -> list[dict]:
             .unique()
             .collect()
         )
-        if unknown.is_empty():
+        # A product the table knows but leaves unspecified for some contracts
+        # (DCE FB across its unit change) is a decision, not a missing entry.
+        known = {(s.exchange, s.product) for s in PRODUCTS if s.kind == kind}
+        names = sorted(f"{e}:{p}" for e, p in unknown.iter_rows() if (e, p) not in known)
+        if not names:
             continue
-        names = sorted(f"{e}:{p}" for e, p in unknown.iter_rows())
         findings.append(
             {
                 "dataset": table,

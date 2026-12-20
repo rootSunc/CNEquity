@@ -127,3 +127,14 @@ def test_product_specs_answer_by_date():
         product_spec("SHF", "CU", "option", delivery=date(2022, 11, 1)).exercise_style == "american"
     )
     assert product_spec("CZC", "TA", "option", delivery=date(2024, 1, 1)).multiplier == 5
+
+
+@pytest.mark.parametrize(
+    ("exchange", "product", "multiplier", "tick"),
+    [("CZC", "SO", 20, 1), ("GFE", "LI", 1, 20), ("SHF", "CM", 60, 1)],
+)
+def test_products_listed_late_2026_have_measured_specs(exchange, product, multiplier, tick):
+    future = product_spec(exchange, product, "future", date(2026, 12, 18))
+    option = product_spec(exchange, product, "option", date(2026, 12, 18))
+    assert (future.multiplier, future.tick_size) == (multiplier, tick)
+    assert option is not None and option.multiplier == multiplier

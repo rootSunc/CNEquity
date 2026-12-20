@@ -392,3 +392,22 @@ def test_a_vendor_route_is_a_stated_limitation_not_a_failure(cfg):
 
     assert report["state"] == "complete"
     assert report["unverifiable_exchanges"] == ["DCE"]
+
+
+def test_only_a_product_the_spec_table_has_never_met_is_unknown(cfg, monkeypatch):
+    from cnequity.quality import derivative_checks as module
+
+    contracts = pl.DataFrame(
+        {
+            "exchange": ["DCE", "SHF", "XYZ"],
+            "product": ["FB", "CU", "NEW"],
+            "multiplier": [None, 5.0, None],
+        }
+    ).lazy()
+    monkeypatch.setattr(
+        module,
+        "_scan",
+        lambda config, dataset: contracts if dataset == "futures_contracts" else None,
+    )
+    findings = module._unknown_product_findings(cfg)
+    assert [f["products"] for f in findings] == [["XYZ:NEW"]]
