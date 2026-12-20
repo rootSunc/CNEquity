@@ -115,11 +115,12 @@ def test_rows_take_the_stored_columns_and_beijing_wall_time():
     assert row["fetched_at"].tzinfo is not None and row["data_version"] == "v1"
 
 
-def test_a_quote_is_recorded_once_per_quote_time():
+def test_a_quote_is_recorded_once_until_it_changes():
     seen: dict = {}
     first = quotes([("600519.SH", 1516.44, bj(10, 0, 3)), ("000001.SZ", 11.7, bj(10, 0, 3))])
     assert rec.snapshot_rows(first, seen).height == 2
-    again = quotes([("600519.SH", 1516.44, bj(10, 0, 3)), ("000001.SZ", 11.71, bj(10, 0, 6))])
+    # 600519 restamped but unchanged (a vendor's poll time): not recorded again
+    again = quotes([("600519.SH", 1516.44, bj(10, 0, 9)), ("000001.SZ", 11.71, bj(10, 0, 6))])
     assert rec.snapshot_rows(again, seen)["symbol"].to_list() == ["000001.SZ"]
 
 

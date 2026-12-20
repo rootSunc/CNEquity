@@ -54,12 +54,21 @@ def interval_of(config) -> float:
     return DEFAULT_INTERVAL.get(config.quote_snapshots_scope, 60.0)
 
 
-def snapshot_rows(frame: pl.DataFrame, seen: dict[str, datetime]) -> pl.DataFrame:
-    """*frame*'s quotes in the stored columns, less those already recorded.
+#: What makes a quote new: a vendor restamps an unchanged quote with the time
+#: it was asked (Tencent after the close: 16:14:53 on 2026-12-18), so the
+#: stamp alone would record the lunch break and the evening poll after poll.
+CHANGES = (
+    "last", "volume", "amount",
+    *(f"{side}{level}" for side in ("bid", "ask") for level in range(1, 6)),
+    *(f"{side}_vol{level}" for side in ("bid", "ask") for level in range(1, 6)),
+)  # fmt: skip
 
-    A quote is recorded once per vendor quote time; one stamped on another
-    day than its session (a halted stock's last quote) is not the session's.
-    *seen* is updated with what is returned.
+
+def snapshot_rows(frame: pl.DataFrame, seen: dict[str, tuple]) -> pl.DataFrame:
+    """*frame*'s quotes in the stored columns, less those unchanged since recorded.
+
+    A quote stamped on another day than its session (a halted stock's last
+    quote) is not the session's. *seen* is updated with what is returned.
     """
     if not frame.height:
         return _empty()
@@ -73,14 +82,13 @@ def snapshot_rows(frame: pl.DataFrame, seen: dict[str, datetime]) -> pl.DataFram
     )
     if not rows.height:
         return _empty()
-    fresh = [
-        seen.get(symbol) != stamp
-        for symbol, stamp in zip(rows["symbol"], rows["quote_time"], strict=True)
-    ]
-    rows = rows.filter(pl.Series(fresh, dtype=pl.Boolean))
-    for symbol, stamp in zip(rows["symbol"], rows["quote_time"], strict=True):
-        seen[symbol] = stamp
-    return _conform(rows)
+    held = [name for name in CHANGES if name in rows.columns]
+    marks = list(zip(*(rows[name].to_list() for name in held), strict=True))
+    fresh = [seen.get(symbol) != mark for symbol, mark in zip(rows["symbol"], marks, strict=True)]
+    for symbol, mark, new in zip(rows["symbol"], marks, fresh, strict=True):
+        if new:
+            seen[symbol] = mark
+    return _conform(rows.filter(pl.Series(fresh, dtype=pl.Boolean)))
 
 
 def _conform(rows: pl.DataFrame) -> pl.DataFrame:
@@ -148,7 +156,7 @@ def _record(config, root: Path, *, client, rounds, sleep) -> dict:
     whole = config.quote_snapshots_scope == "all"
     symbols = list(config.quote_snapshots_symbols)
     pause = interval_of(config)
-    seen: dict[str, datetime] = {}
+    seen: dict[str, tuple] = {}
     report = {"polls": 0, "rows": 0, "files": 0, "failures": 0, "state": None}
     while rounds is None or report["polls"] < rounds:
         report["polls"] += 1
