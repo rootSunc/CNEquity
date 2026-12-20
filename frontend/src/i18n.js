@@ -195,6 +195,7 @@ const STATUS = {
   fresh: ["最新", "Fresh"],
   stale: ["落后", "Stale"],
   empty: ["空", "Empty"],
+  "n/a": ["不适用", "Not judged"],
   retired: ["源已停更", "Source retired"],
   sample: ["样例数据", "Sample data"],
   success: ["成功", "Success"],

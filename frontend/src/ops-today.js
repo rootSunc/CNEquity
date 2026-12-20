@@ -113,7 +113,7 @@ function runLinks(job) {
 export function groupText(job) {
   const groups = job?.result?.summary?.groups;
   if (!Array.isArray(groups) || !groups.length) return "";
-  const pick = (statuses) => groups.filter((group) => statuses.includes(group.status)).map((group) => group.group);
+  const pick = (statuses) => groups.filter((group) => statuses.includes(group.status)).map((group) => dailyGroupText(group.group));
   const failed = pick(["failed", "interrupted", "blocked"]);
   const degraded = pick(["degraded", "warning", "partial"]);
   const parts = [];
@@ -411,6 +411,25 @@ function cellTone(status) {
   return "muted";
 }
 
+export function dailyGroupText(group) {
+  return (
+    {
+      core: tr("核心", "Core"),
+      capital: tr("资金", "Capital"),
+      signals: tr("信号", "Signals"),
+      fundamentals: tr("基本面", "Fundamentals"),
+      macro_risk: tr("宏观与风险", "Macro and risk"),
+      research: tr("研究", "Research"),
+      derivatives: tr("衍生品", "Derivatives"),
+      intraday: tr("盘中", "Intraday"),
+      actions_sweep: tr("公司行为扫尾", "Actions sweep"),
+      audit: tr("审计", "Audit"),
+      stale: tr("补抓", "Catch-up"),
+      finalize: tr("收尾", "Finalize"),
+    }[group] || group
+  );
+}
+
 export function matrixHtml(matrix) {
   const sessions = matrix?.sessions || [];
   const groups = matrix?.groups || [];
@@ -431,7 +450,7 @@ export function matrixHtml(matrix) {
           return `<td><a class="ops-cell tone-${tone}${cell.attempts > 1 ? " retried" : ""}" href="#/runs/${encodeURIComponent(cell.run_id)}" title="${esc(tip)}" aria-label="${esc(tip)}"></a></td>`;
         })
         .join("");
-      return `<tr><th scope="row" title="${esc(group)}"><span>${esc(group)}</span></th>${tds}</tr>`;
+      return `<tr><th scope="row" title="${esc(group)}"><span>${esc(dailyGroupText(group))}</span></th>${tds}</tr>`;
     })
     .join("");
   return `<div class="ops-matrix-wrap"><table class="ops-matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>

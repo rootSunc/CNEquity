@@ -370,7 +370,9 @@ th, td { padding: 8px 12px; border-bottom: 0.5px solid var(--line); text-align: 
 th { height: 36px; color: var(--muted); background: var(--bg); font-size: var(--text-sm); font-weight: 500; }
 td.n, th.n { text-align: right; }
 tbody tr:last-child td { border-bottom: 0; }
+.dataset-row { cursor: pointer; }
 .dataset-row:hover, .tier-row:hover, .data-row:hover, .rows tbody tr:hover { background: var(--hover); }
+.check-label { font-weight: 500; }
 #dataset-table { min-width: 760px; }
 .scroll { overflow-x: auto; }
 .ds-label { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; line-height: 1.35; vertical-align: top; }

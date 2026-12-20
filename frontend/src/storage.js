@@ -59,6 +59,7 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
   let listed = [];
   let groupMembers = new Map();
   const openGroups = new Set();
+  let primedGroups = false;
   const alive = () => current === generation;
   const post = (path, body) => api(path, {
     method: "POST", headers: { "Content-Type": "application/json", "X-CNE-Storage-CSRF": summary.csrf_token },
@@ -287,6 +288,10 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
     }
     const ordered = [...groups.entries()].sort((a, b) => bytesOf(b[1]) - bytesOf(a[1]) || groupTitle(a[0]).localeCompare(groupTitle(b[0]), locale()));
     groupMembers = new Map(ordered.map(([name, members]) => [name, members.map(o => o.object_id)]));
+    if (!primedGroups && !q && ordered[0]) {
+      openGroups.add(ordered[0][0]);
+      primedGroups = true;
+    }
     const body = ordered.map(([name, members]) => {
       const versions = [...members].sort((a, b) => versionName(b).localeCompare(versionName(a), "zh", { numeric: true }));
       const opened = Boolean(q) || openGroups.has(name);
@@ -362,7 +367,7 @@ export async function renderStorage({ api, setPage, esc, dataTable }) {
       <div class="storage-metrics">${metric("deletable", tr("可删除", "Deletable"), deletable, size(bytesOf(deletable)))}${metric("current", tr("正在使用", "In use"), live, size(bytesOf(live)))}${metric("kept", tr("受保护", "Protected"), kept, size(bytesOf(kept)))}<div class="storage-metric is-static"><span class="metric-label">${tr("磁盘可用", "Disk free")}</span><span class="metric-value">${size(summary.disk_free_bytes)}</span><span class="metric-note">${tr("共", "of")} ${size(summary.disk_total_bytes)}</span></div></div>
       <p id="storage-message" class="panel-note" role="status" aria-live="polite"></p>
       <div id="storage-review" class="storage-review"></div>
-      <section class="surface-panel storage-board"><div class="storage-toolbar"><label for="storage-query">${tr("筛选", "Filter")}</label><input id="storage-query" type="search" value="${esc(query)}" placeholder="${tr("数据集、版本或原因", "Dataset, version, or reason")}"></div><div id="storage-dock"></div><div id="storage-list"></div></section>`, "storage");
+      <section class="surface-panel storage-board"><div class="storage-toolbar"><label class="search-field"><span aria-hidden="true">⌕</span><input id="storage-query" type="search" value="${esc(query)}" placeholder="${tr("数据集、版本或原因", "Dataset, version, or reason")}" autocomplete="off"></label></div><div id="storage-dock"></div><div id="storage-list"></div></section>`, "storage");
     document.getElementById("storage-query").oninput = event => { query = event.target.value; renderList(); };
     document.querySelectorAll("[data-view]").forEach(el => { el.onclick = () => setView(el.dataset.view); });
     document.querySelectorAll("[data-resume]").forEach(el => { el.onclick = () => resumeDeletion(summary.unfinished[Number(el.dataset.resume)]); });

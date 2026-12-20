@@ -99,7 +99,7 @@ const CELL_CODE = { " ": 0, "#": 1, ".": 2, "-": 4 };
  * which. Whether a hole is a fault or the dataset's shape is a question about
  * fetch semantics and cadence, and that lives in the registry, not here.
  */
-export function heatmap(el, data) {
+export function heatmap(el, data, onPick) {
   const t = tokens();
   const days = data.days;
   const rows = data.rows;
@@ -126,7 +126,7 @@ export function heatmap(el, data) {
   const windowStart = Math.max(0, 100 - (90 / Math.max(days.length, 1)) * 100);
 
   el.style.height = `${Math.max(220, rows.length * 20 + 96)}px`;
-  return mount(el, () => ({
+  const chart = mount(el, () => ({
     animation: false,
     grid: { left: compact() ? 118 : getLang() === "en" ? 210 : 168, right: compact() ? 8 : 20, top: 10, bottom: 62, containLabel: false },
     tooltip: {
@@ -196,6 +196,14 @@ export function heatmap(el, data) {
       },
     ],
   }));
+  if (onPick) {
+    chart.off("click");
+    chart.on("click", (point) => {
+      const row = rows[point.value?.[1]];
+      if (row?.dataset) onPick(row.dataset);
+    });
+  }
+  return chart;
 }
 
 // --- provenance over time ----------------------------------------------------

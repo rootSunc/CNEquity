@@ -221,6 +221,9 @@ export async function renderRuns(ctx) {
   if (pending && !pending.running) {
     alerts.push(`<li class="attention-row"><div class="attention-copy"><strong>${tr("初始化没跑完", "Initialization did not finish")}</strong><p class="attention-detail">${tr("已成功的批次会保留。", "Batches that succeeded are kept.")}</p></div><a class="button button-primary" href="${ctx.esc(hrefFor("init.resume", { run_id: pending.run_id }))}">${tr("继续初始化", "Resume initialization")}</a></li>`);
   }
+  if (attentionTotal && state.view !== "attention") {
+    alerts.push(`<li class="attention-row tone-stale"><div class="attention-copy"><strong>${tr(`${attentionTotal} 条待处理`, `${attentionTotal} runs need attention`)}</strong><p class="attention-detail">${tr("失败、降级或中断、且还没被后续成功盖住的运行。", "Failed, degraded or interrupted runs that a later success has not covered.")}</p></div><a class="button button-primary" href="${ctx.esc(runsHref({ view: "attention", offset: 0 }, state))}">${tr("查看待处理", "Show open runs")}</a></li>`);
+  }
   const attention = alerts.length
     ? `<section class="surface-panel attention-band" aria-label="${tr("需要先处理的事项", "Needs attention")}"><ul class="attention-list">${alerts.join("")}</ul></section>`
     : "";

@@ -5,6 +5,8 @@ import { closeOps, renderOps, setRunBoardPainter } from "./ops.js";
 import { configDriftBanner } from "./drift.js";
 import { closeRunStream, renderRunDetail, renderRuns } from "./runs.js";
 import { closeRealtime, renderRealtime } from "./realtime.js";
+import { columnLabel } from "./columns.js";
+import { checkMarkup } from "./quality-model.js";
 import { disposeAll, heatmap, partitionSeries, provenanceSeries, runGantt, severityTimeline } from "./charts.js";
 import {
   ds,
@@ -215,7 +217,10 @@ const esc = (s) =>
 function failureLine(message) {
   const line = String(message || "").split("\n")[0];
   const cut = line.indexOf(" For more information check:");
-  return cut === -1 ? line : line.slice(0, cut).trimEnd();
+  const text = cut === -1 ? line : line.slice(0, cut).trimEnd();
+  return text
+    .replace(/step completed with status=degraded/g, tr("步骤以降级结束", "step finished degraded"))
+    .replace(/step completed with status=failed/g, tr("步骤失败", "step failed"));
 }
 
 // --- overview ---------------------------------------------------------------
@@ -485,9 +490,13 @@ function paintOverviewHeatmap(host, hm) {
   host.innerHTML = `
     <div class="panel-header"><h2>${tr("覆盖", "Coverage")}</h2><span class="panel-meta">${tr(`${visibleHeatmapRows.length}/${hm.rows.length} 个数据集，${hm.days.length} 个交易日`, `${visibleHeatmapRows.length}/${hm.rows.length} datasets, ${hm.days.length} sessions`)}</span></div>
       ${visibleHeatmapRows.length ? `<div id="heat" aria-label="${tr("覆盖", "Coverage")}"></div>` : `<p class="heat-empty">${tr("当前窗口没有分区。", "No partitions in this window.")}</p>`}
-      ${visibleHeatmapRows.length ? `<p class="legend"><span><i class="swatch" style="background:var(--cell-covered)"></i> ${tr("有分区", "Present")}</span><span><i class="swatch" style="background:var(--cell-gap)"></i> ${tr("日更缺口", "Daily gap")}</span><span><i class="swatch" style="background:var(--cell-cadence)"></i> ${tr("采集间隔", "Cadence")}</span><span><i class="swatch" style="background:var(--cell-outside)"></i> ${tr("窗口外", "Outside")}</span></p>` : ""}
+      ${visibleHeatmapRows.length ? `<p class="legend"><span><i class="swatch" style="background:var(--cell-covered)"></i> ${tr("有分区", "Present")}</span><span><i class="swatch" style="background:var(--cell-gap)"></i> ${tr("日更缺口", "Daily gap")}</span><span><i class="swatch" style="background:var(--cell-cadence)"></i> ${tr("采集间隔", "Cadence")}</span><span><i class="swatch" style="background:var(--cell-outside)"></i> ${tr("窗口外", "Outside")}</span><span>${tr("点格子打开该数据集", "Click a cell to open the dataset")}</span></p>` : ""}
   `;
-  if (visibleHeatmapRows.length) heatmap(document.getElementById("heat"), { ...hm, rows: visibleHeatmapRows });
+  if (visibleHeatmapRows.length) {
+    heatmap(document.getElementById("heat"), { ...hm, rows: visibleHeatmapRows }, (dataset) => {
+      location.hash = `#/dataset/${encodeURIComponent(dataset)}`;
+    });
+  }
 }
 
 async function renderOverview(view, ctx) {
@@ -596,7 +605,7 @@ async function renderDatasets(view) {
   const rows = (items) =>
     items
       .map(
-        (d) => `<tr class="dataset-row"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d)}</td></tr>`,
+        (d) => `<tr class="dataset-row" data-open="${esc(d.dataset)}"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(statusText(d.freshness))}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d)}</td></tr>`,
       )
       .join("");
   setPage(`<section class="page-heading"><div class="heading-row"><h1>${tr("数据集", "Datasets")}</h1>
@@ -604,11 +613,12 @@ async function renderDatasets(view) {
     <section class="surface-panel catalog-panel"><div class="catalog-toolbar"><label class="search-field"><span aria-hidden="true">⌕</span><input id="dataset-search" type="search" placeholder="${tr("搜索数据集、层级或语义", "Search name, layer, or semantics")}" autocomplete="off"></label><span class="panel-meta" id="dataset-count">${datasets.length} ${tr("个结果", "results")}</span></div>
     <div class="catalog-filters" id="dataset-filters">${filters.map(([id, label]) => `<button type="button" class="button ${id === "all" ? "button-primary" : "button-ghost"}" data-freshness="${id}">${label}</button>`).join("")}</div>
     <div class="catalog-filters" id="dataset-tiers"><button type="button" class="button button-primary" data-tier="all">${tr("全部层级", "All layers")}</button>${tiers.map((code) => `<button type="button" class="button button-ghost" data-tier="${esc(code)}">${esc(tierText(code))}</button>`).join("")}</div>
-    <div class="scroll"><table id="dataset-table"><thead><tr>${sortHead("name", tr("数据集", "Dataset"))}${sortHead("tier", tr("分层", "Layer"))}<th>${tr("语义", "Semantics")}</th><th>${tr("粒度", "Grain")}</th>${sortHead("watermark", tr("水位", "Watermark"))}${sortHead("rows", tr("行", "Rows"), true)}${sortHead("bytes", tr("体积", "Size"), true)}<th>${tr("操作", "Action")}</th></tr></thead><tbody></tbody></table></div></section>`, "datasets");
+    <div class="scroll"><table id="dataset-table"><thead><tr>${sortHead("name", tr("数据集", "Dataset"))}${sortHead("freshness", tr("状态", "Status"))}${sortHead("tier", tr("分层", "Layer"))}<th>${tr("语义", "Semantics")}</th><th>${tr("粒度", "Grain")}</th>${sortHead("watermark", tr("水位", "Watermark"))}${sortHead("rows", tr("行", "Rows"), true)}${sortHead("bytes", tr("体积", "Size"), true)}<th>${tr("操作", "Action")}</th></tr></thead><tbody></tbody></table></div></section>`, "datasets");
   const table = document.querySelector("#dataset-table tbody");
   const count = document.getElementById("dataset-count");
   const state = { freshness: "all", tier: "all", sort: "name", dir: 1, query: "" };
   const sortValue = (d) => {
+    if (state.sort === "freshness") return statusText(d.freshness);
     if (state.sort === "tier") return tierText(d.tier, d.tier_label);
     if (state.sort === "watermark") return d.watermark || "";
     if (state.sort === "rows") return d.row_count || 0;
@@ -631,7 +641,7 @@ async function renderDatasets(view) {
       const order = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv), collator);
       return order * state.dir;
     });
-    table.innerHTML = sorted.length ? rows(sorted) : `<tr><td colspan="8" class="empty-table"><span>${tr("没有匹配的数据集。", "No matching dataset.")}</span></td></tr>`;
+    table.innerHTML = sorted.length ? rows(sorted) : `<tr><td colspan="9" class="empty-table"><span>${tr("没有匹配的数据集。", "No matching dataset.")}</span></td></tr>`;
     count.textContent = `${sorted.length} ${tr("个结果", "results")}`;
     document.querySelectorAll("#dataset-filters button").forEach((button) => {
       button.className = `button ${button.dataset.freshness === state.freshness ? "button-primary" : "button-ghost"}`;
@@ -660,6 +670,11 @@ async function renderDatasets(view) {
     if (!button) return;
     state.tier = button.dataset.tier || "all";
     render();
+  });
+  document.getElementById("dataset-table").addEventListener("click", (event) => {
+    if (event.target.closest("a,button")) return;
+    const row = event.target.closest("tr[data-open]");
+    if (row) location.hash = `#/dataset/${encodeURIComponent(row.dataset.open)}`;
   });
   document.querySelectorAll("#dataset-table button.sort").forEach((button) => {
     button.onclick = () => {
@@ -1007,7 +1022,7 @@ function dataControls(d, dates) {
     : "";
   const note = dates.note ? `<p class="muted">${esc(dates.note)}</p>` : "";
   return `<div class="controls">${picker}${symbol}${asOf}${adjust}
-    <button id="q-run">${tr("查询", "Query")}</button></div>${note}`;
+    <button id="q-run" class="button button-primary" type="button">${tr("查询", "Query")}</button></div>${note}`;
 }
 
 const PROVENANCE_COLUMNS = ["source", "data_version", "fetched_at"];
@@ -1072,7 +1087,9 @@ function rowTable(page, primaryKey, schema, showProv = true) {
       const sticky = keys.includes(column) && !stuck;
       if (sticky) stuck = true;
       const cls = cellClass(column, sticky).split(" ").filter((name) => name !== "n").join(" ");
-      return `<th${cls ? ` class="${cls}"` : ""}>${esc(column)}</th>`;
+      const label = columnLabel(column);
+      const text = label === column ? esc(column) : `<span title="${esc(column)}">${esc(label)}</span>`;
+      return `<th${cls ? ` class="${cls}"` : ""}>${text}</th>`;
     })
     .join("");
   const body = page.rows
@@ -1110,7 +1127,7 @@ async function dataTab(d, host, view) {
   if (!view.live()) return;
   host.innerHTML = `${dataControls(d, dates)}<div id="q-out"></div>`;
 
-  const state = { offset: 0, provenance: true };
+  const state = { offset: 0, provenance: false };
   const out = document.getElementById("q-out");
   let shown = null;
 
@@ -1205,6 +1222,14 @@ async function dataTab(d, host, view) {
     state.offset = 0;
     run();
   });
+  let symbolTimer = 0;
+  document.getElementById("q-symbol")?.addEventListener("input", () => {
+    clearTimeout(symbolTimer);
+    symbolTimer = setTimeout(() => {
+      state.offset = 0;
+      run();
+    }, 350);
+  });
   run();
 }
 
@@ -1273,9 +1298,24 @@ async function renderDetail(name, tab, view) {
 
 // --- quality ----------------------------------------------------------------
 
+function checkTextSafe(id) {
+  const markup = checkMarkup(id);
+  const text = markup.replace(/<[^>]+>/g, "");
+  return text || String(id ?? "");
+}
+
 async function renderQuality(view) {
   const q = await api("/api/quality");
   if (!view.live()) return;
+  let latest = null;
+  if (q.findings_runs[0]?.run_id) {
+    try {
+      latest = await api(`/api/quality/runs/${encodeURIComponent(q.findings_runs[0].run_id)}`);
+    } catch {
+      latest = null;
+    }
+    if (!view.live()) return;
+  }
   const latestFindings = q.findings_runs[0]?.by_severity || {};
   const quarantineFiles = q.quarantine.reduce((sum, item) => sum + (item.files || 0), 0);
   const quarantineBytes = q.quarantine.reduce((sum, item) => sum + (item.bytes || 0), 0);
@@ -1283,7 +1323,7 @@ async function renderQuality(view) {
 
   // check×n joined by "、" was a wall of grey the eye slid off. Same counts,
   // one chip each, so the frequent check is findable without reading the row.
-  const checks = (pairs) => chipRow(pairs.map(([c, n]) => chip(c, "", n)));
+  const checks = (pairs) => chipRow(pairs.map(([c, n]) => chip(checkTextSafe(c), "", n)));
 
   const findingsRows = q.findings_runs.map((r) => {
     const sev = r.by_severity;
@@ -1325,6 +1365,12 @@ async function renderQuality(view) {
       ${kpi(num(cacheEntries), tr("按需缓存", "On-demand cache"))}
     </section>
     <div class="report-stack">
+    ${latest ? `<section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("最近一次审计", "Latest audit")}</h2><a class="panel-link" href="#/quality/${encodeURIComponent(latest.run_id)}">${tr("全部发现", "All findings")}</a></div>
+    ${dataTable(
+      [tr("级别", "Severity"), tr("数据集", "Dataset"), tr("检查", "Check"), tr("说明", "Message")],
+      (latest.findings || []).slice(0, 12).map((r) => `<tr class="data-row"><td>${chip(statusText(r.severity), TONE[r.severity])}</td><td>${r.dataset ? dsLink(r.dataset) : '<span class="muted">-</span>'}</td><td>${checkMarkup(r.check)}</td><td>${esc(r.message || "-")}</td></tr>`),
+      tr("这次审计没有发现。", "This audit found nothing."),
+    )}</section>` : ""}
     <section class="surface-panel report-panel"><div class="panel-header"><h2>${tr("审计趋势", "Audit trend")}</h2></div>
     <div id="sev-chart"></div>
     ${dataTable(
@@ -1376,6 +1422,7 @@ async function renderQualityRun(runId, view) {
             if (v === undefined || v === null || v === "") return '<td><span class="muted">-</span></td>';
             if (c === "severity") return `<td>${chip(statusText(v), TONE[v])}</td>`;
             if (c === "dataset") return `<td>${dsLink(v)}</td>`;
+            if (c === "check") return `<td>${checkMarkup(v)}</td>`;
             return `<td>${esc(v)}</td>`;
           })
           .join("")}</tr>`,
