@@ -213,7 +213,8 @@ class UnknownSymbol(LookupError):
 class Session:
     """The session quotes belong to, as the market sees it when asked."""
 
-    #: Today on a trading day; the last session's date otherwise.
+    #: The session the quotes describe: today once its first auction or trade
+    #: has begun; before that, and on a day with no session, the last one.
     date: date
     #: One of :data:`SESSION_STATES`.
     state: str
@@ -295,7 +296,9 @@ class RealtimeMarket(Protocol):
     def enrich(self, frame: pl.DataFrame, session: Session) -> pl.DataFrame:
         """*frame*'s quotes with what the market can add (names, limits, market caps).
 
-        Fills null columns only and keeps every row; it may append columns.
+        *frame* holds every column of :func:`quote_schema` (null where no
+        source filled it), not yet cast. Fills null columns only and keeps
+        every row; it may append columns.
         """
         ...
 
@@ -594,7 +597,11 @@ class RealtimeClient:
         if not frames:
             raise RealtimeUnavailable(_failure("quote", routed), routed.attempts)
         raw = pl.concat(frames, how="diagonal_relaxed")
-        raw = self._market.enrich(raw, session)
+        schema = quote_schema(self._market.timezone)
+        missing = [
+            pl.lit(None, dtype=t).alias(n) for n, t in schema.items() if n not in raw.columns
+        ]
+        raw = self._market.enrich(raw.with_columns(missing), session)
         frame = self._shape("quote", raw, session, asked_at, depth=depth)
         order = {symbol: at for at, symbol in enumerate(symbols)}
         frame = frame.sort(pl.col("symbol").replace_strict(order, default=len(order)))

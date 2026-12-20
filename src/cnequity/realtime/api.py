@@ -1,0 +1,292 @@
+"""``cne.quote`` and friends: realtime A-share quotes in one call.
+
+    import cnequity as cne
+
+    cne.quote("600519")                                  # one stock
+    cne.quote(["茅台", "000001.SZ", "sz300750", "gzmt"])  # any spelling, names and pinyin
+    cne.quote("600519", depth=True)                      # with the five-level book
+    cne.market(board="star", sort="pct_change", top=20)  # a whole board, ranked
+    for frame in cne.watch(["600519", "000001"], interval=3):
+        ...                                              # only the rows that moved
+
+Each returns a polars DataFrame in the columns of
+:func:`equitylake_core.realtime.quote_schema`, plus ``name_flag`` (the
+vendor's XD / XR / DR / N / C prefix). The ``*_with_receipt`` forms return
+the frame with its receipt: which source answered each symbol, which symbols
+none did and why, and whether the session was live.
+
+The module functions share one :class:`Client` per lake, opened on first use
+and closed at exit; it keeps the vendor connections, so a loop of calls is
+cheap. Open a :class:`Client` yourself to choose the sources or the caps, or
+to close the connections when you are done.
+"""
+
+from __future__ import annotations
+
+import atexit
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime
+from pathlib import Path
+
+import polars as pl
+
+from cnequity.realtime.market import AShareMarket, live_listing
+from cnequity.realtime.search import Search
+from cnequity.realtime.sources import ORDER, QuoteSources
+from equitylake_core.realtime import Limits, RealtimeClient, RealtimeResult
+from equitylake_core.source import Fetcher
+
+__all__ = [
+    "Client",
+    "market",
+    "market_with_receipt",
+    "quote",
+    "quote_with_receipt",
+    "watch",
+]
+
+Symbols = str | Sequence[str]
+
+
+def _config(config):
+    """The lake's config: as given, from a path, or found the way ``load()`` finds it; else none."""
+    from cnequity.query.reader import ReaderError, resolve_config
+
+    if config is False:
+        return None
+    try:
+        return resolve_config(config=config)
+    except ReaderError:
+        if config is not None:
+            raise
+        return None
+
+
+class Client:
+    """Realtime quotes over this market's sources; close it, or use it in a ``with``.
+
+    *config* is the lake's config or its path; by default the one ``load()``
+    would use, and no lake at all when there is none (``config=False`` asks
+    for none). *sources* names the sources in the order to prefer them.
+    """
+
+    def __init__(
+        self,
+        config=None,
+        *,
+        sources: Sequence[str] = ORDER,
+        limits: Limits | None = None,
+    ):
+        self.config = _config(config)
+        self._sources = QuoteSources(self.config, names=tuple(sources))
+        from cnequity.sources import tencent
+
+        search = Search(Fetcher({tencent.SOURCE: tencent.policy(self.config)}))
+        self._market = AShareMarket(
+            self.config, search=search, listing=lambda: live_listing(self.config)
+        )
+        self._client = RealtimeClient(
+            self._market, self._sources.sources, self._sources.fetcher, limits=limits
+        )
+
+    def quote(self, symbols: Symbols, *, depth: bool = False, source: str = "auto") -> pl.DataFrame:
+        """The current quote of each symbol, in the order asked."""
+        return self.quote_with_receipt(symbols, depth=depth, source=source).frame
+
+    def quote_with_receipt(
+        self, symbols: Symbols, *, depth: bool = False, source: str = "auto"
+    ) -> RealtimeResult:
+        return self._client.quote(symbols, depth=depth, source=source)
+
+    def market(
+        self,
+        *,
+        board: str | None = None,
+        sort: str | None = None,
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+        depth: bool = False,
+        source: str = "auto",
+    ) -> pl.DataFrame:
+        """Every listed security on *board* (``all`` stocks, ``sh``, ``sz``, ``bj``,
+        ``main``, ``chinext``, ``star``, ``etf``), filtered, sorted and cut to *top*."""
+        return self.market_with_receipt(
+            board=board,
+            sort=sort,
+            descending=descending,
+            top=top,
+            where=where,
+            depth=depth,
+            source=source,
+        ).frame
+
+    def market_with_receipt(
+        self,
+        *,
+        board: str | None = None,
+        sort: str | None = None,
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+        depth: bool = False,
+        source: str = "auto",
+    ) -> RealtimeResult:
+        return self._client.market(
+            board=board,
+            sort=sort,
+            descending=descending,
+            top=top,
+            where=where,
+            depth=depth,
+            source=source,
+        )
+
+    def watch(
+        self,
+        symbols: Symbols,
+        *,
+        interval: float | None = None,
+        until: datetime | None = None,
+        rounds: int | None = None,
+        depth: bool = False,
+        source: str = "auto",
+        on_change: Callable[[pl.DataFrame], object] | None = None,
+    ) -> Iterator[pl.DataFrame] | None:
+        """Quotes every *interval* seconds (3 at least): all rows first, then the ones that moved.
+
+        Ends at *until*, after *rounds*, or when the session closes. With
+        *on_change*, calls it with each frame and returns when the watch ends;
+        without, returns an iterator of frames.
+        """
+        rounds_of = self._client.watch(
+            symbols, interval=interval, until=until, rounds=rounds, depth=depth, source=source
+        )
+        frames = (result.frame for result in rounds_of)
+        if on_change is None:
+            return frames
+        for frame in frames:
+            on_change(frame)
+        return None
+
+    def close(self) -> None:
+        self._sources.close()
+
+    def __enter__(self) -> Client:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+
+_shared: dict[tuple, Client] = {}
+_lock = threading.Lock()
+
+
+def _key(config) -> tuple:
+    if config is None or config is False:
+        return (config,)
+    if isinstance(config, str | Path):
+        return ("path", str(Path(config).expanduser().resolve()))
+    # A Config object: the shared client holds it, so its id stays its own.
+    return ("config", id(config))
+
+
+def _shared_client(config) -> Client:
+    key = _key(config)
+    with _lock:
+        client = _shared.get(key)
+        if client is None:
+            client = _shared[key] = Client(config)
+        return client
+
+
+@atexit.register
+def _close_shared() -> None:
+    with _lock:
+        clients = list(_shared.values())
+        _shared.clear()
+    for client in clients:
+        client.close()
+
+
+def quote(
+    symbols: Symbols, *, depth: bool = False, source: str = "auto", config=None
+) -> pl.DataFrame:
+    """The current quote of each symbol, in the order asked (see the module docstring)."""
+    return _shared_client(config).quote(symbols, depth=depth, source=source)
+
+
+def quote_with_receipt(
+    symbols: Symbols, *, depth: bool = False, source: str = "auto", config=None
+) -> RealtimeResult:
+    return _shared_client(config).quote_with_receipt(symbols, depth=depth, source=source)
+
+
+def market(
+    *,
+    board: str | None = None,
+    sort: str | None = None,
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    depth: bool = False,
+    source: str = "auto",
+    config=None,
+) -> pl.DataFrame:
+    """A whole board's quotes, filtered, sorted and cut (see :meth:`Client.market`)."""
+    return _shared_client(config).market(
+        board=board,
+        sort=sort,
+        descending=descending,
+        top=top,
+        where=where,
+        depth=depth,
+        source=source,
+    )
+
+
+def market_with_receipt(
+    *,
+    board: str | None = None,
+    sort: str | None = None,
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    depth: bool = False,
+    source: str = "auto",
+    config=None,
+) -> RealtimeResult:
+    return _shared_client(config).market_with_receipt(
+        board=board,
+        sort=sort,
+        descending=descending,
+        top=top,
+        where=where,
+        depth=depth,
+        source=source,
+    )
+
+
+def watch(
+    symbols: Symbols,
+    *,
+    interval: float | None = None,
+    until: datetime | None = None,
+    rounds: int | None = None,
+    depth: bool = False,
+    source: str = "auto",
+    on_change: Callable[[pl.DataFrame], object] | None = None,
+    config=None,
+) -> Iterator[pl.DataFrame] | None:
+    """Quotes every *interval* seconds; see :meth:`Client.watch`."""
+    return _shared_client(config).watch(
+        symbols,
+        interval=interval,
+        until=until,
+        rounds=rounds,
+        depth=depth,
+        source=source,
+        on_change=on_change,
+    )

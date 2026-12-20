@@ -12,8 +12,11 @@ from cnequity.sources import sina, tdx, tencent
 from equitylake_core.realtime import QuoteSource
 from equitylake_core.source import Fetcher, Policy
 
-#: Every source, in the order a client prefers them.
-ORDER = (tdx.SOURCE, sina.SOURCE, tencent.SOURCE)
+#: Every source, in the order a client prefers them. Tencent first: of the
+#: three it alone fills every column (names, limits, turnover, market caps), is
+#: dated, covers Beijing and turns over exact amounts. Sina next: exact volume,
+#: dated, Beijing. TDX last: no names, no time, lots and float32 amounts.
+ORDER = (tencent.SOURCE, sina.SOURCE, tdx.SOURCE)
 
 
 class QuoteSources:

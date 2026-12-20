@@ -1,8 +1,25 @@
-"""Realtime A-share quotes on the core's realtime interface (:mod:`equitylake_core.realtime`).
+"""Realtime A-share quotes: ``cne.quote``, ``cne.market``, ``cne.watch`` (:mod:`.api`).
 
-Three sources, preferred in this order: TDX (:mod:`.tdx`), Sina (:mod:`.sina`)
-and Tencent (:mod:`.tencent`); :func:`.sources.open_sources` builds them on
-one fetcher. Nothing here writes to the lake.
+Built on the core's realtime interface (:mod:`equitylake_core.realtime`):
+three sources (:mod:`.tencent`, :mod:`.sina`, :mod:`.tdx`, preferred in that
+order, :mod:`.sources`) and the A-share market (:mod:`.market`). Nothing here
+writes to the lake.
 """
 
-__all__: list[str] = []
+from cnequity.realtime.api import (
+    Client,
+    market,
+    market_with_receipt,
+    quote,
+    quote_with_receipt,
+    watch,
+)
+
+__all__ = [
+    "Client",
+    "market",
+    "market_with_receipt",
+    "quote",
+    "quote_with_receipt",
+    "watch",
+]
