@@ -803,9 +803,26 @@ PIT 查询过滤 `announce_date <= as_of`。
 
 #### macro_indicators
 
+长表：一行是一个指标在一个观测日的值，按 `indicator_id` 筛选。全部指标如下（起点是来源端最早的值，不代表本地湖已回填到那一天）。
+
+| indicator_id | 含义 | 单位 | 频率 | 来源 | 起点 |
+|---|---|---|---|---|---|
+| `shibor_3m` | 3 个月 Shibor | % | daily | eastmoney | 2006-10-08 |
+| `cnbond_yield_10y` | 中国 10 年期国债收益率 | % | daily | eastmoney | 2002-01-04 |
+| `usbond_yield_10y` | 美国 10 年期国债收益率（同一报表） | % | daily | eastmoney | — |
+| `usdcnh` | 美元兑离岸人民币收盘 | 人民币/美元 | daily | sina | 2014-11-07 |
+| `lpr_1y`、`lpr_5y` | 贷款市场报价利率；`obs_date` 是公布日 | % | monthly | eastmoney | 2019-08-20 |
+| `cpi_yoy` | 全国 CPI 同比 | % | monthly | eastmoney | — |
+| `ppi_yoy` | PPI 同比 | % | monthly | eastmoney | — |
+| `m1_yoy`、`m2_yoy` | M1、M2 同比 | % | monthly | eastmoney | — |
+| `pmi_manufacturing` | 制造业 PMI | 指数 | monthly | eastmoney | — |
+| `social_financing` | 社会融资规模当月增量 | 亿元 | monthly | pboc | — |
+
+除 LPR 外，月度指标的 `obs_date` 是所属月份的月末，不是公布日；做时点研究时需自行加上发布滞后。
+
 | 列 | 类型 | 说明 |
 |--------|------|-------|
-| indicator_id | string | 如 ``shibor_3m``、``cnbond_yield_10y``、``lpr_1y``、``usdcnh``（美元兑离岸人民币收盘，新浪外汇日 K，`source=sina`） |
+| indicator_id | string | 见上表 |
 | obs_date | date | 观测 / 发布日 |
 | value | float64 |  |
 | frequency | string | ``daily`` / ``monthly`` |

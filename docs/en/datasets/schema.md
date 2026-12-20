@@ -810,9 +810,26 @@ Both are computed from `industry_members` when read and follow the snapshot the 
 
 #### macro_indicators
 
+A long table: one row is one indicator's value on one observation date; filter by `indicator_id`. The full list is below (the start is the source's first value, not how far the local lake has been backfilled).
+
+| indicator_id | Meaning | Unit | Frequency | Source | Starts |
+|---|---|---|---|---|---|
+| `shibor_3m` | 3-month Shibor | % | daily | eastmoney | 2006-10-08 |
+| `cnbond_yield_10y` | China 10-year government bond yield | % | daily | eastmoney | 2002-01-04 |
+| `usbond_yield_10y` | US 10-year Treasury yield (same report) | % | daily | eastmoney | — |
+| `usdcnh` | USD/offshore CNY close | CNY per USD | daily | sina | 2014-11-07 |
+| `lpr_1y`, `lpr_5y` | Loan Prime Rate; `obs_date` is the release date | % | monthly | eastmoney | 2019-08-20 |
+| `cpi_yoy` | National CPI, year on year | % | monthly | eastmoney | — |
+| `ppi_yoy` | PPI, year on year | % | monthly | eastmoney | — |
+| `m1_yoy`, `m2_yoy` | M1 and M2, year on year | % | monthly | eastmoney | — |
+| `pmi_manufacturing` | Manufacturing PMI | index | monthly | eastmoney | — |
+| `social_financing` | Aggregate financing to the real economy, monthly increment | 100 million CNY | monthly | pboc | — |
+
+Except for LPR, a monthly indicator's `obs_date` is the last day of its month, not the release date; add the publication lag yourself for point-in-time research.
+
 | Column | Type | Description |
 |--------|------|-------|
-| indicator_id | string | e.g. ``shibor_3m``, ``cnbond_yield_10y``, ``lpr_1y``, ``usdcnh`` (USD/offshore CNY close from Sina forex day-k, `source=sina`) |
+| indicator_id | string | See the table above |
 | obs_date | date | Observation / release date |
 | value | float64 |  |
 | frequency | string | ``daily`` / ``monthly`` |
