@@ -17,6 +17,12 @@ _SHARE_REFORM = (date(2005, 4, 29), date(2007, 12, 31))
 _SHARE_RATIO_TOLERANCE = 0.005
 _SHARE_CHANGE_BEFORE = timedelta(days=7)
 _SHARE_CHANGE_AFTER = timedelta(days=3)
+# A reference equal to the previous close says no ex-right happened. Early
+# Tushare rows say so on sessions whose opening gap matches the terms (000419.SZ
+# 1996-12-30, 10送10: 29.99 -> 14.90). There the open proves the step if it lands
+# within this share of the step's log size.
+_OPENING_GAP_SHARE = 0.4
+_NO_TERMS = (0.0, 0.0, 0.0, 1.0)
 
 #: Source of corporate_actions ``exchange_reference`` rows, the only rows it writes there.
 EXCHANGE_REFERENCE_SOURCE = "tushare"
@@ -82,6 +88,68 @@ def _float_share_ratio(counts: dict[date, float], prior: date, day: date) -> flo
 
 def _zero(value):
     return 0 if value is None else value
+
+
+def _agrees(
+    name: str, value: float, expected: float, tolerance: float, *, size: float | None = None
+) -> bool:
+    """Whether one piece of evidence fits the expected step.
+
+    An opening gap is a market price, so it only has to land within a share of
+    the step's size: *expected*'s own, or *size* when *expected* is no step.
+    """
+    if name.endswith("opening_gap"):
+        span = abs(math.log(expected if size is None else size))
+        return value > 0 and abs(math.log(value) - math.log(expected)) <= _OPENING_GAP_SHARE * span
+    return abs(value / expected - 1.0) <= tolerance
+
+
+def _read_references(group: dict, prices: dict, previous: dict, tolerance_bps: float) -> dict:
+    """The terms' reference for a session, and its references that still count.
+
+    Tushare's exchange reference and pre_close are dropped, and named, when
+    they repeat the previous close although the terms imply a step and the open
+    shows it. The share-reform window is left alone: there a flat price is real.
+    """
+    day = group["effective_session"]
+    before = prices[previous[day]]["close"]
+    cash = sum(_zero(v) for v in group["_dividend"])
+    shares = sum(
+        _zero(b) + _zero(t) + _zero(a)
+        for b, t, a in zip(group["_bonus"], group["_transfer"], group["_allotment"], strict=True)
+    )
+    allot_cash = sum(_zero(v) for v in group["_allot_cash"])
+    split = math.prod(1.0 if v is None else v for v in group["_split"])
+    denominator = (1.0 + shares) * split
+    by_terms = (before - cash + allot_cash) / denominator if denominator > 0 else 0
+    refs, quote, flat_reference = group["refs"], prices[day].get("pre_close"), None
+    opening = prices[day].get("open")
+    if (
+        before > 0
+        and by_terms > 0
+        and math.isfinite(by_terms)
+        and abs(before / by_terms - 1.0) > tolerance_bps / 10_000 + 0.005 / by_terms
+        and not any(_SHARE_REFORM[0] <= d <= _SHARE_REFORM[1] for d in [day, *group["ex_date"]])
+        and opening
+        and _agrees("opening_gap", before / opening, before / by_terms, 0.0)
+    ):
+        # Equal to the previous close within half a tick: the price quoted as is.
+        def flat(price):
+            return price is not None and abs(price - before) <= 0.005 + 1e-9
+
+        if len(refs) == 1 and EXCHANGE_REFERENCE_SOURCE in group["sources"] and flat(refs[0]):
+            flat_reference, refs = refs[0], []
+        if prices[day].get("source") == EXCHANGE_REFERENCE_SOURCE and flat(quote):
+            flat_reference, quote = quote, None
+    return {
+        "refs": refs,
+        "quote": quote,
+        "flat_reference": flat_reference,
+        "denominator": denominator,
+        "by_terms": by_terms,
+        "step": before / by_terms if by_terms > 0 else 0.0,
+        "terms": (cash, shares, allot_cash, split),
+    }
 
 
 def _event_groups(events: pl.DataFrame) -> list[dict]:
@@ -183,10 +251,20 @@ def stock_event_series(
     )
     adjustments: dict[date, float] = {}
     findings = []
-    for group in _event_groups(events):
+    groups = [
+        g
+        for g in _event_groups(events)
+        if g["effective_session"] is not None and g["effective_session"] in previous
+    ]
+    read = {
+        g["effective_session"]: _read_references(g, prices, previous, tolerance_bps) for g in groups
+    }
+    # Sessions whose terms imply a step their own references deny, while the
+    # open shows it: there the terms stand.
+    flat_days = {day for day, r in read.items() if r["flat_reference"] is not None}
+    following = {p: d for d, p in previous.items()}
+    for group in groups:
         day = group["effective_session"]
-        if day is None or day not in previous:
-            continue
         prior = previous[day]
         before = prices[prior]["close"]
         ex_dates = group["ex_date"]
@@ -195,23 +273,26 @@ def stock_event_series(
         if refs and (len(refs) != 1 or group["height"] != 1):
             findings.append({**detail, "reason": "ambiguous event reference"})
             continue
-        cash = sum(_zero(v) for v in group["_dividend"])
-        shares = sum(
-            _zero(b) + _zero(t) + _zero(a)
-            for b, t, a in zip(
-                group["_bonus"], group["_transfer"], group["_allotment"], strict=True
+        r = read[day]
+        refs, quote, flat_reference = r["refs"], r["quote"], r["flat_reference"]
+        denominator, by_terms = r["denominator"], r["by_terms"]
+        opening = prices[day].get("open")
+        beside = [n for n in (prior, following.get(day)) if n in flat_days]
+        if beside and (
+            # Early Tushare rows can date the exchange's reference one session
+            # off: 000419.SZ quotes 14.63 on 1996-12-27, which opened at 29.20.
+            (
+                refs
+                and r["terms"] == _NO_TERMS
+                and opening
+                and _agrees("opening_gap", before / opening, 1.0, 0.0, size=before / refs[0])
             )
-        )
-        allot_cash = sum(_zero(v) for v in group["_allot_cash"])
-        split = math.prod(1.0 if v is None else v for v in group["_split"])
-        denominator = (1.0 + shares) * split
-        reference = (
-            refs[0]
-            if refs
-            else (before - cash + allot_cash) / denominator
-            if denominator > 0
-            else 0
-        )
+            # TDX can list one event on two sessions (000793.SZ 2000-03-13/14).
+            or any(r["terms"] == read[n]["terms"] for n in beside)
+        ):
+            findings.append({**detail, "confirmed": "the adjacent session holds this event"})
+            continue
+        reference = refs[0] if refs else by_terms
         if not (before > 0 and reference > 0 and math.isfinite(reference)):
             findings.append({**detail, "reason": "event terms imply an invalid reference"})
             continue
@@ -246,10 +327,13 @@ def stock_event_series(
             # evidence as a native pre_close on the bar, which history lacks.
             # The share-reform window never reaches here without share counts.
             evidence.append(("exchange_reference", before / refs[0]))
-        quote = None if by_shares else prices[day].get("pre_close")
+        quote = None if by_shares else quote
         quote_source = prices[day].get("source") or ""
         if quote is not None and quote > 0 and not quote_source.startswith("derived"):
             evidence.append(("native_pre_close", before / quote))
+        if flat_reference is not None and not by_shares and opening and opening > 0:
+            detail.update(flat_reference=flat_reference)
+            evidence.append(("opening_gap", before / opening))
         action_sources = group["sources"]
         if (
             not by_shares
@@ -276,7 +360,9 @@ def stock_event_series(
             reference_price=reference,
             evidence={name: value for name, value in evidence},
         )
-        if not evidence or any(abs(value / expected - 1.0) > tolerance for _, value in evidence):
+        if not evidence or not all(
+            _agrees(name, value, expected, tolerance) for name, value in evidence
+        ):
             findings.append({**detail, "reason": "independent reference missing or disagrees"})
             continue
         # A nearby matching vendor step can be a date offset. Without stronger
@@ -420,8 +506,7 @@ def apply_stock_event_factors(
     if "pre_close" not in bars_scan.collect_schema().names():
         bars_scan = bars_scan.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
     bar_columns = ["symbol", "trade_date", "close", "pre_close"]
-    if "source" in bars_scan.collect_schema().names():
-        bar_columns.append("source")
+    bar_columns += [c for c in ("open", "source") if c in bars_scan.collect_schema().names()]
     bars = bars_scan.select(bar_columns).collect()
     if bars.is_empty():
         return _with_replacements(out, continued), []

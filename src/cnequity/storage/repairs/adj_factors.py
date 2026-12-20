@@ -38,7 +38,7 @@ DEPENDENCIES = (*ADJ_FACTOR_INPUTS, "adj_factors")
 logger = logging.getLogger(__name__)
 
 KEYS = ["symbol", "trade_date", "adjust_type"]
-ALGORITHM = "factor-repair-v1"
+ALGORITHM = "factor-repair-v2"
 
 
 def _scan(config, context, dataset, column, symbols=None):

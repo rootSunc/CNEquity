@@ -566,3 +566,135 @@ def test_an_exchange_reference_row_proves_a_step_bars_cannot():
     issuer = terms.with_columns(pl.lit(["cninfo"]).alias("_term_sources"))
     result, events = stock_event_series(bars, vendor, issuer, pl.DataFrame())
     assert result["factor"].to_list() == pytest.approx([2.0] * 10)
+
+
+def test_a_flat_reference_gives_way_to_the_terms_when_the_open_shows_the_step():
+    """000419.SZ 1996-12-30, 10送10: Tushare's reference and pre_close repeat 29.99."""
+    bars = pl.DataFrame(
+        {
+            "trade_date": DAYS,
+            "close": [29.99] * 5 + [15.0] * 5,
+            "open": [29.99] * 5 + [14.9] + [15.0] * 4,
+            "pre_close": [None] * 5 + [29.99] + [None] * 4,
+            "source": ["tushare"] * 10,
+        }
+    )
+    vendor = pl.DataFrame({"trade_date": DAYS, "factor": [2.0] * 10})
+    terms = _terms((5,)).with_columns(
+        _dividend=0.0,
+        _bonus=1.0,
+        _reference=pl.lit(29.99),
+        _term_sources=pl.lit(["tdx_protocol", "tushare"]),
+    )
+    result, events = stock_event_series(bars, vendor, terms, pl.DataFrame())
+    assert result["factor"].to_list() == pytest.approx([2.0] * 5 + [4.0] * 5)
+    assert events[0]["flat_reference"] == 29.99
+    assert events[0]["evidence"] == {"opening_gap": pytest.approx(29.99 / 14.9)}
+
+    # The open alone, without a flat reference to explain away, proves nothing.
+    plain = terms.drop("_reference").with_columns(_term_sources=pl.lit(["tdx_protocol"]))
+    result, events = stock_event_series(bars.drop("pre_close"), vendor, plain, pl.DataFrame())
+    assert result.equals(vendor)
+    assert events[0]["reason"] == "independent reference missing or disagrees"
+
+    # Where the open did not gap, the flat reference stands: it proves no step.
+    unmoved = bars.with_columns(open=pl.lit(29.5))
+    result, events = stock_event_series(unmoved, vendor, terms, pl.DataFrame())
+    assert result.equals(vendor) and events == []
+
+    # Another source's pre_close is the exchange's own and is never set aside.
+    exchange = bars.with_columns(source=pl.lit("tdx_protocol"))
+    plain = terms.drop("_reference").with_columns(_term_sources=pl.lit(["tdx_protocol"]))
+    result, events = stock_event_series(exchange, vendor, plain, pl.DataFrame())
+    assert result.equals(vendor)
+    assert events[0]["evidence"] == {"native_pre_close": pytest.approx(1.0)}
+
+
+def test_a_reference_at_the_previous_close_still_stands_when_the_terms_imply_no_step():
+    bars = pl.DataFrame({"trade_date": DAYS, "close": [10.0] * 10, "pre_close": [None] * 10})
+    vendor = pl.DataFrame({"trade_date": DAYS, "factor": [2.0] * 5 + [2.5] * 5})
+    terms = _terms((5,)).with_columns(
+        _dividend=0.0, _reference=pl.lit(10.0), _term_sources=pl.lit(["tushare"])
+    )
+    # Then it proves there was no step, and the vendor's step comes out.
+    result, events = stock_event_series(bars, vendor, terms, pl.DataFrame())
+    assert result["factor"].to_list() == pytest.approx([2.0] * 10)
+    assert events[0]["evidence"] == {"exchange_reference": pytest.approx(1.0)}
+    assert "flat_reference" not in events[0]
+
+
+def test_an_exchange_reference_a_session_early_is_not_a_second_step():
+    """000419.SZ: Tushare quotes 14.63 on 1996-12-27 and 29.99 on the ex-right 12-30."""
+    closes = [29.25] * 4 + [29.99] + [15.99] * 5
+    bars = pl.DataFrame(
+        {
+            "trade_date": DAYS,
+            "close": closes,
+            "open": [29.25] * 4 + [29.2, 14.9] + [15.99] * 4,
+            "pre_close": [None] * 4 + [14.63, 29.99] + [None] * 4,
+            "source": ["tushare"] * 10,
+        }
+    )
+    # Sina already steps on the ex-right session.
+    vendor = pl.DataFrame({"trade_date": DAYS, "factor": [1.0] * 5 + [2.0] * 5})
+    early = _terms((4,)).with_columns(
+        _dividend=0.0, _reference=pl.lit(14.63), _term_sources=pl.lit(["tushare"])
+    )
+    ex_right = _terms((5,)).with_columns(
+        _dividend=0.0,
+        _bonus=1.0,
+        _reference=pl.lit(29.99),
+        _term_sources=pl.lit(["tdx_protocol", "tushare"]),
+    )
+    result, events = stock_event_series(bars, vendor, pl.concat([early, ex_right]), pl.DataFrame())
+    assert result.equals(vendor)
+    assert events == [
+        {
+            "trade_date": str(DAYS[4]),
+            "ex_dates": [str(DAYS[4])],
+            "confirmed": "the adjacent session holds this event",
+        }
+    ]
+
+
+def test_terms_listed_again_on_the_next_session_are_one_event():
+    """000793.SZ: TDX lists 10配3 on 2000-03-13 and 03-14; the price ex-righted on 03-13."""
+    bars = pl.DataFrame(
+        {
+            "trade_date": DAYS,
+            "close": [23.46] * 4 + [20.92] + [19.43] * 5,
+            "open": [23.46] * 4 + [20.97, 19.87] + [19.43] * 4,
+            "pre_close": [None] * 4 + [23.46, 18.63] + [None] * 4,
+            "source": ["tushare"] * 10,
+        }
+    )
+    step = 23.46 / ((23.46 + 0.3 * 8.0) / 1.3)
+    # Sina steps once, on 03-13, as the terms imply.
+    vendor = pl.DataFrame({"trade_date": DAYS, "factor": [1.0] * 4 + [step] * 6})
+    rights = _terms((4, 5)).with_columns(_dividend=0.0, _allotment=0.3, _allot_cash=0.3 * 8.0)
+    result, events = stock_event_series(bars, vendor, rights, pl.DataFrame())
+    assert result.equals(vendor)
+    assert [e.get("confirmed") for e in events] == ["the adjacent session holds this event"]
+
+
+def test_a_flat_reference_in_the_share_reform_window_still_stands():
+    reform = [date(2006, 3, 1) + timedelta(days=i) for i in range(10)]
+    bars = pl.DataFrame(
+        {
+            "trade_date": reform,
+            "close": [10.0] * 5 + [8.0] * 5,
+            "open": [10.0] * 5 + [8.0] * 5,
+            "pre_close": [None] * 5 + [10.0] + [None] * 4,
+            "source": ["tushare"] * 10,
+        }
+    )
+    vendor = pl.DataFrame({"trade_date": reform, "factor": [1.0] * 10})
+    terms = _terms((5,)).with_columns(
+        pl.Series("ex_date", [reform[5]]),
+        _dividend=0.0,
+        _bonus=0.25,
+        _reference=pl.lit(10.0),
+        _term_sources=pl.lit(["tushare"]),
+    )
+    result, events = stock_event_series(bars, vendor, terms, pl.DataFrame())
+    assert result.equals(vendor) and events == []
