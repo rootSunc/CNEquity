@@ -10,6 +10,7 @@
         ...                                              # only the rows that moved
     cne.intraday("600519")                               # today's minute line, 240 bars
     cne.ticks("600519", last=50)                         # the latest 50 trades
+    cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
 
 Quotes come in the columns of :func:`equitylake_core.realtime.quote_schema`,
 plus ``name_flag`` (the vendor's XD / XR / DR / N / C prefix); minute lines
@@ -41,6 +42,7 @@ from equitylake_core.source import Fetcher
 
 __all__ = [
     "Client",
+    "bars",
     "intraday",
     "intraday_with_receipt",
     "market",
@@ -165,6 +167,23 @@ class Client:
     ) -> RealtimeResult:
         return self._client.ticks(symbol, last=last, source=source)
 
+    def bars(
+        self,
+        symbols: Symbols,
+        *,
+        start=None,
+        end=None,
+        adjust: str | None = None,
+        include_now: bool = False,
+    ) -> pl.DataFrame:
+        """The lake's daily bars of *symbols*; with *include_now*, the live session's too.
+
+        See :mod:`cnequity.realtime.bars` for how the live bar is made and adjusted.
+        """
+        from cnequity.realtime.bars import bars
+
+        return bars(self, symbols, start=start, end=end, adjust=adjust, include_now=include_now)
+
     def watch(
         self,
         symbols: Symbols,
@@ -288,6 +307,21 @@ def market_with_receipt(
         where=where,
         depth=depth,
         source=source,
+    )
+
+
+def bars(
+    symbols: Symbols,
+    *,
+    start=None,
+    end=None,
+    adjust: str | None = None,
+    include_now: bool = False,
+    config=None,
+) -> pl.DataFrame:
+    """The lake's daily bars, with the live session's (see :meth:`Client.bars`)."""
+    return _shared_client(config).bars(
+        symbols, start=start, end=end, adjust=adjust, include_now=include_now
     )
 
 

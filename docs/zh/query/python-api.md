@@ -36,7 +36,7 @@ load(
 | `include_otc` | 默认排除北交所证券进入交易所市场之前的场外报价 |
 | `revision`、`revision_map` | 固定修订，见下文 |
 
-PIT 数据集另返回 `available_at`、`source_published_at`、`observed_at`、`revision_id`、`pit_is_exact`、`pit_quality`。未知数据集、无数据或严格校验失败时抛 `ReaderError`（`ValueError` 的子类）。
+PIT 数据集另返回 `available_at`、`source_published_at`、`observed_at`、`revision_id`、`pit_is_exact`、`pit_quality`。未知数据集、无数据或严格校验失败时抛 `ReaderError`（`ValueError` 的子类）。要在日线后面带上还没写入湖的当天，用 [`cne.bars(..., include_now=True)`](realtime.md#bars)。
 
 ## 固定修订 {#revisions}
 

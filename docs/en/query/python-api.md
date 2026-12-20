@@ -36,7 +36,7 @@ load(
 | `include_otc` | By default, OTC quotes from before a Beijing exchange security entered the exchange market are excluded |
 | `revision`, `revision_map` | Pin revisions; see below |
 
-PIT datasets also return `available_at`, `source_published_at`, `observed_at`, `revision_id`, `pit_is_exact`, and `pit_quality`. An unknown dataset, no data, or a failed strict check raises `ReaderError`, a subclass of `ValueError`.
+PIT datasets also return `available_at`, `source_published_at`, `observed_at`, `revision_id`, `pit_is_exact`, and `pit_quality`. An unknown dataset, no data, or a failed strict check raises `ReaderError`, a subclass of `ValueError`. To add the current session the lake does not hold yet to daily bars, use [`cne.bars(..., include_now=True)`](realtime.md#bars).
 
 ## Pinning revisions {#revisions}
 

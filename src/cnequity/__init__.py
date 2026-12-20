@@ -16,6 +16,7 @@ _REALTIME = (
     "intraday_with_receipt",
     "ticks",
     "ticks_with_receipt",
+    "bars",
 )
 
 

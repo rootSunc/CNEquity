@@ -13,6 +13,7 @@ for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # every row first, then only rows that moved
 cne.intraday("600519")                               # the session's minute line, 240 one-minute bars
 cne.ticks("600519", last=50)                         # the latest 50 trades
+cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # the lake's daily bars plus today
 ```
 
 `quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, and `get_intraday`, see [MCP](mcp.md#tools).
@@ -145,6 +146,27 @@ One security's trades for the session, oldest first; with `last`, only the lates
 
 Tencent hands out 70 trades a page, and an active stock has fifty or sixty pages a day: a whole day takes several to a dozen-odd seconds, while `last=50` fetches the last two or three pages in about a second. When Tencent cannot answer, TDX fills in with 1,800 trades a request, but stamped only to the minute and without turnover; the receipt's `precision` says so. After-hours fixed-price trading is left out.
 
+## bars() {#bars}
+
+```python
+cne.bars(
+    symbols, *, start=None, end=None, adjust=None,
+    include_now=False, config=None,
+) -> polars.DataFrame
+```
+
+The lake's daily bars: `daily_bars` for stocks and funds, `index_bars` for indexes, with parameters as in [`load()`](python-api.md#load) and symbols spelled as above. With `include_now=True`, the current session the lake does not hold yet (during it, or after the close before the daily update) gets one more row from the live quote: open, high, low, the latest price as the close, the exchange's previous close, and volume and amount so far. A new `origin` column tells the lake's rows (`lake`) from the added one (`realtime`); during the session that row is still moving, and it is never written to the lake. A lake is required.
+
+When adjusting, the lake has no factor for the session yet, so it is derived from the exchange's previous close: the session's backward factor = the previous factor × the lake's previous close ÷ the exchange's previous close. Checked on 600519.SH's ex-dividend date, 2026-12-18: the derived factor equals the one the lake later wrote (8.882513 × 1512.0 ÷ 1486.4 = 9.035495).
+
+- No corporate action that day (previous close = the lake's previous close): the factor carries over, and `adj_is_exact` is the previous row's.
+- An ex-date: the derived factor is used with `adj_is_exact=False`, until the daily update writes the session's own factor.
+- Forward adjustment (`qfq`) anchors on the last bar, now the added row, so the history before an ex-date is rescaled by one ratio, as the lake will do once it holds the session.
+- A fund's backward factor counts splits only, and a fallen previous close cannot tell a split from a distribution: the factor carries over with `adj_is_exact=False`; `total_return` takes the derived factor.
+- A lake that misses the previous session (the daily update is behind) carries the factor over with `adj_is_exact=False`.
+
+Indexes are not adjusted, and their `adj_*` columns are null. An index's volume is converted to the lake's `index_bars` unit (the quote's number ÷ 100); for some indexes (399006.SZ, for example) the lake's bar and the quote count differently, so the session's volume and amount will differ from what the daily update writes.
+
 ## Columns {#columns}
 
 | Column | Type | Meaning |
@@ -276,4 +298,4 @@ All three can be imported from `cnequity.realtime`. A `sort` column that does no
 |---|---|
 | See quotes in the terminal | `cne quote` in [Commands and side effects](../operations/cli-surface.md) |
 | Let an AI agent ask for realtime quotes | [MCP](mcp.md#tools) |
-| Query historical prices and adjustment, or earlier minute bars | [Python API](python-api.md#load) |
+| Query historical prices and adjustment, or earlier minute bars | [Python API](python-api.md#load); with today included, [`bars()`](#bars) |

@@ -1,4 +1,4 @@
-"""Realtime A-share quotes: ``cne.quote``, ``market``, ``watch``, ``intraday``, ``ticks`` (:mod:`.api`).
+"""Realtime A-share quotes: ``cne.quote``, ``market``, ``watch``, ``intraday``, ``ticks``, ``bars`` (:mod:`.api`).
 
 Built on the core's realtime interface (:mod:`equitylake_core.realtime`):
 three sources (:mod:`.tencent`, :mod:`.sina`, :mod:`.tdx`, preferred in that
@@ -8,6 +8,7 @@ writes to the lake.
 
 from cnequity.realtime.api import (
     Client,
+    bars,
     intraday,
     intraday_with_receipt,
     market,
@@ -37,6 +38,7 @@ __all__ = [
     "RealtimeUnavailable",
     "Session",
     "UnknownSymbol",
+    "bars",
     "intraday",
     "intraday_with_receipt",
     "market",

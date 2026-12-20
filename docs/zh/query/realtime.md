@@ -13,6 +13,7 @@ for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # 第一次是全部行，之后只给有变化的行
 cne.intraday("600519")                               # 当天分时，240 根一分钟线
 cne.ticks("600519", last=50)                         # 最新 50 笔成交
+cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 湖里的日线加上今天
 ```
 
 `quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot` 和 `get_intraday`，见 [MCP](mcp.md#tools)。
@@ -145,6 +146,27 @@ cne.ticks(symbol, *, last=None, source="auto", config=None) -> polars.DataFrame
 
 腾讯每页 70 笔，一只活跃股票一天有五六十页：取全天要几秒到十几秒，`last=50` 只取最后两三页，约 1 秒。腾讯取不到时由通达信补上，通达信一次给 1,800 笔，但时间只到分钟、没有成交额，取数凭证的 `precision` 会标明。盘后固定价格交易不计入。
 
+## bars() {#bars}
+
+```python
+cne.bars(
+    symbols, *, start=None, end=None, adjust=None,
+    include_now=False, config=None,
+) -> polars.DataFrame
+```
+
+湖里的日线：股票、基金读 `daily_bars`，指数读 `index_bars`，参数含义同 [`load()`](python-api.md#load)，代码写法同上文。`include_now=True` 时，湖里还没有的当前交易日（盘中，或收盘后日更之前）用实时行情补一行：开高低、最新价作收盘价、交易所前收盘、到目前为止的量额。新加的列 `origin` 区分湖里的行（`lake`）和补上的行（`realtime`）；盘中这一行还在变，不写入湖。需要湖。
+
+复权时，湖里还没有当天的因子，按交易所前收盘推出：当天的后复权因子 = 前一天的因子 × 湖里的前一天收盘价 ÷ 交易所前收盘。用 600519.SH 2026-12-18 除息日核对过，推出的因子和湖后来写入的一致（8.882513 × 1512.0 ÷ 1486.4 = 9.035495）。
+
+- 当天没有除权除息（前收盘 = 湖里的前一天收盘价）：因子沿用，`adj_is_exact` 和前一行相同。
+- 当天除权除息：用推出的因子，`adj_is_exact=False`，等日更写入当天的因子后以湖为准。
+- 前复权（`qfq`）以最后一根为锚，现在是补上的这一行，所以除权日前的历史价格整体按同一比例调整，和湖写入当天后的结果相同。
+- 基金的后复权只计拆分，前收盘下降时分不清是拆分还是分红，因子沿用并标 `adj_is_exact=False`；`total_return` 用推出的因子。
+- 湖缺了前一个交易日（日更落后）时，因子沿用并标 `adj_is_exact=False`。
+
+指数不复权，`adj_*` 列为空。指数成交量换算成湖里 `index_bars` 的单位（行情的数值 ÷ 100）；个别指数（如 399006.SZ）湖里的日线和行情统计口径不同，当天的量额与日更写入的会有差别。
+
 ## 返回的列 {#columns}
 
 | 列 | 类型 | 说明 |
@@ -276,4 +298,4 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 |---|---|
 | 在终端里看行情 | [命令与副作用](../operations/cli-surface.md)里的 `cne quote` |
 | 让 AI agent 查实时行情 | [MCP](mcp.md#tools) |
-| 查历史行情、复权，或以前的分钟线 | [Python API](python-api.md#load) |
+| 查历史行情、复权，或以前的分钟线 | [Python API](python-api.md#load)；要带上今天用 [`bars()`](#bars) |
