@@ -817,6 +817,9 @@ PIT 查询过滤 `announce_date <= as_of`。
 | `m1_yoy`、`m2_yoy` | M1、M2 同比 | % | monthly | eastmoney | — |
 | `pmi_manufacturing` | 制造业 PMI | 指数 | monthly | eastmoney | — |
 | `social_financing` | 社会融资规模当月增量 | 亿元 | monthly | pboc | — |
+| `rmb_loans_new` | 新增人民币贷款（当月增量） | 亿元 | monthly | eastmoney | 2008-01 |
+| `fx_reserves`、`gold_reserves` | 外汇储备、黄金储备 | 亿美元 | monthly | eastmoney | 2008-01；黄金 2015-06 |
+| `rrr_large`、`rrr_small` | 大型、中小型金融机构存款准备金率（调整后）；`obs_date` 是生效日，两次调整之间没有行 | % | event | eastmoney | 2007-01-15 |
 
 除 LPR 外，月度指标的 `obs_date` 是所属月份的月末，不是公布日；做时点研究时需自行加上发布滞后。
 
@@ -825,7 +828,7 @@ PIT 查询过滤 `announce_date <= as_of`。
 | indicator_id | string | 见上表 |
 | obs_date | date | 观测 / 发布日 |
 | value | float64 |  |
-| frequency | string | ``daily`` / ``monthly`` |
+| frequency | string | ``daily`` / ``monthly`` / ``event``（只在调整生效日有值） |
 | source | string | 溯源 |
 | data_version | string | 溯源 |
 | fetched_at | timestamp | 溯源 |

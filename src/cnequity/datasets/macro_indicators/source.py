@@ -12,7 +12,8 @@ consulted.
 Two ways in, as before:
 
 * :func:`fetch_macro_indicators` is a run day: each daily rate report for that
-  day, the last year of LPR, the whole history of each monthly report, the
+  day, the last year of LPR, every 存款准备金率 change, the whole history of
+  each monthly report, the
   day's offshore yuan close and 社融. A failed series is recorded in
   *failures* and does not drop the others.
 * :func:`fetch_daily_rates_range` is the two daily rates (and the offshore
@@ -149,7 +150,41 @@ MONTHLY_SERIES = {
         "columns": "REPORT_DATE,TIME,BASE,BASE_SAME,BASE_ACCUMULATE",
         "value_column": "BASE_SAME",
     },
+    # 外汇和黄金储备, both in 亿美元 (data.eastmoney.com/cjsj/hjwh.html).
+    # Measured 2026-12-18: 2008-01 onward; the gold column is null before 2015-06.
+    "fx_reserves": {
+        "report": "RPT_ECONOMY_GOLD_CURRENCY",
+        "columns": (
+            "REPORT_DATE,TIME,GOLD_RESERVES,GOLD_RESERVES_SAME,GOLD_RESERVES_SEQUENTIAL,"
+            "FOREX,FOREX_SAME,FOREX_SEQUENTIAL"
+        ),
+        "value_column": "FOREX",
+        "extra_columns": (("gold_reserves", "GOLD_RESERVES"),),
+    },
+    # 新增人民币贷款, the month's increment in 亿元 (data.eastmoney.com/cjsj/xzxd.html).
+    "rmb_loans_new": {
+        "report": "RPT_ECONOMY_RMB_LOAN",
+        "columns": (
+            "REPORT_DATE,TIME,RMB_LOAN,RMB_LOAN_SAME,RMB_LOAN_SEQUENTIAL,"
+            "RMB_LOAN_ACCUMULATE,LOAN_ACCUMULATE_SAME"
+        ),
+        "value_column": "RMB_LOAN",
+    },
 }
+
+#: 存款准备金率 (data.eastmoney.com/cjsj/ckzbj.html): one row per PBOC change,
+#: the whole history (58 changes from 2007-01, measured 2026-12-18) in one page.
+#: Each row is the ratio after the change, filed on its effective date
+#: (TRADE_DATE) with frequency ``event``; a day between changes has no row.
+_RRR_REPORT = "RPT_ECONOMY_DEPOSIT_RESERVE"
+_RRR_COLUMNS = (
+    "REPORT_DATE,PUBLISH_DATE,TRADE_DATE,INTEREST_RATE_BB,INTEREST_RATE_BA,CHANGE_RATE_B,"
+    "INTEREST_RATE_SB,INTEREST_RATE_SA,CHANGE_RATE_S,NEXT_SH_RATE,NEXT_SZ_RATE,MONTH_DATE,"
+    "TRADE_DATE_NEW"
+)
+#: (indicator_id, column): 大型 and 中小型 金融机构, after the change.
+_RRR_TARGETS = (("rrr_large", "INTEREST_RATE_BA"), ("rrr_small", "INTEREST_RATE_SA"))
+_CN_DATE_RE = re.compile(r"^(\d{4})年(\d{1,2})月(\d{1,2})日")
 
 #: Sina's forex day kline: one call returns the whole published history.
 #: Measured 2026-10-31: bars start 2014-11-07, fields date, open, low, high,
@@ -281,6 +316,16 @@ def _monthly_request(series: str, day: date) -> Request:
     )
 
 
+def _rrr_request(day: date) -> Request:
+    return eastmoney_dc.report_request(
+        _RRR_REPORT,
+        _RRR_COLUMNS,
+        key=_key("rrr", "rrr", None, day),
+        sort_columns="REPORT_DATE",
+        sort_types="-1",
+    )
+
+
 def _usdcnh_request(lo: date, hi: date) -> Request:
     return Request(sina.SOURCE, _key("usdcnh", "usdcnh", lo, hi), USDCNH_URL)
 
@@ -383,6 +428,34 @@ def _parse_monthly(request: Request, body: bytes, series: str, hi: date) -> list
     return rows
 
 
+def _rrr_effective_date(item: dict) -> date | None:
+    obs = _parse_obs_date(item.get("TRADE_DATE_NEW"))
+    if obs is not None:
+        return obs
+    match = _CN_DATE_RE.match(str(item.get("TRADE_DATE") or ""))
+    if match is None:
+        return None
+    try:
+        return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
+
+
+def _parse_rrr(request: Request, body: bytes, hi: date) -> list[dict]:
+    """Every change effective on or before *hi*: an announced change does not
+    hold before its effective date."""
+    rows = []
+    for item in eastmoney_dc.records(request, body):
+        obs = _rrr_effective_date(item)
+        if obs is None or obs > hi:
+            continue
+        for target_id, value_column in _RRR_TARGETS:
+            value = _finite_float(item.get(value_column))
+            if value is not None and 0 <= value < 30:
+                rows.append(_row(target_id, obs, value, "event", "eastmoney"))
+    return rows
+
+
 class MacroIndicators:
     """The core ``Source``: ``plan`` is done by the two fetches below, which
     know their windows; this parses and pages whatever they asked."""
@@ -406,6 +479,8 @@ class MacroIndicators:
             rows = _parse_daily(request, body, series, lo, hi, kind == "range")
         elif kind == "lpr":
             rows = _parse_lpr(request, body, lo, hi)
+        elif kind == "rrr":
+            rows = _parse_rrr(request, body, hi)
         else:
             rows = _parse_monthly(request, body, series, hi)
         return pl.DataFrame(rows, schema=ROW_SCHEMA)
@@ -492,6 +567,7 @@ def fetch_macro_indicators(
         _daily_request(series, trade_date, trade_date, ranged=False) for series in _DAILY_SERIES
     ]
     requests.append(_lpr_request(trade_date))
+    requests.append(_rrr_request(trade_date))
     if _sina_enabled(config):
         requests.append(_usdcnh_request(trade_date, trade_date))
     requests.extend(_monthly_request(series, trade_date) for series in MONTHLY_SERIES)

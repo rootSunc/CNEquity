@@ -49,6 +49,10 @@ MONTHLY_STALE_DAYS: dict[str, int] = {
     "social_financing": 75,
     "lpr_1y": 45,
     "lpr_5y": 45,
+    # 外汇储备 lands about the 7th of the next month; 新增贷款 with M2, mid-month.
+    "fx_reserves": 45,
+    "gold_reserves": 45,
+    "rmb_loans_new": 75,
 }
 
 # A restatement past this is worth a look rather than routine revision noise.

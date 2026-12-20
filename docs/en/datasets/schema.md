@@ -824,6 +824,9 @@ A long table: one row is one indicator's value on one observation date; filter b
 | `m1_yoy`, `m2_yoy` | M1 and M2, year on year | % | monthly | eastmoney | — |
 | `pmi_manufacturing` | Manufacturing PMI | index | monthly | eastmoney | — |
 | `social_financing` | Aggregate financing to the real economy, monthly increment | 100 million CNY | monthly | pboc | — |
+| `rmb_loans_new` | New RMB loans, monthly increment | 100 million CNY | monthly | eastmoney | 2008-01 |
+| `fx_reserves`, `gold_reserves` | Foreign exchange reserves and gold reserves | 100 million USD | monthly | eastmoney | 2008-01; gold 2015-06 |
+| `rrr_large`, `rrr_small` | Reserve requirement ratio for large and for small/medium institutions, after the change; `obs_date` is the effective date, with no rows between changes | % | event | eastmoney | 2007-01-15 |
 
 Except for LPR, a monthly indicator's `obs_date` is the last day of its month, not the release date; add the publication lag yourself for point-in-time research.
 
@@ -832,7 +835,7 @@ Except for LPR, a monthly indicator's `obs_date` is the last day of its month, n
 | indicator_id | string | See the table above |
 | obs_date | date | Observation / release date |
 | value | float64 |  |
-| frequency | string | ``daily`` / ``monthly`` |
+| frequency | string | ``daily`` / ``monthly`` / ``event`` (a value only on the day a change takes effect) |
 | source | string | Provenance |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |

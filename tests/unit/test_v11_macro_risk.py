@@ -372,6 +372,47 @@ def test_macro_monthly_extracts_m1_cpi_ppi_and_lpr5y(monkeypatch):
     assert values["usbond_yield_10y"] == 4.32
 
 
+def test_macro_reserves_loans_and_reserve_ratio(monkeypatch):
+    _no_social_financing(monkeypatch)
+    month = {"REPORT_DATE": "2024-05-01 00:00:00", "TIME": "2024年05月份"}
+    batches = {
+        "RPT_ECONOMY_GOLD_CURRENCY": [{**month, "FOREX": 32320.0, "GOLD_RESERVES": None}],
+        "RPT_ECONOMY_RMB_LOAN": [{**month, "RMB_LOAN": 9500.0}],
+        "RPT_ECONOMY_DEPOSIT_RESERVE": [
+            # Announced 2024-01-24, effective 2024-02-05: filed on the effective date.
+            {
+                "TRADE_DATE_NEW": "2024-02-05 00:00:00",
+                "TRADE_DATE": "2024年02月05日",
+                "INTEREST_RATE_BA": 10.0,
+                "INTEREST_RATE_SA": 7.0,
+            },
+            # No ISO column: the Chinese effective date is read instead.
+            {"TRADE_DATE": "2023年09月15日", "INTEREST_RATE_BA": 10.5, "INTEREST_RATE_SA": 7.5},
+            # Effective after the run day: not in force yet.
+            {
+                "TRADE_DATE_NEW": "2024-07-01 00:00:00",
+                "INTEREST_RATE_BA": 9.5,
+                "INTEREST_RATE_SA": 6.5,
+            },
+        ],
+    }
+    df = fetch_macro_indicators(date(2024, 6, 28), client=FakeDatacenterClient(batches))  # type: ignore[arg-type]
+    got = {
+        (r["indicator_id"], r["obs_date"]): (r["value"], r["frequency"])
+        for r in df.iter_rows(named=True)
+    }
+    assert got[("fx_reserves", date(2024, 5, 31))] == (32320.0, "monthly")
+    assert got[("rmb_loans_new", date(2024, 5, 31))] == (9500.0, "monthly")
+    assert not any(key[0] == "gold_reserves" for key in got)
+    rrr = {key: value for key, value in got.items() if key[0].startswith("rrr_")}
+    assert rrr == {
+        ("rrr_large", date(2024, 2, 5)): (10.0, "event"),
+        ("rrr_small", date(2024, 2, 5)): (7.0, "event"),
+        ("rrr_large", date(2023, 9, 15)): (10.5, "event"),
+        ("rrr_small", date(2023, 9, 15)): (7.5, "event"),
+    }
+
+
 def test_macro_monthly_obs_dates_land_on_month_end_and_respect_trade_date(monkeypatch):
     """Month-start REPORT_DATE is converted; future months are not published early."""
     _no_social_financing(monkeypatch)
