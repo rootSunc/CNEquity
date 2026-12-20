@@ -3,7 +3,7 @@
 // fetched from the vendors on request and never written to the lake.
 import { intradayLine } from "./charts.js";
 import { tr } from "./i18n.js";
-import { mergeFrame, records, stateText } from "./realtime-model.js";
+import { big, mergeFrame, records, stateText } from "./realtime-model.js";
 
 const KEY = "cne-rt-symbols";
 const DEFAULT_SYMBOLS = "000001.SH,399001.SZ,399006.SZ,000300.SH,600519.SH";
@@ -34,13 +34,6 @@ function remember(value) {
 }
 
 const num = (v, digits = 2) => (v === null || v === undefined ? "–" : Number(v).toFixed(digits));
-const big = (v) => {
-  if (v === null || v === undefined) return "–";
-  const n = Number(v);
-  if (Math.abs(n) >= 1e8) return tr(`${(n / 1e8).toFixed(2)}亿`, `${(n / 1e8).toFixed(2)}e8`);
-  if (Math.abs(n) >= 1e4) return tr(`${(n / 1e4).toFixed(1)}万`, `${(n / 1e4).toFixed(1)}e4`);
-  return String(n);
-};
 const tone = (v) => (v > 0 ? "rt-up" : v < 0 ? "rt-down" : "");
 const hhmmss = (t) => (t ? String(t).slice(11, 19) : "–");
 
@@ -83,7 +76,7 @@ export async function renderRealtime(ctx) {
       <form id="rt-board-form" class="ops-fields">
         <label>${tr("板块", "Board")}<select id="rt-board">${BOARDS.map((b) => `<option value="${b}">${b}</option>`).join("")}</select></label>
         <label>${tr("排序", "Sort")}<select id="rt-sort">${SORTS.map((s) => `<option value="${s}">${s}</option>`).join("")}</select></label>
-        <label>${tr("升序", "Ascending")}<input id="rt-asc" type="checkbox"></label>
+        <label class="ops-check"><input id="rt-asc" type="checkbox"> ${tr("升序", "Ascending")}</label>
         <div class="action-row"><button class="button" type="submit">${tr("排行", "Rank")}</button></div>
       </form>
       <div id="rt-board-out"></div>
@@ -162,7 +155,9 @@ async function detail(symbol, { api, esc, dataTable }) {
       tr("没有逐笔成交", "No trades"),
     );
   } catch (err) {
-    ticks.innerHTML = `<p class="panel-note">${esc(err.message)}</p>`;
+    // An index has no trades of its own; say that rather than the source chain.
+    const none = /does not cover/.test(err.message);
+    ticks.innerHTML = `<p class="panel-note">${esc(none ? tr("这个代码没有逐笔成交（指数没有逐笔）", "No trade-by-trade data for this code (indices have none)") : err.message)}</p>`;
   }
 }
 

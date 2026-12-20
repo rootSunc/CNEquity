@@ -11,6 +11,7 @@ import {
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { ds, dsWithCode, getLang, statusText, tr } from "./i18n.js";
+import { big } from "./realtime-model.js";
 
 echarts.use([
   BarChart,
@@ -572,8 +573,9 @@ export function intradayLine(el, rows) {
       type: "value",
       gridIndex: i,
       scale: true,
+      splitNumber: i === 1 ? 2 : 5,
       splitLine: { lineStyle: { color: t.line } },
-      axisLabel: { color: t.muted, fontSize: 12 },
+      axisLabel: { color: t.muted, fontSize: 12, formatter: i === 1 ? big : undefined },
     })),
     series: [
       { name: tr("价格", "Price"), type: "line", showSymbol: false, color: t.series[0], data: rows.map((r) => r.price) },

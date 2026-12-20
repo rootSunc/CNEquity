@@ -27,3 +27,13 @@ export function mergeFrame(book, payload) {
   for (const row of records(payload)) book.set(row.symbol, row);
   return book;
 }
+
+/** 4.23亿 / 4.23B: a volume or amount short enough for a table cell or an axis. */
+export function big(v) {
+  if (v === null || v === undefined) return "–";
+  const n = Number(v);
+  const a = Math.abs(n);
+  if (a >= 1e8) return tr(`${(n / 1e8).toFixed(2)}亿`, a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : `${(n / 1e6).toFixed(0)}M`);
+  if (a >= 1e4) return tr(`${(n / 1e4).toFixed(1)}万`, a >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : `${(n / 1e3).toFixed(1)}K`);
+  return String(n);
+}
