@@ -300,7 +300,7 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 
 ## cne serve {#serve}
 
-`cne serve`'s Quotes page (`#/realtime`) shows a watchlist, refreshed every 3 seconds until the close (the list is kept in the browser). Click a row to see its minute chart and latest 20 trades. There is also a board ranking. The endpoints behind the page return what the MCP tools return, and can be called directly:
+`cne serve`'s Quotes page (`#/realtime`) keeps a watchlist on the left, refreshed every 3 seconds until the close (the list is kept in the browser). Add a code, name or pinyin; remove with ×. Click a watchlist or ranking row to see the quote, minute chart, five-level book and latest 30 trades on the right. The ranking below switches board and sort with buttons, and Watch adds a name to the list. The endpoints behind the page return what the MCP tools return, and can be called directly:
 
 | Endpoint | Returns |
 |---|---|

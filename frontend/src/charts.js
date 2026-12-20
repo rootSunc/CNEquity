@@ -42,6 +42,8 @@ function tokens() {
     outside: css("--cell-outside"),
     series: [1, 2, 3, 4, 5].map((i) => css(`--series-${i}`)),
     other: css("--series-other"),
+    up: css("--error"),
+    down: css("--fresh"),
   };
 }
 
@@ -539,14 +541,16 @@ export function severityTimeline(el, runs) {
 // --- realtime minute line ----------------------------------------------------
 
 /** One session's minute line: price and running average over the 240 bars, volume below. */
-export function intradayLine(el, rows) {
+export function intradayLine(el, rows, { prevClose } = {}) {
   const t = tokens();
   if (!rows.length) {
     el.innerHTML = `<p class="muted">${tr("没有分时数据", "No minute line")}</p>`;
     return null;
   }
   const minutes = rows.map((r) => String(r.minute).slice(11, 16));
-  el.style.height = "320px";
+  const last = rows[rows.length - 1]?.price;
+  const priceColor = prevClose == null || last == null ? t.series[0] : last >= prevClose ? t.up : t.down;
+  el.style.height = compact() ? "220px" : "280px";
   return mount(el, () => ({
     animation: false,
     tooltip: {
@@ -558,8 +562,8 @@ export function intradayLine(el, rows) {
     },
     legend: { data: [tr("价格", "Price"), tr("均价", "Average")], top: 0, textStyle: { color: t.muted, fontSize: 12 } },
     grid: [
-      { left: 62, right: 16, top: 28, height: "55%" },
-      { left: 62, right: 16, top: "75%", bottom: 24 },
+      { left: compact() ? 48 : 62, right: 16, top: 28, height: "55%" },
+      { left: compact() ? 48 : 62, right: 16, top: "75%", bottom: 24 },
     ],
     xAxis: [0, 1].map((i) => ({
       type: "category",
@@ -578,7 +582,23 @@ export function intradayLine(el, rows) {
       axisLabel: { color: t.muted, fontSize: 12, formatter: i === 1 ? big : undefined },
     })),
     series: [
-      { name: tr("价格", "Price"), type: "line", showSymbol: false, color: t.series[0], data: rows.map((r) => r.price) },
+      {
+        name: tr("价格", "Price"),
+        type: "line",
+        showSymbol: false,
+        color: priceColor,
+        data: rows.map((r) => r.price),
+        markLine:
+          prevClose == null
+            ? undefined
+            : {
+                silent: true,
+                symbol: "none",
+                label: { formatter: tr("昨收", "Prev"), color: t.muted, fontSize: 12 },
+                lineStyle: { color: t.muted, type: "dashed", width: 1 },
+                data: [{ yAxis: prevClose }],
+              },
+      },
       { name: tr("均价", "Average"), type: "line", showSymbol: false, color: t.series[1], data: rows.map((r) => r.avg_price) },
       { name: tr("成交量", "Volume"), type: "bar", xAxisIndex: 1, yAxisIndex: 1, color: t.other, data: rows.map((r) => r.volume) },
     ],

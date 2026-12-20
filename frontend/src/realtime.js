@@ -1,20 +1,49 @@
-// Realtime quotes (#/realtime): a watchlist streamed over SSE, one symbol's
-// minute line and latest trades, and a board ranking. Everything here is
-// fetched from the vendors on request and never written to the lake.
+// Realtime quotes (#/realtime): a watchlist streamed over SSE, the selected
+// symbol's quote, minute line, book and trades, and a board ranking. Everything
+// here is fetched from the vendors on request and never written to the lake.
 import { intradayLine } from "./charts.js";
 import { tr } from "./i18n.js";
-import { big, mergeFrame, records, stateText } from "./realtime-model.js";
+import {
+  BOARDS,
+  MAX_SYMBOLS,
+  SORTS,
+  addSymbols,
+  big,
+  boardName,
+  bookLevels,
+  hhmmss,
+  joinSymbols,
+  mergeFrame,
+  parseSymbols,
+  pct,
+  px,
+  records,
+  removeSymbol,
+  resolveWatchlist,
+  sessionLine,
+  sessionTone,
+  signed,
+  sortName,
+  tone,
+} from "./realtime-model.js";
 
 const KEY = "cne-rt-symbols";
 const DEFAULT_SYMBOLS = "000001.SH,399001.SZ,399006.SZ,000300.SH,600519.SH";
-const BOARDS = ["all", "sh", "sz", "bj", "main", "chinext", "star", "etf"];
-const SORTS = ["pct_change", "amount", "turnover_rate", "volume_ratio", "total_mcap"];
+const BOARD_TOP = 30;
+const TICKS = 30;
 
 let stream = null;
+let haltStream = false;
+let timers = [];
+let page = null;
 
 export function closeRealtime() {
+  haltStream = true;
   if (stream) stream.close();
   stream = null;
+  for (const id of timers) clearInterval(id);
+  timers = [];
+  page = null;
 }
 
 function stored() {
@@ -25,157 +54,578 @@ function stored() {
   }
 }
 
-function remember(value) {
+function remember(list) {
   try {
-    globalThis.localStorage?.setItem(KEY, value);
+    globalThis.localStorage?.setItem(KEY, joinSymbols(list));
   } catch {
     // private mode: the list lasts for this page only
   }
 }
 
-const num = (v, digits = 2) => (v === null || v === undefined ? "–" : Number(v).toFixed(digits));
-const tone = (v) => (v > 0 ? "rt-up" : v < 0 ? "rt-down" : "");
-const hhmmss = (t) => (t ? String(t).slice(11, 19) : "–");
+function later(fn, ms) {
+  const id = setInterval(fn, ms);
+  timers.push(id);
+  return id;
+}
 
-function quoteRows(rows, esc) {
-  return rows.map(
-    (r) => `<tr class="rt-row" data-symbol="${esc(r.symbol)}">
-      <td><code>${esc(r.symbol)}</code></td><td>${esc(r.name || "")}${r.name_flag ? ` <span class="muted">${esc(r.name_flag)}</span>` : ""}</td>
-      <td class="n ${tone(r.change)}">${num(r.last)}</td><td class="n ${tone(r.change)}">${num(r.pct_change)}%</td>
-      <td class="n ${tone(r.change)}">${num(r.change)}</td><td class="n">${num(r.open)}</td><td class="n">${num(r.high)}</td><td class="n">${num(r.low)}</td>
-      <td class="n">${big(r.volume)}</td><td class="n">${big(r.amount)}</td><td class="n">${esc(hhmmss(r.quote_time))}</td></tr>`,
+function chip(key, label, on, attr) {
+  return `<button type="button" class="rt-chip${on ? " on" : ""}" ${attr}="${key}">${label}</button>`;
+}
+
+function shell() {
+  const boards = BOARDS.map((key) => chip(key, boardName(key), key === "all", "data-board")).join("");
+  const sorts = SORTS.map(([column, desc]) =>
+    chip(`${column}:${desc ? "1" : "0"}`, sortName(column, desc), column === "pct_change" && desc, "data-sort"),
+  ).join("");
+  return `
+    <div id="rt-page">
+      <section class="page-heading">
+        <div class="heading-row">
+          <div>
+            <h1>${tr("行情", "Quotes")}</h1>
+            <p class="meta-row"><span class="rt-session tone-muted" id="rt-session">…</span></p>
+          </div>
+        </div>
+      </section>
+      <p class="panel-note">${tr("当场从行情源取，不写入湖。价格未复权。交易时段每 3 秒更新自选。", "Fetched from the vendors just now and not written to the lake. Prices are unadjusted. The watchlist refreshes every 3 seconds while the session is live.")}</p>
+      <div class="rt-desk">
+        <section class="surface-panel report-panel rt-watch">
+          <div class="panel-header">
+            <h2>${tr("自选", "Watchlist")}</h2>
+            <span class="panel-meta" id="rt-count"></span>
+          </div>
+          <form id="rt-add" class="rt-add">
+            <label class="search-field">
+              <input id="rt-symbol" autocomplete="off" spellcheck="false" placeholder="${tr("代码、名称或拼音", "Code, name or pinyin")}">
+            </label>
+            <button class="button button-primary" type="submit">${tr("添加", "Add")}</button>
+          </form>
+          <p class="panel-note" id="rt-watch-note"></p>
+          <div id="rt-quotes" class="rt-watch-list" role="listbox" aria-label="${tr("自选", "Watchlist")}"></div>
+        </section>
+        <section class="surface-panel report-panel rt-inspect">
+          <div id="rt-detail"><p class="muted">${tr("从自选或排行里选一只证券。", "Pick a symbol from the watchlist or the ranking.")}</p></div>
+        </section>
+      </div>
+      <section class="surface-panel report-panel rt-market">
+        <div class="panel-header">
+          <h2>${tr("市场排行", "Market ranking")}</h2>
+          <div class="action-row">
+            <span class="panel-meta" id="rt-board-meta"></span>
+            <button type="button" class="button button-ghost" id="rt-board-refresh">${tr("刷新排行", "Refresh ranking")}</button>
+          </div>
+        </div>
+        <div class="rt-filters">
+          <div class="rt-chips" role="group" aria-label="${tr("板块", "Board")}">${boards}</div>
+          <div class="rt-chips" role="group" aria-label="${tr("排序", "Sort")}">${sorts}</div>
+        </div>
+        <div id="rt-board-out"><p class="muted">${tr("正在读取排行…", "Loading ranking…")}</p></div>
+      </section>
+    </div>`;
+}
+
+function watchItem(token, row, selected, flash, esc) {
+  const symbol = row?.symbol || token;
+  const name = row ? `${row.name || symbol}${row.name_flag ? ` ${row.name_flag}` : ""}` : token;
+  const on = selected && (selected === symbol || selected === token);
+  return `<div class="rt-item${on ? " on" : ""}${flash ? ` ${flash}` : ""}" role="option" aria-selected="${on ? "true" : "false"}">
+    <button type="button" class="rt-item-main" data-symbol="${esc(symbol)}" data-token="${esc(token)}">
+      <span class="rt-item-id"><strong>${esc(name)}</strong><code>${esc(symbol)}</code></span>
+      <span class="rt-item-px ${tone(row?.change)}"><b>${px(row?.last)}</b><span>${pct(row?.pct_change)}</span></span>
+    </button>
+    <button type="button" class="rt-item-x" data-remove="${esc(token)}" aria-label="${tr("移除", "Remove")} ${esc(name)}">×</button>
+  </div>`;
+}
+
+function stats(row) {
+  const cells = [
+    [tr("今开", "Open"), px(row.open)],
+    [tr("最高", "High"), px(row.high)],
+    [tr("最低", "Low"), px(row.low)],
+    [tr("昨收", "Prev close"), px(row.prev_close)],
+    [tr("均价", "Average"), px(row.avg_price)],
+    [tr("成交量", "Volume"), big(row.volume)],
+    [tr("成交额", "Amount"), big(row.amount)],
+    [tr("换手", "Turnover"), row.turnover_rate == null ? "–" : `${px(row.turnover_rate)}%`],
+    [tr("量比", "Vol. ratio"), px(row.volume_ratio)],
+    [tr("涨停", "Limit up"), px(row.limit_up)],
+    [tr("跌停", "Limit down"), px(row.limit_down)],
+    [tr("时间", "Time"), hhmmss(row.quote_time)],
+  ];
+  return `<div class="rt-stats">${cells
+    .map(([label, value]) => `<div><span>${label}</span><b>${value}</b></div>`)
+    .join("")}</div>`;
+}
+
+function bookHtml(row, esc) {
+  const levels = bookLevels(row);
+  if (!levels) return `<p class="panel-note">${tr("这只证券没有五档盘口。", "No five-level book for this symbol.")}</p>`;
+  const rows = levels
+    .map((lv) => {
+      const label = lv.side === "ask" ? tr(`卖${lv.level}`, `Ask ${lv.level}`) : tr(`买${lv.level}`, `Bid ${lv.level}`);
+      return `<tr><td>${label}</td><td class="n ${lv.side === "ask" ? "rt-down" : "rt-up"}">${px(lv.price)}</td><td class="n">${esc(big(lv.volume))}</td></tr>`;
+    })
+    .join("");
+  return `<table class="rt-book"><thead><tr><th>${tr("档位", "Level")}</th><th class="n">${tr("价格", "Price")}</th><th class="n">${tr("量", "Size")}</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function ticksHtml(payload, esc, dataTable) {
+  const side = { buy: tr("买", "Buy"), sell: tr("卖", "Sell"), neutral: tr("中性", "Neutral") };
+  const rows = records(payload)
+    .reverse()
+    .map(
+      (r) =>
+        `<tr><td class="n">${esc(hhmmss(r.time))}</td><td class="n">${px(r.price)}</td><td class="n">${big(r.volume)}</td><td class="${r.side === "buy" ? "rt-up" : r.side === "sell" ? "rt-down" : ""}">${esc(side[r.side] || r.side || "")}</td></tr>`,
+    );
+  return dataTable(
+    [{ h: tr("时间", "Time"), n: true }, { h: tr("价格", "Price"), n: true }, { h: tr("成交量", "Volume"), n: true }, tr("方向", "Side")],
+    rows,
+    tr("没有逐笔成交", "No trades"),
   );
 }
 
-function quoteColumns() {
-  return [
-    tr("代码", "Symbol"), tr("名称", "Name"),
-    { h: tr("最新", "Last"), n: true }, { h: tr("涨跌幅", "Change %"), n: true }, { h: tr("涨跌", "Change"), n: true },
-    { h: tr("开盘", "Open"), n: true }, { h: tr("最高", "High"), n: true }, { h: tr("最低", "Low"), n: true },
-    { h: tr("成交量", "Volume"), n: true }, { h: tr("成交额", "Amount"), n: true }, { h: tr("时间", "Time"), n: true },
-  ];
+function rankingTable(rows, watch, selected, esc) {
+  if (!rows.length) return `<p class="empty-table"><span>${tr("没有行情", "No quotes")}</span></p>`;
+  const body = rows
+    .map((r, i) => {
+      const on = selected === r.symbol;
+      const watched = watch.has(r.symbol);
+      return `<tr class="rt-row${on ? " on" : ""}" data-symbol="${esc(r.symbol)}">
+        <td class="n muted">${i + 1}</td>
+        <td><span class="rt-rank-name"><strong>${esc(r.name || r.symbol)}</strong>${r.name_flag ? ` <span class="muted">${esc(r.name_flag)}</span>` : ""}<code>${esc(r.symbol)}</code></span></td>
+        <td class="n ${tone(r.change)}">${px(r.last)}</td>
+        <td class="n ${tone(r.change)}">${pct(r.pct_change)}</td>
+        <td class="n">${big(r.amount)}</td>
+        <td class="n">${r.turnover_rate == null ? "–" : `${px(r.turnover_rate)}%`}</td>
+        <td>${watched ? `<span class="muted">${tr("已在自选", "Watching")}</span>` : `<button type="button" class="button button-ghost rt-add-rank" data-add="${esc(r.symbol)}">${tr("加入自选", "Watch")}</button>`}</td>
+      </tr>`;
+    })
+    .join("");
+  return `<div class="scroll"><table>
+    <thead><tr><th class="n">#</th><th>${tr("证券", "Symbol")}</th><th class="n">${tr("最新", "Last")}</th><th class="n">${tr("涨跌幅", "Change %")}</th><th class="n">${tr("成交额", "Amount")}</th><th class="n">${tr("换手", "Turnover")}</th><th></th></tr></thead>
+    <tbody>${body}</tbody>
+  </table></div>`;
 }
 
 export async function renderRealtime(ctx) {
   const { api, setPage, esc, dataTable, token } = ctx;
-  const symbols = stored();
-  setPage(
-    `<section class="surface-panel report-panel">
-      <div class="panel-header"><h2>${tr("自选行情", "Watchlist")}</h2><span class="panel-meta" id="rt-session">…</span></div>
-      <p class="panel-note">${tr("实时从行情源获取，不写入湖。每 3 秒刷新，收盘后停止。代码、名称或拼音均可，逗号分隔。", "Fetched from the vendors just now and not written to the lake. Refreshes every 3 seconds and stops after the close. Codes, names or pinyin, separated by commas.")}</p>
-      <form id="rt-form" class="ops-fields"><label>${tr("代码", "Symbols")}<input id="rt-symbols" value="${esc(symbols)}" required></label><div class="action-row"><button class="button" type="submit">${tr("查看", "Show")}</button></div></form>
-      <div id="rt-quotes"></div>
-    </section>
-    <section class="surface-panel report-panel">
-      <div class="panel-header"><h2 id="rt-detail-title">${tr("分时与逐笔", "Minute line and trades")}</h2></div>
-      <p class="panel-note" id="rt-detail-note">${tr("点自选表中的一行查看。", "Click a watchlist row to show it.")}</p>
-      <div id="rt-chart"></div><div id="rt-ticks"></div>
-    </section>
-    <section class="surface-panel report-panel">
-      <div class="panel-header"><h2>${tr("板块排行", "Board ranking")}</h2></div>
-      <form id="rt-board-form" class="ops-fields">
-        <label>${tr("板块", "Board")}<select id="rt-board">${BOARDS.map((b) => `<option value="${b}">${b}</option>`).join("")}</select></label>
-        <label>${tr("排序", "Sort")}<select id="rt-sort">${SORTS.map((s) => `<option value="${s}">${s}</option>`).join("")}</select></label>
-        <label class="ops-check"><input id="rt-asc" type="checkbox"> ${tr("升序", "Ascending")}</label>
-        <div class="action-row"><button class="button" type="submit">${tr("排行", "Rank")}</button></div>
-      </form>
-      <div id="rt-board-out"></div>
-    </section>`,
-    "realtime",
-  );
-
-  const book = new Map();
-  const paint = (payload) => {
-    mergeFrame(book, payload);
-    const host = document.getElementById("rt-quotes");
-    const session = document.getElementById("rt-session");
-    if (!host || !session) return closeRealtime();
-    session.textContent = stateText(payload.session);
-    session.classList.toggle("err", !payload.session.live);
-    const missing = payload.missing ? Object.keys(payload.missing) : [];
-    host.innerHTML =
-      dataTable(quoteColumns(), quoteRows([...book.values()], esc), tr("没有行情", "No quotes")) +
-      (missing.length ? `<p class="panel-note err">${tr("取不到：", "Not answered: ")}${esc(missing.join(", "))}</p>` : "");
+  const state = {
+    symbols: parseSymbols(stored()),
+    book: new Map(),
+    lasts: new Map(),
+    selected: null,
+    session: null,
+    primed: false,
+    board: "all",
+    sort: "pct_change",
+    descending: true,
+    ranking: [],
+    detailSeq: 0,
+    boardSeq: 0,
+    alive: true,
   };
-  const watch = (value) => {
-    closeRealtime();
-    book.clear();
-    const params = new URLSearchParams({ symbols: value });
+  page = state;
+  setPage(shell(), "realtime");
+  const root = document.getElementById("rt-page");
+  if (!root) return;
+
+  const watchSet = () => new Set([...state.book.keys(), ...state.symbols]);
+
+  const paintSession = (session) => {
+    state.session = session;
+    const el = document.getElementById("rt-session");
+    if (!el || !session) return;
+    el.textContent = sessionLine(session);
+    el.className = `rt-session tone-${sessionTone(session)}`;
+  };
+
+  const paintWatch = (missing) => {
+    const host = document.getElementById("rt-quotes");
+    const count = document.getElementById("rt-count");
+    const note = document.getElementById("rt-watch-note");
+    if (!host) return;
+    if (count) count.textContent = tr(`${state.symbols.length} / ${MAX_SYMBOLS}`, `${state.symbols.length} / ${MAX_SYMBOLS}`);
+    if (!state.symbols.length) {
+      host.innerHTML = `<p class="rt-empty">${tr("还没有自选。输入代码、名称或拼音添加。", "Nothing on the watchlist yet. Add a code, name or pinyin.")}</p>`;
+    } else {
+      host.innerHTML = state.symbols
+        .map((token) => {
+          const row = [...state.book.values()].find((r) => r.symbol === token) || state.book.get(token);
+          const prev = row ? state.lasts.get(row.symbol) : undefined;
+          let flash = "";
+          if (row && prev != null && row.last != null && row.last !== prev) flash = row.last > prev ? "flash-up" : "flash-down";
+          if (row?.last != null) state.lasts.set(row.symbol, row.last);
+          return watchItem(token, row, state.selected, flash, esc);
+        })
+        .join("");
+    }
+    if (note && missing) {
+      note.textContent = missing.length ? tr(`取不到：${missing.join("、")}`, `Not answered: ${missing.join(", ")}`) : "";
+      note.classList.toggle("err", missing.length > 0);
+    }
+  };
+
+  const paintDetailHead = (row, extra = "") => {
+    const host = document.getElementById("rt-detail");
+    if (!host || !row) return;
+    const watched = watchSet().has(row.symbol);
+    host.innerHTML = `
+      <div class="rt-quote-head">
+        <div>
+          <h2>${esc(row.name || row.symbol)}${row.name_flag ? ` <span class="muted">${esc(row.name_flag)}</span>` : ""}</h2>
+          <p class="meta-row"><code>${esc(row.symbol)}</code>${row.quote_time ? `<span>${esc(hhmmss(row.quote_time))}</span>` : ""}</p>
+        </div>
+        <div class="rt-last ${tone(row.change)}">
+          <strong>${px(row.last)}</strong>
+          <span>${signed(row.change)}　${pct(row.pct_change)}</span>
+        </div>
+        ${watched ? "" : `<button type="button" class="button" data-add="${esc(row.symbol)}">${tr("加入自选", "Watch")}</button>`}
+      </div>
+      ${stats(row)}
+      <div id="rt-chart"></div>
+      <div class="rt-split">
+        <div><h3>${tr("五档", "Book")}</h3><div id="rt-book">${bookHtml(row, esc)}</div></div>
+        <div><h3>${tr("逐笔", "Trades")}</h3><div id="rt-ticks">${extra}</div></div>
+      </div>`;
+  };
+
+  const stopTimers = () => {
+    for (const id of timers) clearInterval(id);
+    timers = [];
+  };
+
+  const loadDetail = async (symbol, { quiet } = {}) => {
+    const seq = ++state.detailSeq;
+    state.selected = symbol;
+    paintWatch();
+    const host = document.getElementById("rt-detail");
+    if (!host) return;
+    if (!quiet) host.innerHTML = `<p class="muted">${tr("正在读取", "Loading")} ${esc(symbol)}…</p>`;
+    let quote;
+    try {
+      quote = await api(`/api/realtime/quote?symbols=${encodeURIComponent(symbol)}&depth=true`);
+    } catch (err) {
+      if (seq !== state.detailSeq || page !== state) return;
+      host.innerHTML = `<p class="panel-note err">${esc(err.message)}</p>`;
+      return;
+    }
+    if (seq !== state.detailSeq || page !== state) return;
+    paintSession(quote.session);
+    const row = records(quote)[0];
+    if (!row) {
+      host.innerHTML = `<p class="panel-note err">${tr("没有这只证券的行情。", "No quote for this symbol.")}</p>`;
+      return;
+    }
+    state.selected = row.symbol;
+    state.book.set(row.symbol, { ...state.book.get(row.symbol), ...row });
+    paintDetailHead(row, `<p class="muted">${tr("正在读取逐笔…", "Loading trades…")}</p>`);
+    paintWatch();
+    const chart = document.getElementById("rt-chart");
+    try {
+      const line = await api(`/api/realtime/intraday/${encodeURIComponent(row.symbol)}`);
+      if (seq !== state.detailSeq || page !== state) return;
+      if (chart) intradayLine(chart, records(line), { prevClose: row.prev_close });
+    } catch (err) {
+      if (seq !== state.detailSeq || page !== state) return;
+      if (chart) chart.innerHTML = `<p class="panel-note err">${esc(err.message)}</p>`;
+    }
+    const ticks = document.getElementById("rt-ticks");
+    try {
+      const trades = await api(`/api/realtime/ticks/${encodeURIComponent(row.symbol)}?last=${TICKS}`);
+      if (seq !== state.detailSeq || page !== state) return;
+      if (ticks) ticks.innerHTML = ticksHtml(trades, esc, dataTable);
+    } catch (err) {
+      if (seq !== state.detailSeq || page !== state) return;
+      const none = /does not cover/.test(err.message);
+      if (ticks) {
+        ticks.innerHTML = `<p class="panel-note">${esc(none ? tr("指数没有逐笔成交。", "Indices have no trade-by-trade data.") : err.message)}</p>`;
+      }
+    }
+  };
+
+  const refreshDetail = async () => {
+    if (!state.selected || page !== state) return;
+    const symbol = state.selected;
+    const seq = state.detailSeq;
+    try {
+      const quote = await api(`/api/realtime/quote?symbols=${encodeURIComponent(symbol)}&depth=true`);
+      if (seq !== state.detailSeq || page !== state) return;
+      paintSession(quote.session);
+      const row = records(quote)[0];
+      if (!row) return;
+      state.book.set(row.symbol, { ...state.book.get(row.symbol), ...row });
+      const head = document.querySelector("#rt-detail .rt-quote-head");
+      if (head) {
+        const last = head.querySelector(".rt-last");
+        if (last) {
+          last.className = `rt-last ${tone(row.change)}`;
+          last.innerHTML = `<strong>${px(row.last)}</strong><span>${signed(row.change)}　${pct(row.pct_change)}</span>`;
+        }
+        const book = document.getElementById("rt-book");
+        if (book) book.innerHTML = bookHtml(row, esc);
+        const statHost = document.querySelector("#rt-detail .rt-stats");
+        if (statHost) statHost.outerHTML = stats(row);
+      }
+      paintWatch();
+    } catch {
+      // Keep the last good quote on screen; the next tick retries.
+    }
+    try {
+      const trades = await api(`/api/realtime/ticks/${encodeURIComponent(symbol)}?last=${TICKS}`);
+      if (seq !== state.detailSeq || page !== state) return;
+      const ticks = document.getElementById("rt-ticks");
+      if (ticks) ticks.innerHTML = ticksHtml(trades, esc, dataTable);
+    } catch {
+      /* indices have no ticks; leave the note that the first load wrote */
+    }
+  };
+
+  const refreshChart = async () => {
+    if (!state.selected || page !== state) return;
+    const symbol = state.selected;
+    const seq = state.detailSeq;
+    const chart = document.getElementById("rt-chart");
+    if (!chart) return;
+    try {
+      const line = await api(`/api/realtime/intraday/${encodeURIComponent(symbol)}`);
+      if (seq !== state.detailSeq || page !== state) return;
+      const row = state.book.get(symbol);
+      intradayLine(chart, records(line), { prevClose: row?.prev_close });
+    } catch {
+      /* keep the last chart */
+    }
+  };
+
+  const armLive = () => {
+    stopTimers();
+    if (!state.session?.live && state.session?.state !== "break") return;
+    later(() => void refreshDetail(), 3000);
+    later(() => void refreshChart(), 15000);
+    later(() => void loadBoard({ quiet: true }), 15000);
+  };
+
+  const watch = () => {
+    haltStream = true;
+    if (stream) stream.close();
+    stream = null;
+    haltStream = false;
+    state.book.clear();
+    state.lasts.clear();
+    state.primed = false;
+    paintWatch();
+    if (!state.symbols.length) {
+      if (!state.selected) {
+        const host = document.getElementById("rt-detail");
+        if (host) host.innerHTML = `<p class="muted">${tr("从自选或排行里选一只证券。", "Pick a symbol from the watchlist or the ranking.")}</p>`;
+      }
+      return;
+    }
+    const params = new URLSearchParams({ symbols: joinSymbols(state.symbols) });
     if (token) params.set("token", token);
     stream = new EventSource(`/api/stream/realtime?${params}`);
-    stream.onmessage = (event) => paint(JSON.parse(event.data));
-    stream.addEventListener("end", () => closeRealtime());
+    stream.onmessage = (event) => {
+      if (page !== state) return;
+      const payload = JSON.parse(event.data);
+      mergeFrame(state.book, payload);
+      paintSession(payload.session);
+      if (!state.primed) {
+        state.primed = true;
+        state.symbols = resolveWatchlist(state.symbols, payload);
+        remember(state.symbols);
+        if (!state.selected) {
+          const first = records(payload)[0]?.symbol || state.symbols[0];
+          if (first) void loadDetail(first);
+        } else {
+          paintWatch(payload.missing ? Object.keys(payload.missing) : []);
+        }
+        armLive();
+        paintRanking();
+      }
+      paintWatch(payload.missing ? Object.keys(payload.missing) : []);
+      if (state.selected && state.book.has(state.selected)) {
+        const row = { ...state.book.get(state.selected) };
+        const last = document.querySelector("#rt-detail .rt-last");
+        if (last) {
+          last.className = `rt-last ${tone(row.change)}`;
+          last.innerHTML = `<strong>${px(row.last)}</strong><span>${signed(row.change)}　${pct(row.pct_change)}</span>`;
+        }
+      }
+    };
+    stream.addEventListener("end", () => {
+      haltStream = true;
+      if (stream) stream.close();
+      stream = null;
+      stopTimers();
+    });
     stream.addEventListener("error", (event) => {
-      const host = document.getElementById("rt-quotes");
-      if (host && event.data) host.insertAdjacentHTML("beforeend", `<p class="panel-note err">${esc(JSON.parse(event.data).detail)}</p>`);
-      closeRealtime();
+      if (page !== state || haltStream) return;
+      haltStream = true;
+      if (stream) stream.close();
+      stream = null;
+      const detail = event.data ? JSON.parse(event.data).detail : "";
+      noteWatch(detail || tr("行情推送中断，改为逐只读取。", "The quote stream stopped; reading symbols one by one."), true);
+      void recoverWatch();
     });
   };
-  document.getElementById("rt-form").onsubmit = (event) => {
-    event.preventDefault();
-    const value = document.getElementById("rt-symbols").value.trim();
-    remember(value);
-    watch(value);
-  };
-  document.getElementById("rt-quotes").onclick = (event) => {
-    const row = event.target.closest("tr[data-symbol]");
-    if (row) void detail(row.dataset.symbol, { api, esc, dataTable });
-  };
-  document.getElementById("rt-board-form").onsubmit = (event) => {
-    event.preventDefault();
-    void board({ api, esc, dataTable });
-  };
-  watch(symbols);
-}
 
-async function detail(symbol, { api, esc, dataTable }) {
-  const title = document.getElementById("rt-detail-title");
-  const note = document.getElementById("rt-detail-note");
-  const chart = document.getElementById("rt-chart");
-  const ticks = document.getElementById("rt-ticks");
-  title.textContent = tr(`${symbol} 分时与逐笔`, `${symbol} minute line and trades`);
-  note.textContent = tr("加载中…", "Loading…");
-  try {
-    const line = await api(`/api/realtime/intraday/${encodeURIComponent(symbol)}`);
-    note.textContent = stateText(line.session);
-    intradayLine(chart, records(line));
-  } catch (err) {
-    note.textContent = err.message;
-    chart.innerHTML = "";
-  }
-  try {
-    const trades = await api(`/api/realtime/ticks/${encodeURIComponent(symbol)}?last=20`);
-    const side = { buy: tr("买", "Buy"), sell: tr("卖", "Sell"), neutral: tr("中性", "Neutral") };
-    const rows = records(trades).reverse().map(
-      (r) => `<tr><td class="n">${esc(hhmmss(r.time))}</td><td class="n">${num(r.price)}</td><td class="n">${big(r.volume)}</td><td class="n">${big(r.amount)}</td><td class="${r.side === "buy" ? "rt-up" : r.side === "sell" ? "rt-down" : ""}">${esc(side[r.side] || r.side || "")}</td></tr>`,
-    );
-    ticks.innerHTML = dataTable(
-      [{ h: tr("时间", "Time"), n: true }, { h: tr("价格", "Price"), n: true }, { h: tr("成交量", "Volume"), n: true }, { h: tr("成交额", "Amount"), n: true }, tr("方向", "Side")],
-      rows,
-      tr("没有逐笔成交", "No trades"),
-    );
-  } catch (err) {
-    // An index has no trades of its own; say that rather than the source chain.
-    const none = /does not cover/.test(err.message);
-    ticks.innerHTML = `<p class="panel-note">${esc(none ? tr("这个代码没有逐笔成交（指数没有逐笔）", "No trade-by-trade data for this code (indices have none)") : err.message)}</p>`;
-  }
-}
+  const paintRanking = () => {
+    const out = document.getElementById("rt-board-out");
+    if (!out || !state.ranking.length) return;
+    out.innerHTML = rankingTable(state.ranking, watchSet(), state.selected, esc);
+  };
 
-async function board({ api, esc, dataTable }) {
-  const out = document.getElementById("rt-board-out");
-  const params = new URLSearchParams({
-    board: document.getElementById("rt-board").value,
-    sort: document.getElementById("rt-sort").value,
-    descending: String(!document.getElementById("rt-asc").checked),
-    top: "20",
+  const loadBoard = async ({ quiet } = {}) => {
+    const seq = ++state.boardSeq;
+    const out = document.getElementById("rt-board-out");
+    const meta = document.getElementById("rt-board-meta");
+    if (!out) return;
+    if (!quiet) {
+      out.innerHTML = `<p class="muted">${tr("正在读取排行…全市场第一次大约需要几秒。", "Loading ranking… the whole market takes a few seconds the first time.")}</p>`;
+    }
+    const params = new URLSearchParams({
+      board: state.board,
+      sort: state.sort,
+      descending: String(state.descending),
+      top: String(BOARD_TOP),
+    });
+    try {
+      const payload = await api(`/api/realtime/market?${params}`);
+      if (seq !== state.boardSeq || page !== state) return;
+      paintSession(payload.session);
+      state.ranking = records(payload);
+      if (meta) meta.textContent = sessionLine(payload.session);
+      paintRanking();
+    } catch (err) {
+      if (seq !== state.boardSeq || page !== state) return;
+      if (!quiet) out.innerHTML = `<p class="panel-note err">${esc(err.message)}</p>`;
+    }
+  };
+
+  const setSymbols = (next) => {
+    state.symbols = next;
+    remember(next);
+    if (state.selected && !watchSet().has(state.selected) && !state.book.has(state.selected)) {
+      // keep a ranking selection even if it is not on the watchlist
+    }
+    watch();
+  };
+
+  const noteWatch = (text, err = false) => {
+    const note = document.getElementById("rt-watch-note");
+    if (!note) return;
+    note.textContent = text;
+    note.classList.toggle("err", err);
+  };
+
+  const add = async (raw) => {
+    const incoming = parseSymbols(raw);
+    if (!incoming.length) return;
+    if (state.symbols.length >= MAX_SYMBOLS) {
+      noteWatch(tr(`自选最多 ${MAX_SYMBOLS} 只。`, `The watchlist holds at most ${MAX_SYMBOLS} symbols.`), true);
+      return;
+    }
+    try {
+      const payload = await api(`/api/realtime/quote?symbols=${encodeURIComponent(incoming.join(","))}`);
+      if (page !== state) return;
+      const rows = records(payload);
+      const missing = Object.keys(payload.missing || {});
+      if (!rows.length) {
+        noteWatch(missing.length ? tr(`取不到：${missing.join("、")}`, `Not answered: ${missing.join(", ")}`) : tr("没有找到这只证券。", "No such symbol."), true);
+        return;
+      }
+      const next = addSymbols(state.symbols, rows.map((row) => row.symbol).join(","));
+      setSymbols(next);
+      paintRanking();
+      void loadDetail(rows[0].symbol);
+      if (missing.length) noteWatch(tr(`取不到：${missing.join("、")}`, `Not answered: ${missing.join(", ")}`), true);
+      const input = document.getElementById("rt-symbol");
+      if (input) input.value = "";
+    } catch (err) {
+      if (page !== state) return;
+      noteWatch(err.message, true);
+    }
+  };
+
+  const recoverWatch = async () => {
+    const missing = [];
+    for (const token of [...state.symbols]) {
+      if (page !== state) return;
+      try {
+        const payload = await api(`/api/realtime/quote?symbols=${encodeURIComponent(token)}`);
+        paintSession(payload.session);
+        const row = records(payload)[0];
+        if (row) state.book.set(row.symbol, row);
+        else missing.push(token);
+      } catch {
+        missing.push(token);
+      }
+    }
+    if (page !== state) return;
+    paintWatch(missing);
+    if (!state.selected) {
+      const first = [...state.book.keys()][0];
+      if (first) void loadDetail(first);
+    }
+  };
+
+  root.addEventListener("submit", (event) => {
+    if (event.target.id !== "rt-add") return;
+    event.preventDefault();
+    add(document.getElementById("rt-symbol")?.value || "");
   });
-  out.innerHTML = `<p class="muted">${tr("加载中…（全市场第一次约需 10 秒）", "Loading… (the whole market takes about 10 seconds the first time)")}</p>`;
-  try {
-    const payload = await api(`/api/realtime/market?${params}`);
-    out.innerHTML =
-      `<p class="panel-note">${esc(stateText(payload.session))}</p>` +
-      dataTable(quoteColumns(), quoteRows(records(payload), esc), tr("没有行情", "No quotes"));
-  } catch (err) {
-    out.innerHTML = `<p class="panel-note err">${esc(err.message)}</p>`;
-  }
+
+  root.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-remove]");
+    if (remove) {
+      event.preventDefault();
+      const token = remove.dataset.remove;
+      const row = [...state.book.values()].find((r) => r.symbol === token);
+      const next = removeSymbol(state.symbols, token);
+      const gone = row?.symbol || token;
+      setSymbols(next);
+      paintRanking();
+      if (state.selected === gone || state.selected === token) {
+        const fallback = next[0] || null;
+        if (fallback) void loadDetail(fallback);
+        else {
+          state.selected = null;
+          const host = document.getElementById("rt-detail");
+          if (host) host.innerHTML = `<p class="muted">${tr("从自选或排行里选一只证券。", "Pick a symbol from the watchlist or the ranking.")}</p>`;
+        }
+      }
+      return;
+    }
+    const addBtn = event.target.closest("[data-add]");
+    if (addBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      add(addBtn.dataset.add);
+      return;
+    }
+    const pick = event.target.closest("[data-symbol]");
+    if (pick?.dataset.symbol) {
+      void loadDetail(pick.dataset.symbol);
+      return;
+    }
+    const board = event.target.closest("[data-board]");
+    if (board) {
+      state.board = board.dataset.board;
+      root.querySelectorAll("[data-board]").forEach((el) => el.classList.toggle("on", el.dataset.board === state.board));
+      void loadBoard();
+      return;
+    }
+    const sort = event.target.closest("[data-sort]");
+    if (sort) {
+      const [column, desc] = sort.dataset.sort.split(":");
+      state.sort = column;
+      state.descending = desc === "1";
+      root.querySelectorAll("[data-sort]").forEach((el) => el.classList.toggle("on", el === sort));
+      void loadBoard();
+      return;
+    }
+    if (event.target.closest("#rt-board-refresh")) void loadBoard();
+  });
+
+  watch();
+  void loadBoard();
 }
