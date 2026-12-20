@@ -586,10 +586,15 @@ def apply_stock_event_factors(
         )
         findings.extend({"symbol": symbol, **event} for event in events)
         rebuilt = preserve_pending_steps(rebuilt, published, events, SOURCE)
-        if not any("correction" in event for event in events):
+        starts = [date.fromisoformat(e["trade_date"]) for e in events if "correction" in e]
+        if SOURCE in sources:
+            # A stored correction the rebuild no longer makes must come out too,
+            # even with nothing new to correct or only later corrections.
+            starts.append(published.filter(pl.col("source") == SOURCE)["trade_date"].min())
+        if not starts:
             continue
         rebuilt = _continue_published(symbol, rebuilt, published, rows, findings)
-        first = min(date.fromisoformat(e["trade_date"]) for e in events if "correction" in e)
+        first = min(starts)
         selected = (
             rows.select("symbol", "trade_date", "adjust_type", pl.col("factor").alias("_original"))
             .sort("trade_date")

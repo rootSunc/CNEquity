@@ -231,6 +231,45 @@ def test_preview_apply_and_second_apply_are_reproducible(tmp_path, monkeypatch):
     assert store.latest("adj_factors").revision == old_revision
 
 
+def test_a_stored_correction_the_rebuild_no_longer_makes_comes_out(tmp_path, monkeypatch):
+    """000430.SZ 1996-12-27: an old repair stepped a day early; the new rules do not."""
+    cfg = _lake(tmp_path)
+    monkeypatch.setattr("cnequity.quality.publication._errors", lambda *a, **k: [])
+    stored = scan_dataset(cfg, "adj_factors", partition_col="trade_date").collect()
+    early = pl.col("trade_date") == DAYS[1]
+    publish_rows(
+        cfg,
+        "adj_factors",
+        stored.with_columns(
+            pl.when(early).then(3.0).otherwise(pl.col("factor")).alias("factor"),
+            pl.when(early)
+            .then(pl.lit("derived_stock_actions"))
+            .otherwise("source")
+            .alias("source"),
+        ),
+    )
+    # Before the first new correction (DAYS[3]): reverted alongside the 7 new rows.
+    report = repair_adj_factors(cfg, symbols=["600001.SH"])
+    assert report["rows"] == 8
+
+    # With nothing new to correct, it still comes out.
+    path = cfg.curated_root / "daily_bars" / "part.parquet"
+    frame = pl.read_parquet(path).with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
+    frame.write_parquet(path)
+    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
+    commit_tree(
+        store,
+        "daily_bars",
+        run_id="no-reference",
+        changed_files=[path],
+        schema_version=1,
+        contract_fingerprint="seed",
+    )
+    report = repair_adj_factors(cfg, symbols=["600001.SH"])
+    assert not any("correction" in e for e in report["events"])
+    assert report["rows"] == 1
+
+
 def test_stale_plan_cannot_change_the_lake(tmp_path):
     cfg = _lake(tmp_path)
     plan = repair_adj_factors(cfg, symbols=["600001.SH"])
