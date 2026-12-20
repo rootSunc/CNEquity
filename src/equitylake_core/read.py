@@ -25,6 +25,7 @@ __all__ = [
     "known_by",
     "latest",
     "load",
+    "rows",
     "scan",
 ]
 
@@ -88,31 +89,65 @@ def load(
     for all of them. Both need the market's *registry*: it gives the time zone a day is
     in and the datasets a :class:`~equitylake_core.spec.Lookup` reads.
     """
+    with pinned_snapshots():
+        return rows(
+            catalog,
+            spec,
+            start=start,
+            end=end,
+            columns=columns,
+            snapshot=snapshot,
+            where=where,
+            sort=sort,
+            as_of=as_of,
+            versions=versions,
+            registry=registry,
+        ).collect()
+
+
+def rows(
+    catalog: Catalog,
+    spec: DatasetSpec,
+    *,
+    start: date | str | None = None,
+    end: date | str | None = None,
+    columns: Sequence[str] | None = None,
+    snapshot: int | None = None,
+    where: pl.Expr | None = None,
+    sort: bool = True,
+    as_of: date | datetime | str | None = None,
+    versions: bool = False,
+    registry: Registry | None = None,
+) -> pl.LazyFrame:
+    """The lazy form of :func:`load`: the same rows, collected by the caller.
+
+    The catalog names the files while this runs. The caller keeps them in
+    place until the frame is collected.
+    """
     moment = None if as_of is None else as_of_moment(as_of)
     if moment is not None and spec.available is None:
         raise ValueError(
             f"{spec.name} declares no availability, so it cannot be read as of a moment"
         )
     collapse = bool(spec.fact) and not versions
-    with pinned_snapshots():
-        frame = scan(catalog, spec, start=start, end=end, snapshot=snapshot, where=where)
-        if moment is not None or collapse:
-            if registry is None:
-                raise ValueError(f"{spec.name}: a read as of a moment needs the market's registry")
-            frame, available, kind = _with_available(catalog, registry, spec, frame, snapshot)
-            if moment is not None:
-                frame = frame.filter(known_by(pl.col(available), kind, moment, registry.zone))
-            if collapse:
-                if spec.version:  # equal availability: the greatest version wins
-                    frame = frame.sort(list(spec.version), maintain_order=True)
-                frame = latest(frame, spec, available)
-        if sort:
-            frame = frame.sort(list(spec.order), maintain_order=True)
-        wanted = list(columns) if columns is not None else list(spec.columns)
-        unknown = [column for column in wanted if column not in spec.columns]
-        if unknown:
-            raise ValueError(f"{spec.name} has no column(s) {', '.join(unknown)}")
-        return frame.select(wanted).collect()
+    frame = scan(catalog, spec, start=start, end=end, snapshot=snapshot, where=where)
+    if moment is not None or collapse:
+        if registry is None:
+            raise ValueError(f"{spec.name}: a read as of a moment needs the market's registry")
+        frame, available, kind = _with_available(catalog, registry, spec, frame, snapshot)
+        if moment is not None:
+            frame = frame.filter(known_by(pl.col(available), kind, moment, registry.zone))
+        if collapse:
+            if spec.version:  # equal availability: the greatest version wins
+                frame = frame.sort(list(spec.version), maintain_order=True)
+            frame = latest(frame, spec, available)
+    if sort:
+        frame = frame.sort(list(spec.order), maintain_order=True)
+    wanted = list(columns) if columns is not None else list(spec.columns)
+    unknown = [column for column in wanted if column not in spec.columns]
+    if unknown:
+        raise ValueError(f"{spec.name} has no column(s) {', '.join(unknown)}")
+    return frame.select(wanted)
 
 
 def as_of_moment(value: date | datetime | str) -> date | datetime:

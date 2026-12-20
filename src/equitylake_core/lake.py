@@ -54,11 +54,12 @@ import duckdb
 import polars as pl
 
 from equitylake_core import adjust as adjusting
-from equitylake_core import arrivals
+from equitylake_core import arrivals, derived, repairs
 from equitylake_core.catalog import (
     CATALOG_FILE,
     Catalog,
     CatalogError,
+    pinned_snapshots,
     quote_identifier,
     quote_literal,
 )
@@ -68,6 +69,7 @@ from equitylake_core.intervals import Identity
 from equitylake_core.lock import LAKE_LOCK_FILE, lake_operation, lake_read
 from equitylake_core.market import Adjustment
 from equitylake_core.read import _day, as_of_moment, empty, load
+from equitylake_core.read import rows as read_rows
 from equitylake_core.records import (
     HISTORY_TABLE,
     changed_partitions,
@@ -89,6 +91,7 @@ __all__ = [
     "DatasetSummary",
     "Lake",
     "LakeWrite",
+    "Scan",
 ]
 
 #: Rows a write left out, counted by reason, with a few of them as JSON.
@@ -97,10 +100,63 @@ STAGING_DIR = "staging"
 #: The lake lock (:func:`equitylake_core.lock.lake_lock`); its writable catalog holds it.
 LOCK_FILE = LAKE_LOCK_FILE
 
+
+class Scan:
+    """The lazy form of :meth:`Lake.load`. :meth:`collect` returns that frame.
+
+    A read of stored rows keeps the snapshot pinned until it is collected or
+    closed. Identity and adjustment run at collect.
+    """
+
+    def __init__(
+        self,
+        collect: Callable[[], pl.DataFrame],
+        *,
+        lazy: Callable[[], pl.LazyFrame] | None = None,
+        close: Callable[[], None] | None = None,
+    ) -> None:
+        self._collect = collect
+        self._lazy = lazy
+        self._close = close
+
+    def collect(self) -> pl.DataFrame:
+        """The rows :meth:`Lake.load` returns for the same arguments."""
+        try:
+            return self._collect()
+        finally:
+            self.close()
+
+    def lazy(self) -> pl.LazyFrame:
+        """The stored rows, while this scan still holds the snapshot.
+
+        A read that identifies securities or adjusts prices collects first:
+        those steps run on a frame.
+        """
+        if self._lazy is None:
+            return self.collect().lazy()
+        return self._lazy()
+
+    def close(self) -> None:
+        """Release the snapshot this scan holds, if it still holds one."""
+        close, self._close = self._close, None
+        if close is not None:
+            close()
+
+    def __enter__(self) -> Scan:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        self.close()
+
+
 _RECORD_TABLES = {
     REJECTS: "dataset VARCHAR, run VARCHAR, reason VARCHAR, rows BIGINT, sample VARCHAR",
     ATTEMPTS: ATTEMPT_COLUMNS,
     arrivals.TABLE: arrivals.TABLE_SQL,
+    derived.TABLE: derived.TABLE_SQL,
 }
 _FLOATS = frozenset({"DOUBLE", "FLOAT"})
 _INTEGERS = frozenset(
@@ -393,8 +449,46 @@ class Lake:
         symbols: Sequence[str] | None = None,
         identify: bool = False,
         on: date | str | None = None,
+        sort: bool = True,
     ):
-        """The rows of *dataset* as a Polars frame; see :func:`equitylake_core.read.load`.
+        """The rows of *dataset* as a Polars frame: :meth:`scan` collected."""
+        return Lake.scan(
+            self,
+            dataset,
+            start=start,
+            end=end,
+            columns=columns,
+            snapshot=snapshot,
+            where=where,
+            as_of=as_of,
+            versions=versions,
+            adjust=adjust,
+            strict_adjust=strict_adjust,
+            symbols=symbols,
+            identify=identify,
+            on=on,
+            sort=sort,
+        ).collect()
+
+    def scan(
+        self,
+        dataset: str,
+        *,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        columns: Sequence[str] | None = None,
+        snapshot: int | None = None,
+        where=None,
+        as_of: date | datetime | str | None = None,
+        versions: bool = False,
+        adjust: str | None = None,
+        strict_adjust: bool = False,
+        symbols: Sequence[str] | None = None,
+        identify: bool = False,
+        on: date | str | None = None,
+        sort: bool = True,
+    ) -> Scan:
+        """The rows of *dataset* as a lazy read; see :func:`equitylake_core.read.load`.
 
         *adjust* (one of :data:`equitylake_core.adjust.MODES`) adds ``adj_*``
         columns for the dataset's ``prices`` and ``adj_is_exact``, from the
@@ -412,6 +506,9 @@ class Lake:
         symbol names the security that held it on *as_of*'s day, or without
         it the one that holds it now or held it last. When such a dataset
         declares no availability, *as_of* only picks the holder.
+
+        *sort* keeps the declared order. ``sort=False`` leaves the scan order,
+        which is the fast path for a later aggregation.
         """
         spec = self.registry[dataset]
         market, time, identity = self.adjustment, spec.time, self.identity
@@ -445,91 +542,160 @@ class Lake:
             unknown = [column for column in columns if column not in spec.columns]
             if unknown:
                 raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
-        with (
-            lake_operation(self.root),
-            self.catalog() as catalog,
-            catalog.pin_snapshot(snapshot) as version,
-        ):
+        whole = adjust is not None or resolving
+        if not whole:
+            return self._scan_rows(
+                spec,
+                start=start,
+                end=end,
+                columns=columns,
+                snapshot=snapshot,
+                where=where,
+                as_of=as_of,
+                versions=versions,
+                sort=sort,
+            )
 
-            def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
-                other = self.registry[name]
-                chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
+        def collect() -> pl.DataFrame:
+            with (
+                lake_operation(self.root),
+                self.catalog() as catalog,
+                catalog.pin_snapshot(snapshot) as version,
+            ):
+
+                def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
+                    other = self.registry[name]
+                    chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
+                    try:
+                        return load(
+                            catalog,
+                            other,
+                            start=start,
+                            end=end,
+                            snapshot=version,
+                            where=chosen,
+                            registry=self.registry,
+                        )
+                    except duckdb.CatalogException as exc:
+                        # Not created yet, or not at the pinned snapshot.
+                        if f"Table with name {name} does not exist" not in str(exc):
+                            raise
+                        if missing_ok:
+                            return empty(catalog, other)
+                        raise CatalogError(f"{name} has nothing published") from None
+
+                spans = intervals = span = None
+                held_where = where
+                if resolving and identity is not None and time is not None:
+                    intervals = read(identity.dataset, missing_ok=True)
+                    span = self.registry[identity.dataset].interval
+                    assert span is not None
+                    if symbols is not None:
+                        spans = identity.named(intervals, span, list(symbols), holder_day)
+                        named = pl.col(identity.symbol).is_in(
+                            spans[identity.symbol].unique().to_list()
+                        )
+                        held_where = named if held_where is None else named & held_where
                 try:
-                    return load(
+                    frame = load(
                         catalog,
-                        other,
+                        spec,
                         start=start,
                         end=end,
+                        columns=None,
                         snapshot=version,
-                        where=chosen,
+                        where=held_where,
+                        as_of=as_of,
+                        versions=versions,
                         registry=self.registry,
+                        sort=sort,
                     )
                 except duckdb.CatalogException as exc:
-                    # Not created yet, or not at the pinned snapshot.
-                    if f"Table with name {name} does not exist" not in str(exc):
+                    # Created after the pinned snapshot: it had no rows then.
+                    if f"Table with name {dataset} does not exist at version" not in str(exc):
                         raise
-                    if missing_ok:
-                        return empty(catalog, other)
-                    raise CatalogError(f"{name} has nothing published") from None
+                    frame = empty(catalog, spec)
+                if intervals is not None and span is not None and identity is not None and time:
+                    if spans is not None:
+                        frame = identity.within(frame, spans, span, time)
+                    frame = identity.attach(frame, intervals, span, time)
+                if adjust is not None and market is not None and time is not None:
+                    frame = adjusting.apply(
+                        frame,
+                        market,
+                        adjust,
+                        prices=spec.prices,
+                        time=time,
+                        start=_day(start),
+                        end=_day(end),
+                        read=read,
+                        strict=strict_adjust,
+                    )
+                if sort:
+                    keys = [column for column in spec.order if column in frame.columns]
+                    if keys:
+                        frame = frame.sort(keys, maintain_order=True)
+            wanted = list(spec.columns) if columns is None else list(columns)
+            security = [identity.security] if resolving and identity is not None else []
+            added = [
+                column
+                for column in frame.columns
+                if column not in spec.columns and column not in security
+            ]
+            if columns is None and not resolving:
+                return frame
+            return frame.select(*wanted, *added, *security)
 
-            spans = intervals = span = None
-            if resolving and identity is not None and time is not None:
-                intervals = read(identity.dataset, missing_ok=True)
-                span = self.registry[identity.dataset].interval
-                assert span is not None
-                if symbols is not None:
-                    spans = identity.named(intervals, span, list(symbols), holder_day)
-                    named = pl.col(identity.symbol).is_in(spans[identity.symbol].unique().to_list())
-                    where = named if where is None else named & where
-            whole = adjust is not None or resolving
+        return Scan(collect)
+
+    def _scan_rows(
+        self,
+        spec: DatasetSpec,
+        *,
+        start,
+        end,
+        columns,
+        snapshot,
+        where,
+        as_of,
+        versions,
+        sort,
+    ) -> Scan:
+        stack = ExitStack()
+        try:
+            stack.enter_context(lake_operation(self.root))
+            catalog = stack.enter_context(self.catalog())
+            version = stack.enter_context(catalog.pin_snapshot(snapshot))
             try:
-                frame = load(
+                frame = read_rows(
                     catalog,
                     spec,
                     start=start,
                     end=end,
-                    columns=None if whole else columns,
+                    columns=columns,
                     snapshot=version,
                     where=where,
+                    sort=sort,
                     as_of=as_of,
                     versions=versions,
                     registry=self.registry,
                 )
             except duckdb.CatalogException as exc:
-                # Created after the pinned snapshot: it had no rows then.
-                if f"Table with name {dataset} does not exist at version" not in str(exc):
+                if f"Table with name {spec.name} does not exist at version" not in str(exc):
                     raise
-                frame = empty(catalog, spec)
-                if columns is not None and not whole:
-                    frame = frame.select(columns)
-            if not whole:
-                return frame
-            if intervals is not None and span is not None and identity is not None and time:
-                if spans is not None:
-                    frame = identity.within(frame, spans, span, time)
-                frame = identity.attach(frame, intervals, span, time)
-            if adjust is not None and market is not None and time is not None:
-                frame = adjusting.apply(
-                    frame,
-                    market,
-                    adjust,
-                    prices=spec.prices,
-                    time=time,
-                    start=_day(start),
-                    end=_day(end),
-                    read=read,
-                    strict=strict_adjust,
-                )
-        wanted = list(spec.columns) if columns is None else list(columns)
-        security = [identity.security] if resolving and identity is not None else []
-        added = [
-            column
-            for column in frame.columns
-            if column not in spec.columns and column not in security
-        ]
-        if columns is None and not resolving:
-            return frame
-        return frame.select(*wanted, *added, *security)
+                empty_frame = empty(catalog, spec)
+                if columns is not None:
+                    empty_frame = empty_frame.select(columns)
+                frame = empty_frame.lazy()
+        except Exception:
+            stack.close()
+            raise
+
+        def collect() -> pl.DataFrame:
+            with pinned_snapshots():
+                return frame.collect()
+
+        return Scan(collect, lazy=lambda: frame, close=stack.close)
 
     def snapshot(self) -> int:
         """The version of the whole lake: the number of its latest snapshot."""
@@ -637,6 +803,10 @@ class LakeWrite:
         self._expected: dict[str, str | None] = {}  # or _CONFLICTING
         self._checks: list[tuple[str, Callable[[Catalog], str | None]]] = []
         self._on_commit: list[Callable[[Write], None]] = []
+        # Rows a repair took out, kept until the commit that publishes the replacement.
+        self._removed: dict[str, Path] = {}
+        self._notes: dict[str, dict[str, object]] = {}
+        self._committed = False
         # Files a rehearsal placed in this lake's data folder for a copy of its catalog.
         self._rehearsed: list[Path] = []
         self._staging = (
@@ -650,6 +820,10 @@ class LakeWrite:
         self.close()
 
     def close(self) -> None:
+        if not self._committed:
+            for path in self._removed.values():
+                path.unlink(missing_ok=True)
+            self._removed.clear()
         self._drop_rehearsed()
         shutil.rmtree(self._staging, ignore_errors=True)
         self._resources.close()
@@ -754,6 +928,26 @@ class LakeWrite:
     def replace(self, dataset: str, frame) -> int:
         """Make *frame*'s rows all of *dataset*: stored rows it does not hold are removed."""
         return self._take(dataset, frame, replace=True)
+
+    def keep_removed(self, dataset: str, before, after) -> tuple[Path | None, int]:
+        """Keep the rows of *before* that *after* drops or changes, for this write's revision.
+
+        The archive is written now and named in the revision metadata. A write
+        that does not commit takes the archive with it.
+        """
+        previous = self._removed.pop(dataset, None)
+        if previous is not None:
+            previous.unlink(missing_ok=True)
+        path, rows = repairs.keep_removed(self.lake.root, dataset, self.run, before, after)
+        self._notes.pop(dataset, None)
+        if path is None:
+            return None, 0
+        self._removed[dataset] = path
+        self._notes[dataset] = {
+            "removed_rows": rows,
+            "removed_rows_archive": path.relative_to(self.lake.root).as_posix(),
+        }
+        return path, rows
 
     def empty(self, dataset: str, cells: Iterable[str | tuple[str, str] | Cell]) -> None:
         """Record that *cells* of *dataset* were asked for and there was nothing to store.
@@ -1223,6 +1417,7 @@ class LakeWrite:
             self._checks.clear()
             self._on_commit.clear()
             shutil.rmtree(self._staging, ignore_errors=True)
+        self._committed = True
         return Commit(
             result.snapshot,
             rows,
@@ -1297,6 +1492,7 @@ class LakeWrite:
             metadata = {**found.metadata, "base_revision_id": current.get(dataset)}
             if removed:
                 metadata["removed_partitions"] = removed
+            metadata.update(self._notes.get(dataset, {}))
             receipt["metadata"] = metadata
             prepared[dataset] = (found, receipt)
         return prepared
@@ -1447,6 +1643,7 @@ class LakeWrite:
             metadata: dict[str, object] = {"base_revision_id": base}
             if removed:
                 metadata["removed_partitions"] = removed
+            metadata.update(self._notes.get(dataset, {}))
             return {
                 "dataset": dataset,
                 "revision_id": revision_id,

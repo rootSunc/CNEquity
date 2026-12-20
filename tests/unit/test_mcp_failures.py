@@ -137,14 +137,16 @@ def test_a_parquet_file_truncated_by_an_interrupted_write_is_reported_to_the_age
 
 
 def test_a_dispatch_crash_is_an_internal_error_and_the_stdio_loop_continues(lake, monkeypatch):
-    real_dispatch = protocol.dispatch
+    from equitylake_core.app import mcp as core_mcp
 
-    def flaky(config, method, params):
+    real_dispatch = core_mcp.dispatch
+
+    def flaky(bound, method, params):
         if method == "tools/list":
             raise RuntimeError("catalog import failed")
-        return real_dispatch(config, method, params)
+        return real_dispatch(bound, method, params)
 
-    monkeypatch.setattr(protocol, "dispatch", flaky)
+    monkeypatch.setattr(core_mcp, "dispatch", flaky)
     stdin = io.StringIO(
         json.dumps(_rpc("tools/list", request_id=1))
         + "\n"

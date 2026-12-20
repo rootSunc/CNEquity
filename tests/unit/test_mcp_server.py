@@ -694,9 +694,11 @@ def test_process_streams_speak_utf8_under_a_gbk_console(lake, monkeypatch):
 
     wire = b"\n".join([call(1, "茅台"), b'{"bad": "\xff"}', call(2, "600519")]) + b"\n"
     sent = io.BytesIO()
-    monkeypatch.setattr(protocol.sys, "stdin", io.TextIOWrapper(io.BytesIO(wire), encoding="gbk"))
+    from equitylake_core.app import mcp as core_mcp
+
+    monkeypatch.setattr(core_mcp.sys, "stdin", io.TextIOWrapper(io.BytesIO(wire), encoding="gbk"))
     monkeypatch.setattr(
-        protocol.sys, "stdout", io.TextIOWrapper(sent, encoding="gbk", newline="\r\n")
+        core_mcp.sys, "stdout", io.TextIOWrapper(sent, encoding="gbk", newline="\r\n")
     )
     protocol.serve_stdio(lake)
 
