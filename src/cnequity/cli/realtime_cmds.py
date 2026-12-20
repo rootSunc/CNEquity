@@ -149,7 +149,11 @@ def quote_cmd(
     from cnequity.realtime import Client
     from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
 
-    wanted = list(symbols)
+    # "600519,000001" as well as "600519 000001": other commands take commas.
+    wanted = [
+        part for item in symbols for part in item.replace("，", ",").split(",") if part.strip()
+    ]
+    wanted = [part.strip() for part in wanted]
     if symbol_file:
         wanted += _symbols_in(Path(symbol_file))
     if board and wanted:

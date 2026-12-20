@@ -239,6 +239,12 @@ def test_cli_reads_a_symbol_file(fake, tmp_path):
     assert fake.calls[0][1]["symbols"] == ["600519", "000001", "300750"]
 
 
+def test_cli_takes_a_comma_list_like_other_commands(fake):
+    out = run("600519,000001", "300750")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[0][1]["symbols"] == ["600519", "000001", "300750"]
+
+
 def test_cli_ambiguous_name_lists_candidates(fake):
     fake.error = UnknownSymbol("平安", ("000001.SZ 平安银行", "001359.SZ 平安电工"))
     out = run("平安")
