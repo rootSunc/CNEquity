@@ -137,12 +137,17 @@ def _sqlite_in_child(*args: str) -> str:
     file DuckDB has mapped, and this process dies with SIGBUS on its next read
     (the daily runs of 2026-11-24 to 11-27 died this way after compact). The
     child's locks are its own.
+
+    The child does not inherit stdin. A console job's stdin is the pipe from
+    its executor, and on Windows a child that inherits that pipe can stall
+    before it runs.
     """
     import subprocess
     import sys
 
     done = subprocess.run(
         [sys.executable, "-I", "-c", _SQLITE_CHILD, *args],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,

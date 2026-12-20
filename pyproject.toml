@@ -59,7 +59,7 @@ dependencies = [
   # The lake engine, its own distribution built from src/equitylake_core (a
   # workspace member, see [tool.uv.workspace]). Pinned exactly: the two move
   # together. The pinned version must already be on PyPI; publish core-vX.Y.Z first.
-  "equitylake-core==0.3.0",
+  "equitylake-core==0.3.1",
   "click>=8.1",
   "duckdb>=2.0",
   # The 0.25 floor existed only so mootdx (httpx>=0.25,<0.26) could co-resolve.

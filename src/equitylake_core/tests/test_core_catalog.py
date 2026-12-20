@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import subprocess
 import sys
@@ -123,6 +124,72 @@ def test_another_process_reads_committed_state_during_a_write(lake):
         lake.execute("INSERT INTO t VALUES (2)")
         assert count() == 1
     assert count() == 2
+
+
+def test_a_job_worker_can_create_a_catalog(tmp_path):
+    """Windows console jobs used to stall here: the WAL child inherited the executor pipe."""
+    from equitylake_core.app.executor import PARENT_PIPE_ENV, detached
+    from equitylake_core.app.jobs import Jobs
+    from equitylake_core.extensions import ensure_extensions
+
+    try:
+        ensure_extensions(duckdb.connect())
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+
+    jobs = Jobs(tmp_path / "jobs.sqlite")
+    lock_dir = tmp_path / "locks"
+    lock_dir.mkdir()
+    job = jobs.submit("k", {})
+    jobs.claim(job.job_id)
+    worker = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        from equitylake_core.app.executor import job_session
+        from equitylake_core.app.jobs import Jobs
+        from equitylake_core.catalog import Catalog
+        jobs = Jobs(sys.argv[1])
+        with job_session(jobs, sys.argv[2], sys.argv[3]):
+            with Catalog(Path(sys.argv[4]), create=True) as catalog:
+                print(catalog.root)
+        """
+    )
+    out_path, err_path = tmp_path / "out.txt", tmp_path / "err.txt"
+    env = dict(os.environ)
+    env[PARENT_PIPE_ENV] = "stdin"
+    with out_path.open("w", encoding="utf-8") as out, err_path.open("w", encoding="utf-8") as err:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                worker,
+                str(jobs.path),
+                str(lock_dir),
+                job.job_id,
+                str(tmp_path / "lake"),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=out,
+            stderr=err,
+            env=env,
+            **detached(),
+        )
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+            raise AssertionError(
+                "creating a catalog inside a job worker stalled:\n"
+                + err_path.read_text(encoding="utf-8", errors="replace")
+            ) from None
+        finally:
+            if proc.stdin is not None:
+                proc.stdin.close()
+    stderr = err_path.read_text(encoding="utf-8", errors="replace")
+    assert proc.returncode == 0, stderr
+    assert (tmp_path / "lake" / CATALOG_FILE).is_file()
 
 
 def test_a_read_only_catalog_refuses_writes(lake):

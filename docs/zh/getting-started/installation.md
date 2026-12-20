@@ -19,7 +19,7 @@ cne --version
 |---|---|
 | 0.28.0 | 升级后运行一次 `cne upgrade --apply`：`trading_status` 由每月一个文件改为每年一个（行不变，约 1.5 分钟），升级前会备份目录库并保留升级前的快照；运行前日更照常进行。快讯改从新浪获取，11 月 13 日以来缺的快讯可用 `cne backfill news_headlines --start … --end …` 从同花顺补回最近约 25 天，11 月 5 日至 9 日已补不回来。`[sources.eastmoney]` 下的 `news_breaker`、`news_breaker_strikes` 不再生效，可以删掉。 |
 | 0.29.0 | 升级后运行一次 `cne upgrade --apply`，把严格研究口径用的退市证据发布进湖，成为数据集 `delisting_evidence`。`pip install -U cnequity` 会一并装上湖引擎 `equitylake-core`。`cne repair` 的 `status-traded`、`stock-listing-dates`、`fund-volume`、`corporate-action-gaps` 已删除，改由每日维护自动执行，脚本里调用它们的要删掉；`cne run daily`、`cne backfill` 照常可用，会提示改用 `cne sync`。维护会把结束超过 35 天的分区的小文件合并，第一次在已有湖上运行会比平时久。操作页启动按钮一直是灰的、提示「定时日更或收尾补抓正在运行」而实际没有任务的（#78），升级后自动恢复，不用手动删锁。 |
-| 0.30.0 | 本版没有要手动运行的湖迁移。`pip install -U cnequity` 会装上湖引擎 `equitylake-core` 0.3.0。升级前先等正在运行的 `cne`（包括旧定时器和旧 `cne serve` 发起的任务）结束，升级后重新运行 `cne schedule install`。不带名字的 `cne derive` 只列出可重算的目标，要发布必须给出名字；`cne derive` 的结果为 `degraded` 时退出码非 0。脚本里若依赖这两处，按新行为改。升级后第一次日更会把 `industry_index` 和 `market_breadth` 最近 45 天重算一遍。可选数据集 `quote_snapshots` 默认关闭，不打开就不写这张表。 |
+| 0.30.0 | 本版没有要手动运行的湖迁移。`pip install -U cnequity` 会装上湖引擎 `equitylake-core` 0.3.1。升级前先等正在运行的 `cne`（包括旧定时器和旧 `cne serve` 发起的任务）结束，升级后重新运行 `cne schedule install`。不带名字的 `cne derive` 只列出可重算的目标，要发布必须给出名字；`cne derive` 的结果为 `degraded` 时退出码非 0。脚本里若依赖这两处，按新行为改。升级后第一次日更会把 `industry_index` 和 `market_breadth` 最近 45 天重算一遍。可选数据集 `quote_snapshots` 默认关闭，不打开就不写这张表。 |
 | 其他版本 | 使用对应 Release 的说明。跨版本升级时检查中间各版的兼容性变更。 |
 
 ??? note "0.24.0–0.27.0"

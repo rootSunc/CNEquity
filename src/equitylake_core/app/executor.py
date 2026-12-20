@@ -671,8 +671,12 @@ def job_session(
     with exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.EXECUTOR):
         parent_gone = threading.Event()
         if os.environ.get(PARENT_PIPE_ENV) == "stdin":
+            pipe_fd = _keep_parent_pipe()
             threading.Thread(
-                target=_watch_parent, args=(parent_gone,), name="executor-pipe", daemon=True
+                target=_watch_parent,
+                args=(parent_gone, pipe_fd),
+                name="executor-pipe",
+                daemon=True,
             ).start()
         threading.Thread(
             target=_watch_job,
@@ -688,15 +692,36 @@ def job_session(
         path.unlink()
 
 
-def _watch_parent(gone: threading.Event) -> None:
+def _keep_parent_pipe() -> int:
+    """Move the executor pipe off stdin so a child process does not inherit it.
+
+    The watcher still sees the executor close the pipe. Stdin becomes the null
+    device: a console job does not read commands from it, and a child that
+    inherited the pipe could stall on Windows before it ran.
+    """
+    pipe_fd = os.dup(0)
+    os.set_inheritable(pipe_fd, False)
+    null_fd = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null_fd, 0)
+    finally:
+        os.close(null_fd)
+    return pipe_fd
+
+
+def _watch_parent(gone: threading.Event, fd: int = 0) -> None:
     # The raw descriptor, not ``sys.stdin.buffer``: a daemon thread blocked in
     # the buffered reader holds its lock, and the interpreter aborts at exit
     # when it cannot take that lock back.
     try:
-        while os.read(0, 65536):
+        while os.read(fd, 65536):
             pass
     except OSError:
         pass
+    finally:
+        if fd != 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
     gone.set()
 
 
