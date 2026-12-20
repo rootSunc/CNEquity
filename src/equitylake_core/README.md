@@ -12,6 +12,7 @@ pip install equitylake-core
 - Revisions and pinned snapshots
 - A coverage ledger with a gap planner
 - A three-stage fetch protocol (plan, fetch, parse) with a replayable raw archive
+- Realtime quotes (`equitylake_core.realtime`): one column contract, source failover, short-lived caching and caps, never written to the lake
 - Point-in-time reads, explicit upgrades, retention and holds
 - The application layer a market builds its commands and schedule on
 
