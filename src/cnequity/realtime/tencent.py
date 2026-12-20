@@ -43,6 +43,7 @@ from typing import Any
 
 import polars as pl
 
+from cnequity.realtime import tencent_series
 from cnequity.realtime._symbols import asset, from_prefixed, number, positive, prefixed, shares
 from cnequity.sources import tencent
 from equitylake_core.realtime import DEPTH_LEVELS, Session
@@ -57,9 +58,15 @@ _FIELDS = 52
 _HUNDRED_MILLION = 1e8
 
 
+#: What has a trade list: Shanghai and Shenzhen stocks and funds (see :mod:`.tencent_series`).
+_TICK_ASSETS = frozenset({"stock", "b_stock", "fund"})
+
+
 class TencentQuoteSource:
+    """Quotes, minute lines (:mod:`.tencent_series`) and trade lists."""
+
     name = tencent.SOURCE
-    capabilities = frozenset({"quote", "depth"})
+    capabilities = frozenset({"quote", "depth", "intraday", "ticks"})
     precision: Mapping[str, str] = {
         "volume": "lot",
         "float_mcap": "1e6",
@@ -68,11 +75,23 @@ class TencentQuoteSource:
     }
 
     def covers(self, kind: str, symbol: str) -> bool:
-        return kind == "quote" and asset(symbol) in _ASSETS
+        if kind == "ticks":
+            return asset(symbol) in _TICK_ASSETS and not symbol.endswith(".BJ")
+        return kind in ("quote", "intraday") and asset(symbol) in _ASSETS
 
     def requests(
         self, kind: str, symbols: Sequence[str], options: Mapping[str, Any]
     ) -> list[Request]:
+        if kind == "intraday":
+            return [
+                tencent_series.minute_request(self.name, symbol, prefixed(symbol), kind)
+                for symbol in symbols
+            ]
+        if kind == "ticks":
+            return [
+                tencent_series.summary_request(self.name, symbol, prefixed(symbol), kind)
+                for symbol in symbols
+            ]
         out = []
         for start in range(0, len(symbols), BATCH_SIZE):
             batch = symbols[start : start + BATCH_SIZE]
@@ -88,7 +107,19 @@ class TencentQuoteSource:
             )
         return out
 
+    def rest(
+        self, kind: str, request: Request, body: bytes, options: Mapping[str, Any]
+    ) -> list[Request]:
+        """The pages of a trade list its summary names."""
+        if kind != "ticks":
+            return []
+        return tencent_series.page_requests(request, body, options.get("last"))
+
     def parse(self, kind: str, request: Request, body: bytes, session: Session) -> pl.DataFrame:
+        if kind == "intraday":
+            return tencent_series.parse_minutes(request, body)
+        if kind == "ticks":
+            return tencent_series.parse_page(request, body)
         rows = []
         seen = 0
         for raw in body.decode("gb18030", errors="replace").splitlines():

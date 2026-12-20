@@ -167,8 +167,10 @@ cne quote --config
 cne quote --depth
 cne quote --file
 cne quote --format
+cne quote --intraday
 cne quote --sort
 cne quote --source
+cne quote --ticks
 cne quote --top
 cne quote --watch
 cne quote <symbols>

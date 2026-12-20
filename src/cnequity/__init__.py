@@ -6,7 +6,17 @@ __version__ = "0.29.0"
 
 #: Realtime quotes at the top level (``cne.quote(...)``), imported on first use
 #: so ``import cnequity`` stays light.
-_REALTIME = ("quote", "quote_with_receipt", "market", "market_with_receipt", "watch")
+_REALTIME = (
+    "quote",
+    "quote_with_receipt",
+    "market",
+    "market_with_receipt",
+    "watch",
+    "intraday",
+    "intraday_with_receipt",
+    "ticks",
+    "ticks_with_receipt",
+)
 
 
 def __getattr__(name: str):

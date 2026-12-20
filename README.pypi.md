@@ -86,7 +86,7 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 | 退市股与 PIT 财报 | 取决于接口 | 取决于接口 | 部分提供 | 内置 |
 | 行级溯源与版本复现 | 无 | 无 | 无 | 有 |
 | 给 AI 用 | 自己封装 | 自己封装 | 自己封装 | `cne mcp` |
-| 实时 / 盘中行情 | 有 | 部分接口有 | 无 | 实时快照与五档；盘中分时计划中 |
+| 实时 / 盘中行情 | 有 | 部分接口有 | 无 | 实时快照、五档、分时与逐笔 |
 | 第一次拿到数据 | 一行代码 | 注册后一行代码 | 登录后一行代码 | 先建湖，demo 约 1 分钟 |
 
 ## 数据范围
@@ -113,7 +113,7 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 
 ## 常见问题
 
-**能拿到实时行情吗？** 能。`cne.quote("600519")` 查现在的价格，`cne.market(board="star", sort="pct_change")` 看板块排行，`cne.watch()` 盯盘；命令行用 `cne quote`，AI 用 MCP 工具 `get_quote`。行情当场从腾讯、新浪、通达信取，不写入湖，不建湖也能用。盘中分时和逐笔还在计划中；历史分钟线和分笔是可选的数据集。详见[实时行情](https://rootsunc.github.io/CNEquity/query/realtime/)。
+**能拿到实时行情吗？** 能。`cne.quote("600519")` 查现在的价格，`cne.market(board="star", sort="pct_change")` 看板块排行，`cne.watch()` 盯盘；命令行用 `cne quote`，AI 用 MCP 工具 `get_quote`。行情当场从腾讯、新浪、通达信取，不写入湖，不建湖也能用。`cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔；历史分钟线和分笔是可选的数据集。详见[实时行情](https://rootsunc.github.io/CNEquity/query/realtime/)。
 
 **能直接做回测或下单吗？** 不能，项目只负责数据。`load()` 返回的数据表和 `cne storage export` 导出的 Parquet 可以接进任何回测框架。
 

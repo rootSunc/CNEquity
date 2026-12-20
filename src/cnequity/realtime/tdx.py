@@ -16,6 +16,17 @@ What the wire gives, checked against Sina and Tencent on 2026-12-18:
   session's date and cannot judge a TDX quote stale by its stamp.
 
 No Beijing market: TDX quotes carry none, so BJ symbols go to the next source.
+
+**Trades** (``ticks``): the same-session transaction command, up to 1,800
+trades a packet, the newest packet first (offset 0) and oldest first within
+it. Checked against Tencent's list for 900901.SH on 2026-12-18: the same 121
+trades, prices and lots, but stamped to the minute only, and direction ``0``
+is a buy, ``1`` a sell; ``2`` marked the 15:00 closing auction, read as
+neutral. No amount comes with a trade, so it stays null. No trade list for
+indices. Trades after 15:00 (the after-hours session) are left out.
+
+No minute line: the minute-line command (``0x051d``) answers here in a layout
+that does not match the one tdxpy decodes, and Tencent's line is used.
 """
 
 from __future__ import annotations
@@ -35,24 +46,38 @@ _ASSETS = frozenset({"stock", "b_stock", "fund", "index"})
 _EXCHANGES = {market: exchange for exchange, market in TDX_MARKETS.items()}
 
 
+#: Trades a transaction packet holds at most.
+TICKS_PER_PACKET = 1800
+_TICK_ASSETS = frozenset({"stock", "b_stock", "fund"})
+_TICK_SIDES = {0: "buy", 1: "sell"}
+_LAST_MINUTE = "15:00"
+
+
 class TdxQuoteSource:
     name = tdx.SOURCE
-    capabilities = frozenset({"quote", "depth"})
+    capabilities = frozenset({"quote", "depth", "ticks"})
+    #: Trade packets run newest first (see the module docstring).
+    pages_newest_first = True
     precision: Mapping[str, str] = {
+        "time": "minute",
         "volume": "lot",
         "amount": "float32",
         **{f"{side}_vol{level}": "lot" for side in ("bid", "ask") for level in range(1, 6)},
     }
 
     def covers(self, kind: str, symbol: str) -> bool:
-        if kind != "quote":
-            return False
         _code, _, exchange = symbol.partition(".")
-        return exchange in TDX_MARKETS and asset(symbol) in _ASSETS
+        if exchange not in TDX_MARKETS:
+            return False
+        if kind == "ticks":
+            return asset(symbol) in _TICK_ASSETS
+        return kind == "quote" and asset(symbol) in _ASSETS
 
     def requests(
         self, kind: str, symbols: Sequence[str], options: Mapping[str, Any]
     ) -> list[Request]:
+        if kind == "ticks":
+            return [tick_request(symbol, 0, kind) for symbol in symbols]
         out = []
         for start in range(0, len(symbols), tdx_quotes.PER_REQUEST):
             batch = symbols[start : start + tdx_quotes.PER_REQUEST]
@@ -64,7 +89,20 @@ class TdxQuoteSource:
             out.append(replace(request, cells=tuple((kind, symbol) for symbol in batch)))
         return out
 
+    def following(
+        self, kind: str, request: Request, body: bytes, earlier: list[bytes]
+    ) -> Request | None:
+        """The next, older packet while the last one came back full."""
+        if kind != "ticks" or len(tick_records(request, body)) < TICKS_PER_PACKET:
+            return None
+        ((_kind, symbol),) = request.cells
+        return tick_request(symbol, (len(earlier) + 1) * TICKS_PER_PACKET, kind)
+
     def parse(self, kind: str, request: Request, body: bytes, session: Session) -> pl.DataFrame:
+        if kind == "ticks":
+            ((_kind, symbol),) = request.cells
+            rows = tick_rows(symbol, tick_records(request, body), session.date)
+            return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
         rows = [row for raw in tdx_quotes.records(request, body) if (row := quote_row(raw))]
         return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
 
@@ -113,3 +151,63 @@ def quote_row(raw: Mapping[str, Any]) -> dict | None:
             row[f"{side}{level}"] = price(f"{side}{level}_raw") if quantity else None
             row[f"{side}_vol{level}"] = quantity
     return row
+
+
+def tick_request(symbol: str, start: int, kind: str = "ticks") -> Request:
+    """The transaction packet for *symbol*'s trades, *start* trades back from the newest."""
+    import struct
+
+    code, _, exchange = symbol.partition(".")
+    packet = bytearray.fromhex("0c 17 08 01 01 01 0e 00 0e 00 c5 0f")
+    packet.extend(
+        struct.pack("<H6sHH", TDX_MARKETS[exchange], code.encode(), start, TICKS_PER_PACKET)
+    )
+    return Request(
+        tdx.SOURCE,
+        f"realtime_ticks:{symbol}:{start}",
+        f"tdx://ticks/{symbol}?start={start}",
+        archive=False,
+        cells=((kind, symbol),),
+        body=bytes(packet),
+    )
+
+
+def tick_records(request: Request, frame: bytes) -> list[dict]:
+    """The trades a response *frame* holds; :class:`FetchError` if it cannot be read."""
+    import struct
+
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_transaction_data import (
+        GetTransactionDataCmd,
+    )
+    from equitylake_core.source import FetchError
+
+    body = tdx.body_of(request, frame)
+    try:
+        return list(GetTransactionDataCmd(None).parseResponse(body) or [])
+    except (struct.error, IndexError, ValueError) as exc:
+        raise FetchError(request, f"unreadable TDX trades body: {exc}") from None
+
+
+def tick_rows(symbol: str, records: list[dict], day) -> list[dict]:
+    """*records* in the tick contract's columns, stamped on *day* to the minute."""
+    from cnequity.sources.tdx_protocol._wire.helper import get_security_coefficient
+
+    code, _, exchange = symbol.partition(".")
+    try:
+        divisor = round(1 / get_security_coefficient(TDX_MARKETS[exchange], code))
+    except (NotImplementedError, KeyError):
+        return []
+    rows = []
+    for raw in records:
+        if raw["time"] > _LAST_MINUTE:
+            continue
+        rows.append(
+            {
+                "symbol": symbol,
+                "time": f"{day.isoformat()}T{raw['time']}:00",
+                "price": positive(raw["price_raw"] / divisor),
+                "volume": shares(symbol, raw["vol"]),
+                "side": _TICK_SIDES.get(int(raw["direction"]), "neutral"),
+            }
+        )
+    return rows

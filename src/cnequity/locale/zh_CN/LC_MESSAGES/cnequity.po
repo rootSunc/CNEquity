@@ -1121,6 +1121,14 @@ msgstr "--if-stale 会重算整个湖；请去掉 --dataset，或者去掉 --if-
 msgid "--industry takes only --start and --end"
 msgstr "--industry 只接受 --start 和 --end"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--intraday and --ticks do not take --watch, --depth or --sort"
+msgstr "--intraday 和 --ticks 不能与 --watch、--depth 或 --sort 一起用"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "--intraday and --ticks take exactly one symbol"
+msgstr "--intraday 和 --ticks 只接受一个代码"
+
 #: cnequity/cli/quality_cmds.py
 msgid "--json only works with --datasets; without it the run summary is already JSON"
 msgstr "--json 只能和 --datasets 一起用；不加 --datasets 时输出的运行摘要本来就是 JSON"
@@ -5438,6 +5446,14 @@ msgstr "这里看不出克隆共享的数据块，删除实际释放的空间可
 msgid "Shared risk-control surface: {radius} (the {count} endpoints below go down together)"
 msgstr "共用风控面：{radius}（下面 {count} 个端点会一起挂）"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Show one symbol's minute line for the session instead of its quote."
+msgstr "显示一个代码当天的分时线，而不是行情。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Show one symbol's trades for the session, the latest --top (default 30)."
+msgstr "显示一个代码当天的逐笔成交，取最新的 --top 笔（默认 30）。"
+
 #: cnequity/cli/govern_cmds.py
 msgid "Show one versioned profile and its stable scope hash."
 msgstr "展示某个带版本的 profile 及其稳定的 scope hash。"
@@ -5467,7 +5483,9 @@ msgid ""
 "  cne quote 600519 000001 茅台\n"
 "  cne quote 600519 --depth\n"
 "  cne quote 600519 000001 --watch 3\n"
-"  cne quote --board star --top 20"
+"  cne quote --board star --top 20\n"
+"  cne quote 600519 --intraday\n"
+"  cne quote 600519 --ticks --top 50"
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
@@ -5480,7 +5498,9 @@ msgstr ""
 "  cne quote 600519 000001 茅台\n"
 "  cne quote 600519 --depth\n"
 "  cne quote 600519 000001 --watch 3\n"
-"  cne quote --board star --top 20"
+"  cne quote --board star --top 20\n"
+"  cne quote 600519 --intraday\n"
+"  cne quote 600519 --ticks --top 50"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Show shared cooldowns, egress budgets, recent request telemetry and debt-resume entry points, offline."
@@ -7443,6 +7463,10 @@ msgstr "futures_continuous 必须全量重算，不支持 --start / --end"
 #: cnequity/cli/quality_cmds.py
 msgid "gaps inside the range"
 msgstr "区间内缺口"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "give --intraday or --ticks, not both"
+msgstr "--intraday 和 --ticks 只能二选一"
 
 #: cnequity/cli/realtime_cmds.py
 msgid "give at least one symbol, or --board"

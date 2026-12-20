@@ -52,8 +52,8 @@ TOOLS: list[dict] = [
             "on, some answers come from the vendor rather than the lake and say so. "
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
-            "run_sql for aggregation, and get_quote / get_market_snapshot for "
-            "what is trading right now (no lake holds that)."
+            "run_sql for aggregation, and get_quote / get_market_snapshot / "
+            "get_intraday for what is trading right now (no lake holds that)."
         ),
         "inputSchema": {
             "type": "object",
@@ -321,6 +321,35 @@ TOOLS += [
             },
         },
         "handler": realtime.get_market_snapshot,
+    },
+    {
+        "name": "get_intraday",
+        "description": (
+            "One security's minute line for the current session, fetched now and not "
+            "stored: one row per bar, labelled by the minute it ends (09:31 holds the "
+            "opening auction, 15:00 the closing one), with the bar's last price, the "
+            "running average price, and the bar's volume and amount. 240 one-minute bars "
+            "for a full session; pass every=5, 15, 30 or 60 for fewer, larger bars. Use "
+            "it for 'how did X trade today'; for earlier days use query_bars on the "
+            "lake's minute_bars. Read `session`: when `live` is false this is the last "
+            "session's line, and `warning` says so."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "One code or name, e.g. '600519.SH', '茅台', '000300.SH'.",
+                },
+                "every": {
+                    "type": "integer",
+                    "enum": list(realtime.EVERY),
+                    "description": "Minutes per bar, default 1.",
+                },
+            },
+            "required": ["symbol"],
+        },
+        "handler": realtime.get_intraday,
     },
 ]
 

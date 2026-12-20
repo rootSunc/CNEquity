@@ -234,7 +234,17 @@ class QuoteSource(Protocol):
 
     Both halves are pure, as with :class:`equitylake_core.source.Source`: a
     source is tested on saved bodies. A source that pages (a day's trades)
-    also has ``following(kind, request, body, earlier) -> Request | None``.
+    also has one of:
+
+    * ``following(kind, request, body, earlier) -> Request | None``: the next
+      page, read off the one before; pages are asked for one at a time;
+    * ``rest(kind, request, body, options) -> list[Request]``: every page
+      after the first, when the first names them all (a page count); they
+      are asked for together, under the source's pacing.
+
+    A source whose pages run newest first sets ``pages_newest_first = True``:
+    its pages are put back in time order before their rows are joined, so
+    rows stamped alike (trades to the minute) keep their order.
     """
 
     #: The :class:`Policy` its requests are sent under (``Request.source``).
@@ -613,7 +623,7 @@ class RealtimeClient:
             asked_at=asked_at,
             attempts=tuple(routed.attempts),
             missing=dict(routed.missing),
-            precision=self._precision(kept_sources | routed.sources, frame.columns),
+            precision=self._precision(kept_sources | routed.sources, frame),
             age=round(now - oldest, 3),
             warnings=_warnings(session),
         )
@@ -649,7 +659,7 @@ class RealtimeClient:
             asked_at=asked_at,
             attempts=tuple(routed.attempts),
             missing=dict(routed.missing),
-            precision=self._precision(routed.sources, frame.columns),
+            precision=self._precision(routed.sources, frame),
             age=round(age, 3),
             warnings=_warnings(session),
         )
@@ -752,11 +762,14 @@ class RealtimeClient:
             for _kind, symbol in request.cells:
                 failed.setdefault(symbol, f"{item.name}: {reason}")
 
+        rest = getattr(item, "rest", None)
         if following is None:
             answers: list[list[tuple[Request, bytes]] | FetchError] = [
                 [(request, body)] if isinstance(body, bytes) else body
                 for request, body in zip(requests, self.fetcher.fetch_all(requests), strict=True)
             ]
+            if rest is not None:
+                answers = [self._rest(rest, kind, answer, options) for answer in answers]
         else:
             answers = []
             for request in requests:
@@ -774,6 +787,8 @@ class RealtimeClient:
             if isinstance(answer, FetchError):
                 charge(request, str(answer))
                 continue
+            if getattr(item, "pages_newest_first", False):
+                answer = answer[::-1]
             try:
                 pages = [item.parse(kind, page, body, session) for page, body in answer]
             except FetchError as exc:
@@ -789,6 +804,27 @@ class RealtimeClient:
             fetched_at=pl.lit(fetched_at.astimezone(timezone.utc)),
         )
         return frame, errors, failed, answered
+
+    def _rest(
+        self,
+        rest: Callable[..., list[Request]],
+        kind: str,
+        answer: list[tuple[Request, bytes]] | FetchError,
+        options: Mapping[str, Any],
+    ) -> list[tuple[Request, bytes]] | FetchError:
+        """*answer*'s first page and every page it names; a page that fails fails it all."""
+        if isinstance(answer, FetchError):
+            return answer
+        ((first, body),) = answer
+        try:
+            pages = rest(kind, first, body, options)
+        except FetchError as exc:
+            return exc
+        bodies = self.fetcher.fetch_all(pages) if pages else []
+        for page in bodies:
+            if isinstance(page, FetchError):
+                return page
+        return [(first, body), *zip(pages, bodies, strict=True)]  # type: ignore[list-item]
 
     def _resting(self, name: str) -> str | None:
         with self._lock:
@@ -809,14 +845,15 @@ class RealtimeClient:
                 breaker.failures = 0
                 breaker.resting_until = self._monotonic() + self.limits.breaker_cooldown
 
-    def _precision(self, names: set[str], columns: Sequence[str]) -> dict[str, dict[str, str]]:
-        """How exact each answered column is, per source; columns not returned are left out."""
+    def _precision(self, names: set[str], frame: pl.DataFrame) -> dict[str, dict[str, str]]:
+        """How exact each answered column is, per source: only the values a source filled."""
         out: dict[str, dict[str, str]] = {}
         for item in self.sources:
             if item.name not in names:
                 continue
+            mine = frame.filter(pl.col("source") == item.name)
             for column, how in getattr(item, "precision", {}).items():
-                if column in columns:
+                if column in mine.columns and mine[column].is_not_null().any():
                     out.setdefault(column, {})[item.name] = how
         return out
 

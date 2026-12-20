@@ -37,6 +37,10 @@ TABLE_COLUMNS = (
     "turnover_rate",
 )
 DEFAULT_BOARD_TOP = 30
+DEFAULT_TICKS = 30
+#: The table's columns for a minute line and for trades.
+INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume", "amount")
+TICK_COLUMNS = ("time", "price", "volume", "amount", "side")
 
 _STATES = {
     "pre_open": N_("before the open"),
@@ -80,6 +84,16 @@ _STATES = {
 )
 @click.option("--depth", is_flag=True, help=N_("Add the five-level order book."))
 @click.option(
+    "--intraday",
+    is_flag=True,
+    help=N_("Show one symbol's minute line for the session instead of its quote."),
+)
+@click.option(
+    "--ticks",
+    is_flag=True,
+    help=N_("Show one symbol's trades for the session, the latest --top (default 30)."),
+)
+@click.option(
     "--watch",
     "interval",
     type=float,
@@ -111,6 +125,8 @@ def quote_cmd(
     asc: bool,
     top: int | None,
     depth: bool,
+    intraday: bool,
+    ticks: bool,
     interval: float | None,
     fmt: str,
     source: str,
@@ -127,6 +143,8 @@ def quote_cmd(
       cne quote 600519 --depth
       cne quote 600519 000001 --watch 3
       cne quote --board star --top 20
+      cne quote 600519 --intraday
+      cne quote 600519 --ticks --top 50
     """
     from cnequity.realtime import Client
     from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
@@ -140,6 +158,16 @@ def quote_cmd(
         raise click.UsageError(_("give at least one symbol, or --board"))
     if board and interval is not None:
         raise click.UsageError(_("--watch follows symbols, not a whole board"))
+    series = "intraday" if intraday else "ticks" if ticks else None
+    if series is not None:
+        if intraday and ticks:
+            raise click.UsageError(_("give --intraday or --ticks, not both"))
+        if board or len(wanted) != 1:
+            raise click.UsageError(_("--intraday and --ticks take exactly one symbol"))
+        if interval is not None or depth or sort:
+            raise click.UsageError(
+                _("--intraday and --ticks do not take --watch, --depth or --sort")
+            )
 
     config = False
     if not (config_is_implicit() and not Path(config_path).expanduser().exists()):
@@ -149,6 +177,18 @@ def quote_cmd(
         with Client(config) as client:
             if interval is not None:
                 _watch(client, wanted, interval, depth=depth, source=source, fmt=fmt)
+                return
+            if series is not None:
+                (symbol,) = wanted
+                if series == "intraday":
+                    result = client.intraday_with_receipt(symbol, source=source)
+                    if top:
+                        result = type(result)(result.frame.tail(top), result.receipt)
+                else:
+                    result = client.ticks_with_receipt(
+                        symbol, last=top or DEFAULT_TICKS, source=source
+                    )
+                _emit_series(result.frame, result.receipt, fmt=fmt, kind=series)
                 return
             if board:
                 result = client.market_with_receipt(
@@ -230,6 +270,29 @@ def _emit(frame, receipt, *, fmt: str, depth: bool) -> None:
         click.echo(note, err=True)
 
 
+def _emit_series(frame, receipt, *, fmt: str, kind: str) -> None:
+    """A minute line or a trade list: the same formats as quotes, with its own columns."""
+    if fmt != "table":
+        _emit(frame, receipt, fmt=fmt, depth=False)
+        return
+    import polars as pl
+
+    columns = INTRADAY_COLUMNS if kind == "intraday" else TICK_COLUMNS
+    stamp = columns[0]
+    shown = frame.select([name for name in columns if name in frame.columns])
+    if shown.height:
+        layout = "%H:%M" if kind == "intraday" else "%H:%M:%S"
+        shown = shown.with_columns(pl.col(stamp).dt.strftime(layout))
+        if kind == "ticks" and frame["source"].eq("tdx_protocol").any():
+            # TDX stamps a trade to the minute; seconds would claim more.
+            shown = shown.with_columns(pl.col(stamp).str.slice(0, 5))
+    symbol = frame["symbol"][0] if frame.height else ""
+    click.echo(f"{_session_line(receipt)} · {symbol}")
+    click.echo(_table(shown, columns=columns))
+    for note in _notes(receipt):
+        click.echo(note, err=True)
+
+
 def _json_payload(frame, receipt) -> dict:
     session = receipt.session
     return {
@@ -242,10 +305,10 @@ def _json_payload(frame, receipt) -> dict:
     }
 
 
-def _table(frame) -> str:
+def _table(frame, *, columns: tuple[str, ...] = TABLE_COLUMNS) -> str:
     import polars as pl
 
-    shown = frame.select([name for name in TABLE_COLUMNS if name in frame.columns])
+    shown = frame.select([name for name in columns if name in frame.columns])
     if "amount" in shown.columns:
         # Turnover to the yuan; the fen only add width.
         shown = shown.with_columns(pl.col("amount").round(0).cast(pl.Int64, strict=False))

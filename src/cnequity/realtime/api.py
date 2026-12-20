@@ -8,10 +8,12 @@
     cne.market(board="star", sort="pct_change", top=20)  # a whole board, ranked
     for frame in cne.watch(["600519", "000001"], interval=3):
         ...                                              # only the rows that moved
+    cne.intraday("600519")                               # today's minute line, 240 bars
+    cne.ticks("600519", last=50)                         # the latest 50 trades
 
-Each returns a polars DataFrame in the columns of
-:func:`equitylake_core.realtime.quote_schema`, plus ``name_flag`` (the
-vendor's XD / XR / DR / N / C prefix). The ``*_with_receipt`` forms return
+Quotes come in the columns of :func:`equitylake_core.realtime.quote_schema`,
+plus ``name_flag`` (the vendor's XD / XR / DR / N / C prefix); minute lines
+and trades in those of ``intraday_schema`` and ``tick_schema``. The ``*_with_receipt`` forms return
 the frame with its receipt: which source answered each symbol, which symbols
 none did and why, and whether the session was live.
 
@@ -39,10 +41,14 @@ from equitylake_core.source import Fetcher
 
 __all__ = [
     "Client",
+    "intraday",
+    "intraday_with_receipt",
     "market",
     "market_with_receipt",
     "quote",
     "quote_with_receipt",
+    "ticks",
+    "ticks_with_receipt",
     "watch",
 ]
 
@@ -142,6 +148,22 @@ class Client:
             depth=depth,
             source=source,
         )
+
+    def intraday(self, symbol: str, *, source: str = "auto") -> pl.DataFrame:
+        """The session's minute line: one bar per minute, labelled by the minute it ends."""
+        return self.intraday_with_receipt(symbol, source=source).frame
+
+    def intraday_with_receipt(self, symbol: str, *, source: str = "auto") -> RealtimeResult:
+        return self._client.intraday(symbol, source=source)
+
+    def ticks(self, symbol: str, *, last: int | None = None, source: str = "auto") -> pl.DataFrame:
+        """The session's trades, oldest first; only the latest *last* when given."""
+        return self.ticks_with_receipt(symbol, last=last, source=source).frame
+
+    def ticks_with_receipt(
+        self, symbol: str, *, last: int | None = None, source: str = "auto"
+    ) -> RealtimeResult:
+        return self._client.ticks(symbol, last=last, source=source)
 
     def watch(
         self,
@@ -267,6 +289,28 @@ def market_with_receipt(
         depth=depth,
         source=source,
     )
+
+
+def intraday(symbol: str, *, source: str = "auto", config=None) -> pl.DataFrame:
+    """The session's minute line (see :meth:`Client.intraday`)."""
+    return _shared_client(config).intraday(symbol, source=source)
+
+
+def intraday_with_receipt(symbol: str, *, source: str = "auto", config=None) -> RealtimeResult:
+    return _shared_client(config).intraday_with_receipt(symbol, source=source)
+
+
+def ticks(
+    symbol: str, *, last: int | None = None, source: str = "auto", config=None
+) -> pl.DataFrame:
+    """The session's trades (see :meth:`Client.ticks`)."""
+    return _shared_client(config).ticks(symbol, last=last, source=source)
+
+
+def ticks_with_receipt(
+    symbol: str, *, last: int | None = None, source: str = "auto", config=None
+) -> RealtimeResult:
+    return _shared_client(config).ticks_with_receipt(symbol, last=last, source=source)
 
 
 def watch(

@@ -1,4 +1,4 @@
-"""Realtime quotes for an agent: ``get_quote`` and ``get_market_snapshot``.
+"""Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot`` and ``get_intraday``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -68,6 +68,17 @@ UNITS = (
     "listing's early days without price limits."
 )
 
+INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume", "amount", "source")
+INTRADAY_UNITS = (
+    "Fetched from the vendor just now; not stored in the lake. One row per bar, labelled by "
+    "the minute it ends (09:31 holds the opening auction, 15:00 the closing one), as the "
+    "lake's minute_bars. price is the bar's last price in yuan, avg_price the session's "
+    "running average price, volume (shares; an index: the vendor's units) and amount (yuan) "
+    "the bar's own. During the session the last bar may still be forming."
+)
+#: Minutes a bar of ``get_intraday`` may span: each divides a half-session (120).
+EVERY = (1, 5, 15, 30, 60)
+
 _clients: dict[int, Any] = {}
 _lock = threading.Lock()
 
@@ -125,7 +136,60 @@ def get_market_snapshot(
     return payload
 
 
-def _answer(ask, depth: bool) -> dict:
+def get_intraday(config: Config, *, symbol: Any, every: int | None = None) -> dict:
+    """One symbol's minute line for the session, in bars of *every* minutes."""
+    wanted = _symbols(symbol)
+    if not wanted or len(wanted) != 1:
+        raise ToolError("symbol is required: one code such as '600519.SH', or a name")
+    try:
+        span = 1 if every is None else int(every)
+    except (TypeError, ValueError):
+        span = 0
+    if span not in EVERY:
+        raise ToolError(f"every must be one of {', '.join(map(str, EVERY))}, got {every!r}")
+    (one,) = wanted
+
+    def ask() -> RealtimeResult:
+        result = _client(config).intraday_with_receipt(one)
+        return RealtimeResult(_bars(result.frame, span), result.receipt)
+
+    out = _answer(ask, depth=False, columns=INTRADAY_COLUMNS, units=INTRADAY_UNITS)
+    out["every"] = span
+    return out
+
+
+def _bars(frame, span: int):
+    """*frame*'s one-minute bars merged *span* at a time within each half-session.
+
+    A bar takes its last minute's label, price and running average and the sum
+    of its volumes and amounts; an amount the source does not give (Beijing)
+    stays null rather than summing to zero.
+    """
+    import polars as pl
+
+    if span == 1 or not frame.height:
+        return frame
+    afternoon = pl.col("minute").dt.hour() >= 13
+    ranked = frame.with_columns(_half=afternoon).with_columns(
+        _slot=pl.int_range(pl.len()).over("_half") // span
+    )
+    amount = pl.col("amount")
+    return (
+        ranked.group_by("_half", "_slot", maintain_order=True)
+        .agg(
+            pl.col("symbol").last(),
+            pl.col("minute").last(),
+            pl.col("price").last(),
+            pl.col("avg_price").last(),
+            pl.col("volume").sum(),
+            pl.when(amount.is_not_null().any()).then(amount.sum()).alias("amount"),
+            pl.col("source").last(),
+        )
+        .drop("_half", "_slot")
+    )
+
+
+def _answer(ask, depth: bool, *, columns=COLUMNS, units: str = UNITS) -> dict:
     try:
         result = ask()
     except UnknownSymbol as exc:
@@ -134,12 +198,12 @@ def _answer(ask, depth: bool) -> dict:
         raise ToolError(str(exc)) from None
     except RealtimeUnavailable as exc:
         raise ToolError(f"no realtime source answered: {exc}") from None
-    return payload(result, depth=depth)
+    return payload(result, depth=depth, columns=columns, units=units)
 
 
-def payload(result: RealtimeResult, *, depth: bool) -> dict:
+def payload(result: RealtimeResult, *, depth: bool, columns=COLUMNS, units: str = UNITS) -> dict:
     frame = result.frame
-    wanted = [*COLUMNS, *(DEPTH_COLUMNS if depth else ())]
+    wanted = [*columns, *(DEPTH_COLUMNS if depth else ())]
     page = frame.select([name for name in wanted if name in frame.columns])
     receipt = result.receipt
     session = receipt.session
@@ -151,7 +215,7 @@ def payload(result: RealtimeResult, *, depth: bool) -> dict:
         "rows": [[_scalar(value) for value in row] for row in page.iter_rows()],
         "returned": page.height,
         "sources": sorted(set(frame["source"].drop_nulls().to_list())),
-        "units": UNITS,
+        "units": units,
     }
     if receipt.missing:
         out["missing"] = dict(receipt.missing)

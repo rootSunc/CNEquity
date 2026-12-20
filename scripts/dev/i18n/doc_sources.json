@@ -6,12 +6,12 @@
   "getting-started/installation.md": "a0771f2b716e9d4326bd9831c11085a2fcd92eb82d8b016ef2849ea1db0f4662",
   "getting-started/quickstart.md": "7528f8d385f234d25e03f3217d2cbb44a3c35c0a9b4e94f54e865e950260062b",
   "getting-started/upgrade-0.25.md": "a92af5f5d5f69fa943a9f6314ecd680f0ddfc13f1091b43f5f5f547120d945e1",
-  "index.md": "9ae8d09ef7e0fb79b15761d95356f4dd78765356706339ae2a09c03cd558eb09",
+  "index.md": "5c55a6e83f1d942ae22caf36794ac96e00612c291337e13d16859739bfd918ba",
   "legal-and-data-sources.md": "14050be4a3b741ab1288a33bf09527e2e7e9420a2a993091425c193f93f12665",
   "operations/runbook.md": "33e576910b19dae7a3eb30aca3744fa9c952358f097d726c7703a59ec8f05655",
   "operations/troubleshooting.md": "8258e37049e8ee4f525ae76b5791481debf522fc4021feb2a88ee20dffbbe240",
   "query/guide.md": "f38e5a85867cfbdf5a97a0fcb7d30f58f34e94d8fc806f08eb00d7f40bcd52e7",
-  "query/mcp.md": "87acfd0d1617b59d6be45d7779482a9156494a1b03c856fee76e5d034e45296b",
+  "query/mcp.md": "39a574600a246c4517ac4419a11f5d1708514dda7dd363af8723eb2eede6ef38",
   "query/python-api.md": "8d9a60e9f9321061b2301e561a6f1ad2ee67b7286dc13f8bcdfdc11eded9d381",
-  "query/realtime.md": "60090c3c948389f3cf232e854e1ae3392aa69090ad795923ae88ed2b0b4e675c"
+  "query/realtime.md": "d0b122df475e409ef7ef972f97cee1686c3284769ea00d2e60a57f9241af4d86"
 }

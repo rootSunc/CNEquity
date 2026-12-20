@@ -1,4 +1,4 @@
-"""`cne quote` and the MCP get_quote / get_market_snapshot tools, on a fake client."""
+"""`cne quote` and the MCP get_quote / get_market_snapshot / get_intraday tools, on a fake client."""
 
 from __future__ import annotations
 
@@ -21,7 +21,9 @@ from equitylake_core.realtime import (
     RealtimeUnavailable,
     Session,
     UnknownSymbol,
+    intraday_schema,
     quote_schema,
+    tick_schema,
 )
 
 FRIDAY = date(2026, 12, 18)
@@ -89,6 +91,64 @@ class FakeClient:
 
     def market_with_receipt(self, **kwargs):
         return self._give("market", **kwargs)
+
+    def intraday_with_receipt(self, symbol, **kwargs):
+        return self._give("intraday", symbol=symbol, **kwargs)
+
+    def ticks_with_receipt(self, symbol, **kwargs):
+        return self._give("ticks", symbol=symbol, **kwargs)
+
+
+def series(kind: str, *, symbol: str = "600519.SH", state: str = "closed") -> RealtimeResult:
+    """A minute line of 240 one-lot bars, or four trades, in the contract's columns."""
+    zone = "Asia/Shanghai"
+    if kind == "intraday":
+        stamps = pl.datetime_range(
+            datetime(2026, 12, 18, 9, 31), datetime(2026, 12, 18, 11, 30), "1m", eager=True
+        ).append(
+            pl.datetime_range(
+                datetime(2026, 12, 18, 13, 1), datetime(2026, 12, 18, 15, 0), "1m", eager=True
+            )
+        )
+        n = stamps.len()
+        rows = {
+            "symbol": [symbol] * n,
+            "minute": stamps.dt.replace_time_zone(zone),
+            "price": [10.0 + i / 100 for i in range(n)],
+            "avg_price": [10.0] * n,
+            "volume": [100] * n,
+            "amount": [None if symbol.endswith(".BJ") else 1000.0] * n,
+        }
+        schema = intraday_schema(zone)
+    else:
+        stamps = pl.Series(
+            [datetime(2026, 12, 18, 14, 56, s) for s in (50, 53, 56)]
+            + [datetime(2026, 12, 18, 15, 0, 2)]
+        )
+        rows = {
+            "symbol": [symbol] * 4,
+            "time": stamps.dt.replace_time_zone(zone),
+            "price": [1520.06, 1519.5, 1520.98, 1516.44],
+            "volume": [1100, 1000, 300, 228300],
+            "amount": [1671808.0, 1519895.0, 456115.0, 346177472.0],
+            "side": ["buy", "sell", "buy", "neutral"],
+        }
+        schema = tick_schema(zone)
+    frame = pl.DataFrame(rows).with_columns(
+        session_date=pl.lit(FRIDAY), source=pl.lit("tencent"), origin=pl.lit("realtime")
+    )
+    frame = frame.with_columns(
+        [pl.lit(None, dtype=t).alias(n) for n, t in schema.items() if n not in frame.columns]
+    ).select(list(schema))
+    receipt = RealtimeReceipt(
+        kind=kind,
+        session=Session(FRIDAY, state),
+        asked_at=ASKED,
+        attempts=(),
+        missing={},
+        precision={"volume": {"tencent": "lot"}},
+    )
+    return RealtimeResult(frame, receipt)
 
 
 @pytest.fixture
@@ -256,4 +316,74 @@ def test_mcp_market_snapshot(fake):
 def test_mcp_market_snapshot_refusals(fake, kwargs):
     with pytest.raises(ToolError):
         mcp_realtime.get_market_snapshot(object(), **kwargs)
+    assert fake.calls == []
+
+
+def test_cli_intraday_prints_the_minute_line(fake):
+    fake.answer = series("intraday")
+    out = run("600519", "--intraday", "--top", "3")
+    assert out.exit_code == 0, out.output
+    assert fake.calls == [("intraday", {"symbol": "600519", "source": "auto"})]
+    assert "14:58" in out.output and "15:00" in out.output and "14:57" not in out.output
+    assert "600519.SH" in out.output.splitlines()[0]
+
+
+def test_cli_ticks_asks_for_the_latest_and_prints_seconds(fake):
+    fake.answer = series("ticks")
+    out = run("600519", "--ticks")
+    assert out.exit_code == 0, out.output
+    assert fake.calls == [("ticks", {"symbol": "600519", "last": 30, "source": "auto"})]
+    assert "15:00:02" in out.output and "neutral" in out.output
+    run("600519", "--ticks", "--top", "5", "--format", "csv")
+    assert fake.calls[-1][1]["last"] == 5
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("600519", "000001", "--ticks"),
+        ("--board", "star", "--intraday"),
+        ("600519", "--intraday", "--ticks"),
+        ("600519", "--ticks", "--watch", "3"),
+        ("600519", "--intraday", "--depth"),
+    ],
+)
+def test_cli_series_refuses_bad_combinations(fake, args):
+    out = run(*args)
+    assert out.exit_code == 2
+    assert fake.calls == []
+
+
+def test_mcp_intraday_payload(fake):
+    fake.answer = series("intraday")
+    body = mcp_realtime.get_intraday(object(), symbol="茅台")
+    assert fake.calls[0] == ("intraday", {"symbol": "茅台"})
+    assert body["columns"] == list(mcp_realtime.INTRADAY_COLUMNS)
+    assert body["returned"] == 240 and body["every"] == 1
+    assert body["rows"][0][0] == "2026-12-18T09:31:00+08:00"
+    assert "not live" in body["warning"]
+
+
+def test_mcp_intraday_merges_bars_within_each_half(fake):
+    fake.answer = series("intraday")
+    body = mcp_realtime.get_intraday(object(), symbol="600519", every=30)
+    stamps = [row[0][11:16] for row in body["rows"]]
+    assert stamps == ["10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]
+    row = dict(zip(body["columns"], body["rows"][0], strict=True))
+    assert row["volume"] == 3000 and row["amount"] == 30000.0
+    assert row["price"] == pytest.approx(10.29)
+
+
+def test_mcp_intraday_keeps_a_missing_amount_missing(fake):
+    fake.answer = series("intraday", symbol="920002.BJ")
+    body = mcp_realtime.get_intraday(object(), symbol="920002", every=60)
+    assert [row[4] for row in body["rows"]] == [None] * 4
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"symbol": []}, {"symbol": ["a", "b"]}, {"symbol": "a", "every": 7}]
+)
+def test_mcp_intraday_refusals(fake, kwargs):
+    with pytest.raises(ToolError):
+        mcp_realtime.get_intraday(object(), **kwargs)
     assert fake.calls == []

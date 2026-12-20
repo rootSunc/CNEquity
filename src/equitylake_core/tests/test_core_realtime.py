@@ -175,8 +175,8 @@ def test_a_failing_source_falls_over_to_the_next():
     first = Vendor("first", {"AAA": [quote("AAA", 11.0)]}, precision={"volume": "lot"})
     second = Vendor(
         "second",
-        {"AAA": [quote("AAA", 11.1)]},
-        precision={"amount": "float32", "bid_vol1": "lot"},
+        {"AAA": [quote("AAA", 11.1, amount=1110.0)]},
+        precision={"amount": "float32", "bid_vol1": "lot", "turnover_rate": "1e-2"},
     )
     first.down = True
     result = client(first, second).quote("AAA")
@@ -184,7 +184,8 @@ def test_a_failing_source_falls_over_to_the_next():
     attempts = {a.source: a for a in result.receipt.attempts}
     assert attempts["first"].answered == 0 and "HTTP 503" in attempts["first"].errors[0]
     assert attempts["second"].answered == 1
-    # bid_vol1 is not in a quote asked without depth, so its precision is not either.
+    # bid_vol1 is not in a quote asked without depth, and turnover_rate is null:
+    # the receipt speaks only of values the source gave.
     assert result.receipt.precision == {"amount": {"second": "float32"}}
 
 
@@ -392,6 +393,91 @@ def test_ticks_walk_every_page_and_keep_the_latest():
     assert result.frame["price"].to_list() == [13.0, 14.0]
     assert result.frame.schema["time"] == pl.Datetime("us", TZ)
     assert len(vendor.sent) == 4
+
+
+class CountedVendor(Vendor):
+    """Trades whose first answer says how many pages there are; ``broken`` fails one page."""
+
+    broken: int | None = None
+
+    def requests(self, kind, symbols, options):
+        (symbol,) = symbols
+        return [
+            Request(
+                self.name,
+                f"{kind}:{symbol}:count",
+                f"fake://{self.name}/{kind}?symbols={symbol}&count=1",
+                archive=False,
+                cells=((kind, symbol),),
+            )
+        ]
+
+    def transport(self, url, headers, timeout):
+        self.sent.append(url)
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        rows = self.book[query["symbols"][0]]
+        if "count" in query:
+            return Response(200, json.dumps({"pages": (len(rows) + 1) // 2}).encode())
+        page = int(query["page"][0])
+        if page == self.broken:
+            return Response(503, b"")
+        return Response(200, json.dumps(rows[page * 2 : page * 2 + 2]).encode())
+
+    def rest(self, kind, request, body, options):
+        (symbol,) = [cell[1] for cell in request.cells]
+        pages = json.loads(body)["pages"]
+        first = 0 if options.get("last") is None else max(0, pages - options["last"] // 2 - 1)
+        return [
+            Request(
+                self.name,
+                f"{kind}:{symbol}:{page}",
+                f"fake://{self.name}/{kind}?symbols={symbol}&page={page}",
+                archive=False,
+                cells=request.cells,
+            )
+            for page in range(first, pages)
+        ]
+
+    def parse(self, kind, request, body, session):
+        rows = json.loads(body)
+        return pl.DataFrame(rows) if isinstance(rows, list) and rows else pl.DataFrame()
+
+
+def trade(minute, price):
+    return {"symbol": "AAA", "time": f"2026-12-18T10:0{minute}:00", "price": price, "volume": 1}
+
+
+def test_a_first_answer_that_counts_the_pages_gets_them_all():
+    trades = [trade(minute, 10.0 + minute) for minute in range(5)]
+    vendor = CountedVendor("a", {"AAA": trades}, capabilities=("ticks",))
+    result = client(vendor).ticks("AAA")
+    assert result.frame["price"].to_list() == [10.0, 11.0, 12.0, 13.0, 14.0]
+    assert len(vendor.sent) == 4  # the count, then three pages
+    latest = CountedVendor("b", {"AAA": trades}, capabilities=("ticks",))
+    assert client(latest).ticks("AAA", last=2).frame["price"].to_list() == [13.0, 14.0]
+    assert len(latest.sent) == 3  # the count, then only the last two pages
+
+
+def test_a_page_that_fails_hands_the_symbol_to_the_next_source():
+    trades = [trade(minute, 10.0 + minute) for minute in range(5)]
+    broken = CountedVendor("a", {"AAA": trades}, capabilities=("ticks",))
+    broken.broken = 1
+    backup = Vendor("b", {"AAA": trades[:1]}, capabilities=("ticks",))
+    result = client(broken, backup).ticks("AAA")
+    assert result.frame["source"].to_list() == ["b"]
+    attempts = {a.source: a for a in result.receipt.attempts}
+    assert attempts["a"].answered == 0 and "503" in attempts["a"].errors[0]
+
+
+def test_pages_handed_out_newest_first_keep_the_order_of_rows_stamped_alike():
+    # Five trades in one minute, told apart only by their order.
+    trades = [trade(0, price) for price in (14.0, 13.0, 12.0, 11.0, 10.0)]
+    vendor = PagedVendor("a", {"AAA": trades}, capabilities=("ticks",))
+    vendor.pages_newest_first = True  # type: ignore[attr-defined]
+    # Page 0 holds the newest two, oldest first within the page, as TDX does.
+    vendor.book["AAA"] = [trades[1], trades[0], trades[3], trades[2], trades[4]]
+    result = client(vendor).ticks("AAA")
+    assert result.frame["price"].to_list() == [10.0, 11.0, 12.0, 13.0, 14.0]
 
 
 def test_a_session_state_outside_the_list_is_refused():

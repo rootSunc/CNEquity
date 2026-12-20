@@ -89,7 +89,9 @@ def test_tdx_batches_eighty_a_packet_and_leaves_beijing_and_bonds_out():
     assert requests[1].cells == (("quote", "600080.SH"),)
     assert not source.covers("quote", "920002.BJ")
     assert not source.covers("quote", "113001.SH")
-    assert not source.covers("ticks", "600519.SH")
+    assert source.covers("ticks", "600519.SH")
+    assert not source.covers("ticks", "000300.SH")
+    assert not source.covers("intraday", "600519.SH")
 
 
 def test_sina_is_exact_and_dated():

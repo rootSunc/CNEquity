@@ -1,6 +1,6 @@
 # 实时行情
 
-用 `cne.quote()` 查几只证券现在的价格，用 `cne.market()` 看整个板块的排行，用 `cne.watch()` 盯盘。数据当场从腾讯、新浪、通达信取，不写入湖；不建湖也能用。
+用 `cne.quote()` 查几只证券现在的价格，用 `cne.market()` 看整个板块的排行，用 `cne.watch()` 盯盘，用 `cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔。数据当场从腾讯、新浪、通达信取，不写入湖；不建湖也能用。
 
 ```python
 import cnequity as cne
@@ -11,9 +11,11 @@ cne.quote("600519", depth=True)                      # 加五档盘口
 cne.market(board="star", sort="pct_change", top=20)  # 科创板涨幅前 20
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # 第一次是全部行，之后只给有变化的行
+cne.intraday("600519")                               # 当天分时，240 根一分钟线
+cne.ticks("600519", last=50)                         # 最新 50 笔成交
 ```
 
-`quote()` 和 `market()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)。命令行的同等写法是 `cne quote`，AI agent 用 MCP 工具 `get_quote` 和 `get_market_snapshot`，见 [MCP](mcp.md#tools)。
+`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot` 和 `get_intraday`，见 [MCP](mcp.md#tools)。
 
 !!! warning "休市时拿到的是最后一个交易日的价格"
 
@@ -29,7 +31,7 @@ for frame in cne.watch(["600519", "000001"], interval=3):
 - 名称对应多只证券时抛 `UnknownSymbol`，`candidates` 列出候选，例如 `平安` 会列出平安银行、平安电工等。改用带后缀的代码即可。
 - 北交所证券在腾讯搜索里没有名称，没有湖时请用代码查。
 
-支持股票、B 股、基金（ETF、LOF 等）和指数，暂不支持可转债。分时和逐笔暂不提供。
+支持股票、B 股、基金（ETF、LOF 等）和指数，暂不支持可转债。
 
 ## quote() {#quote}
 
@@ -103,6 +105,46 @@ cne.watch(
 cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("symbol", "last")))
 ```
 
+## intraday() {#intraday}
+
+```python
+cne.intraday(symbol, *, source="auto", config=None) -> polars.DataFrame
+```
+
+一只证券当天的分时：每分钟一根，用这一分钟结束的时刻标记，和湖里的 `minute_bars` 一致。9:31 那根包含开盘集合竞价，15:00 那根是收盘集合竞价，一个完整交易日共 240 根；盘中只到最新一分钟，最后一根可能还在变。休市日给出上一个交易日的分时。只有腾讯提供，覆盖沪、深、北交所的股票、基金和指数。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `symbol` | str | 标准代码 |
+| `minute` | datetime | 这一分钟结束的时刻（北京时间） |
+| `price` | float | 这一分钟的最后价格 |
+| `avg_price` | float | 开盘以来的均价；指数和北交所证券为空 |
+| `volume` | int | 这一分钟的成交量，股；指数用各家一致的原值 |
+| `amount` | float | 这一分钟的成交额，元；北交所证券为空 |
+| `session_date`、`fetched_at`、`source`、`origin` | | 同[返回的列](#columns) |
+
+各分钟的成交量相加等于行情的 `volume`。盘后固定价格交易（15:05 以后）不计入，和行情一致。
+
+## ticks() {#ticks}
+
+```python
+cne.ticks(symbol, *, last=None, source="auto", config=None) -> polars.DataFrame
+```
+
+一只证券当天的逐笔成交，从早到晚排列；给了 `last` 只取最新的 `last` 笔。每一行是交易所约 3 秒一次的成交汇总，不是逐笔委托。覆盖沪、深的股票、B 股和基金；指数和北交所证券没有逐笔。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `symbol` | str | 标准代码 |
+| `time` | datetime | 成交时间；腾讯精确到秒，通达信只到分钟 |
+| `price` | float | 成交价 |
+| `volume` | int | 成交量，股（按手换算） |
+| `amount` | float | 成交额，元；通达信不给，为空 |
+| `side` | str | `buy` 主动买、`sell` 主动卖、`neutral` 无法区分（如集合竞价） |
+| `session_date`、`fetched_at`、`source`、`origin` | | 同[返回的列](#columns) |
+
+腾讯每页 70 笔，一只活跃股票一天有五六十页：取全天要几秒到十几秒，`last=50` 只取最后两三页，约 1 秒。腾讯取不到时由通达信补上，通达信一次给 1,800 笔，但时间只到分钟、没有成交额，取数凭证的 `precision` 会标明。盘后固定价格交易不计入。
+
 ## 返回的列 {#columns}
 
 | 列 | 类型 | 说明 |
@@ -153,11 +195,13 @@ cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("
 | 新浪 | `sina` | 沪、深、北交所 | 成交量精确到股、成交额精确到分，带行情时间；不给涨跌停价、换手率、量比、市值 |
 | 通达信 | `tdx_protocol` | 沪、深 | 成交量以手为单位换算成股，成交额是单精度浮点；不给行情时间，指数没有盘口 |
 
+分时只有腾讯提供；逐笔先问腾讯，取不到再问通达信。新浪只提供行情。
+
 用 `Client(sources=("sina", "tdx_protocol"))` 可以改变顺序或去掉某一家。
 
 ## 取数凭证 {#receipt}
 
-`quote_with_receipt()`、`market_with_receipt()` 参数与对应函数相同，返回 `RealtimeResult`：`frame` 是同样的表，`receipt` 记录这次取数的情况。
+`quote_with_receipt()`、`market_with_receipt()`、`intraday_with_receipt()`、`ticks_with_receipt()` 参数与对应函数相同，返回 `RealtimeResult`：`frame` 是同样的表，`receipt` 记录这次取数的情况。
 
 ```python
 result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
@@ -168,12 +212,12 @@ receipt.missing                              # {'999999.SZ': 'tencent: does not 
 
 | 字段 | 说明 |
 |---|---|
-| `kind` | `quote` |
+| `kind` | `quote`、`intraday` 或 `ticks` |
 | `session` | `Session`：`date` 是行情所属的交易日，`state` 是交易时段，`live` 表示价格是否还在变动 |
 | `asked_at` | 发出请求的时间 |
 | `attempts` | 每个源各问了多少只、答了多少只、失败原因，或为什么跳过 |
 | `missing` | 没有行情的代码及原因 |
-| `precision` | 结果中不精确的列及其精度，按源列出，如 `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`。`lot` 表示精确到手，`1e6` 表示精确到百万元 |
+| `precision` | 结果中不精确的列及其精度，按源列出，如 `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`。`lot` 表示精确到手，`1e6` 表示精确到百万元，`minute` 表示时间只到分钟。只列出这个源实际给了值的列 |
 | `age` | 结果中最早的一行是多少秒前取的；全是新取的为 0 |
 | `warnings` | 其余提示 |
 
@@ -203,7 +247,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client` 的 `quote`、`quote_with_receipt`、`market`、`market_with_receipt`、`watch` 与模块函数参数相同，只是没有 `config`。
+`Client` 的 `quote`、`market`、`watch`、`intraday`、`ticks` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config`。
 
 | `Limits` 字段 | 默认 | 说明 |
 |---|---|---|
@@ -212,6 +256,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `watch_interval` | 3.0 | `watch()` 最短间隔，秒 |
 | `market_every` | 10.0 | 板块快照复用几秒 |
 | `quote_ttl` | 1.0 | 单只行情复用几秒 |
+| `series_ttl` | 3.0 | 分时和逐笔复用几秒 |
 | `stale_after` | 60.0 | 连续竞价时行情落后几秒算过期（`is_stale`） |
 | `breaker_failures`、`breaker_cooldown` | 3、30.0 | 一个源连续失败几次后歇几秒 |
 
@@ -220,7 +265,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | 异常 | 何时 |
 |---|---|
 | `UnknownSymbol`（`LookupError`） | 代码或名称认不出，或名称有歧义；`query` 是原写法，`candidates` 是候选 |
-| `RealtimeLimitError`（`ValueError`） | 超过上限：代码太多、`watch` 间隔太短、`top` 小于 1 |
+| `RealtimeLimitError`（`ValueError`） | 超过上限：代码太多、`watch` 间隔太短、`top` 或 `last` 小于 1 |
 | `RealtimeUnavailable`（`RuntimeError`） | 没有任何源给出行情，或板块名单取不到；`attempts` 记录每个源的情况 |
 
 三者都可以从 `cnequity.realtime` 导入。`sort` 指定的列不存在时抛 `ValueError`。
@@ -231,4 +276,4 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 |---|---|
 | 在终端里看行情 | [命令与副作用](../operations/cli-surface.md)里的 `cne quote` |
 | 让 AI agent 查实时行情 | [MCP](mcp.md#tools) |
-| 查历史行情、复权 | [Python API](python-api.md#load) |
+| 查历史行情、复权，或以前的分钟线 | [Python API](python-api.md#load) |

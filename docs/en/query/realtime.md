@@ -1,6 +1,6 @@
 # Realtime quotes
 
-Use `cne.quote()` for what a few securities trade at now, `cne.market()` to rank a whole board, and `cne.watch()` to follow quotes as they move. Quotes are fetched on the spot from Tencent, Sina, and TDX and never written to the lake; no lake is needed.
+Use `cne.quote()` for what a few securities trade at now, `cne.market()` to rank a whole board, `cne.watch()` to follow quotes as they move, and `cne.intraday()` and `cne.ticks()` for the session's minute line and trades. Quotes are fetched on the spot from Tencent, Sina, and TDX and never written to the lake; no lake is needed.
 
 ```python
 import cnequity as cne
@@ -11,9 +11,11 @@ cne.quote("600519", depth=True)                      # with the five-level order
 cne.market(board="star", sort="pct_change", top=20)  # the STAR Market's top 20 gainers
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # every row first, then only rows that moved
+cne.intraday("600519")                               # the session's minute line, 240 one-minute bars
+cne.ticks("600519", last=50)                         # the latest 50 trades
 ```
 
-`quote()` and `market()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns). The command-line equivalent is `cne quote`; AI agents use the MCP tools `get_quote` and `get_market_snapshot`, see [MCP](mcp.md#tools).
+`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, and `get_intraday`, see [MCP](mcp.md#tools).
 
 !!! warning "Outside trading hours you get the last session's prices"
 
@@ -29,7 +31,7 @@ All of these name Kweichow Moutai, `600519.SH`: `600519`, `600519.SH`, `600519.s
 - A name that fits several securities raises `UnknownSymbol` with the matches in `candidates`; `平安`, for example, lists Ping An Bank, Ping An Electric, and others. Pass the code with its suffix instead.
 - Tencent's search has no names for Beijing securities; without a lake, quote them by code.
 
-Stocks, B shares, funds (ETFs, LOFs, and others), and indexes are supported; convertible bonds are not yet. Minute lines and trades are not offered yet.
+Stocks, B shares, funds (ETFs, LOFs, and others), and indexes are supported; convertible bonds are not yet.
 
 ## quote() {#quote}
 
@@ -103,6 +105,46 @@ Without `on_change` it returns an iterator, one frame per round; with a function
 cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("symbol", "last")))
 ```
 
+## intraday() {#intraday}
+
+```python
+cne.intraday(symbol, *, source="auto", config=None) -> polars.DataFrame
+```
+
+One security's minute line for the session: one bar per minute, labelled by the minute it ends, as the lake's `minute_bars`. The 9:31 bar holds the opening call auction and the 15:00 bar the closing one, 240 bars in a full session; during the session it runs to the latest minute, and the last bar may still be forming. On a non-trading day it is the previous session's line. Only Tencent offers it, for stocks, funds, and indexes on Shanghai, Shenzhen, and Beijing.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `symbol` | str | Standard code |
+| `minute` | datetime | The minute the bar ends (Beijing time) |
+| `price` | float | The bar's last price |
+| `avg_price` | float | The average price since the open; null for indexes and Beijing securities |
+| `volume` | int | The bar's volume in shares; an index keeps the number the vendors agree on |
+| `amount` | float | The bar's turnover in yuan; null for Beijing securities |
+| `session_date`, `fetched_at`, `source`, `origin` | | As in [Columns](#columns) |
+
+The bars' volumes add up to the quote's `volume`. After-hours fixed-price trading (from 15:05) is left out, as from the quote.
+
+## ticks() {#ticks}
+
+```python
+cne.ticks(symbol, *, last=None, source="auto", config=None) -> polars.DataFrame
+```
+
+One security's trades for the session, oldest first; with `last`, only the latest `last`. Each row is the exchange's roughly 3-second summary of trades, not an individual order. Shanghai and Shenzhen stocks, B shares, and funds are covered; indexes and Beijing securities have no trade list.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `symbol` | str | Standard code |
+| `time` | datetime | Trade time; to the second from Tencent, to the minute from TDX |
+| `price` | float | Trade price |
+| `volume` | int | Volume in shares (converted from lots) |
+| `amount` | float | Turnover in yuan; null from TDX, which gives none |
+| `side` | str | `buy` buyer-initiated, `sell` seller-initiated, `neutral` when it cannot be told (a call auction, for example) |
+| `session_date`, `fetched_at`, `source`, `origin` | | As in [Columns](#columns) |
+
+Tencent hands out 70 trades a page, and an active stock has fifty or sixty pages a day: a whole day takes several to a dozen-odd seconds, while `last=50` fetches the last two or three pages in about a second. When Tencent cannot answer, TDX fills in with 1,800 trades a request, but stamped only to the minute and without turnover; the receipt's `precision` says so. After-hours fixed-price trading is left out.
+
 ## Columns {#columns}
 
 | Column | Type | Meaning |
@@ -153,11 +195,13 @@ Sources are asked in the order Tencent → Sina → TDX. Symbols one source does
 | Sina | `sina` | Shanghai, Shenzhen, Beijing | Volume exact to the share and turnover to the fen, with a quote time; no price limits, turnover rate, volume ratio, or market caps |
 | TDX | `tdx_protocol` | Shanghai, Shenzhen | Volume comes in lots and is converted to shares, turnover is a single-precision float; no quote time, and no book for indexes |
 
+Only Tencent offers minute lines; trades are asked of Tencent first, then TDX. Sina offers quotes only.
+
 `Client(sources=("sina", "tdx_protocol"))` changes the order or leaves a source out.
 
 ## Receipts {#receipt}
 
-`quote_with_receipt()` and `market_with_receipt()` take the same parameters as their plain forms and return a `RealtimeResult`: `frame` is the same table, and `receipt` records how it was fetched.
+`quote_with_receipt()`, `market_with_receipt()`, `intraday_with_receipt()`, and `ticks_with_receipt()` take the same parameters as their plain forms and return a `RealtimeResult`: `frame` is the same table, and `receipt` records how it was fetched.
 
 ```python
 result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
@@ -168,12 +212,12 @@ receipt.missing                              # {'999999.SZ': 'tencent: does not 
 
 | Field | Meaning |
 |---|---|
-| `kind` | `quote` |
+| `kind` | `quote`, `intraday`, or `ticks` |
 | `session` | A `Session`: `date` is the trading day the quotes belong to, `state` the trading phase, and `live` whether prices can still move |
 | `asked_at` | When the request was made |
 | `attempts` | For each source, how many symbols it was asked for and answered, why requests failed, or why it was skipped |
 | `missing` | Symbols with no quote, and why |
-| `precision` | The returned columns that are not exact, and how exact they are, per source, such as `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`. `lot` means exact to the lot, `1e6` exact to a million yuan |
+| `precision` | The returned columns that are not exact, and how exact they are, per source, such as `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`. `lot` means exact to the lot, `1e6` exact to a million yuan, `minute` a time to the minute only. Only columns the source actually filled are listed |
 | `age` | Seconds since the oldest row in the answer was fetched; 0 when all are new |
 | `warnings` | Other notes |
 
@@ -203,7 +247,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client`'s `quote`, `quote_with_receipt`, `market`, `market_with_receipt`, and `watch` take the module functions' parameters, without `config`.
+`Client`'s `quote`, `market`, `watch`, `intraday`, `ticks`, and their `_with_receipt` forms take the module functions' parameters, without `config`.
 
 | `Limits` field | Default | Meaning |
 |---|---|---|
@@ -212,6 +256,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | `watch_interval` | 3.0 | The shortest `watch()` interval, seconds |
 | `market_every` | 10.0 | Seconds a board snapshot is reused |
 | `quote_ttl` | 1.0 | Seconds a symbol's quote is reused |
+| `series_ttl` | 3.0 | Seconds a minute line or trade list is reused |
 | `stale_after` | 60.0 | Seconds behind after which a quote in continuous trading is stale (`is_stale`) |
 | `breaker_failures`, `breaker_cooldown` | 3, 30.0 | Failures in a row that rest a source, and for how many seconds |
 
@@ -220,7 +265,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
 | Exception | When |
 |---|---|
 | `UnknownSymbol` (`LookupError`) | A code or name is not recognized, or a name is ambiguous; `query` is the spelling given and `candidates` the matches |
-| `RealtimeLimitError` (`ValueError`) | Over a cap: too many symbols, a `watch` interval too short, or `top` below 1 |
+| `RealtimeLimitError` (`ValueError`) | Over a cap: too many symbols, a `watch` interval too short, or `top` or `last` below 1 |
 | `RealtimeUnavailable` (`RuntimeError`) | No source answered, or a board's members could not be fetched; `attempts` records what each source did |
 
 All three can be imported from `cnequity.realtime`. A `sort` column that does not exist raises `ValueError`.
@@ -231,4 +276,4 @@ All three can be imported from `cnequity.realtime`. A `sort` column that does no
 |---|---|
 | See quotes in the terminal | `cne quote` in [Commands and side effects](../operations/cli-surface.md) |
 | Let an AI agent ask for realtime quotes | [MCP](mcp.md#tools) |
-| Query historical prices and adjustment | [Python API](python-api.md#load) |
+| Query historical prices and adjustment, or earlier minute bars | [Python API](python-api.md#load) |
