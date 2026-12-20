@@ -214,9 +214,10 @@ def test_explicit_missing_or_malformed_config_is_an_error(tmp_path, content):
 
 
 def _lock_findings(report):
-    return [
-        f for f in report.findings if "lock" in str(f.title).lower() or "machine" in str(f.title)
-    ]
+    # "machine" alone also matches the DuckDB memory warning, which a 7GB
+    # macOS runner reports for the default limits.
+    markers = ("lock", "shared filesystem", "more than one machine")
+    return [f for f in report.findings if any(marker in str(f.title).lower() for marker in markers)]
 
 
 def test_locks_on_a_local_disk_raise_nothing(tmp_path):

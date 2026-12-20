@@ -57,29 +57,31 @@ PRE_HISTORICAL_READER_REFACTOR_PARSER = (
 )
 
 
-#: Parsed receipts keyed by path, kept while the file's stamp is unchanged.
+#: Parsed receipts keyed by path, kept while the file's bytes are unchanged.
 #: A readiness pass reads tens of thousands of these; the files themselves
-#: change only when a session is fetched or settled.
-_JSON: dict[Path, tuple[tuple[int, int], dict]] = {}
+#: change only when a session is fetched or settled. Size and mtime are not
+#: enough: Windows can rewrite a same-size receipt without moving mtime.
+_JSON: dict[Path, tuple[bytes, dict]] = {}
 
 
 def read_json(path: Path) -> dict:
     try:
-        info = path.stat()
-        stamp = (info.st_mtime_ns, info.st_size)
+        raw = path.read_bytes()
     except OSError:
+        _JSON.pop(path, None)
         return {}
+    digest = hashlib.sha256(raw).digest()
     hit = _JSON.get(path)
-    if hit is not None and hit[0] == stamp:
+    if hit is not None and hit[0] == digest:
         return dict(hit[1])
     try:
-        value = json.loads(path.read_text())
+        value = json.loads(raw)
         parsed = value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+    except ValueError:
         parsed = {}
     if len(_JSON) > 65_536:
         _JSON.clear()
-    _JSON[path] = (stamp, parsed)
+    _JSON[path] = (digest, parsed)
     return dict(parsed)
 
 

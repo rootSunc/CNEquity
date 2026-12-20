@@ -1164,8 +1164,8 @@ def locks(config_path: str, as_json: bool):
 
     def shown(path: Path) -> str:
         with contextlib.suppress(ValueError):
-            return str(path.relative_to(root))
-        return str(path)
+            return path.relative_to(root).as_posix()
+        return path.as_posix()
 
     if as_json:
         emit_json(

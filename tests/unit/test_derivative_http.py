@@ -1,6 +1,7 @@
 """Refusal circuits and request-count contracts, without outbound requests."""
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
@@ -157,6 +158,22 @@ def test_prior_receipts_survive_transport_change_but_czce_options_reparse(tmp_pa
         receipt["parser"] = PRE_ARCHIVE_DECOUPLING_PARSER
         path.write_text(json.dumps(receipt))
         assert session_matches(cfg, dataset, day, exchange, frame)
+
+
+def test_receipt_cache_sees_a_same_size_rewrite_with_the_old_mtime(tmp_path):
+    from cnequity.storage.derivative_evidence import read_json
+
+    path = tmp_path / "receipt.json"
+    first = {"parser": "a" * 64}
+    second = {"parser": "b" * 64}
+    path.write_text(json.dumps(first))
+    assert read_json(path)["parser"] == first["parser"]
+    stamp = path.stat()
+    path.write_text(json.dumps(second))
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert path.stat().st_size == stamp.st_size
+    assert path.stat().st_mtime_ns == stamp.st_mtime_ns
+    assert read_json(path)["parser"] == second["parser"]
 
 
 def test_historical_reader_receipts_require_observed_route_date_and_rows(tmp_path):

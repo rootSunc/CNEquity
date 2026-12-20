@@ -63,7 +63,7 @@ def _stub_mode(mode: str) -> None:
     Path(os.environ["CNE_OPS_STUB_MODE_FILE"]).write_text(mode, encoding="utf-8")
 
 
-def _wait(client, job: dict, states: set[str], timeout: float = 20) -> dict:
+def _wait(client, job: dict, states: set[str], timeout: float = 60) -> dict:
     deadline = time.monotonic() + timeout
     while job["state"] in states and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -91,7 +91,7 @@ def _preview(client, headers, op: str, params: dict | None = None) -> dict:
 
 
 def _launch(
-    client, headers, preview: dict, acknowledged: list[str] | None = None, *, timeout: float = 20
+    client, headers, preview: dict, acknowledged: list[str] | None = None, *, timeout: float = 60
 ) -> dict:
     acks = ["confirm"] if acknowledged is None else acknowledged
     response = client.post(

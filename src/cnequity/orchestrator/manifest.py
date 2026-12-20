@@ -253,12 +253,14 @@ class Manifest:
         self._ensure_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), factory=_ClosingConnection)
+        conn = sqlite3.connect(str(self.db_path), timeout=30, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         # Concurrent writers (worker processes + engine) need WAL and a
         # bounded wait instead of immediate "database is locked" errors.
+        # busy_timeout has to be set before journal_mode: switching to WAL
+        # takes a lock, and Windows is slower to release one.
+        conn.execute("PRAGMA busy_timeout=30000")
         conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
     def _ensure_schema(self) -> None:
