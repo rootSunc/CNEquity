@@ -117,3 +117,35 @@ def test_experimental_official_mapping_requires_numeric_fields_and_published_tot
         parse_futures(payload([row, {**total, "volumn": 11}]), date(2026, 9, 24))
     with pytest.raises(FuturesPayloadError, match="numeric fields"):
         parse_futures(payload([{**row, "openInterest": None}, total]), date(2026, 9, 24))
+
+
+def test_a_session_repeating_the_last_trade_reads_as_no_trade():
+    """Sina's I1906 history: 06-11 traded 479 ×5 lots; 06-12 repeats that
+    open/high/low/volume/open interest with the day's settlement as its close."""
+    traded = {"o": "479", "h": "479", "l": "479", "c": "478.5", "v": "10", "p": "0"}
+    payload = [
+        {"d": "2018-06-11", **traded, "s": "481"},
+        {"d": "2018-06-12", **traded, "c": "478.5", "s": "478.5"},
+        {"d": "2018-06-13", **traded, "c": "483.5", "s": "483.5"},
+        {
+            "d": "2018-06-19",
+            "o": "464",
+            "h": "464",
+            "l": "464",
+            "c": "464",
+            "v": "6",
+            "p": "6",
+            "s": "464",
+        },
+    ]
+    rows = dce_futures._history_rows("I1906", payload)
+    first = rows[date(2018, 6, 11)]
+    assert (first["open"], first["close"], first["volume"]) == (479.0, 478.5, 5)
+    for day, settle in ((date(2018, 6, 12), 478.5), (date(2018, 6, 13), 483.5)):
+        row = rows[day]
+        assert row["volume"] == 0
+        assert row["open"] is row["high"] is row["low"] is row["close"] is None
+        # The settlement is that day's; no trade leaves the position as it was.
+        assert row["settle"] == settle and row["open_interest"] == 0
+    # A different trade after the gap is a trade.
+    assert rows[date(2018, 6, 19)]["volume"] == 3

@@ -89,17 +89,10 @@ def _quarantine(
     if bad.is_empty():
         return frame
     if config is not None:
+        from cnequity.storage.derivative_evidence import quarantine_path
         from equitylake_core.files import write_parquet_atomic
 
-        write_parquet_atomic(
-            config.meta_root
-            / "derivatives"
-            / "quarantine"
-            / dataset
-            / day.isoformat()
-            / f"{exchange}.parquet",
-            bad,
-        )
+        write_parquet_atomic(quarantine_path(config, dataset, day, exchange), bad)
     findings.append(
         {
             "dataset": dataset,

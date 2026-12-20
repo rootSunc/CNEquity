@@ -13,9 +13,13 @@ Two Sina endpoints, measured 2026-09-25:
   whole life of one contract per request, with open/high/low/close, volume,
   open interest (``p``) and settlement (``s``). Contracts listed from about
   mid-2018 on (CU1906 answers, CU1901 does not; the same horizon holds for
-  DCE). Sessions with no trade are **absent**, there is no turnover, and counts
-  before 2020 are the exchange's double-sided figures, halved here like the
-  exchanges' own files.
+  DCE). Most sessions with no trade are absent; some instead repeat the last
+  traded session's open, high, low, volume and open interest with that day's
+  settlement (I1906 on 2018-06-12..15 repeats 479 ×5 lots of 06-11, its close
+  moved to the settlement and so outside that range; measured 2026-12-18 over
+  every published DCE row). Such a repeat is read as no trade. There is no
+  turnover, and counts before 2020 are the exchange's double-sided figures,
+  halved here like the exchanges' own files.
 - **Batch quote** (``hq.sinajs.cn/list=nf_…``): after the close, every listed
   contract's session with settlement, previous settlement, volume and open
   interest, dated, a hundred contracts a request. Codes that do not exist come
@@ -94,13 +98,22 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=30.0, headers=_HEADERS, follow_redirects=True)
 
 
+#: The fields a session with no trade copies from the last traded one.
+_REPEATED = ("o", "h", "l", "v", "p")
+
+
 def _history_rows(code: str, payload: list[dict]) -> dict[date, dict]:
     contract = None
     out: dict[date, dict] = {}
+    previous: dict | None = None
     for item in payload:
         if not isinstance(item, dict) or not item.get("d"):
             continue
         day = date.fromisoformat(str(item["d"])[:10])
+        repeat = previous is not None and all(
+            str(item.get(key)) == str(previous.get(key)) for key in _REPEATED
+        )
+        previous = item
         contract = contract or parse_future_code(code, EXCHANGE, day)
         try:
             volume = single_sided_count(
@@ -118,6 +131,10 @@ def _history_rows(code: str, payload: list[dict]) -> dict[date, dict]:
         except CountingBasisError as exc:
             logger.warning("dce via sina: %s %s skipped: %s", code, day, exc)
             continue
+        if repeat:
+            # No trade that day: the open interest it copies is unchanged by
+            # definition, the volume and prices are the earlier session's.
+            volume = 0
         traded = bool(volume)
         out[day] = {
             "symbol": contract.symbol,

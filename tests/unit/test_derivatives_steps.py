@@ -272,6 +272,40 @@ def test_a_listed_exchange_anomaly_is_quarantined_without_owing_the_session(
     assert receipt["state"] == ("captured" if listed else "owed")
 
 
+def test_a_session_owed_before_its_row_was_listed_is_settled_once_listed(cfg, monkeypatch):
+    """A receipt written before an exchange anomaly joined the list stays
+    "rows quarantined"; it is judged again against today's list, not refetched."""
+    import cnequity.domain.derivatives as domain
+    from cnequity.storage.derivative_evidence import owed_sessions
+
+    day = date(2026, 9, 24)
+
+    def fetch_day(d, *, config=None):
+        base = _day(d)
+        broken = base.futures.with_columns(
+            pl.when(pl.col("symbol") == "IF2610.CFE")
+            .then(pl.col("high") + 100)
+            .otherwise(pl.col("close"))
+            .alias("close")
+        )
+        return ExchangeDay("CFE", d, broken, base.options)
+
+    monkeypatch.setitem(
+        derivatives.READERS,
+        "CFE",
+        dataclasses.replace(derivatives.READERS["CFE"], fetch_day=fetch_day),
+    )
+    monkeypatch.setattr(derivatives, "PUBLISHED_FUTURES_ANOMALIES", {})
+    monkeypatch.setattr(domain, "PUBLISHED_FUTURES_ANOMALIES", {})
+    derivatives.fetch_session(cfg, day, "futures", findings=[])
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+    # Another row of the session listed: still owed for the one that is not.
+    monkeypatch.setattr(domain, "PUBLISHED_FUTURES_ANOMALIES", {day: frozenset({"IH2610.CFE"})})
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+    monkeypatch.setattr(domain, "PUBLISHED_FUTURES_ANOMALIES", {day: frozenset({"IF2610.CFE"})})
+    assert owed_sessions(cfg, "futures_bars", day) == []
+
+
 def test_real_file_shapes_pass_the_invariants():
     """Shapes the history sweep found: a close with no open/high/low on a
     traded row, an expiring option with no settlement, delta at -1.000001."""

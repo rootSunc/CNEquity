@@ -23,7 +23,10 @@ VERSION = 1
 #: a refactor that moves or reformats code leaves receipts valid.
 PARSER_VERSION = 1
 #: Per (dataset, exchange) overrides, so one reader's change reparses only it.
-PARSER_VERSIONS: dict[tuple[str, str], int] = {}
+PARSER_VERSIONS: dict[tuple[str, str], int] = {
+    # Sina's DCE history: a session repeating the last trade reads as no trade.
+    ("futures_bars", "DCE"): 2,
+}
 # Before 2026-12 the receipt named a hash of the parser source files, which
 # moved with every refactor. These two were taken after the last change to
 # parsed output (blank cells kept null, 2026-11-09) and parse as version 1.
@@ -198,6 +201,37 @@ def _committed_frames(config, dataset: str, dates: list[date]) -> dict:
     return frames
 
 
+def quarantine_path(config, dataset: str, day: date, exchange: str) -> Path:
+    """Where the rows of a session that broke the bar invariants are kept."""
+    return (
+        config.meta_root
+        / "derivatives"
+        / "quarantine"
+        / dataset
+        / day.isoformat()
+        / f"{exchange}.parquet"
+    )
+
+
+def _only_known_anomalies(config, dataset: str, day: date, exchange: str) -> bool:
+    """The session's quarantined rows are all ones the exchange itself published so.
+
+    Judged against today's list, so a receipt written before a row was listed
+    stops being owed without a refetch, which would serve the same bytes.
+    """
+    from cnequity.domain.derivatives import PUBLISHED_FUTURES_ANOMALIES
+
+    known = PUBLISHED_FUTURES_ANOMALIES.get(day)
+    path = quarantine_path(config, dataset, day, exchange)
+    if not known or not path.is_file():
+        return False
+    try:
+        rejected = set(pl.read_parquet(path, columns=["symbol"])["symbol"].to_list())
+    except (OSError, pl.exceptions.PolarsError):
+        return False
+    return bool(rejected) and rejected <= known
+
+
 def owed_sessions(config, dataset: str, through: date) -> list[date]:
     from cnequity.datasets.derivatives.shfe import INE_DIRECT_LAST_SESSION
     from cnequity.domain.derivatives import UNPUBLISHED_FUTURES_SESSIONS
@@ -214,7 +248,14 @@ def owed_sessions(config, dataset: str, through: date) -> list[date]:
             return False
         return day not in unpublished.get(path.stem, ())
 
-    pending = [(p, r) for p, r in _pending(config, dataset, through) if owes(p)]
+    def settled(path: Path, receipt: dict) -> bool:
+        return receipt.get("error") == "rows quarantined" and _only_known_anomalies(
+            config, dataset, date.fromisoformat(path.parent.name), path.stem
+        )
+
+    pending = [
+        (p, r) for p, r in _pending(config, dataset, through) if owes(p) and not settled(p, r)
+    ]
     dates = [date.fromisoformat(p.parent.name) for p, r in pending if r.get("state") == "captured"]
     frames = _committed_frames(config, dataset, dates)
     return sorted(

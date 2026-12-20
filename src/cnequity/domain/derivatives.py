@@ -94,8 +94,15 @@ UNPUBLISHED_FUTURES_SESSIONS: dict[str, frozenset[date]] = {
 #: session in debt. Keyed by session, not route: the SHFE and INE files both
 #: carry INE contracts. INE kx20210728.dat: LU2108 traded one lot at 3180
 #: (turnover 3.18 万元) yet carries CLOSEPRICE 3450, its settlement price.
+#: The SHFE daily files print the same for three delivery-month contracts
+#: (checked against the files, 2026-12-18): SN1807 one price 140000 with
+#: CLOSEPRICE 142920, BU2005 2282 with 2020, FU2306 3651 with 3232; each close
+#: is that day's settlement.
 PUBLISHED_FUTURES_ANOMALIES: dict[date, frozenset[str]] = {
+    date(2018, 7, 13): frozenset({"SN1807.SHF"}),
+    date(2020, 5, 15): frozenset({"BU2005.SHF"}),
     date(2021, 7, 28): frozenset({"LU2108.INE"}),
+    date(2023, 5, 30): frozenset({"FU2306.SHF"}),
 }
 
 #: First session counted on one side at SHFE, INE, DCE and CZCE.
