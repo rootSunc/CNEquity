@@ -18,8 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from cnequity import __version__
-from cnequity.ops.environment import command_environment
+from cnequity.ops.environment import code_version, command_environment
 from cnequity.ops.records import WRITE_CLASSES, default_setup_root, jobs_db, lock_dir, logs_dir
 from equitylake_core.app.executor import Executor, WorkerLaunch, ensure_executor
 from equitylake_core.app.jobs import Job, Jobs, executor_alive, take_job_env
@@ -179,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         table,
         lock_dir(config, setup_root),
         CNMarket(config, jobs_path=jobs_db(config, setup_root), setup_root=setup_root),
-        code_version=__version__,
+        code_version=code_version(),
         max_workers=args.max_workers,
         idle_exit=args.idle_exit,
     ).run()

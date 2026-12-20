@@ -274,8 +274,8 @@ def _command_line(name: str) -> str:
 
 @contextlib.contextmanager
 def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[None]:
-    from cnequity import __version__
     from cnequity.i18n import current_language
+    from cnequity.ops.environment import code_version
     from cnequity.ops.executor import CNMarket
     from cnequity.ops.records import COMMAND_KIND, job_priority, jobs_for, lock_dir
     from equitylake_core.app.executor import JobCancelled, run_here
@@ -318,7 +318,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
             exclusion=exclusion,
             priority=job_priority(_ARGS.get()),
             requested_by="terminal",
-            code_version=__version__,
+            code_version=code_version(),
         )
         job = session.__enter__()
     except JobCancelled:
@@ -395,10 +395,9 @@ def detach(ctx: click.Context, config, exclusion: str) -> None:
     """Hand the command to the lake's executor and say where to follow it."""
     import secrets
 
-    from cnequity import __version__
     from cnequity.i18n import current_language
     from cnequity.ops import executor
-    from cnequity.ops.environment import command_environment
+    from cnequity.ops.environment import code_version, command_environment
     from cnequity.ops.records import COMMAND_KIND, job_priority, jobs_for, lock_dir, logs_dir
     from equitylake_core.app.jobs import write_job_env
 
@@ -431,7 +430,7 @@ def detach(ctx: click.Context, config, exclusion: str) -> None:
         exclusion=exclusion,
         priority=job_priority(args),
         requested_by="terminal",
-        code_version=__version__,
+        code_version=code_version(),
         launcher=executor.launcher(str(config.config_path), None),
         logs=(str(out), str(err)),
         job_id=job_id,

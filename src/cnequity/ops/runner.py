@@ -15,11 +15,10 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from cnequity import __version__
 from cnequity.i18n import _, current_language
 from cnequity.ops import executor
 from cnequity.ops.catalog import OpsError, command_line, config_file, prepared, spec_for
-from cnequity.ops.environment import command_environment
+from cnequity.ops.environment import code_version, command_environment
 from cnequity.ops.job import launch_runs, launch_stats
 from cnequity.ops.plan import describe_backfill
 from cnequity.ops.preflight import (
@@ -245,7 +244,7 @@ class OpsService:
             exclusion=preview.lock_class,
             priority=job_priority(preview.argv),
             requested_by=requested_by,
-            code_version=__version__,
+            code_version=code_version(),
             launcher=executor.launcher(preview.config_path, self._setup_root()),
             logs=(str(out), str(err)),
             job_id=job_id,
