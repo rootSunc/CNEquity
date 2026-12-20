@@ -516,7 +516,8 @@ class RealtimeClient:
         then only the rows that moved.
 
         Ends at *until*, after *rounds* rounds, or once the session is no
-        longer live (unless *stop_when_closed* is false). A round no source
+        longer live (unless *stop_when_closed* is false); a ``break`` is a
+        pause inside the day, so it keeps watching through one. A round no source
         answers yields nothing; three in a row raise
         :class:`RealtimeUnavailable`.
         """
@@ -549,7 +550,8 @@ class RealtimeClient:
                 previous = result.frame
                 if moved.height:
                     yield RealtimeResult(moved, result.receipt)
-                if stop_when_closed and not result.receipt.session.live:
+                session = result.receipt.session
+                if stop_when_closed and not session.live and session.state != "break":
                     return
             done += 1
             if rounds is not None and done >= rounds:
@@ -611,7 +613,7 @@ class RealtimeClient:
             asked_at=asked_at,
             attempts=tuple(routed.attempts),
             missing=dict(routed.missing),
-            precision=self._precision(kept_sources | routed.sources),
+            precision=self._precision(kept_sources | routed.sources, frame.columns),
             age=round(now - oldest, 3),
             warnings=_warnings(session),
         )
@@ -647,7 +649,7 @@ class RealtimeClient:
             asked_at=asked_at,
             attempts=tuple(routed.attempts),
             missing=dict(routed.missing),
-            precision=self._precision(routed.sources),
+            precision=self._precision(routed.sources, frame.columns),
             age=round(age, 3),
             warnings=_warnings(session),
         )
@@ -807,13 +809,15 @@ class RealtimeClient:
                 breaker.failures = 0
                 breaker.resting_until = self._monotonic() + self.limits.breaker_cooldown
 
-    def _precision(self, names: set[str]) -> dict[str, dict[str, str]]:
+    def _precision(self, names: set[str], columns: Sequence[str]) -> dict[str, dict[str, str]]:
+        """How exact each answered column is, per source; columns not returned are left out."""
         out: dict[str, dict[str, str]] = {}
         for item in self.sources:
             if item.name not in names:
                 continue
             for column, how in getattr(item, "precision", {}).items():
-                out.setdefault(column, {})[item.name] = how
+                if column in columns:
+                    out.setdefault(column, {})[item.name] = how
         return out
 
     def _shape(

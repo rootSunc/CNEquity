@@ -1,0 +1,234 @@
+# 实时行情
+
+用 `cne.quote()` 查几只证券现在的价格，用 `cne.market()` 看整个板块的排行，用 `cne.watch()` 盯盘。数据当场从腾讯、新浪、通达信取，不写入湖；不建湖也能用。
+
+```python
+import cnequity as cne
+
+cne.quote("600519")                                  # 一只
+cne.quote(["茅台", "000001.SZ", "sz300750", "gzmt"])  # 写法随意，名称、拼音都行
+cne.quote("600519", depth=True)                      # 加五档盘口
+cne.market(board="star", sort="pct_change", top=20)  # 科创板涨幅前 20
+for frame in cne.watch(["600519", "000001"], interval=3):
+    print(frame)                                     # 第一次是全部行，之后只给有变化的行
+```
+
+`quote()` 和 `market()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)。命令行的同等写法是 `cne quote`，AI agent 用 MCP 工具 `get_quote` 和 `get_market_snapshot`，见 [MCP](mcp.md#tools)。
+
+!!! warning "休市时拿到的是最后一个交易日的价格"
+
+    周末、节假日、开盘前和收盘后，返回的是最近一个交易日的最后价格，不会报错。看 `session_state` 列，或带凭证的写法里的 `receipt.session.live`，判断价格是否还在变动。
+
+## 代码怎么写 {#symbols}
+
+以下写法都指向贵州茅台 `600519.SH`：`600519`、`600519.SH`、`600519.sh`、`SH600519`、`sh600519`、`600519.SS`、`贵州茅台`、`茅台`、`gzmt`。
+
+- 六位代码按交易所规则推断后缀：`000001` 是平安银行 `000001.SZ`，`920002` 是北交所的 `920002.BJ`。
+- 指数要带后缀，如 `000001.SH`（上证指数）、`000300.SH`、`399006.SZ`。光写 `000001` 得到的是平安银行。
+- 名称先在湖的证券主数据里找精确的简称，再用腾讯的证券搜索按全称、简称或拼音找，最后在湖里做部分匹配。
+- 名称对应多只证券时抛 `UnknownSymbol`，`candidates` 列出候选，例如 `平安` 会列出平安银行、平安电工等。改用带后缀的代码即可。
+- 北交所证券在腾讯搜索里没有名称，没有湖时请用代码查。
+
+支持股票、B 股、基金（ETF、LOF 等）和指数，暂不支持可转债。分时和逐笔暂不提供。
+
+## quote() {#quote}
+
+```python
+cne.quote(symbols, *, depth=False, source="auto", config=None) -> polars.DataFrame
+```
+
+| 参数 | 说明 |
+|---|---|
+| `symbols` | 一个代码或代码列表，写法见上文；每次最多 800 只 |
+| `depth` | 为 `True` 时附加五档盘口：`bid1`–`bid5`、`ask1`–`ask5` 和对应的 `bid_vol1`… `ask_vol5` |
+| `source` | `auto` 按默认顺序选源；也可以只问一家：`tencent`、`sina`、`tdx_protocol` |
+| `config` | 湖的配置或配置文件路径；默认按 `load()` 的顺序查找，找不到就不用湖。`config=False` 明确不用湖 |
+
+行的顺序与传入的顺序一致，重复的代码只返回一行。哪家都没给出行情的代码不出现在结果里，原因写在凭证的 `missing` 里；全部没有结果时抛 `RealtimeUnavailable`。1 秒内重复查同一只代码直接用上次的结果，不再请求。
+
+## market() {#market}
+
+```python
+cne.market(
+    *, board=None, sort=None, descending=True, top=None,
+    where=None, depth=False, source="auto", config=None,
+) -> polars.DataFrame
+```
+
+| `board` | 范围 |
+|---|---|
+| `all`（默认） | 全部 A 股股票：沪、深、北交所 |
+| `sh`、`sz`、`bj` | 一个交易所的股票 |
+| `main` | 沪深主板：`60`、`00` 开头 |
+| `chinext` | 创业板：`30` 开头 |
+| `star` | 科创板：`68` 开头 |
+| `etf` | ETF |
+
+`where` 是一个 Polars 表达式，先筛选再排序；`sort` 按某一列排，空值排在最后；`top` 只保留前几行。
+
+```python
+import polars as pl
+
+cne.market(board="chinext", sort="amount", top=10)                  # 创业板成交额前 10
+cne.market(sort="pct_change", descending=False, top=10)             # 全市场跌幅前 10
+cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # 换手率超过 20%
+```
+
+整个板块的快照取一次复用 10 秒，这期间换排序、换筛选不再请求。为了不给数据源添压力，请求按固定间隔发出：科创板约 600 只要 2 秒左右，全市场约 5,500 只要 6 秒左右。
+
+板块名单优先读湖里的证券主数据。没有湖时从沪、深、北交易所取当天的名单，缓存在 `~/.cache/cnequity/realtime/`，当天第一次调用会多花些时间。北交所名单取不到时，`all` 不含北交所股票（日志里有警告），`bj` 抛 `RealtimeUnavailable`。
+
+## watch() {#watch}
+
+```python
+cne.watch(
+    symbols, *, interval=None, until=None, rounds=None,
+    depth=False, source="auto", on_change=None, config=None,
+)
+```
+
+每隔 `interval` 秒（默认 3，最少 3）查一次 `symbols`，最多 200 只。第一次给出全部行，之后只给价格、成交量、盘口或交易时段有变化的行，没有变化的那一轮不给。
+
+结束条件有三种，满足任一即结束：
+
+- 到了 `until`（带时区的 `datetime`）；
+- 查满 `rounds` 轮；
+- 当天交易结束，即进入 `closed`、`non_trading_day` 等价格不再变动的时段；午间休市（`break`）不算，下午开盘后继续。
+
+所以在开盘前或休市时调用，只给出一次全部行就结束。连续三轮都没有任何源应答时抛 `RealtimeUnavailable`。
+
+不传 `on_change` 时返回一个迭代器，用 `for` 取每一轮；传了函数则每一轮调用它一次，盯盘结束才返回：
+
+```python
+cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("symbol", "last")))
+```
+
+## 返回的列 {#columns}
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `symbol` | str | 标准代码，如 `600519.SH` |
+| `name` | str | 简称，已去掉 XD 等前缀 |
+| `last` | float | 最新价，元；没有成交时为空 |
+| `prev_close` | float | 昨收价 |
+| `open`、`high`、`low` | float | 今开、最高、最低 |
+| `change`、`pct_change` | float | 涨跌额（元）、涨跌幅（%，2.5 表示 2.5%） |
+| `avg_price` | float | 均价 |
+| `volume` | int | 成交量，股；指数用各家一致的原值 |
+| `amount` | float | 成交额，元 |
+| `bid1`…`ask_vol5` | float / int | 五档盘口，只在 `depth=True` 时出现；量是股 |
+| `limit_up`、`limit_down` | float | 涨停价、跌停价 |
+| `turnover_rate` | float | 换手率，% |
+| `volume_ratio` | float | 量比 |
+| `float_mcap`、`total_mcap` | float | 流通市值、总市值，元 |
+| `session_date` | date | 行情所属的交易日 |
+| `quote_time` | datetime | 数据源给出的行情时间（北京时间）；通达信不给，为空 |
+| `fetched_at` | datetime | 取到这条行情的时间 |
+| `session_state` | str | 取数时的交易时段，见[交易时段](#session) |
+| `status` | str | 数据源标明退市时为 `delisted`，其余为空 |
+| `is_stale` | bool | 行情不是当前交易日的，或连续竞价时段里行情时间落后 60 秒以上 |
+| `source` | str | 给出这一行的数据源：`tencent`、`sina`、`tdx_protocol` |
+| `origin` | str | 总是 `realtime` |
+| `name_flag` | str | 名称前缀：`XD` 除息日、`XR` 除权日、`DR` 除权除息日、`N` 上市首日、`C` 上市初期不设涨跌幅限制；没有为空 |
+
+价格都是未复权的原价。某个源不提供的列为空，例如新浪不给涨跌停价和市值。
+
+### 有湖时补充的列 {#enrichment}
+
+有湖时，数据源没给的值用湖补上（只补空值，不覆盖数据源的值）：
+
+- `name`：证券主数据里的简称；
+- `limit_up`、`limit_down`：当天的 `limit_prices`；
+- `float_mcap`、`total_mcap`、`turnover_rate`：用最新价乘以 `share_structure` 里截至当天最近一次的股本算出。
+
+湖读不出来时只是不补，不会报错。
+
+## 数据源 {#sources}
+
+默认按腾讯 → 新浪 → 通达信的顺序取。一家没给出的代码自动交给下一家；一家连续失败 3 次后歇 30 秒，期间直接跳过。
+
+| 源 | `source` 名 | 覆盖 | 说明 |
+|---|---|---|---|
+| 腾讯 | `tencent` | 沪、深、北交所 | 列最全：带涨跌停价、换手率、量比、市值。成交量和盘口量以手为单位换算成股，市值精确到百万元 |
+| 新浪 | `sina` | 沪、深、北交所 | 成交量精确到股、成交额精确到分，带行情时间；不给涨跌停价、换手率、量比、市值 |
+| 通达信 | `tdx_protocol` | 沪、深 | 成交量以手为单位换算成股，成交额是单精度浮点；不给行情时间，指数没有盘口 |
+
+用 `Client(sources=("sina", "tdx_protocol"))` 可以改变顺序或去掉某一家。
+
+## 取数凭证 {#receipt}
+
+`quote_with_receipt()`、`market_with_receipt()` 参数与对应函数相同，返回 `RealtimeResult`：`frame` 是同样的表，`receipt` 记录这次取数的情况。
+
+```python
+result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
+quotes, receipt = result.frame, result.receipt
+receipt.session.state, receipt.session.live   # ('closed', False)
+receipt.missing                              # {'999999.SZ': 'tencent: does not cover it'}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `kind` | `quote` |
+| `session` | `Session`：`date` 是行情所属的交易日，`state` 是交易时段，`live` 表示价格是否还在变动 |
+| `asked_at` | 发出请求的时间 |
+| `attempts` | 每个源各问了多少只、答了多少只、失败原因，或为什么跳过 |
+| `missing` | 没有行情的代码及原因 |
+| `precision` | 结果中不精确的列及其精度，按源列出，如 `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`。`lot` 表示精确到手，`1e6` 表示精确到百万元 |
+| `age` | 结果中最早的一行是多少秒前取的；全是新取的为 0 |
+| `warnings` | 其余提示 |
+
+## 交易时段 {#session}
+
+按北京时间和交易日历判断：
+
+| `state` | 时间 | 价格是否变动 |
+|---|---|---|
+| `pre_open` | 交易日 9:15 之前；行情是上一个交易日的 | 否 |
+| `opening_auction` | 9:15–9:25 开盘集合竞价 | 是 |
+| `break` | 9:25–9:30、11:30–13:00 | 否 |
+| `continuous` | 9:30–11:30、13:00–14:57 连续竞价 | 是 |
+| `closing_auction` | 14:57–15:00 收盘集合竞价 | 是 |
+| `closed` | 15:00 之后 | 否 |
+| `non_trading_day` | 周末和节假日；行情是上一个交易日的 | 否 |
+
+## Client {#client}
+
+模块函数共用一个按湖区分的 `Client`，第一次调用时打开，进程退出时关闭；它保持与数据源的连接，所以循环调用很便宜。要换数据源顺序、改上限，或用完就关闭连接，自己开一个：
+
+```python
+from cnequity.realtime import Client, Limits
+
+with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols=200)) as client:
+    quotes = client.quote(["600519", "000001"])
+    board = client.market(board="sz", sort="amount", top=50)
+```
+
+`Client` 的 `quote`、`quote_with_receipt`、`market`、`market_with_receipt`、`watch` 与模块函数参数相同，只是没有 `config`。
+
+| `Limits` 字段 | 默认 | 说明 |
+|---|---|---|
+| `max_symbols` | 800 | `quote()` 每次最多几只 |
+| `watch_symbols` | 200 | `watch()` 最多盯几只 |
+| `watch_interval` | 3.0 | `watch()` 最短间隔，秒 |
+| `market_every` | 10.0 | 板块快照复用几秒 |
+| `quote_ttl` | 1.0 | 单只行情复用几秒 |
+| `stale_after` | 60.0 | 连续竞价时行情落后几秒算过期（`is_stale`） |
+| `breaker_failures`、`breaker_cooldown` | 3、30.0 | 一个源连续失败几次后歇几秒 |
+
+## 错误 {#errors}
+
+| 异常 | 何时 |
+|---|---|
+| `UnknownSymbol`（`LookupError`） | 代码或名称认不出，或名称有歧义；`query` 是原写法，`candidates` 是候选 |
+| `RealtimeLimitError`（`ValueError`） | 超过上限：代码太多、`watch` 间隔太短、`top` 小于 1 |
+| `RealtimeUnavailable`（`RuntimeError`） | 没有任何源给出行情，或板块名单取不到；`attempts` 记录每个源的情况 |
+
+三者都可以从 `cnequity.realtime` 导入。`sort` 指定的列不存在时抛 `ValueError`。
+
+## 下一步 {#next}
+
+| 想做什么 | 去看 |
+|---|---|
+| 在终端里看行情 | [命令与副作用](../operations/cli-surface.md)里的 `cne quote` |
+| 让 AI agent 查实时行情 | [MCP](mcp.md#tools) |
+| 查历史行情、复权 | [Python API](python-api.md#load) |

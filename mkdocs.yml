@@ -88,6 +88,7 @@ nav:
   - 查询:
       - 查询指南: query/guide.md
       - Python API: query/python-api.md
+      - 实时行情: query/realtime.md
       - MCP 接入: query/mcp.md
   - 运维:
       - 日常更新: operations/runbook.md

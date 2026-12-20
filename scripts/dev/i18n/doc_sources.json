@@ -10,7 +10,8 @@
   "legal-and-data-sources.md": "14050be4a3b741ab1288a33bf09527e2e7e9420a2a993091425c193f93f12665",
   "operations/runbook.md": "33e576910b19dae7a3eb30aca3744fa9c952358f097d726c7703a59ec8f05655",
   "operations/troubleshooting.md": "8258e37049e8ee4f525ae76b5791481debf522fc4021feb2a88ee20dffbbe240",
-  "query/guide.md": "37c5d2579855d16adc466887caca20481853f2e3e843118e87dedeb9dd01d707",
+  "query/guide.md": "f38e5a85867cfbdf5a97a0fcb7d30f58f34e94d8fc806f08eb00d7f40bcd52e7",
   "query/mcp.md": "87acfd0d1617b59d6be45d7779482a9156494a1b03c856fee76e5d034e45296b",
-  "query/python-api.md": "cc06d7c6fa040f9aaeb63dcd6f992a9d96d9bbc702f07cafe6a0b7eb7c16bc7f"
+  "query/python-api.md": "8d9a60e9f9321061b2301e561a6f1ad2ee67b7286dc13f8bcdfdc11eded9d381",
+  "query/realtime.md": "60090c3c948389f3cf232e854e1ae3392aa69090ad795923ae88ed2b0b4e675c"
 }

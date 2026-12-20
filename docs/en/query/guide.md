@@ -7,6 +7,7 @@ Pick an entry point by task: SQL, Python reads with research semantics, MCP, or 
 | Run SQL against published data | `cne query --sql "SELECT * FROM daily_bars LIMIT 5"` |
 | Apply adjustment, historical universe, or PIT semantics | Python `cnequity.query.load()` with explicit research options; see the [Python API](../query/python-api.md) |
 | Select columns and defer execution | Python `scan()`, building and collecting inside `read_scope()`. This reads raw fields. |
+| Get current prices, rank a board, or watch quotes | Python `cne.quote()`, `cne.market()`, `cne.watch()`, or the `cne quote` command; see [Realtime quotes](realtime.md). Nothing is written to the lake |
 | Query from an MCP client | [MCP](#mcp) |
 | Give an external tool a standalone Parquet copy | [Export](#parquet) |
 

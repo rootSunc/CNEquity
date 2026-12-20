@@ -1,6 +1,6 @@
 # Python API
 
-Module: `cnequity.query`. Read [Query and research](../query/guide.md) for the semantics first; this page lists parameters, return values, and version boundaries. Every function accepts `config=` or `data_root=` to choose a lake. With neither, the lookup is `CNE_CONFIG` → `configs/cnequity.toml` in the working directory → the per-user config, the same as the CLI.
+Module: `cnequity.query`. Read [Query and research](../query/guide.md) for the semantics first; this page lists parameters, return values, and version boundaries. Every function accepts `config=` or `data_root=` to choose a lake. With neither, the lookup is `CNE_CONFIG` → `configs/cnequity.toml` in the working directory → the per-user config, the same as the CLI. Current prices are not in the lake; for those use `cne.quote()` and the other realtime functions, see [Realtime quotes](realtime.md).
 
 ```python
 from cnequity.query import load, scan, read_scope, list_datasets, dataset_state
@@ -128,5 +128,6 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 | To do this | Read |
 |---|---|
 | Semantics of adjustment, PIT, and universes | [Query and research](../query/guide.md) |
+| Get current prices and board rankings | [Realtime quotes](realtime.md) |
 | Let an AI agent read the lake | [MCP](mcp.md) |
 | How revisions and retention work | [Design](../architecture/overview.md#revisions) |

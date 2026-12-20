@@ -173,13 +173,18 @@ def test_depth_columns_come_only_when_asked_and_only_from_a_source_that_has_them
 
 def test_a_failing_source_falls_over_to_the_next():
     first = Vendor("first", {"AAA": [quote("AAA", 11.0)]}, precision={"volume": "lot"})
-    second = Vendor("second", {"AAA": [quote("AAA", 11.1)]}, precision={"amount": "float32"})
+    second = Vendor(
+        "second",
+        {"AAA": [quote("AAA", 11.1)]},
+        precision={"amount": "float32", "bid_vol1": "lot"},
+    )
     first.down = True
     result = client(first, second).quote("AAA")
     assert result.frame["source"].to_list() == ["second"]
     attempts = {a.source: a for a in result.receipt.attempts}
     assert attempts["first"].answered == 0 and "HTTP 503" in attempts["first"].errors[0]
     assert attempts["second"].answered == 1
+    # bid_vol1 is not in a quote asked without depth, so its precision is not either.
     assert result.receipt.precision == {"amount": {"second": "float32"}}
 
 
@@ -294,6 +299,21 @@ def test_watch_yields_everything_then_only_what_moved_and_stops_at_the_close():
     assert set(last.frame["session_state"]) == {"closed"}
     assert last.receipt.warnings and "closed" in last.receipt.warnings[0]
     assert next(rounds, None) is None
+
+
+def test_watch_keeps_going_through_a_break():
+    """A lunch break is not the close: the afternoon's moves still come."""
+    clock = Clock()
+    market = Market()
+    book = {"AAA": [quote("AAA", 11.0)]}
+    rt = client(Vendor("a", book), market=market, clock=clock)
+    rounds = rt.watch(["AAA"], interval=3)
+    next(rounds)
+    market.state = "break"
+    assert set(next(rounds).frame["session_state"]) == {"break"}
+    market.state = "continuous"
+    book["AAA"] = [quote("AAA", 11.5)]
+    assert next(rounds).frame["last"].to_list() == [11.5]
 
 
 def test_quotes_behind_the_session_or_stamped_long_ago_are_stale():

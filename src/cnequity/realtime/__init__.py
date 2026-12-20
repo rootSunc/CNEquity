@@ -14,9 +14,25 @@ from cnequity.realtime.api import (
     quote_with_receipt,
     watch,
 )
+from equitylake_core.realtime import (
+    Limits,
+    RealtimeLimitError,
+    RealtimeReceipt,
+    RealtimeResult,
+    RealtimeUnavailable,
+    Session,
+    UnknownSymbol,
+)
 
 __all__ = [
     "Client",
+    "Limits",
+    "RealtimeLimitError",
+    "RealtimeReceipt",
+    "RealtimeResult",
+    "RealtimeUnavailable",
+    "Session",
+    "UnknownSymbol",
     "market",
     "market_with_receipt",
     "quote",

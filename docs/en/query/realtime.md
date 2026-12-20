@@ -1,0 +1,234 @@
+# Realtime quotes
+
+Use `cne.quote()` for what a few securities trade at now, `cne.market()` to rank a whole board, and `cne.watch()` to follow quotes as they move. Quotes are fetched on the spot from Tencent, Sina, and TDX and never written to the lake; no lake is needed.
+
+```python
+import cnequity as cne
+
+cne.quote("600519")                                  # one security
+cne.quote(["茅台", "000001.SZ", "sz300750", "gzmt"])  # any spelling, names and pinyin too
+cne.quote("600519", depth=True)                      # with the five-level order book
+cne.market(board="star", sort="pct_change", top=20)  # the STAR Market's top 20 gainers
+for frame in cne.watch(["600519", "000001"], interval=3):
+    print(frame)                                     # every row first, then only rows that moved
+```
+
+`quote()` and `market()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns). The command-line equivalent is `cne quote`; AI agents use the MCP tools `get_quote` and `get_market_snapshot`, see [MCP](mcp.md#tools).
+
+!!! warning "Outside trading hours you get the last session's prices"
+
+    On weekends, holidays, before the open, and after the close, the result holds the latest session's last prices, without an error. Read the `session_state` column, or `receipt.session.live` in the receipt forms, to tell whether prices can still move.
+
+## Symbol spellings {#symbols}
+
+All of these name Kweichow Moutai, `600519.SH`: `600519`, `600519.SH`, `600519.sh`, `SH600519`, `sh600519`, `600519.SS`, `贵州茅台`, `茅台`, `gzmt`.
+
+- A bare six-digit code gets its suffix from the exchange numbering rules: `000001` is Ping An Bank, `000001.SZ`, and `920002` is `920002.BJ` on the Beijing Stock Exchange.
+- An index needs its suffix, such as `000001.SH` (the SSE Composite), `000300.SH`, or `399006.SZ`. A bare `000001` is Ping An Bank.
+- A name is looked up first as an exact short name in the lake's security master, then in Tencent's security search by full name, short name, or pinyin, and finally as a partial match in the lake.
+- A name that fits several securities raises `UnknownSymbol` with the matches in `candidates`; `平安`, for example, lists Ping An Bank, Ping An Electric, and others. Pass the code with its suffix instead.
+- Tencent's search has no names for Beijing securities; without a lake, quote them by code.
+
+Stocks, B shares, funds (ETFs, LOFs, and others), and indexes are supported; convertible bonds are not yet. Minute lines and trades are not offered yet.
+
+## quote() {#quote}
+
+```python
+cne.quote(symbols, *, depth=False, source="auto", config=None) -> polars.DataFrame
+```
+
+| Parameter | Meaning |
+|---|---|
+| `symbols` | One symbol or a list, spelled as above; at most 800 per call |
+| `depth` | When `True`, adds the five-level book: `bid1`–`bid5`, `ask1`–`ask5`, and `bid_vol1` … `ask_vol5` |
+| `source` | `auto` picks sources in the default order; or ask one only: `tencent`, `sina`, `tdx_protocol` |
+| `config` | The lake's config or the path to its config file. By default it is found the way `load()` finds it, and no lake is used when there is none; `config=False` asks for no lake |
+
+Rows come in the order asked, and a symbol given twice comes back once. A symbol no source answers is left out and named, with the reason, in the receipt's `missing`; when none is answered, `RealtimeUnavailable` is raised. Asking for the same symbol again within a second reuses the last answer without a request.
+
+## market() {#market}
+
+```python
+cne.market(
+    *, board=None, sort=None, descending=True, top=None,
+    where=None, depth=False, source="auto", config=None,
+) -> polars.DataFrame
+```
+
+| `board` | Covers |
+|---|---|
+| `all` (default) | Every A-share stock: Shanghai, Shenzhen, and Beijing |
+| `sh`, `sz`, `bj` | One exchange's stocks |
+| `main` | The Shanghai and Shenzhen main boards: codes starting `60` and `00` |
+| `chinext` | ChiNext: codes starting `30` |
+| `star` | The STAR Market: codes starting `68` |
+| `etf` | ETFs |
+
+`where` is a Polars expression applied before sorting; `sort` names the column to rank by, with nulls last; `top` keeps the first rows.
+
+```python
+import polars as pl
+
+cne.market(board="chinext", sort="amount", top=10)                  # ChiNext's 10 largest by turnover
+cne.market(sort="pct_change", descending=False, top=10)             # the market's 10 biggest losers
+cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # turnover rate above 20%
+```
+
+A board's snapshot is reused for 10 seconds, so another sort or filter in that time costs no request. Requests go out at a fixed pace to spare the vendors: the STAR Market's ~600 securities take about 2 seconds, the whole market's ~5,500 about 6.
+
+The board's members come from the lake's security master when there is one. Without a lake, the day's listings are fetched from the Shanghai, Shenzhen, and Beijing exchanges and cached in `~/.cache/cnequity/realtime/`, so the first call of the day takes longer. When the Beijing listing cannot be fetched, `all` leaves Beijing stocks out (with a warning in the log) and `bj` raises `RealtimeUnavailable`.
+
+## watch() {#watch}
+
+```python
+cne.watch(
+    symbols, *, interval=None, until=None, rounds=None,
+    depth=False, source="auto", on_change=None, config=None,
+)
+```
+
+Asks for `symbols`, at most 200, every `interval` seconds (default 3, at least 3). The first round gives every row; later rounds give only the rows whose price, volume, book, or trading phase changed, and a round with no change gives nothing.
+
+It ends at whichever comes first:
+
+- `until` (a timezone-aware `datetime`);
+- `rounds` rounds;
+- the end of the day's trading, when the phase becomes one in which prices no longer move, such as `closed` or `non_trading_day`. The lunch break (`break`) does not count; watching resumes in the afternoon.
+
+Called before the open or outside trading hours, it gives every row once and ends. Three rounds in a row with no source answering raise `RealtimeUnavailable`.
+
+Without `on_change` it returns an iterator, one frame per round; with a function it calls that function each round and returns when the watch ends:
+
+```python
+cne.watch(["600519", "300750"], interval=5, on_change=lambda f: print(f.select("symbol", "last")))
+```
+
+## Columns {#columns}
+
+| Column | Type | Meaning |
+|---|---|---|
+| `symbol` | str | Standard code, such as `600519.SH` |
+| `name` | str | Short name, with prefixes like XD removed |
+| `last` | float | Last price in yuan; null before the first trade |
+| `prev_close` | float | Previous close |
+| `open`, `high`, `low` | float | Today's open, high, and low |
+| `change`, `pct_change` | float | Change in yuan and percent change (2.5 means 2.5%) |
+| `avg_price` | float | Average price |
+| `volume` | int | Volume in shares; an index keeps the number the vendors agree on |
+| `amount` | float | Turnover in yuan |
+| `bid1` … `ask_vol5` | float / int | Five-level book, only with `depth=True`; volumes in shares |
+| `limit_up`, `limit_down` | float | Upper and lower price limits |
+| `turnover_rate` | float | Turnover rate, % |
+| `volume_ratio` | float | Volume ratio |
+| `float_mcap`, `total_mcap` | float | Float and total market cap, yuan |
+| `session_date` | date | The trading day the quote belongs to |
+| `quote_time` | datetime | The time the source stamped the quote with (Beijing time); null for TDX, which stamps none |
+| `fetched_at` | datetime | When the quote was fetched |
+| `session_state` | str | The trading phase when asked; see [Trading phases](#session) |
+| `status` | str | `delisted` when the source says so, otherwise null |
+| `is_stale` | bool | The quote is not from the current session, or, during continuous trading, is stamped more than 60 seconds ago |
+| `source` | str | The source that gave the row: `tencent`, `sina`, `tdx_protocol` |
+| `origin` | str | Always `realtime` |
+| `name_flag` | str | The name's prefix: `XD` ex-dividend day, `XR` ex-rights day, `DR` both, `N` first trading day, `C` a new listing's early days without price limits; null when there is none |
+
+Prices are unadjusted. A column a source does not provide is null; Sina, for example, gives no price limits or market caps.
+
+### Columns filled from the lake {#enrichment}
+
+With a lake, values the source left out are filled from it (nulls only; a source's values are never overwritten):
+
+- `name`: the short name in the security master;
+- `limit_up`, `limit_down`: the day's `limit_prices`;
+- `float_mcap`, `total_mcap`, `turnover_rate`: the last price times the latest share counts in `share_structure` on or before the day.
+
+A lake that cannot be read only means nothing is filled; it raises no error.
+
+## Sources {#sources}
+
+Sources are asked in the order Tencent → Sina → TDX. Symbols one source does not answer go to the next; a source that fails 3 times in a row rests for 30 seconds and is skipped meanwhile.
+
+| Source | `source` name | Covers | Notes |
+|---|---|---|---|
+| Tencent | `tencent` | Shanghai, Shenzhen, Beijing | The fullest: price limits, turnover rate, volume ratio, and market caps. Volume and book volumes come in lots and are converted to shares; market caps are exact to a million yuan |
+| Sina | `sina` | Shanghai, Shenzhen, Beijing | Volume exact to the share and turnover to the fen, with a quote time; no price limits, turnover rate, volume ratio, or market caps |
+| TDX | `tdx_protocol` | Shanghai, Shenzhen | Volume comes in lots and is converted to shares, turnover is a single-precision float; no quote time, and no book for indexes |
+
+`Client(sources=("sina", "tdx_protocol"))` changes the order or leaves a source out.
+
+## Receipts {#receipt}
+
+`quote_with_receipt()` and `market_with_receipt()` take the same parameters as their plain forms and return a `RealtimeResult`: `frame` is the same table, and `receipt` records how it was fetched.
+
+```python
+result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
+quotes, receipt = result.frame, result.receipt
+receipt.session.state, receipt.session.live   # ('closed', False)
+receipt.missing                              # {'999999.SZ': 'tencent: does not cover it'}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `quote` |
+| `session` | A `Session`: `date` is the trading day the quotes belong to, `state` the trading phase, and `live` whether prices can still move |
+| `asked_at` | When the request was made |
+| `attempts` | For each source, how many symbols it was asked for and answered, why requests failed, or why it was skipped |
+| `missing` | Symbols with no quote, and why |
+| `precision` | The returned columns that are not exact, and how exact they are, per source, such as `{"amount": {"tdx_protocol": "float32"}, "volume": {"tencent": "lot"}}`. `lot` means exact to the lot, `1e6` exact to a million yuan |
+| `age` | Seconds since the oldest row in the answer was fetched; 0 when all are new |
+| `warnings` | Other notes |
+
+## Trading phases {#session}
+
+Judged by Beijing time and the trading calendar:
+
+| `state` | When | Prices move |
+|---|---|---|
+| `pre_open` | Before 9:15 on a trading day; quotes are the previous session's | No |
+| `opening_auction` | 9:15–9:25, the opening call auction | Yes |
+| `break` | 9:25–9:30 and 11:30–13:00 | No |
+| `continuous` | 9:30–11:30 and 13:00–14:57, continuous trading | Yes |
+| `closing_auction` | 14:57–15:00, the closing call auction | Yes |
+| `closed` | After 15:00 | No |
+| `non_trading_day` | Weekends and holidays; quotes are the previous session's | No |
+
+## Client {#client}
+
+The module functions share one `Client` per lake, opened on first use and closed at exit. It keeps the vendor connections, so a loop of calls is cheap. Open one yourself to change the source order or the caps, or to close the connections when you are done:
+
+```python
+from cnequity.realtime import Client, Limits
+
+with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols=200)) as client:
+    quotes = client.quote(["600519", "000001"])
+    board = client.market(board="sz", sort="amount", top=50)
+```
+
+`Client`'s `quote`, `quote_with_receipt`, `market`, `market_with_receipt`, and `watch` take the module functions' parameters, without `config`.
+
+| `Limits` field | Default | Meaning |
+|---|---|---|
+| `max_symbols` | 800 | Symbols per `quote()` call |
+| `watch_symbols` | 200 | Symbols a `watch()` may follow |
+| `watch_interval` | 3.0 | The shortest `watch()` interval, seconds |
+| `market_every` | 10.0 | Seconds a board snapshot is reused |
+| `quote_ttl` | 1.0 | Seconds a symbol's quote is reused |
+| `stale_after` | 60.0 | Seconds behind after which a quote in continuous trading is stale (`is_stale`) |
+| `breaker_failures`, `breaker_cooldown` | 3, 30.0 | Failures in a row that rest a source, and for how many seconds |
+
+## Errors {#errors}
+
+| Exception | When |
+|---|---|
+| `UnknownSymbol` (`LookupError`) | A code or name is not recognized, or a name is ambiguous; `query` is the spelling given and `candidates` the matches |
+| `RealtimeLimitError` (`ValueError`) | Over a cap: too many symbols, a `watch` interval too short, or `top` below 1 |
+| `RealtimeUnavailable` (`RuntimeError`) | No source answered, or a board's members could not be fetched; `attempts` records what each source did |
+
+All three can be imported from `cnequity.realtime`. A `sort` column that does not exist raises `ValueError`.
+
+## Next steps {#next}
+
+| To do this | Read |
+|---|---|
+| See quotes in the terminal | `cne quote` in [Commands and side effects](../operations/cli-surface.md) |
+| Let an AI agent ask for realtime quotes | [MCP](mcp.md#tools) |
+| Query historical prices and adjustment | [Python API](python-api.md#load) |

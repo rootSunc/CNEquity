@@ -39,6 +39,7 @@ nav:
   - Query:
       - Query guide: query/guide.md
       - Python API: query/python-api.md
+      - Realtime quotes: query/realtime.md
       - MCP: query/mcp.md
   - Operations:
       - Daily updates: operations/runbook.md

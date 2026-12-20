@@ -1,6 +1,6 @@
 # Python API
 
-模块：`cnequity.query`。口径说明先看[查询与研究](../query/guide.md)，本页查参数、返回值和版本边界。所有函数都接受 `config=` 或 `data_root=` 指定湖；都不给时按 `CNE_CONFIG` → 当前目录的 `configs/cnequity.toml` → 用户级配置查找，与 CLI 相同。
+模块：`cnequity.query`。口径说明先看[查询与研究](../query/guide.md)，本页查参数、返回值和版本边界。所有函数都接受 `config=` 或 `data_root=` 指定湖；都不给时按 `CNE_CONFIG` → 当前目录的 `configs/cnequity.toml` → 用户级配置查找，与 CLI 相同。现在的价格不在湖里，用 `cne.quote()` 等实时行情函数，见[实时行情](realtime.md)。
 
 ```python
 from cnequity.query import load, scan, read_scope, list_datasets, dataset_state
@@ -128,5 +128,6 @@ p = load_profile(
 | 想做什么 | 去看 |
 |---|---|
 | 复权、PIT、股票池的口径 | [查询与研究](../query/guide.md) |
+| 查现在的价格和板块排行 | [实时行情](realtime.md) |
 | 让 AI agent 读湖 | [MCP](mcp.md) |
 | 了解修订与保留如何工作 | [整体设计](../architecture/overview.md#revisions) |

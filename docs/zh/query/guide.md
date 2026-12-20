@@ -7,6 +7,7 @@
 | 对发布数据运行 SQL | `cne query --sql "SELECT * FROM daily_bars LIMIT 5"` |
 | 需要复权、历史股票池或 PIT | Python `cnequity.query.load()`，显式指定研究口径；参数见 [Python API](../query/python-api.md) |
 | 按列筛选并延后计算 | Python `scan()`，在 `read_scope()` 内构建并收集；此入口读取原始字段 |
+| 查现在的价格、板块排行或盯盘 | Python `cne.quote()`、`cne.market()`、`cne.watch()` 或命令 `cne quote`，见[实时行情](realtime.md)；不写入湖 |
 | 让 MCP 客户端查湖 | [MCP](#mcp) |
 | 给外部工具一份独立 Parquet | [导出](#parquet) |
 
