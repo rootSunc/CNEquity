@@ -45,6 +45,7 @@
 | `cne repair index-snapshots` | 仅 --refresh-sources 联网 | 默认离线回放官方文件；--apply 按实际日期替换完整指数成分快照及真实权重，经修复门禁发布并保留旧版本 |
 | `cne repair mark-lost` | 无 | 默认只预览窗口里仍欠着的格；--apply 在湖的答复账里把它们记为「已确认丢失」并附上 --reason，规划器不再问，审计和数据集列表会列出；期货、期权日线按交易所回执算欠，窗口里仍欠着的回执同样记为丢失；--withdraw --apply 撤回，重新算欠；之后真有数据写入照常算已覆盖 |
 | `cne repair payment-dates` | 仅 --apply 时 | 默认只读预览；--apply 用已审发行人公告（巨潮、北交所）与 Baostock 修复现金到账日，经回填门禁发布 |
+| `cne repair session-rows` | 无 | 默认只预览：期货、期权日线里某个交易日最近一次完整读取（回执）不再列出、却仍在湖里的行；--apply 删掉这些行、发布新版本并结清回执，删掉的行归档在 meta/repairs/removed；只有删掉后该交易日与回执完全一致才动 |
 | `cne repair ths-bars` | 仅 --apply 时 | 默认只读预览；--apply 对与当天新浪行情对不上的同花顺日线重新请求同花顺，新取的与新浪一致才整行替换 |
 | `cne repair valuation-outage` | 仅 --apply 时 | 默认只读预览；--apply 请求东财数据中心估值报表补断档窗口，取到全市场才写入 |
 | `cne run clean` | 无 | 先预览过期文件；交互终端分两次确认历史版本和已合并且不在使用中的 staging；正在使用的数据和 staging 不自动删除；定时和非交互只预览；显式 --reconcile-runs 可修改运行状态 |

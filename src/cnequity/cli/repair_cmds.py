@@ -406,6 +406,41 @@ def mark_lost(config_path, dataset, start, end, symbols, reason, withdraw, apply
         raise click.ClickException(str(exc)) from exc
 
 
+@repair.command("session-rows")
+@config_option
+@click.argument("dataset", type=click.Choice(["futures_bars", "option_bars"]))
+@click.option("--start", default=None, help=N_("First session to check (YYYY-MM-DD)."))
+@click.option("--end", default=None, help=N_("Last session to check (YYYY-MM-DD)."))
+@click.option(
+    "--apply",
+    is_flag=True,
+    help=N_("Drop the rows and publish; without it, only report."),
+)
+def session_rows(config_path, dataset, start, end, apply):
+    """Drop published futures or option rows that a session's latest full read no longer lists.
+
+    Publishing replaces rows by key, so a row the source stopped giving stays
+    and keeps its session owed. A session is changed only when dropping such
+    rows makes it match that read exactly; the dropped rows are archived.
+    """
+    from datetime import date
+
+    from cnequity.storage.repairs.session_rows import drop_unlisted_session_rows
+
+    try:
+        _emit(
+            drop_unlisted_session_rows(
+                _cfg(config_path),
+                dataset,
+                date.fromisoformat(start) if start else None,
+                date.fromisoformat(end) if end else None,
+                apply=apply,
+            )
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 @repair.command("fund-no-print")
 @config_option
 @click.option(

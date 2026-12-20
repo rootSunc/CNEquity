@@ -712,3 +712,58 @@ def test_an_older_sina_dce_quarantine_is_a_source_limit_not_debt(cfg):
     # An official file's quarantine keeps the day owed, however old.
     record_session(cfg, "futures_bars", day, "SHF", rows, error="rows quarantined", original_rows=2)
     assert owed_sessions(cfg, "futures_bars", date(2019, 3, 1)) == [day]
+
+
+def test_a_row_a_later_full_read_no_longer_lists_is_dropped_and_the_session_settles(
+    cfg, monkeypatch
+):
+    """Publishing replaces rows by key, so a row the source stopped giving stays
+    and the session never matches its receipt again."""
+    from cnequity.storage.derivative_evidence import (
+        confirm_receipts,
+        owed_sessions,
+        read_json,
+        receipt_path,
+    )
+    from cnequity.storage.repairs.publish import scan_published
+    from cnequity.storage.repairs.session_rows import drop_unlisted_session_rows
+
+    day = date(2026, 9, 24)
+    gone = "IF2610.CFE"
+    first_read = {"done": False}
+
+    def fetch_day(d, *, config=None):
+        base = _day(d)
+        if first_read["done"]:
+            return ExchangeDay(
+                "CFE", d, base.futures.filter(pl.col("symbol") != gone), base.options
+            )
+        first_read["done"] = True
+        return base
+
+    monkeypatch.setitem(
+        derivatives.READERS,
+        "CFE",
+        dataclasses.replace(derivatives.READERS["CFE"], fetch_day=fetch_day, fetch_reference=None),
+    )
+    for run in ("bf1", "bf2"):
+        set_backfill(cfg, active=True, start=day, end=day)
+        set_run_flags(cfg, derivatives_refresh=True)
+        derivatives.step_futures_bars(cfg, day, run, {})
+        compact_into_lake(cfg, "futures_bars", run, partition_col="trade_date", granularity="month")
+        confirm_receipts(cfg, "futures_bars")
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+
+    preview = drop_unlisted_session_rows(cfg, "futures_bars", apply=False)
+    assert preview["sessions"] == [
+        {"date": "2026-09-24", "exchange": "CFE", "rows": 1, "symbols": [gone]}
+    ]
+    assert owed_sessions(cfg, "futures_bars", day) == [day]
+
+    done = drop_unlisted_session_rows(cfg, "futures_bars", apply=True)
+    assert done["removed_rows"] == 1
+    symbols = set(scan_published(cfg, "futures_bars").collect()["symbol"])
+    assert gone not in symbols and len(symbols) == 6
+    assert read_json(receipt_path(cfg, "futures_bars", day, "CFE"))["state"] == "committed"
+    assert owed_sessions(cfg, "futures_bars", day) == []
+    assert drop_unlisted_session_rows(cfg, "futures_bars", apply=False)["sessions"] == []

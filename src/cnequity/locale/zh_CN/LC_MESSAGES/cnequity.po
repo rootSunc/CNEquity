@@ -2544,6 +2544,22 @@ msgstr "下游派生失败：{name}: {exc}"
 msgid "Drop manual holds on versions; case/<id> releases a case and every hold it placed."
 msgstr "解除版本上的手动保留；case/<编号> 解除整个案例及其放下的全部保留。"
 
+#: cnequity/cli/repair_cmds.py
+msgid ""
+"Drop published futures or option rows that a session's latest full read no longer lists.\n"
+"\n"
+"Publishing replaces rows by key, so a row the source stopped giving stays\n"
+"and keeps its session owed. A session is changed only when dropping such\n"
+"rows makes it match that read exactly; the dropped rows are archived."
+msgstr ""
+"删掉期货、期权日线里某个交易日最近一次完整读取已不再列出的已发布行。\n"
+"\n"
+"发布按主键替换行，来源不再给出的行会一直留着，让这个交易日一直欠着。只有删掉这些行后该交易日与那次读取完全一致才改动；删掉的行会归档。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Drop the rows and publish; without it, only report."
+msgstr "删掉这些行并发布；不加则只报告。"
+
 #: cnequity/diagnostics/report.py
 #, python-format
 msgid "DuckDB catalog extensions not installed locally yet: %s"
@@ -2897,6 +2913,10 @@ msgstr "导出的起始日期（含），按数据集的日期列。"
 #: cnequity/cli/repair_cmds.py
 msgid "First day of the window (YYYY-MM-DD)."
 msgstr "窗口第一天（YYYY-MM-DD）。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "First session to check (YYYY-MM-DD)."
+msgstr "检查的第一个交易日（YYYY-MM-DD）。"
 
 #: cnequity/serve/guard.py
 msgid "First-time setup can only be done on this machine."
@@ -3520,6 +3540,10 @@ msgstr "窗口最后一天（YYYY-MM-DD）；默认同 --start。"
 #: cnequity/cli/storage_cmds.py
 msgid "Last day the hold protects (YYYY-MM-DD); without it the hold stays until released."
 msgstr "保留生效的最后一天（YYYY-MM-DD）；不填则一直保留到手动解除。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Last session to check (YYYY-MM-DD)."
+msgstr "检查的最后一个交易日（YYYY-MM-DD）。"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format

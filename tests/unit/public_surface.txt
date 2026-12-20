@@ -259,6 +259,12 @@ cne repair payment-dates --end
 cne repair payment-dates --issuer-notices-only
 cne repair payment-dates --start
 cne repair payment-dates --symbols
+cne repair session-rows
+cne repair session-rows --apply
+cne repair session-rows --config
+cne repair session-rows --end
+cne repair session-rows --start
+cne repair session-rows <dataset>
 cne repair ths-bars
 cne repair ths-bars --apply
 cne repair ths-bars --config
