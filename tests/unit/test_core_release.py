@@ -97,3 +97,45 @@ def test_a_core_only_release_refuses_changed_files_under_a_published_version(tmp
     _wheel(tmp_path, "equitylake_core", "0.1.0", {"equitylake_core/raw.py": "A = 1\n"})
     (problem,) = checker.check(tmp_path, _published("A = 0\n", tmp_path), core_only=True)
     assert "equitylake_core/raw.py" in problem and "bump" in problem
+
+
+def test_tree_pin_must_match_the_engine_version(tmp_path):
+    (tmp_path / "src" / "equitylake_core").mkdir(parents=True)
+    (tmp_path / "src" / "equitylake_core" / "pyproject.toml").write_text(
+        '[project]\nname = "equitylake-core"\nversion = "0.3.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "cnequity"\ndependencies = ["equitylake-core==0.2.0"]\n',
+        encoding="utf-8",
+    )
+    (problem,) = checker.check_tree(tmp_path, require_published=True, published=lambda _: True)
+    assert "0.2.0" in problem and "0.3.0" in problem
+
+
+def test_tree_refuses_an_unpublished_pin(tmp_path):
+    (tmp_path / "src" / "equitylake_core").mkdir(parents=True)
+    (tmp_path / "src" / "equitylake_core" / "pyproject.toml").write_text(
+        '[project]\nname = "equitylake-core"\nversion = "0.3.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "cnequity"\ndependencies = ["equitylake-core==0.3.0"]\n',
+        encoding="utf-8",
+    )
+    (problem,) = checker.check_tree(tmp_path, require_published=True, published=lambda _: False)
+    assert "0.3.0" in problem and "core-v0.3.0" in problem
+    assert "without updating main" in problem
+
+
+def test_tree_accepts_a_published_pin(tmp_path):
+    (tmp_path / "src" / "equitylake_core").mkdir(parents=True)
+    (tmp_path / "src" / "equitylake_core" / "pyproject.toml").write_text(
+        '[project]\nname = "equitylake-core"\nversion = "0.3.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "cnequity"\ndependencies = ["equitylake-core==0.3.0"]\n',
+        encoding="utf-8",
+    )
+    assert checker.check_tree(tmp_path, require_published=True, published=lambda _: True) == []

@@ -9,10 +9,11 @@
 # vMAJOR.MINOR.PATCH tag.
 #
 # A core tag (core-vX.Y.Z) publishes equitylake-core on its own, before
-# cnequity's pin moves to that version on a public branch. It cannot wait for
-# the CI job that requires the pin to be on PyPI already: that job is what
-# the publish is for. The core job builds the engine, runs its tests, and
-# refuses a tag that is not on main or does not match the engine version.
+# cnequity's pin moves to that version on a public branch. Push only the tag:
+# the commit may sit ahead of origin/main, but it must fast-forward main.
+# The core job cannot wait for the CI check that the pin is already on PyPI:
+# that check is what this publish unblocks. It builds the engine, runs its
+# tests, and refuses a tag that does not match the engine version.
 
 name: Release
 
@@ -66,8 +67,9 @@ jobs:
             echo "tag ${TAG_VERSION} does not match equitylake-core version ${core_version}" >&2
             exit 1
           }
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
-            echo "core release tag must point to a commit already on main" >&2
+          git fetch origin main
+          git merge-base --is-ancestor origin/main "$GITHUB_SHA" || {
+            echo "core release tag must point to origin/main or a commit that fast-forwards it" >&2
             exit 1
           }
 

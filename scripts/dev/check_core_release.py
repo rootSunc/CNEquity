@@ -11,10 +11,15 @@ CI also passes ``--require-published``: the pin on a public branch must already
 be on PyPI, otherwise ``pip install .`` of a clone cannot resolve the engine.
 A core-only release may publish a version that is not on PyPI yet.
 
+``--tree`` reads the pin from the checkout, without building wheels. Pre-push
+and ``prepare_release.py`` use it so a public branch cannot move to an
+unpublished engine.
+
 Usage:
   ``python scripts/dev/check_core_release.py dist``
   ``python scripts/dev/check_core_release.py dist --require-published``
   ``python scripts/dev/check_core_release.py dist --core-only``
+  ``python scripts/dev/check_core_release.py --tree --require-published``
 """
 
 from __future__ import annotations
@@ -28,7 +33,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import tomllib
+
 CORE = "equitylake-core"
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _metadata(wheel: zipfile.ZipFile) -> list[str]:
@@ -86,8 +94,49 @@ def published_wheel(version: str) -> zipfile.ZipFile | None:
 def unpublished_problem(version: str) -> str:
     return (
         f"{CORE} {version} is pinned but not on PyPI; publish the engine first "
-        f"(tag core-v{version}) so pip install of this tree can resolve it"
+        f"(push tag core-v{version} without updating main) so pip install of "
+        "this tree can resolve it"
     )
+
+
+def tree_versions(root: Path = ROOT) -> tuple[str, str | None]:
+    """The engine version in this checkout, and the exact pin cnequity declares."""
+    core = tomllib.loads((root / "src" / "equitylake_core" / "pyproject.toml").read_text())
+    market = tomllib.loads((root / "pyproject.toml").read_text())
+    version = core["project"]["version"]
+    pin = None
+    for spec in market["project"]["dependencies"]:
+        name, sep, pinned = spec.partition("==")
+        if sep and name.strip().lower().replace("_", "-") == CORE:
+            pin = pinned.strip()
+            break
+    return version, pin
+
+
+def version_on_pypi(version: str) -> bool:
+    """True when PyPI already holds *version*."""
+    url = f"https://pypi.org/pypi/{CORE}/{version}/json"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            return 200 <= response.status < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
+def check_tree(
+    root: Path = ROOT,
+    *,
+    require_published: bool = False,
+    published=version_on_pypi,
+) -> list[str]:
+    version, pin = tree_versions(root)
+    if pin != version:
+        return [f"cnequity requires {CORE}=={pin}, but the engine in this tree is {version}"]
+    if require_published and not published(version):
+        return [unpublished_problem(version)]
+    return []
 
 
 def check(
@@ -126,7 +175,7 @@ def check(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("dist", type=Path)
+    parser.add_argument("dist", nargs="?", type=Path)
     parser.add_argument(
         "--require-published",
         action="store_true",
@@ -137,12 +186,23 @@ def main() -> int:
         action="store_true",
         help="check only the engine wheel, for an independent core release",
     )
+    parser.add_argument(
+        "--tree",
+        action="store_true",
+        help="read the pin from this checkout instead of from built wheels",
+    )
     args = parser.parse_args()
-    if problems := check(
-        args.dist,
-        require_published=args.require_published,
-        core_only=args.core_only,
-    ):
+    if args.tree:
+        problems = check_tree(require_published=args.require_published)
+    elif args.dist is None:
+        parser.error("dist is required unless --tree is set")
+    else:
+        problems = check(
+            args.dist,
+            require_published=args.require_published,
+            core_only=args.core_only,
+        )
+    if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
         return 1

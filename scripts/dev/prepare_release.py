@@ -122,6 +122,24 @@ def main() -> int:
     contract = write_contract(args.version)
     print(f"wrote {contract.relative_to(ROOT)}")
     todo = upgrade_rows_missing(args.version) + contract_gaps(args.version, contract)
+    published = subprocess.run(
+        [
+            sys.executable,
+            "scripts/dev/check_core_release.py",
+            "--tree",
+            "--require-published",
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if published.returncode != 0:
+        detail = (published.stderr or published.stdout).strip() or "pinned engine is not on PyPI"
+        todo.append(
+            "publish the pinned equitylake-core first "
+            f"(push tag core-v… without updating main): {detail}"
+        )
     if todo:
         print("\nStill to do by hand:")
         for item in todo:

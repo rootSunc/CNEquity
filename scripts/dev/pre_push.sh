@@ -35,3 +35,23 @@ if ! CNE_SKIP_SLOW="${CNE_SKIP_SLOW:-1}" \
   exit 1
 fi
 tail -n 1 "$log" >&2
+
+# Public branches and cnequity tags may move only after the pinned engine is
+# on PyPI. A core-v* tag is how that engine gets published, so it is exempt.
+need_published=0
+if [ -t 0 ]; then
+  need_published=1
+else
+  while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    case "$remote_ref" in
+      refs/heads/main|refs/heads/release/v*|refs/tags/v*) need_published=1 ;;
+    esac
+  done
+fi
+if [ "$need_published" -eq 1 ]; then
+  echo "pre-push: pinned equitylake-core must already be on PyPI" >&2
+  if ! "$py" scripts/dev/check_core_release.py --tree --require-published; then
+    echo "pre-push: publish the engine first with tag core-vX.Y.Z, without updating main" >&2
+    exit 1
+  fi
+fi
