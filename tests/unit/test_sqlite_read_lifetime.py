@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from datetime import date
+from urllib.parse import unquote, urlparse
 
 import pytest
 
@@ -13,6 +14,17 @@ from cnequity.diagnostics.source_limits import _latest_run_metrics
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.run_window import _ran_in_manifest
 from cnequity.serve.ops.job import launch_runs
+
+
+def _sqlite_path(target: object) -> str:
+    """Compare a sqlite path with the file: URI ``connect_readonly`` opens."""
+    text = unquote(str(target))
+    if text.startswith("file:"):
+        text = urlparse(text).path
+    text = text.replace("\\", "/")
+    if len(text) >= 3 and text[0] == "/" and text[2] == ":":
+        text = text[1:]
+    return text.lower()
 
 
 @pytest.mark.parametrize(
@@ -38,14 +50,14 @@ def test_manifest_reader_closes_connection(tmp_path, monkeypatch, read, missing_
 
     connections = []
     real_connect = sqlite3.connect
-    manifest = str(cfg.manifest_path.resolve())
+    manifest = _sqlite_path(cfg.manifest_path.resolve())
 
     def connect(*args, **kwargs):
         conn = real_connect(*args, **kwargs)
-        target = str(args[0] if args else kwargs.get("database", ""))
+        target = args[0] if args else kwargs.get("database", "")
         # Other threads may still be closing a previous lake. Count only this
-        # reader's manifest, including the read-only URI form.
-        if manifest in target:
+        # reader's manifest. Windows opens it as a file: URI with slashes.
+        if _sqlite_path(target) == manifest:
             connections.append(conn)
         return conn
 
