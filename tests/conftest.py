@@ -2,6 +2,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -321,6 +322,22 @@ def _no_real_timer_pin(monkeypatch):
         "cnequity.ops.scheduler_backend.scheduled_python",
         lambda: os.path.abspath(sys.executable),
     )
+
+
+@pytest.fixture(autouse=True)
+def _stop_test_executor():
+    """Wait out an in-process executor before the next test starts.
+
+    ``executor_in_thread`` leaves a daemon thread that keeps polling the
+    previous lake's manifest until it has been idle. The next test can patch
+    ``sqlite3.connect`` and count those polls as its own.
+    """
+    yield
+    for thread in threading.enumerate():
+        if thread.name == "test-executor":
+            thread.join(timeout=5)
+            if thread.is_alive():
+                raise RuntimeError("in-process test executor did not stop")
 
 
 @pytest.fixture(autouse=True)

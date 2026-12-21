@@ -38,10 +38,15 @@ def test_manifest_reader_closes_connection(tmp_path, monkeypatch, read, missing_
 
     connections = []
     real_connect = sqlite3.connect
+    manifest = str(cfg.manifest_path.resolve())
 
     def connect(*args, **kwargs):
         conn = real_connect(*args, **kwargs)
-        connections.append(conn)
+        target = str(args[0] if args else kwargs.get("database", ""))
+        # Other threads may still be closing a previous lake. Count only this
+        # reader's manifest, including the read-only URI form.
+        if manifest in target:
+            connections.append(conn)
         return conn
 
     monkeypatch.setattr(sqlite3, "connect", connect)
