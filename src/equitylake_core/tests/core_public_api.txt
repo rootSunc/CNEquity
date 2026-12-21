@@ -355,6 +355,15 @@ equitylake_core.replay.Compared
 equitylake_core.replay.SAMPLE
 equitylake_core.replay.compare
 equitylake_core.replay.replayed
+equitylake_core.research.FORMAT
+equitylake_core.research.FORMAT_VERSION
+equitylake_core.research.Frozen
+equitylake_core.research.LAKE
+equitylake_core.research.MANIFEST
+equitylake_core.research.freeze
+equitylake_core.research.lake_root
+equitylake_core.research.manifest
+equitylake_core.research.verify
 equitylake_core.retention.FILE_GRACE_HOURS
 equitylake_core.retention.RetentionPlan
 equitylake_core.retention.RetentionResult
