@@ -96,4 +96,7 @@ def test_threads_of_one_fetcher_keep_the_shared_interval(tmp_path):
     )
     requests = [Request("vendor", str(n), "https://vendor.test/") for n in range(6)]
     assert fetcher.fetch_all(requests) == [b"ok"] * 6
-    assert _span(starts) >= 5 * 0.2 - 0.05
+    # Starts are booked 0.2 s apart. A loaded runner can enter the first
+    # transport late, which shortens the span without the lane starting early.
+    starts.sort()
+    assert all(at - starts[0] >= k * 0.2 - 0.05 for k, at in enumerate(starts))
