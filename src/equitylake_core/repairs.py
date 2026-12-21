@@ -11,11 +11,12 @@ path.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
 import polars as pl
+
+from equitylake_core.files import replace_with_retry
 
 __all__ = [
     "REMOVED",
@@ -48,7 +49,7 @@ def keep_removed(
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
     gone.drop("_row").write_parquet(temp)
-    os.replace(temp, path)
+    replace_with_retry(temp, path)
     return path, gone.height
 
 
