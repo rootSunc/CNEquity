@@ -25,6 +25,86 @@ ABSENT_DELIST_THRESHOLD = 0.05
 ABSENT_DELIST_CONFIRMATIONS = 2
 
 
+def reconcile_beijing_delistings(
+    config,
+    instruments: pl.DataFrame,
+    *,
+    through: date | None = None,
+    findings: list[dict] | None = None,
+) -> pl.DataFrame:
+    """Correct an absence inferred for a live-board stock that subsequently traded.
+
+    The BSE board adapter never supplies a delisting date. Only its own rows
+    can be repaired here. A cached status, a carried price or another source's
+    explicit retirement is insufficient. Use published bars, never staging.
+    """
+    if not {"source", "symbol", "asset_type", "delist_date"} <= set(instruments.columns):
+        return instruments
+    candidates = instruments.filter(
+        (pl.col("source") == "bse")
+        & pl.col("symbol").str.ends_with(".BJ")
+        & (pl.col("asset_type") == "stock")
+        & pl.col("delist_date").is_not_null()
+    ).select("symbol", "delist_date")
+    if candidates.is_empty():
+        return instruments
+
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
+
+    first = candidates["delist_date"].min()
+    if not isinstance(first, date):
+        return instruments
+    if (through is not None and first >= through) or not has_dataset(config, "daily_bars"):
+        return instruments
+    bars = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=first,
+        end=through,
+        symbols=candidates["symbol"].to_list(),
+        canonical="daily_bars",
+    )
+    if not {"volume", "close", "source"} <= set(bars.collect_schema().names()):
+        return instruments
+    proof = (
+        bars.filter(
+            (pl.col("volume") > 0)
+            & pl.col("volume").is_finite()
+            & (pl.col("close") > 0)
+            & pl.col("close").is_finite()
+            & pl.col("source").is_in(["bse", "sina", "tdx_protocol"])
+        )
+        .join(candidates.lazy(), on="symbol")
+        .filter(pl.col("trade_date") > pl.col("delist_date"))
+        .group_by("symbol", "delist_date")
+        .agg(pl.col("trade_date").min())
+        .sort("symbol")
+        .collect()
+    )
+    if proof.is_empty():
+        return instruments
+    if findings is not None:
+        findings.append(
+            {
+                "dataset": "instruments",
+                "severity": "info",
+                "check": "beijing_delisting_contradicted",
+                "message": f"Cleared {proof.height} inferred Beijing delisting(s) contradicted by later trades",
+                "evidence": [
+                    {"symbol": symbol, "delist_date": str(retired), "trade_date": str(traded)}
+                    for symbol, retired, traded in proof.iter_rows()
+                ],
+            }
+        )
+    return instruments.with_columns(
+        pl.when(pl.col("symbol").is_in(proof["symbol"].to_list()))
+        .then(None)
+        .otherwise(pl.col("delist_date"))
+        .alias("delist_date")
+    )
+
+
 def _symbols_without_bars(config, symbols: list[str]) -> set[str]:
     """Of *symbols*, those the lake holds no evidence of actual trading for.
 
@@ -204,6 +284,8 @@ def compact_instruments(
     if stale and len(stale) == incoming.height:
         allow_delist_inference = False
     findings: list[dict] = []
+    before_business_digest = _business_digest(existing) if curated_files else None
+    existing = reconcile_beijing_delistings(config, existing, through=trade_date, findings=findings)
     absence_path = _absence_state_path(config)
     absence_state = _load_absence_state(absence_path)
     if not existing.is_empty():
@@ -375,7 +457,6 @@ def compact_instruments(
         .alias("delist_date")
     )
 
-    before_business_digest = _business_digest(existing) if curated_files else None
     after_business_digest = _business_digest(merged)
     business_changed = before_business_digest != after_business_digest
     # A same-business-content refresh (for example only a new fetched_at or

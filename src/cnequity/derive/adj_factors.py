@@ -88,7 +88,7 @@ class AdjFactorsDeriveError(RuntimeError):
 
 
 class AdjFactorsResult:
-    __slots__ = ("rows", "task_count", "failed", "findings")
+    __slots__ = ("rows", "task_count", "failed", "findings", "watermark", "history_symbols")
 
     def __init__(
         self,
@@ -96,11 +96,16 @@ class AdjFactorsResult:
         task_count: int,
         failed: list[str],
         findings: list[dict],
+        *,
+        watermark: date | None = None,
+        history_symbols: frozenset[str] = frozenset(),
     ) -> None:
         self.rows = rows
         self.task_count = task_count
         self.failed = failed
         self.findings = findings
+        self.watermark = watermark
+        self.history_symbols = history_symbols
 
     @property
     def fail_ratio(self) -> float:
@@ -2295,7 +2300,14 @@ def compute_adj_factors(
         succeeded=succeeded,
         newly_unavailable=newly_unavailable,
     )
-    return AdjFactorsResult(total, len(tasks), failed, findings)
+    return AdjFactorsResult(
+        total,
+        len(tasks),
+        failed,
+        findings,
+        watermark=watermark,
+        history_symbols=frozenset(refresh_set | realign_set),
+    )
 
 
 def _factor_finding(check: str, item: dict) -> dict:

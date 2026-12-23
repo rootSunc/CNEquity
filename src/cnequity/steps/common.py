@@ -757,6 +757,8 @@ def load_symbols(config: Config) -> list[str]:
 
 def instrument_metadata(config: Config) -> pl.DataFrame:
     """Disk-only symbol/listing spans used for deterministic routing."""
+    from cnequity.storage.instruments import reconcile_beijing_delistings
+
     known = _known_instruments(config)
     empty = pl.DataFrame(
         schema={
@@ -768,7 +770,9 @@ def instrument_metadata(config: Config) -> pl.DataFrame:
     )
     if known is None:
         return empty
-    frame = _without_subscription_placeholders(known)
+    # Routing precedes compaction of today's instruments. Use the same
+    # published evidence here so the first recovery run can fetch the bars.
+    frame = reconcile_beijing_delistings(config, _without_subscription_placeholders(known))
     if "symbol" not in frame.columns:
         return empty
     columns = [

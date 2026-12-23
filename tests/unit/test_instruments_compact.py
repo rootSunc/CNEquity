@@ -821,3 +821,77 @@ def test_inferred_delist_date_is_the_last_bar_before_the_first_absence(tmp_path)
     out = pl.read_parquet(curated / "instruments" / "part-merged.parquet")
     marks = dict(zip(out["symbol"].to_list(), out["delist_date"].to_list(), strict=True))
     assert marks["601059.SH"] == date(2026, 10, 16)
+
+
+def test_only_trades_after_an_inferred_beijing_exit_reopen_the_stock(tmp_path):
+    from cnequity.quality.planned_coverage import BarUniverse
+    from cnequity.steps.reference import _delisted_instruments
+    from cnequity.storage.instruments import reconcile_beijing_delistings
+
+    cfg = Config(data_root=tmp_path / "data")
+    retired, later = date(2024, 6, 26), date(2024, 6, 27)
+    symbols = ["920001.BJ", "920002.BJ", "920003.BJ", "920004.BJ", "600000.SH"]
+    rows = [
+        {
+            **_instrument(s, list_date=date(2024, 1, 1), delist_date=retired),
+            "source": "baostock" if s == symbols[2] else "bse",
+        }
+        for s in symbols
+    ]
+    _seed(cfg, rows)
+    publish_rows(
+        cfg,
+        "daily_bars",
+        pl.DataFrame(
+            [
+                {
+                    "symbol": s,
+                    "trade_date": retired if s == symbols[3] else later,
+                    "volume": 0 if s == symbols[1] else 20,
+                    "close": 10.0,
+                    **_prov("sina"),
+                }
+                for s in symbols
+            ]
+        ),
+    )
+    held = _published(cfg)
+    assert reconcile_beijing_delistings(cfg, held, through=retired).equals(held)
+    assert instrument_metadata(cfg).filter(pl.col("delist_date").is_null())["symbol"].to_list() == [
+        symbols[0]
+    ]
+    assert set(_delisted_instruments(cfg)["symbol"]) == set(symbols[1:])
+    universe = BarUniverse(cfg)
+    members = universe.members("daily_bars", retired, later)
+    assert members.filter(pl.col("entity") == symbols[0])["last"].item() is None
+    prior = universe.members("daily_bars", retired, retired)
+    assert prior.filter(pl.col("entity") == symbols[0])["last"].item() < retired
+
+    # An outage can leave the corrected row absent from staging altogether.
+    StagingWriter(cfg.staging_root).write_batch(
+        "instruments", "carry", "batch", pl.DataFrame(rows[1:])
+    )
+    _, findings = _compact(cfg, "carry", later, allow_delist_inference=False)
+    assert findings[0]["evidence"] == [
+        {"symbol": symbols[0], "delist_date": str(retired), "trade_date": str(later)}
+    ]
+    assert _published(cfg).filter(pl.col("delist_date").is_null())["symbol"].to_list() == [
+        symbols[0]
+    ]
+
+
+def test_bar_plan_does_not_reuse_a_different_fund_scope(tmp_path):
+    from cnequity.quality.planned_coverage import gap_keys
+
+    day = date(2024, 6, 27)
+    cfg = Config(data_root=tmp_path / "data")
+    funds = Config(data_root=cfg.data_root, ingest_listed_funds=True)
+    _seed(
+        cfg,
+        [
+            _instrument("600000.SH", list_date=day),
+            {**_instrument("510300.SH", list_date=day), "asset_type": "etf"},
+        ],
+    )
+    assert gap_keys(cfg, "daily_bars", day) == [("600000.SH", day)]
+    assert gap_keys(funds, "daily_bars", day) == [("510300.SH", day), ("600000.SH", day)]

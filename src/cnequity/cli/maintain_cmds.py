@@ -244,6 +244,7 @@ def _published_derive(cfg, dataset: str):
         _record_dataset_result,
         capture_derive_inputs,
         publish_derived_revision,
+        scope_factor_inputs,
     )
     from cnequity.storage.derived_output import DerivedOutput
     from equitylake_core.runs import run_lock
@@ -256,7 +257,8 @@ def _published_derive(cfg, dataset: str):
             run_lock(cfg.meta_root, run_id),
             DerivedOutput(cfg, dataset, run_id) as output,
         ):
-            inputs = capture_derive_inputs(cfg, dataset)
+            as_of = shanghai_today()
+            inputs = capture_derive_inputs(cfg, dataset, trade_date=as_of)
             required = {
                 "adj_factors": ("daily_bars",),
                 "industry_index": ("daily_bars", "industry_members"),
@@ -275,11 +277,14 @@ def _published_derive(cfg, dataset: str):
                     f"{dataset}: missing input {', '.join(missing)}; build it first with {remedies}"
                 )
             yield outcome, output
+            factor_result = outcome.pop("factor_result", None)
+            if factor_result is not None:
+                scope_factor_inputs(cfg, inputs, factor_result, as_of)
             revision = publish_derived_revision(
                 cfg,
                 dataset,
                 run_id,
-                shanghai_today(),
+                as_of,
                 output,
                 input_revisions=inputs,
                 coverage_status="partial"
@@ -440,6 +445,7 @@ def derive(
     if name == "adj_factors":
         with _published_derive(cfg, name) as (outcome, output):
             result = compute_adj_factors(cfg, full=full, output=output)
+            outcome["factor_result"] = result
             outcome["rows_written"] = result.rows
             if result.failed:
                 outcome["status"] = "degraded"

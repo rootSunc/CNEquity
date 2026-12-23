@@ -162,16 +162,21 @@ class BarUniverse(Universe):
     def members(self, dataset: str, start: date, end: date) -> pl.DataFrame:
         if dataset != "daily_bars":
             raise ValueError(f"no universe is declared for {dataset}")
-        if self._members is None or (self._members_end is not None and end > self._members_end):
+        # A later session can disprove an inferred delisting. Do not reuse
+        # that evidence when planning an earlier window.
+        if self._members is None or end != self._members_end:
             self._members = self._load(end)
             self._members_end = end
         return self._members
 
     def _load(self, end: date) -> pl.DataFrame:
+        from cnequity.storage.instruments import reconcile_beijing_delistings
+
         schema = {"entity": pl.String, "first": pl.Date, "last": pl.Date}
         instruments = load_curated_instruments(self._config)
         if instruments is None or instruments.is_empty():
             return pl.DataFrame(schema=schema)
+        instruments = reconcile_beijing_delistings(self._config, instruments, through=end)
         instruments = instruments.filter(
             pl.Series(
                 [
@@ -253,6 +258,8 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
     key = (
         str(catalog.root),
         catalog.snapshot(),
+        config.ingest_universe,
+        config.ingest_listed_funds,
         scope.start,
         scope.end,
         None if wanted is None else tuple(wanted),

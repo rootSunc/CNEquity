@@ -482,10 +482,14 @@ def _carry_listed_beijing(config: Config, df: pl.DataFrame, trade_date: date) ->
     the snapshot when the board answers 403, and two such days stamp a sticky
     ``delist_date`` on stocks that are still trading.
     """
+    from cnequity.storage.instruments import reconcile_beijing_delistings
+
     held = load_curated_instruments(config)
     if held is None or held.is_empty() or "symbol" not in held.columns:
         return df
-    live = held.filter(pl.col("symbol").str.ends_with(".BJ"))
+    live = reconcile_beijing_delistings(config, held, through=trade_date).filter(
+        pl.col("symbol").str.ends_with(".BJ")
+    )
     if "delist_date" in live.columns:
         live = live.filter(pl.col("delist_date").is_null() | (pl.col("delist_date") >= trade_date))
     known = set(df["symbol"].to_list()) if not df.is_empty() else set()
@@ -851,6 +855,7 @@ def _delisted_instruments(config: Config) -> pl.DataFrame:
     delisted.
     """
     from cnequity.datasets.trading_status.exchange_names import is_st_name
+    from cnequity.storage.instruments import reconcile_beijing_delistings
 
     frame = load_curated_instruments(config)
     if frame is None or frame.is_empty():
@@ -862,6 +867,7 @@ def _delisted_instruments(config: Config) -> pl.DataFrame:
             schema={"symbol": pl.Utf8, "delist_date": pl.Date, "risk_warning": pl.Boolean}
         )
     name_col = pl.col("name") if "name" in frame.columns else pl.lit(None, dtype=pl.Utf8)
+    frame = reconcile_beijing_delistings(config, frame)
     impossible = impossible_delistings(frame)
     return (
         frame.filter(pl.col("delist_date").is_not_null() & ~pl.col("symbol").is_in(impossible))

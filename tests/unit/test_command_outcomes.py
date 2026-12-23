@@ -622,3 +622,81 @@ def test_derive_publication_pins_the_inputs_each_derive_reads():
     assert DERIVE_INPUTS["option_greeks"] is option_greeks.INPUTS
     for name in RESAMPLED_MINUTE_DATASETS:
         assert DERIVE_INPUTS[name] is minute_resample.INPUTS
+
+
+def test_factor_append_separates_historical_bar_debt_from_active_gaps(tmp_path, monkeypatch):
+    from cnequity.derive.adj_factors import AdjFactorsResult
+    from cnequity.quality import planned_coverage
+    from cnequity.steps.finalize import capture_derive_inputs, scope_factor_inputs
+    from cnequity.storage.coverage import GAP_SAMPLE_LIMIT
+
+    cfg = _config(tmp_path)
+    _lake(cfg)
+    engine = JobEngine(cfg)
+    run = engine.manifest.start_run("daily:core")
+    earlier = DAY - timedelta(days=100)
+    days = {earlier - timedelta(days=i) for i in range(GAP_SAMPLE_LIMIT + 1)}
+    planned_coverage.record_cell_answers(
+        cfg,
+        "daily_bars",
+        [(d.isoformat(), "600000.SH") for d in days],
+        run="prior",
+        outcome="partial",
+    )
+    StagingWriter(cfg.staging_root).write_batch("daily_bars", run, "valid", _bars())
+    engine.run_step("compact", DAY, run, {})
+    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root)
+    coverage = store.latest("daily_bars").metadata["coverage"]
+    assert coverage["status"] == "partial"
+    assert coverage["gaps"]["truncated"]
+    assert coverage["ledger_only_through"] == str(earlier)
+    covered(monkeypatch, "corporate_actions", DAY)
+    for mark, history, expected in [
+        (None, (), "partial"),
+        (earlier, (), "partial"),
+        (DAY, ("600000.SH",), "partial"),
+        (DAY, ("600519.SH",), "unknown"),
+    ]:
+        inputs = capture_derive_inputs(cfg, "adj_factors", trade_date=DAY)
+        result = AdjFactorsResult(1, 1, [], [], watermark=mark, history_symbols=frozenset(history))
+        scope_factor_inputs(cfg, inputs, result, DAY)
+        assert inputs["daily_bars"]["coverage_status"] == expected
+    receipt = _derive_factors(cfg, inputs)
+    assert receipt["publication_status"] == "published"
+    assert (
+        store.latest("adj_factors").metadata["input_revisions"]["daily_bars"][
+            "revision_coverage_status"
+        ]
+        == "partial"
+    )
+    assert planned_coverage.partial_days(cfg, "daily_bars") == days
+
+    monkeypatch.setattr(
+        planned_coverage,
+        "gap_keys",
+        lambda _cfg, name, day: [("920001.BJ", day)] if name == "daily_bars" else [],
+    )
+    active = capture_derive_inputs(cfg, "adj_factors", trade_date=DAY)
+    scope_factor_inputs(cfg, active, result, DAY)
+    assert active["daily_bars"]["coverage_status"] == "partial"
+    assert active["daily_bars"]["missing_keys"] == 1
+    assert active["daily_bars"]["sample_keys"] == [{"symbol": "920001.BJ", "trade_date": str(DAY)}]
+
+
+def test_current_partial_batch_is_not_excused_by_old_daily_bar_debt(tmp_path):
+    from cnequity.quality.planned_coverage import record_cell_answers
+
+    cfg = _config(tmp_path)
+    _lake(cfg)
+    engine = JobEngine(cfg)
+    run = engine.manifest.start_run("daily:core")
+    record_cell_answers(
+        cfg, "daily_bars", [("2001-01-03", "600000.SH")], run="past", outcome="partial"
+    )
+    engine.manifest.record_dataset_result(run, "daily_bars", "fetch", "degraded")
+    StagingWriter(cfg.staging_root).write_batch("daily_bars", run, "valid", _bars())
+    engine.run_step("compact", DAY, run, {})
+    coverage = (
+        RevisionStore(cfg.meta_root, cfg.curated_root).latest("daily_bars").metadata["coverage"]
+    )
+    assert coverage["status"] == "partial" and "ledger_only_through" not in coverage

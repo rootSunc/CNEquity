@@ -11,6 +11,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.derive.adj_factors import INPUTS as ADJ_FACTOR_INPUTS
+from cnequity.derive.adj_factors import AdjFactorsResult
 from cnequity.derive.minute_resample import INPUTS as MINUTE_RESAMPLE_INPUTS
 from cnequity.derive.option_greeks import INPUTS as OPTION_GREEK_INPUTS
 from cnequity.domain.datasets import PARTITION_COLS, RESAMPLED_MINUTE_DATASETS
@@ -120,14 +121,61 @@ def capture_derive_inputs(config: Config, dataset: str, *, trade_date: date | No
             if trade_date is None
             else _planner_owes(config, name, trade_date=trade_date)
         )
+        coverage = metadata.get("coverage", {})
         inputs[name]["coverage_status"] = (
             "partial"
             if owed
             or metadata.get("coverage_status") == "partial"
-            or metadata.get("coverage", {}).get("status") == "partial"
+            or coverage.get("status") == "partial"
             else "unknown"
         )
+        if dataset == "adj_factors" and name == "daily_bars" and trade_date is not None:
+            if owed:
+                from cnequity.quality.planned_coverage import gap_keys
+                from cnequity.storage.coverage import GAP_SAMPLE_LIMIT
+
+                keys = gap_keys(config, name, trade_date)
+                inputs[name]["missing_keys"] = len(keys)
+                inputs[name]["sample_keys"] = [
+                    {"symbol": symbol, "trade_date": day.isoformat()}
+                    for symbol, day in keys[:GAP_SAMPLE_LIMIT]
+                ]
+            elif (
+                coverage.get("ledger_only_through") and metadata.get("coverage_status") != "partial"
+            ):
+                inputs[name]["ledger_only_through"] = coverage["ledger_only_through"]
     return inputs
+
+
+def scope_factor_inputs(
+    config: Config, inputs: dict, result: AdjFactorsResult, trade_date: date
+) -> None:
+    """Keep old bar debt visible without charging it to an unrelated append.
+
+    The append re-reads the watermark itself. Retain the planner's full
+    lookback as well, and check every symbol re-aligned over its lifetime.
+    A full derive or a receipt without this scope evidence stays conservative.
+    """
+    from cnequity.quality.planned_coverage import SYNC_DAYS, ledger
+    from equitylake_core import coverage as cov
+
+    bars = inputs.get("daily_bars", {})
+    through = bars.get("ledger_only_through")
+    if not through or result.watermark is None:
+        return
+    start = min(result.watermark, trade_date - timedelta(days=SYNC_DAYS))
+    if through >= start.isoformat():
+        return
+    if result.history_symbols:
+        with ledger(config) as catalog:
+            short = cov.partial(cov.attempted(catalog, "daily_bars"))
+        if any(not symbol or symbol in result.history_symbols for symbol in short["entity"]):
+            return
+    bars.update(
+        revision_coverage_status="partial",
+        coverage_status="unknown",
+        checked_from=start.isoformat(),
+    )
 
 
 def _attach_records(run_id: str, records: list[dict]):
@@ -533,13 +581,13 @@ def _compact_datasets(
         )
 
         remaining = _ledger_view(config, ds, context)
-        is_partial = (
+        batch_partial = (
             incomplete_count > 0
             or not full_staging
             or dataset_coverage == CoverageStatus.PARTIAL
-            or any(remaining.values())
             or any(f.get("dataset") == ds and f.get("rows_rejected") for f in audit_findings)
         )
+        is_partial = batch_partial or any(remaining.values())
         if is_partial:
             partial_datasets.add(ds)
         else:
@@ -559,6 +607,18 @@ def _compact_datasets(
             "gaps": gap_summary(remaining),
             "gaps_source": "coverage_ledger",
         }
+        # A revision covers the entire table. Preserve its partial status even
+        # when only old ledger entries remain. Compute the bound before the
+        # receipt truncates the examples.
+        if (
+            not batch_partial
+            and remaining.get("missing_ranges")
+            and not remaining.get("missing_units")
+            and not remaining.get("outstanding_keys")
+        ):
+            coverage_by_dataset[ds]["ledger_only_through"] = max(
+                row["end"] for row in remaining["missing_ranges"]
+            )
 
         if changed_files:
             # Run the optional independent-source gate against the complete
@@ -848,6 +908,7 @@ def step_derive_adj_factors(config: Config, trade_date: date, run_id: str, conte
         with DerivedOutput(config, "adj_factors", run_id) as output:
             input_revisions = capture_derive_inputs(config, "adj_factors", trade_date=trade_date)
             result = compute_adj_factors(config, refresh_symbols=rebackfill, output=output)
+            scope_factor_inputs(config, input_revisions, result, trade_date)
             published_revision = publish_derived_revision(
                 config,
                 "adj_factors",

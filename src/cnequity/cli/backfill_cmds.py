@@ -691,6 +691,7 @@ def _sync_adj_factors(
             if realign
             else compute_adj_factors(cfg, refresh_symbols=affected, output=output)
         )
+        outcome["factor_result"] = derived
         outcome["rows_written"] = derived.rows
         if derived.failed:
             outcome["status"] = "degraded"
