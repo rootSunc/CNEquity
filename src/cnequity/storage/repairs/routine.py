@@ -6,6 +6,8 @@ the same lock and re-check its command once did:
 
 * ``stock_listing_dates``: a stock's listing date from the official calendar
   its archived evidence names (first, because the status repair reads it);
+* ``status_beijing_delisted``: recent inferred retirements contradicted by
+  the corrected security master and actual trades;
 * ``status_traded``: status keys for sessions a security actually traded;
 * ``fund_volume``: fund bars with zero volume but positive turnover, from
   archived exchange quantities;
@@ -19,12 +21,21 @@ None of them invents a value: what its evidence cannot prove stays a gap.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 logger = logging.getLogger(__name__)
 
 #: The first session of the Shanghai exchange: the status repair's whole range.
 _FIRST_SESSION = date(1990, 12, 19)
+
+
+def _status_beijing_delisted(config, today: date) -> dict:
+    from cnequity.quality.planned_coverage import SYNC_DAYS
+    from cnequity.storage.repairs.status_beijing import repair_beijing_delisted_status
+
+    return repair_beijing_delisted_status(
+        config, start=today - timedelta(days=SYNC_DAYS), end=today, apply=True
+    )
 
 
 def _status_traded(config, today: date) -> dict:
@@ -57,6 +68,7 @@ def _corporate_action_gaps(config, today: date) -> dict:
 
 ROUTINE = (
     ("stock_listing_dates", _listing_dates),
+    ("status_beijing_delisted", _status_beijing_delisted),
     ("status_traded", _status_traded),
     ("fund_volume", _fund_volume),
     ("corporate_action_gaps", _corporate_action_gaps),

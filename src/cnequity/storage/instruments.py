@@ -25,6 +25,17 @@ ABSENT_DELIST_THRESHOLD = 0.05
 ABSENT_DELIST_CONFIRMATIONS = 2
 
 
+def beijing_trade_evidence() -> pl.Expr:
+    """Canonical bars that can disprove a Beijing delisting inference."""
+    return (
+        (pl.col("volume") > 0)
+        & pl.col("volume").is_finite()
+        & (pl.col("close") > 0)
+        & pl.col("close").is_finite()
+        & pl.col("source").is_in(["bse", "sina", "tdx_protocol"])
+    )
+
+
 def reconcile_beijing_delistings(
     config,
     instruments: pl.DataFrame,
@@ -68,13 +79,7 @@ def reconcile_beijing_delistings(
     if not {"volume", "close", "source"} <= set(bars.collect_schema().names()):
         return instruments
     proof = (
-        bars.filter(
-            (pl.col("volume") > 0)
-            & pl.col("volume").is_finite()
-            & (pl.col("close") > 0)
-            & pl.col("close").is_finite()
-            & pl.col("source").is_in(["bse", "sina", "tdx_protocol"])
-        )
+        bars.filter(beijing_trade_evidence())
         .join(candidates.lazy(), on="symbol")
         .filter(pl.col("trade_date") > pl.col("delist_date"))
         .group_by("symbol", "delist_date")

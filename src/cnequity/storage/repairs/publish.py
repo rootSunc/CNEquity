@@ -122,7 +122,13 @@ class PartitionRewrite:
             self.rewritten += 1
         self._checkout.rewrite(label, rows)
 
-    def publish(self, metadata: dict, *, symbols: frozenset[str] = frozenset()) -> dict | None:
+    def publish(
+        self,
+        metadata: dict,
+        *,
+        symbols: frozenset[str] = frozenset(),
+        input_revisions: dict[str, str | None] | None = None,
+    ) -> dict | None:
         """Gate and commit the replaced partitions; ``None`` when nothing was replaced."""
         from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
         from cnequity.quality.publication import check_repair_publication
@@ -135,6 +141,12 @@ class PartitionRewrite:
         found = self._checkout.changed()
         if not found:
             return None
+        if self._write is None:
+            raise RuntimeError("a preview cannot publish a repair")
+        if input_revisions:
+            for name, revision_id in input_revisions.items():
+                self._write.expect(name, revision_id)
+            metadata = {**metadata, "input_revisions": input_revisions}
         files = [path for paths in found.values() for path in paths]
         publication = check_repair_publication(
             self.config,
@@ -171,6 +183,7 @@ def publish_repair(
     keep: Callable[[pl.DataFrame], pl.DataFrame],
     reason: str,
     metadata: dict,
+    input_revisions: dict[str, str | None] | None = None,
 ) -> dict:
     """Rewrite the partitions ``keep`` changes and publish one gated revision.
 
@@ -210,7 +223,8 @@ def publish_repair(
                     "partitions_emptied": rewrite.emptied,
                     "removed_rows": archived,
                     **({"removed_rows_archive": str(archive)} if archived else {}),
-                }
+                },
+                input_revisions=input_revisions,
             )
     except BaseException:
         archive.unlink(missing_ok=True)
