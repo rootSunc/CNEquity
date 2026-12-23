@@ -43,9 +43,7 @@ def _owed_keys_for_symbols(
     sessions = list_trading_dates(config, start, end)
     owed: set[tuple[str, date]] = set()
     for symbol in symbols:
-        listed, delisted, _asset = spans.get(symbol, (None, None, None))
-        first = max(start, listed) if listed else start
-        last = min(end, delisted) if delisted else end
+        first, last = bar_scope._bar_window(spans.get(symbol, (None, None)), start, end)
         owed |= {(symbol, day) for day in sessions if first <= day <= last}
     return owed
 

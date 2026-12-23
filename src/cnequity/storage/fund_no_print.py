@@ -14,8 +14,36 @@ from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 logger = logging.getLogger(__name__)
 
 
-def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -> set:
-    """Verify archive bytes, listing bounds and absence of actual traded bars."""
+# Only the cross-check of explicit flat zero prints on both feeds writes
+# this ledger tag. An ordinary empty response retains its settlement delay.
+DUAL_ZERO_RUN = "step:fund_zero_print"
+
+
+def _confirmed_zeros(catalog) -> set[tuple[str, date]]:
+    from cnequity.domain.market_time import A_SHARE_FINAL_AT, SHANGHAI_TZ
+    from equitylake_core import coverage
+
+    attempts = coverage.attempted(catalog).filter(
+        (pl.col("dataset") == "daily_bars")
+        & (pl.col("run") == DUAL_ZERO_RUN)
+        & (pl.col("outcome") == "empty")
+    )
+    keys = set()
+    for symbol, period, at in attempts.select("entity", "period", "at").iter_rows():
+        if not symbol or not period or not at:
+            continue
+        try:
+            day = date.fromisoformat(period)
+        except ValueError:
+            continue
+        local = at.astimezone(SHANGHAI_TZ)
+        if day < local.date() or (day == local.date() and local.time() >= A_SHARE_FINAL_AT):
+            keys.add((symbol, day))
+    return keys
+
+
+def _report_keys(config, start, end) -> set:
+    """Replay the existing archived publisher reports independently."""
     directory = config.meta_root / "repairs" / "fund_no_print"
     if not directory.is_dir():
         return set()
@@ -62,6 +90,24 @@ def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -
             write_json_atomic(cache_path, fresh_cache)
         except OSError as exc:
             logger.debug("fund no-print cache not written: %s", exc)
+    return keys
+
+
+def approved_no_print_keys(config, *, start=None, end=None, read_context=None) -> set:
+    """A verified publisher report or two explicit zero prints, within listing bounds."""
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+    from equitylake_core.catalog_cache import per_snapshot
+
+    keys = _report_keys(config, start, end)
+    root = lake_root(config)
+    if read_context is None and (root / CATALOG_FILE).is_file():
+        confirmed = per_snapshot(root, "fund_zero_prints", _confirmed_zeros)
+        keys.update(
+            (symbol, day)
+            for symbol, day in confirmed
+            if (not start or day >= start) and (not end or day <= end)
+        )
     if not keys:
         return set()
     instruments = load_curated_instruments(config, read_context)

@@ -55,8 +55,10 @@ def _finish_daily_bars(
     }
     source_empty_symbols: set[str] = set()
     source_attempts: list[dict] = []
+    no_trade_keys: set[tuple[str, date]] = set()
 
-    def capture_source_outcomes(payload: dict | None, stage: str) -> None:
+    def capture_gapfill_evidence(payload: dict | None, stage: str) -> None:
+        no_trade_keys.update((payload or {}).get("no_trade_keys", ()))
         for source, outcome in ((payload or {}).get("source_outcomes") or {}).items():
             source_attempts.append({"stage": stage, "source": source, **dict(outcome)})
 
@@ -79,7 +81,7 @@ def _finish_daily_bars(
         fallback_failed_symbols = set(sina_result.get("failed_symbol_names") or [])
         sina_findings = (sina_result.get("context_updates") or {}).get("audit_findings") or []
         findings.extend(sina_findings)
-        capture_source_outcomes(sina_result, "initial_fallback")
+        capture_gapfill_evidence(sina_result, "initial_fallback")
 
     tip = start == end
     historical_tip = tip and end != trade_date
@@ -173,7 +175,7 @@ def _finish_daily_bars(
             rows_read += int(kline.get("rows_read", 0))
             rows_written += int(kline.get("rows_written", 0))
             findings.extend(kline.get("audit_findings") or [])
-            capture_source_outcomes(kline, "tip_kline_gapfill")
+            capture_gapfill_evidence(kline, "tip_kline_gapfill")
             explicit_no_data.update(kline.get("expected_no_data_symbols") or [])
             source_empty_symbols.update(kline.get("expected_no_data_symbols") or [])
     elif failed_symbols or expected_tdx_symbols or expected_fallback_symbols:
@@ -196,7 +198,7 @@ def _finish_daily_bars(
             rows_read += int(gap.get("rows_read", 0))
             rows_written += int(gap.get("rows_written", 0))
             findings.extend(gap.get("audit_findings") or [])
-            capture_source_outcomes(gap, "failed_batch_gapfill")
+            capture_gapfill_evidence(gap, "failed_batch_gapfill")
             explicit_no_data.update(gap.get("expected_no_data_symbols") or [])
             source_empty_symbols.update(gap.get("expected_no_data_symbols") or [])
             # A source can complete the failed symbol set in two valid ways:
@@ -207,7 +209,7 @@ def _finish_daily_bars(
             # a failed state.  Do not clear errors for an unattempted fallback
             # with neither rows nor explicit expected-no-data evidence.
             if gap.get("complete", False) and (
-                gap.get("filled") or gap.get("expected_no_data_symbols")
+                gap.get("filled") or gap.get("expected_no_data_symbols") or gap.get("no_trade_keys")
             ):
                 _resolve_recovered_daily_batches(config, run_id, resolved_symbols=failed_set)
 
@@ -227,7 +229,7 @@ def _finish_daily_bars(
             rows_read += int(gap.get("rows_read", 0))
             rows_written += int(gap.get("rows_written", 0))
             findings.extend(gap.get("audit_findings") or [])
-            capture_source_outcomes(gap, "partial_key_gapfill")
+            capture_gapfill_evidence(gap, "partial_key_gapfill")
             explicit_no_data.update(gap.get("expected_no_data_symbols") or [])
             source_empty_symbols.update(gap.get("expected_no_data_symbols") or [])
 
@@ -293,11 +295,14 @@ def _finish_daily_bars(
     # from before a listing that has not happened.
     certified_no_data: set[str] = set(probe_settled)
     unresolved_tolerated: set[str] = set()
-
+    # A quiet tip settles only that session. A symbol with other staged
+    # sessions still goes through the interior-key check below.
+    quiet_tip = {s for s, d in no_trade_keys if d == end}
     if tip:
+        certified_no_data.update(quiet_tip)
         staged = staging._staged_daily_bar_symbols(config, run_id, end)
         expected_symbols = set(expected_tdx_symbols) | set(expected_fallback_symbols or [])
-        missing_staged = expected_symbols - staged
+        missing_staged = expected_symbols - staged - quiet_tip
         if missing_staged:
             certified, unknown, ownership = admission._certify_missing_daily_symbols(
                 config,
@@ -407,7 +412,7 @@ def _finish_daily_bars(
             dict.fromkeys((expected_tdx_symbols or []) + (expected_fallback_symbols or []))
         )
         staged = staging._staged_daily_bar_symbols(config, run_id, end)
-        missing_staged = set(all_expected_symbols) - staged
+        missing_staged = set(all_expected_symbols) - staged - quiet_tip
         if missing_staged:
             certified, unknown, ownership = admission._certify_missing_daily_symbols(
                 config,
@@ -485,7 +490,8 @@ def _finish_daily_bars(
                     owe_keys(
                         config,
                         "daily_bars",
-                        admission._owed_keys_for_symbols(config, unknown, start, end),
+                        admission._owed_keys_for_symbols(config, unknown, start, end)
+                        - no_trade_keys,
                         run_id=run_id,
                         reason="source_unavailable",
                     )
@@ -497,7 +503,9 @@ def _finish_daily_bars(
                 # whole sweep window for a symbol listed halfway through it
                 # would owe sessions that never existed, and a debt nothing can
                 # ever pay off is worse than no ledger at all.
-                owed_pairs = admission._owed_keys_for_symbols(config, unknown, start, end)
+                owed_pairs = (
+                    admission._owed_keys_for_symbols(config, unknown, start, end) - no_trade_keys
+                )
                 owed = owe_keys(
                     config, "daily_bars", owed_pairs, run_id=run_id, reason="unresolved_symbol"
                 )
@@ -538,8 +546,18 @@ def _finish_daily_bars(
         for leg_symbols, leg_start in legs:
             if leg_symbols and leg_start < end:
                 missing_pairs |= staging._staged_daily_bar_missing_keys(
-                    config, run_id, list(dict.fromkeys(leg_symbols)), leg_start, end
+                    config,
+                    run_id,
+                    list(dict.fromkeys(leg_symbols)),
+                    leg_start,
+                    end,
+                    no_trade_keys=no_trade_keys,
                 )
+        # Some funds supplied no rows at all. The key check above must
+        # account for every earlier session before certifying that window.
+        if quiet_tip:
+            observed = staging._staged_daily_bar_symbols(config, run_id, None, start=start, end=end)
+            certified_no_data.update(quiet_tip - observed - {s for s, _ in missing_pairs})
         if missing_pairs:
             missing_symbols = {symbol for symbol, _day in missing_pairs}
             # Judged against the keys this sweep actually asked for, not the

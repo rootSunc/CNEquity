@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 
 import polars as pl
 
@@ -230,6 +230,27 @@ def _gapfill_complete_symbols_via_exchange(
 
 #: Per-fund requests a single gap-fill may spend on exchange day k-lines.
 _EXCHANGE_DAYK_MAX_SYMBOLS = 20
+# The two exchanges together regularly exceed the history sweep's budget.
+_RECENT_FUND_MAX_SYMBOLS = 80
+
+
+def _recent_fund_keys(
+    config: Config, wanted: dict[str, set[date]], first: date, last: date
+) -> set[tuple[str, date]]:
+    if not any(first <= day <= last for days in wanted.values() for day in days):
+        return set()
+    spans = bar_scope._instrument_spans(config)
+    recent = set()
+    for symbol, days in wanted.items():
+        listed, retired, kind = spans.get(symbol, (None, None, None))[:3]
+        if kind not in {"etf", "lof"} or listed is None:
+            continue
+        recent.update(
+            (symbol, day)
+            for day in days
+            if first <= day <= last and listed <= day and (retired is None or day < retired)
+        )
+    return recent
 
 
 def _gapfill_fund_keys_via_exchange_dayk(
@@ -249,9 +270,9 @@ def _gapfill_fund_keys_via_exchange_dayk(
     which may not have the day yet: 501217.SH traded 15 shares on 2026-10-26
     and stayed unresolved through both while the SSE published the bar.
 
-    For a fund in *primary_answered* (the primary source answered for it and
-    left these sessions out), a session the day K shows untraded is recorded
-    as answered empty: two sources agree nothing printed.
+    On recent listed funds, only matching, explicit zero prints on both
+    feeds settle a session without a bar. Older history retains the
+    primary_answered omission rule.
     """
     import httpx
 
@@ -259,7 +280,11 @@ def _gapfill_fund_keys_via_exchange_dayk(
         fetch_fund_dayk_answer,
         no_trade_sessions,
     )
-    from cnequity.domain.symbols import is_etf_symbol, parse_symbol
+    from cnequity.datasets.daily_bars.tdx import confirm_quiet_funds
+    from cnequity.domain.symbols import is_etf_symbol
+    from cnequity.quality.planned_coverage import SYNC_DAYS, record_cell_answers
+    from cnequity.steps.bars.staging import _published_daily_bar_keys
+    from cnequity.storage.fund_no_print import DUAL_ZERO_RUN
 
     def is_fund(symbol: str) -> bool:
         try:
@@ -272,26 +297,73 @@ def _gapfill_fund_keys_via_exchange_dayk(
     for symbol, day in missing:
         if is_fund(symbol):
             wanted.setdefault(symbol, set()).add(day)
-    if not wanted or not config.sources.get("exchange", False):
+    if not wanted:
         return {"rows_read": 0, "rows_written": 0, "source_outcomes": {}}
-    symbols = sorted(wanted)[:_EXCHANGE_DAYK_MAX_SYMBOLS]
-    frames, failed, unprinted = [], [], []
+    last = bar_scope._last_final_session()
+    first = last - timedelta(days=SYNC_DAYS) if config.ingest_listed_funds else date.max
+    recent = _recent_fund_keys(config, wanted, first, last)
+    # Empty responses from other vendors do not override conflicting or
+    # unavailable evidence for a recent listed fund.
+    needs_proof = {s for s, _ in recent}
+    if not config.sources.get("exchange", False):
+        return {
+            "rows_read": 0,
+            "rows_written": 0,
+            "source_outcomes": {},
+            "funds_requiring_proof": needs_proof,
+        }
+    # A range answer may omit a whole run of quiet sessions already in
+    # the lake. Only pay for a fresh request when a real hole remains.
+    published = (
+        recent & _published_daily_bar_keys(config, sorted(needs_proof), max(first, start), end)
+        if recent
+        else set()
+    )
+    for symbol, day in published:
+        wanted[symbol].remove(day)
+    wanted = {s: days for s, days in wanted.items() if days}
+    recent -= published
+    # Rotate oversubscribed runs so the same low codes cannot starve the
+    # remainder every time. Deep history retains its own request ceiling.
+    recent_names = {s for s, _ in recent}
+    selected = sorted(
+        recent_names, key=lambda s: hashlib.sha256(f"{run_id}:{s}".encode()).digest()
+    )[:_RECENT_FUND_MAX_SYMBOLS]
+    selected += sorted(wanted.keys() - recent_names)[
+        : max(0, _EXCHANGE_DAYK_MAX_SYMBOLS - len(selected))
+    ]
+    frames, failed, symbols = [], [], []
+    consecutive_failures = 0
+    unprinted: set[tuple[str, date]] = set()
+    quiet: dict[str, dict[date, float]] = {}
     with httpx.Client(timeout=30.0) as client:
-        for symbol in symbols:
+        for symbol in selected:
+            symbols.append(symbol)
             try:
                 answer = fetch_fund_dayk_answer(symbol, client=client, config=config)
             except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
                 # RuntimeError: the core fetch's FetchError for a refusal or no answer.
                 logger.warning("exchange dayk %s failed: %s", symbol, exc)
                 failed.append(symbol)
+                consecutive_failures += 1
+                if consecutive_failures >= 3:
+                    break
                 continue
+            consecutive_failures = 0
             frame = answer.bars.filter(pl.col("trade_date").is_in(sorted(wanted[symbol])))
             if not frame.is_empty():
                 frames.append(frame)
+            for day in wanted[symbol]:
+                if (symbol, day) in recent and day in answer.quiet_closes:
+                    quiet.setdefault(symbol, {})[day] = answer.quiet_closes[day]
             if symbol in primary_answered:
-                unprinted += [
-                    (day.isoformat(), symbol) for day in no_trade_sessions(wanted[symbol], answer)
-                ]
+                # The parsed primary omits both zero prints and sub-lot
+                # trades. Require explicit agreement on recent fund gaps.
+                unprinted.update(
+                    (symbol, day)
+                    for day in no_trade_sessions(wanted[symbol], answer)
+                    if day < first
+                )
     fetched = pl.concat(frames, how="vertical_relaxed") if frames else pl.DataFrame()
     rows_written = 0
     if not fetched.is_empty():
@@ -305,20 +377,23 @@ def _gapfill_fund_keys_via_exchange_dayk(
             start=start,
             end=end,
         )
-    if unprinted:
-        from cnequity.quality.planned_coverage import record_cell_answers
-
+    confirmed = confirm_quiet_funds(config, quiet)
+    for keys, tag in ((confirmed, DUAL_ZERO_RUN), (unprinted, "step:no_trade")):
+        if not keys:
+            continue
         try:
-            record_cell_answers(config, "daily_bars", unprinted, run="step:no_trade")
-        except Exception as exc:  # noqa: BLE001 - an unrecorded answer is only asked again
-            logger.warning(
-                "daily_bars: could not record %d no-trade answers: %s", len(unprinted), exc
+            record_cell_answers(
+                config, "daily_bars", sorted((d.isoformat(), s) for s, d in keys), run=tag
             )
+        except Exception as exc:  # noqa: BLE001 - an unrecorded answer is only asked again
+            logger.warning("daily_bars: could not record %d no-trade answers: %s", len(keys), exc)
+            keys.clear()
+    unprinted.update(confirmed)
     outcome = {
         "status": "success"
-        if rows_written and not failed
+        if (rows_written or unprinted) and not failed
         else "partial"
-        if rows_written
+        if rows_written or unprinted
         else "empty",
         "requests": len(symbols),
         "rows": fetched.height,
@@ -328,6 +403,9 @@ def _gapfill_fund_keys_via_exchange_dayk(
     return {
         "rows_read": fetched.height,
         "rows_written": rows_written,
+        "no_trade_keys": confirmed,
+        "published_keys": published,
+        "funds_requiring_proof": needs_proof,
         "audit_findings": [
             {
                 "dataset": "daily_bars",
@@ -339,6 +417,10 @@ def _gapfill_fund_keys_via_exchange_dayk(
                 ),
                 "symbols": symbols,
                 "rows_written": rows_written,
+                "confirmed_zero_prints": [
+                    {"symbol": s, "trade_date": d.isoformat(), "close": quiet[s][d]}
+                    for s, d in sorted(confirmed)
+                ],
             }
         ],
         "source_outcomes": {"exchange_dayk": outcome},
@@ -855,9 +937,7 @@ def _expected_session_keys(
 
     keys: set[tuple[str, date]] = set()
     for symbol in symbols:
-        list_date, delist_date = spans.get(symbol, (None, None, None))[:2]
-        first = max(start, list_date) if list_date is not None else start
-        last = min(end, delist_date) if delist_date is not None else end
+        first, last = bar_scope._bar_window(spans.get(symbol, (None, None)), start, end)
         closed = halted.get(symbol, set())
         keys.update(
             (symbol, session)

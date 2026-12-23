@@ -116,6 +116,15 @@ def _instrument_spans(
     }
 
 
+def _bar_window(span: tuple, start: date, end: date) -> tuple[date, date]:
+    """Inclusive bounds. A fund's withdrawal day is already outside its listing."""
+    listed, retired = span[:2]
+    first = max(start, listed) if listed else start
+    if retired and len(span) > 2 and span[2] in {"etf", "lof"}:
+        retired -= timedelta(days=1)
+    return first, min(end, retired) if retired else end
+
+
 def _placeholder_bar_universe(
     config: Config,
     spans: dict[str, tuple[date | None, date | None, str | None]],

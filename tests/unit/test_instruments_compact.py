@@ -895,3 +895,53 @@ def test_bar_plan_does_not_reuse_a_different_fund_scope(tmp_path):
     )
     assert gap_keys(cfg, "daily_bars", day) == [("600000.SH", day)]
     assert gap_keys(funds, "daily_bars", day) == [("510300.SH", day), ("600000.SH", day)]
+
+
+def test_thin_fund_last_bar_does_not_end_its_listing(tmp_path):
+    """The first absent snapshot bounds a fund's listing, after confirmation."""
+    cfg = Config(data_root=tmp_path)
+    root = cfg.curated_root / "instruments"
+    root.mkdir(parents=True)
+    filler = [_instrument(f"6011{i:02d}.SH") for i in range(60)]
+    fund = {**_instrument("159915.SZ", list_date=date(2023, 1, 1)), "asset_type": "etf"}
+    pl.DataFrame([*filler, fund]).write_parquet(root / "part-merged.parquet")
+    last = date(2024, 6, 3)
+    part = cfg.curated_root / "daily_bars" / f"trade_date={last}"
+    part.mkdir(parents=True)
+    pl.DataFrame(
+        {"symbol": [fund["symbol"]], "trade_date": [last], "close": [1.01], "volume": [20]}
+    ).write_parquet(part / "part-merged.parquet")
+    writer = StagingWriter(cfg.staging_root)
+    first = date(2024, 6, 13)
+    for i, day in enumerate([first, first, date(2024, 6, 14)]):
+        run = f"fund-{i}"
+        writer.write_batch("instruments", run, "batch-0", pl.DataFrame(filler))
+        compact_instruments(cfg, run, day, out_root=cfg.curated_root)
+        names = pl.read_parquet(root / "part-merged.parquet")
+        retired = names.filter(pl.col("symbol") == fund["symbol"])["delist_date"].item()
+        assert retired == (first if i == 2 else None)
+
+
+def test_daily_plan_honours_a_verified_zero_without_accepting_ordinary_empties(
+    tmp_path, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from cnequity.quality import planned_coverage as planner
+    from cnequity.storage.fund_no_print import DUAL_ZERO_RUN
+
+    day = date(2024, 6, 27)
+    cfg = Config(data_root=tmp_path / "data", ingest_listed_funds=True)
+    symbols = ["510300.SH", "510500.SH"]
+    _seed(cfg, [{**_instrument(s, list_date=day), "asset_type": "etf"} for s in symbols])
+    assert planner.gap_keys(cfg, "daily_bars", day) == [(s, day) for s in symbols]
+
+    class ClosingTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2024, 6, 27, 9, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(planner, "datetime", ClosingTime)
+    for symbol, tag in zip(symbols, [DUAL_ZERO_RUN, "step:no_trade"], strict=True):
+        planner.record_cell_answers(cfg, "daily_bars", [(str(day), symbol)], run=tag)
+    assert planner.gap_keys(cfg, "daily_bars", day) == [(symbols[1], day)]

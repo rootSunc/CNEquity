@@ -44,6 +44,9 @@ class _ChainRun:
     source_outcomes: dict[str, dict] = field(default_factory=dict)
     empty_evidence: dict[str, set[str]] = field(default_factory=dict)
     exchange_complete: set[str] = field(default_factory=set)
+    no_trade_keys: set[tuple[str, date]] = field(default_factory=set)
+    published_keys: set[tuple[str, date]] = field(default_factory=set)
+    funds_requiring_proof: set[str] = field(default_factory=set)
     #: Symbols the primary source answered for in this run (see the day-K stage).
     primary_answered: frozenset[str] = frozenset()
 
@@ -105,6 +108,9 @@ def _stage_exchange_dayk(run: _ChainRun) -> None:
         primary_answered=run.primary_answered,
     )
     run.absorb(dayk)
+    run.no_trade_keys.update(dayk.get("no_trade_keys", ()))
+    run.published_keys.update(dayk.get("published_keys", ()))
+    run.funds_requiring_proof.update(dayk.get("funds_requiring_proof", ()))
 
 
 def _stage_sina(run: _ChainRun) -> None:
@@ -224,7 +230,7 @@ def _gapfill_multiday_via_kline(
         return set(zip(keys["symbol"].to_list(), keys["trade_date"].to_list(), strict=True))
 
     def missing_keys() -> set[tuple[str, date]]:
-        return expected_keys - staged_keys()
+        return expected_keys - staged_keys() - run.no_trade_keys - run.published_keys
 
     run = _ChainRun(
         config=config,
@@ -246,6 +252,7 @@ def _gapfill_multiday_via_kline(
                 "rows_written": run.rows_written,
                 "filled": bool(run.rows_written),
                 "complete": True,
+                **({"no_trade_keys": run.no_trade_keys} if run.no_trade_keys else {}),
                 "audit_findings": run.findings,
                 "source_outcomes": run.source_outcomes,
             }
@@ -285,6 +292,7 @@ def _gapfill_multiday_via_kline(
         symbol
         for symbol, sources in empty_evidence.items()
         if len(sources) >= 2
+        and symbol not in run.funds_requiring_proof
         and not any(key[0] == symbol for key in observed)
         and all((symbol, session) in remaining for session in sessions)
     }
@@ -366,6 +374,7 @@ def _gapfill_multiday_via_kline(
         "rows_written": rows_written,
         "filled": bool(rows_written) or bool(expected_no_data),
         "complete": not unresolved,
+        **({"no_trade_keys": run.no_trade_keys} if run.no_trade_keys else {}),
         "expected_no_data_symbols": sorted(expected_no_data),
         "audit_findings": findings,
         "source_outcomes": source_outcomes,

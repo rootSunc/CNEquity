@@ -93,6 +93,8 @@ def _staged_daily_bar_missing_keys(
     symbols: list[str],
     start: date,
     end: date,
+    *,
+    no_trade_keys: set[tuple[str, date]] | None = None,
 ) -> set[tuple[str, date]]:
     """Return missing session keys for symbols that have partial evidence."""
     if start >= end or not symbols:
@@ -101,19 +103,25 @@ def _staged_daily_bar_missing_keys(
     from cnequity.storage import StagingWriter
 
     files = StagingWriter(config.staging_root).list_run_files("daily_bars", run_id)
-    if not files:
-        return set()
-    staged = (
-        pl.scan_parquet([str(f) for f in files])
-        .filter(
-            (pl.col("trade_date") >= start)
-            & (pl.col("trade_date") <= end)
-            & pl.col("symbol").is_in(symbols)
+    staged = pl.DataFrame(schema={"symbol": pl.String, "trade_date": pl.Date})
+    if files:
+        staged = (
+            pl.scan_parquet([str(f) for f in files])
+            .filter(
+                (pl.col("trade_date") >= start)
+                & (pl.col("trade_date") <= end)
+                & pl.col("symbol").is_in(symbols)
+            )
+            .select("symbol", "trade_date")
+            .unique()
+            .collect()
         )
-        .select("symbol", "trade_date")
-        .unique()
-        .collect()
-    )
+    # A quiet session is a key-level observation even if no bar was staged
+    # anywhere in the window. It says nothing about adjacent sessions.
+    if no_trade_keys:
+        requested = set(symbols)
+        answered = [(s, d) for s, d in no_trade_keys if s in requested and start <= d <= end]
+        staged = staged.vstack(pl.DataFrame(answered, schema=staged.schema, orient="row"))
     if staged.is_empty():
         return set()
 
@@ -147,9 +155,7 @@ def _staged_daily_bar_missing_keys(
     observed = staged.group_by("symbol").agg(pl.col("trade_date").unique().alias("dates"))
     for row in observed.iter_rows(named=True):
         span = metadata.get(row["symbol"], (None, None, None))
-        list_date, delist_date = span[:2]
-        expected_start = max(start, list_date) if list_date is not None else start
-        expected_end = min(end, delist_date) if delist_date is not None else end
+        expected_start, expected_end = bar_scope._bar_window(span, start, end)
         expected = {session for session in sessions if expected_start <= session <= expected_end}
         missing.update(
             (row["symbol"], day)

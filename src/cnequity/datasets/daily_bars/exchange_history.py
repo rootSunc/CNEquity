@@ -19,7 +19,7 @@ the gap-fill's answers are kept when ``[raw_archive]`` names ``daily_bars``.
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 import httpx
@@ -175,6 +175,8 @@ class FundDayK:
     bars: pl.DataFrame
     traded: frozenset[date]
     last: date | None
+    # Explicit, flat zero prints only. A hole in the series is not such a print.
+    quiet_closes: dict[date, float] = field(default_factory=dict)
 
 
 def dayk_answer(payload: bytes, symbol: str) -> FundDayK:
@@ -188,7 +190,12 @@ def dayk_answer(payload: bytes, symbol: str) -> FundDayK:
     rows = json.loads(payload)["kline"]
     days = [(datetime.strptime(str(row[0]), "%Y%m%d").date(), row[5], row[6]) for row in rows]
     traded = frozenset(day for day, volume, amount in days if volume > 0 or amount > 0)
-    return FundDayK(bars, traded, max((day for day, _v, _a in days), default=None))
+    quiet = {
+        day: row[4]
+        for (day, volume, amount), row in zip(days, rows, strict=True)
+        if volume == amount == 0 and row[1] == row[2] == row[3] == row[4] > 0
+    }
+    return FundDayK(bars, traded, max((day for day, _v, _a in days), default=None), quiet)
 
 
 def no_trade_sessions(wanted, dayk: FundDayK, traded_elsewhere=()) -> set[date]:

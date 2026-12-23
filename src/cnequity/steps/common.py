@@ -993,7 +993,9 @@ def classify_daily_bar_ownership(
         if list_date is not None and list_date > end:
             out.expected_no_data.append(normalized)
             out.no_data_reasons[normalized] = "not_listed"
-        elif delist_date is not None and delist_date < start:
+        elif delist_date is not None and (
+            delist_date < start or (delist_date == start and asset_type in {"etf", "lof"})
+        ):
             out.expected_no_data.append(normalized)
             out.no_data_reasons[normalized] = "delisted_before_window"
         elif delist_date is not None and delist_date <= end:

@@ -336,7 +336,9 @@ def compact_instruments(
                 ],
             )
             skipped_never_traded = 0
-            for row in absent_live.select("symbol", "delist_date").iter_rows(named=True):
+            for row in absent_live.select("symbol", "delist_date", "asset_type").iter_rows(
+                named=True
+            ):
                 symbol = row["symbol"]
                 if row["delist_date"] is not None:
                     absence_state.pop(symbol, None)
@@ -367,7 +369,15 @@ def compact_instruments(
                 }
                 if count >= ABSENT_DELIST_CONFIRMATIONS:
                     first_missing = date.fromisoformat(absence_state[symbol]["first_missing"])
-                    inferred[symbol] = _last_bar_before(config, symbol, first_missing) or trade_date
+                    # The fund universe excludes delist_date itself. Thin
+                    # funds can stay listed through many sessions without
+                    # printing, so the last bar cannot date their withdrawal.
+                    if row["asset_type"] in {"etf", "lof"}:
+                        inferred[symbol] = first_missing
+                    else:
+                        inferred[symbol] = (
+                            _last_bar_before(config, symbol, first_missing) or trade_date
+                        )
                     absence_state.pop(symbol, None)
                 else:
                     pending += 1

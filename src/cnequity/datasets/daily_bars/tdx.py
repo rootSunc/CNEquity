@@ -294,6 +294,58 @@ def archive_for(config):
     return PayloadArchive(kept, DATASET, source=tdx.SOURCE)
 
 
+def _quiet_closes(rows: list[dict], wanted: set[date]) -> dict[date, float]:
+    """Keep only unambiguous flat zero prints, never a missing or rounded lot."""
+    seen: set[date] = set()
+    quiet: dict[date, float] = {}
+    for row in rows:
+        try:
+            day = _coerce_date(row.get("datetime", row.get("date")))
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if day not in wanted:
+            continue
+        if day in seen:
+            quiet.pop(day, None)
+            continue
+        seen.add(day)
+        volume = decoded_quantity_or_none(row.get("volume", row.get("vol")))
+        amount = decoded_quantity_or_none(row.get("amount"))
+        if volume != 0 or amount != 0:
+            continue
+        try:
+            prices = [float(row[k]) for k in ("open", "high", "low", "close")]
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        if len(set(prices)) == 1 and math.isfinite(prices[0]) and prices[0] > 0:
+            quiet[day] = prices[0]
+    return quiet
+
+
+def confirm_quiet_funds(config, candidates: dict[str, dict[date, float]]) -> set[tuple[str, date]]:
+    """Check exchange zero prints against the raw TDX page before bar filtering.
+
+    Only recent gaps are candidates. A single page per fund suffices; if a
+    symbol or date is absent the fetch has proved nothing about it.
+    """
+    confirmed: set[tuple[str, date]] = set()
+    if not candidates or config.tdx_allow_mock or not config.sources.get("tdx_protocol", True):
+        return confirmed
+    with tdx.Session(config) as session:
+        fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive_for(config))
+        for symbol, closes in candidates.items():
+            request = page_request(symbol, 0)
+            try:
+                page = records(request, fetcher.fetch(request))
+            except (FetchError, OSError, RuntimeError, ValueError) as exc:
+                logger.warning("TDX fund confirmation unavailable at %s: %s", symbol, exc)
+                break
+            for day, close in _quiet_closes(page, set(closes)).items():
+                if close == closes[day]:
+                    confirmed.add((symbol, day))
+    return confirmed
+
+
 def _rows(walk: DailyBars, fetcher: Fetcher, symbol: str) -> list[dict]:
     out: list[dict] = []
     for page, frame in walk.answer(fetcher, page_request(symbol, 0)):
