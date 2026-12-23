@@ -7,6 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.symbols import split_by_quote_source
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import staging
 from cnequity.steps.bars._base import logger
@@ -254,8 +255,10 @@ def _bj_history_start(config: Config, start: date, end: date) -> date:
     # `--symbols` window to its last session is what left fourteen securities
     # owing 225 sessions that the repair kept declining to fetch. The scope
     # itself bounds the cost, so honour the window the caller asked for.
-    scoped = list(backfill_of(config).symbol_list() or [])
-    if scoped and len(scoped) <= _BJ_SCOPED_WINDOW_MAX_SYMBOLS:
+    # Mixed repairs also contain SH/SZ keys served by the main sweep. Only
+    # the fallback leg incurs the per-symbol history cost guarded here.
+    _, fallback = split_by_quote_source(backfill_of(config).symbol_list() or [])
+    if fallback and len(fallback) <= _BJ_SCOPED_WINDOW_MAX_SYMBOLS:
         return sessions[0]
     lookback = max(int(getattr(config, "bj_history_lookback_days", 1) or 1), 1)
     return sessions[max(0, len(sessions) - lookback)]

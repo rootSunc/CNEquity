@@ -156,6 +156,18 @@ def test_a_scoped_repair_reaches_the_whole_window_it_asked_for(lake, monkeypatch
     assert bars.tip_fetch._bj_history_start(lake, SESSIONS[0], SESSIONS[-1]) == SESSIONS[0]
 
 
+def test_mixed_repair_only_charges_fallback_symbols_to_the_beijing_limit(lake):
+    lake.bj_history_lookback_days = 1
+    limit = bars.tip_fetch._BJ_SCOPED_WINDOW_MAX_SYMBOLS
+    beijing = [f"920{i:03d}.BJ" for i in range(limit)]
+    other = ["510300.SH", "159915.SZ"]
+    set_backfill(lake, symbols=beijing + other)
+    assert bars.tip_fetch._bj_history_start(lake, SESSIONS[0], SESSIONS[-1]) == SESSIONS[0]
+
+    set_backfill(lake, symbols=beijing + other + ["920999.BJ"])
+    assert bars.tip_fetch._bj_history_start(lake, SESSIONS[0], SESSIONS[-1]) == SESSIONS[-1]
+
+
 def test_a_board_wide_sweep_still_gets_the_lookback(lake, monkeypatch):
     """The scope is what bounds the cost; past that the guard is the point."""
     lake.bj_history_lookback_days = 1
