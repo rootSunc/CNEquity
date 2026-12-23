@@ -313,6 +313,14 @@ def test_tick_claims_under_child_lock_and_rejects_duplicate_or_pause(scheduler, 
     assert tick(config)["status"] == "idle"
 
 
+def test_idle_tick_reports_the_versions_that_ran(scheduler, monkeypatch):
+    versions = {"cnequity": "0.30.0@abcdef123456", "equitylake-core": "0.3.4"}
+    monkeypatch.setattr("cnequity.ops.scheduled.code_versions", lambda: versions)
+    report = tick(scheduler.config)
+    assert report["status"] == "idle"
+    assert scheduler.home()["last_tick"]["code"] == versions
+
+
 def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch):
     # Freeze the exchange window in both parent and a real subprocess. No
     # production clock override or native scheduler installation is needed.

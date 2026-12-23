@@ -18,6 +18,7 @@ from cnequity.ops.catalog import OpsError
 from cnequity.ops.records import active_jobs, atomic_write, read_record
 from cnequity.ops.runner import OpsService
 from cnequity.ops.scheduler import settings, state_dir
+from cnequity.orchestrator.manifest import code_versions
 from cnequity.orchestrator.run_window import (
     CST,
     FULL_AUDIT_JOB,
@@ -223,7 +224,14 @@ def _start_recorder(config, now, report: dict) -> None:
 
 
 def tick(config, *, now: datetime | None = None) -> dict:
-    report = {"at": datetime.now(timezone.utc).isoformat(), "status": "idle", "jobs": []}
+    # The installed command can change before the new timer actually runs.
+    # Record both packages in the heartbeat even when no work is due.
+    report = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "status": "idle",
+        "jobs": [],
+        "code": code_versions(),
+    }
     directory = state_dir(config)
     try:
         with exclusive_lock(directory / "tick.lock", blocking=False, level=LockLevel.JOB):

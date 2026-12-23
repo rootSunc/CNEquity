@@ -1,9 +1,8 @@
 """Machine-verifiable consecutive trading-day stability evidence.
 
 The gate judges the core datasets (``DatasetSpec.support == "core"``) in
-whichever daily schedule group fetched them, not the ``daily:core`` job: four of
-the twelve (financial statements, valuation, share structure and index
-constituents) run in other groups, and two datasets that do run in ``core``
+whichever daily schedule group fetched them. Financial statements, valuation,
+share structure and index constituents run in other groups, and two datasets in ``core``
 (``industry_index``, the THS snapshot) are not core. For each trading day the
 newest receipt per dataset and stage across every ``daily:*`` run counts, and
 criticality is read from the current registry rather than the label stored
@@ -13,7 +12,7 @@ with the receipt, so a day is judged by today's definition of core.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +29,9 @@ class StabilityDay:
     dataset_results: int
     passed: bool
     reason: str
+    core_failures: tuple[str, ...] = ()
+    core_degraded: tuple[str, ...] = ()
+    core_publications: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -113,25 +115,53 @@ def _evaluate_day(manifest: Manifest, trade_date: date, runs: list[Any]) -> Stab
         # before receipts existed): judge the newest run by its own status.
         spine = [run for run in runs if run["job_name"] == "daily:core"] or runs
         return _evaluate_run(manifest, trade_date, spine[-1])
-    failed = sorted({str(row["dataset"]) for _, row in core_rows if _fails(row)})
+    # A successful publish may still be partial. Keep its own receipt separate
+    # from the outcome of the fetch or derive that supplied its inputs.
+    failed: set[str] = set()
+    degraded: set[str] = set()
+    limited_inputs: set[str] = set()
+    publications: dict[str, str] = {}
+    for _, row in core_rows:
+        dataset = str(row["dataset"])
+        if row["stage"] == "publish_revision":
+            publications[dataset] = str(row["publication_status"])
+        if _fails(row):
+            failed.add(dataset)
+        elif row["stage"] != "publish_revision" and row["coverage_status"] == "partial":
+            limited_inputs.add(dataset)
+        elif row["status"] in {"degraded", "failed"} or row["reason_code"] == "input_unavailable":
+            # A completed v2 source failure also lands here.
+            degraded.add(dataset)
     newest = max((run for run, _ in core_rows), key=lambda run: str(run["started_at"]))
+    reasons = []
     if failed:
-        return StabilityDay(
-            trade_date=trade_date.isoformat(),
-            run_id=str(newest["run_id"]),
-            status="failed",
-            dataset_results=len(latest),
-            passed=False,
-            reason="core dataset failed or was blocked: " + ", ".join(failed),
-        )
-    clean = all(str(row["status"]) == "success" for _, row in latest.values())
+        reasons.append("core dataset failed or was blocked: " + ", ".join(sorted(failed)))
+    if limited_inputs:
+        reasons.append("core input coverage limited: " + ", ".join(sorted(limited_inputs)))
+    if degraded - limited_inputs:
+        reasons.append("core dataset degraded: " + ", ".join(sorted(degraded - limited_inputs)))
+    partial = sorted(name for name, status in publications.items() if status == "partial")
+    if partial:
+        reasons.append("partial core publication: " + ", ".join(partial))
+    if any(row["status"] == "skipped" for _, row in core_rows):
+        reasons.append("core stage skipped")
+    other = {
+        row["status"]
+        for (name, _), (_, row) in latest.items()
+        if name not in core and row["status"] != "success"
+    }
+    if other:
+        reasons.append("non-core stages: " + ", ".join(sorted(other)))
     return StabilityDay(
         trade_date=trade_date.isoformat(),
         run_id=str(newest["run_id"]),
-        status="success" if clean else "degraded",
+        status="failed" if failed else "degraded" if reasons else "success",
         dataset_results=len(latest),
-        passed=True,
-        reason="no core dataset failed" if clean else "only non-core datasets degraded or failed",
+        passed=not failed,
+        reason=". ".join(reasons) or "no core dataset failed",
+        core_failures=tuple(sorted(failed)),
+        core_degraded=tuple(sorted(degraded | limited_inputs)),
+        core_publications=dict(sorted(publications.items())),
     )
 
 
@@ -158,7 +188,7 @@ def _evaluate_run(manifest: Manifest, trade_date: date, run: Any | None) -> Stab
         reason = "run succeeded"
     elif status == "degraded" and result_count:
         passed = True
-        reason = "only non-core dataset stages degraded"
+        reason = "run degraded without a recorded core failure"
     else:
         passed = False
         reason = f"run status is {status}"

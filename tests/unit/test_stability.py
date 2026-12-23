@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
 
 from cnequity.diagnostics.stability import evaluate_stability, store_stability_report
@@ -43,7 +44,7 @@ def test_missing_day_fails_without_shortening_window(tmp_path):
     assert report.consecutive_passed == 2
 
 
-def test_degraded_non_core_passes_but_core_failure_does_not(tmp_path):
+def test_core_degradation_passes_but_core_failure_does_not(tmp_path):
     manifest = Manifest(tmp_path / "manifest.db")
     days = _days(2)
     degraded = _run(manifest, days[0], "degraded")
@@ -66,7 +67,11 @@ def test_degraded_non_core_passes_but_core_failure_does_not(tmp_path):
     report = evaluate_stability(manifest, days, required_days=2, as_of=days[-1])
 
     assert report.days[0].passed is True
+    assert report.days[0].core_degraded == ("adj_factors",)
+    assert "adj_factors" in report.days[0].reason
+    assert "non-core" not in report.days[0].reason
     assert report.days[1].passed is False
+    assert report.days[1].core_failures == ("daily_bars",)
     assert report.passed is False
 
 
@@ -157,3 +162,89 @@ def test_a_later_run_repairs_a_core_failure(tmp_path):
     report = evaluate_stability(manifest, [day], required_days=1, as_of=day)
 
     assert report.days[0].passed is True
+    assert report.days[0].core_failures == ()
+
+
+def test_core_degradation_and_publication_are_independent_across_groups(tmp_path):
+    manifest = Manifest(tmp_path / "manifest.db")
+    day = _days(1)[0]
+    run = _group_run(
+        manifest,
+        day,
+        "daily:core",
+        "degraded",
+        [
+            ("daily_bars", "fetch", "degraded"),
+            ("daily_bars", "stage", "degraded"),
+            ("adj_factors", "derive", "degraded"),
+            ("industry_index", "derive", "failed"),
+        ],
+    )
+    manifest.record_dataset_result(
+        run, "daily_bars", "publish_revision", "success", publication_status="partial"
+    )
+    manifest.record_dataset_result(
+        run, "adj_factors", "publish_revision", "success", revision_id="r1"
+    )
+    other = _group_run(manifest, day, "daily:fundamentals", "degraded", [])
+    manifest.record_dataset_result(
+        other, "index_constituents", "fetch", "failed", reason_code="source_unavailable"
+    )
+
+    report = evaluate_stability(manifest, [day], required_days=1, as_of=day)
+    assert report.passed and report.days[0].status == "degraded"
+    latest, _ = store_stability_report(tmp_path / "meta", report)
+    row = json.loads(latest.read_text())["days"][0]
+    assert row["core_failures"] == []
+    assert row["core_degraded"] == ["adj_factors", "daily_bars", "index_constituents"]
+    assert row["core_publications"] == {"adj_factors": "published", "daily_bars": "partial"}
+    assert (
+        "core input coverage limited: adj_factors, daily_bars, index_constituents" in row["reason"]
+    )
+    assert "non-core stages: failed" in row["reason"]
+
+    # A retry changes the fetch, not the last publication or earlier staging result.
+    _group_run(manifest, day, "daily:stale", "success", [("daily_bars", "fetch", "success")])
+    retried = evaluate_stability(manifest, [day], required_days=1, as_of=day).days[0]
+    assert "daily_bars" in retried.core_degraded
+    _group_run(manifest, day, "daily:stale", "success", [("daily_bars", "stage", "success")])
+    settled = evaluate_stability(manifest, [day], required_days=1, as_of=day).days[0]
+    assert "daily_bars" not in settled.core_degraded
+    assert settled.core_publications["daily_bars"] == "partial"
+
+
+def test_core_block_and_degraded_input_are_both_visible(tmp_path):
+    manifest = Manifest(tmp_path / "manifest.db")
+    day = _days(1)[0]
+    _group_run(
+        manifest,
+        day,
+        "daily:core",
+        "failed",
+        [("daily_bars", "fetch", "degraded"), ("adj_factors", "publish_revision", "blocked")],
+    )
+    row = evaluate_stability(manifest, [day], required_days=1, as_of=day).days[0]
+    assert not row.passed
+    assert row.core_failures == ("adj_factors",)
+    assert row.core_degraded == ("daily_bars",)
+    assert row.core_publications == {"adj_factors": "rejected"}
+    assert "daily_bars" in row.reason and "adj_factors" in row.reason
+
+
+def test_publishing_partial_data_is_not_a_failed_or_degraded_fetch(tmp_path):
+    manifest = Manifest(tmp_path / "manifest.db")
+    day = _days(1)[0]
+    run = _group_run(manifest, day, "daily:core", "success", [("daily_bars", "fetch", "success")])
+    manifest.record_dataset_result(
+        run,
+        "daily_bars",
+        "publish_revision",
+        "success",
+        coverage_status="partial",
+        publication_status="partial",
+    )
+    row = evaluate_stability(manifest, [day], required_days=1, as_of=day).days[0]
+    assert row.passed and row.status == "degraded"
+    assert row.core_degraded == row.core_failures == ()
+    assert row.core_publications == {"daily_bars": "partial"}
+    assert row.reason == "partial core publication: daily_bars"

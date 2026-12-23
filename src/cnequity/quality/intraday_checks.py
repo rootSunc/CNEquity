@@ -36,6 +36,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets.minute_bars.source import SESSIONS, bars_per_session
 from cnequity.domain.datasets import intraday_dataset_names, intraday_datasets
+from cnequity.orchestrator.cadence import freshness_anchor
 from cnequity.query.parquet_scan import (
     has_dataset,
     scan_dataset,
@@ -404,6 +405,33 @@ def missing_session_findings(
                 ],
             }
         )
+    # Apply cadence only to absent sessions. Even on a weekly group's rest
+    # days the shape and reconciliation checks must inspect any bars we have.
+    due = freshness_anchor(config, dataset, end)
+    if due < end:
+        pending = gaps.filter(pl.col("trade_date") > due)
+        gaps = gaps.filter(pl.col("trade_date") <= due)
+        if not pending.is_empty():
+            latest = (
+                lf.select(pl.col("trade_date").max()).collect(engine="streaming").item()
+                if lf is not None
+                else None
+            )
+            findings.append(
+                {
+                    "dataset": dataset,
+                    "severity": "info",
+                    "check": "minute_bars_not_due",
+                    "message": (
+                        f"{pending.height} traded symbol-day(s) after {due} have no minute bars "
+                        f"yet and are not due. Latest minute date in {start}..{end}: "
+                        f"{latest or 'none'}"
+                    ),
+                    "due_through": due.isoformat(),
+                    "latest_in_window": latest.isoformat() if latest is not None else None,
+                    "not_due_symbol_days": pending.height,
+                }
+            )
     if gaps.is_empty():
         return findings
     return findings + [
@@ -412,9 +440,10 @@ def missing_session_findings(
             "severity": "warning",
             "check": "minute_bars_missing_session",
             "message": (
-                f"{gaps.height} configured symbol-day(s) in {start}..{end} have positive-volume "
+                f"{gaps.height} configured symbol-day(s) in {start}..{due} have positive-volume "
                 "daily bars but no minute bars; latest dataset date does not prove coverage"
             ),
+            "due_through": due.isoformat(),
             "missing_symbol_days": gaps.height,
             "missing_symbols": gaps["symbol"].n_unique(),
             "examples": [

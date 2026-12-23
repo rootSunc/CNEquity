@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 修复：`cne verify --runs` 按交易日分别列出核心数据集的失败、降级和发布结果。输入覆盖不足时会点名受影响的数据集，原有连续通过天数的判定规则不变。
+- 修复：分钟线审计按调度组的到期交易日判断缺口。周更尚未到期的证券日单列为提示，已到期仍缺失的继续告警，提前采集的行情仍检查时段和量额。
+- 改进：`cne schedule status --json` 的 `last_tick.code` 记录最近一次定时检查实际运行的 CNEquity 和湖引擎版本，空闲时也可核对。
 - 新增：湖引擎 `equitylake-core` 升到 0.3.4。这一版新增只读 MCP 协议、SQL 宏、`Lake.scan`、派生输入记录、回放比较、修复时留下的旧行，以及研究快照 `equitylake_core.research`。`Lake.load` 仍接受 0.3.3 的参数；同一湖上按窗口、列、过滤、快照和 `as_of` 读取，结果与 0.3.3 一致。`load` 和 `scan` 多一个可选参数 `sort`，默认仍按数据集声明的顺序返回。已发布的 CNEquity 0.30.0 继续使用它钉住的 0.3.3。
 - 新增：湖引擎增加研究快照 `equitylake_core.research`。`freeze` 把某一目录快照连同引用它的读取回执和行复制成一份独立的湖；之后活湖再写入，这份副本仍给出当时的行。市场包用它做可复核的研究切片。
 - 新增：`equitylake_core` 的 `COMPATIBILITY.md` 记下每个 core 版本核对过的 CNEquity 和 USEquity。发布 core 之前，用候选 wheel 跑这两个市场包的检查。

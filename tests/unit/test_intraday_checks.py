@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
+from cnequity.config.loader import ScheduleGroup
 from cnequity.datasets.minute_bars.source import in_session
 from cnequity.domain.schemas import with_provenance
 from cnequity.quality.intraday_checks import (
@@ -116,6 +117,77 @@ def test_entire_missing_sessions_checked_against_configured_daily_scope(cfg, has
 def test_daily_scope_not_required_when_minute_capture_disabled(cfg):
     _write_daily_bars(cfg, [{"symbol": "600519.SH", "trade_date": TRADE_DATE, "volume": 100}])
     assert minute_bars_findings(cfg, TRADE_DATE) == []
+
+
+@pytest.fixture
+def weekly_minutes(cfg):
+    cfg.minute_bars_enabled = True
+    cfg.minute_bars_scope = "watchlist"
+    cfg.minute_bars_symbols = ["600519.SH"]
+    cfg.minute_bars_frequencies = ["1m", "5m"]
+    cfg.schedule_groups = {
+        "intraday": ScheduleGroup(steps=["minute_bars", "minute_bars_5m"], cadence="weekly")
+    }
+    return cfg
+
+
+def test_weekly_missing_sessions_split_at_due_date_and_catch_up(weekly_minutes):
+    cfg = weekly_minutes
+    friday = date(2026, 9, 18)
+    monday = date(2026, 9, 21)
+    _write_daily_bars(
+        cfg,
+        [
+            {"symbol": "600519.SH", "trade_date": day, "volume": 24000, "amount": 240000.0}
+            for day in (friday, monday)
+        ],
+    )
+    findings = minute_bars_findings(cfg, monday)
+    for dataset in ("minute_bars", "minute_bars_5m"):
+        checks = {f["check"]: f for f in findings if f["dataset"] == dataset}
+        overdue = checks["minute_bars_missing_session"]
+        assert overdue["severity"] == "warning"
+        assert overdue["due_through"] == friday.isoformat()
+        assert overdue["missing_symbol_days"] == 1
+        assert overdue["examples"] == [{"symbol": "600519.SH", "trade_date": friday.isoformat()}]
+        pending = checks["minute_bars_not_due"]
+        assert pending["severity"] == "info"
+        assert pending["latest_in_window"] is None
+        assert pending["not_due_symbol_days"] == 1
+
+    _write_minute_bars(cfg, _minute_rows(["600519.SH"], [friday], 240))
+    after = {f["check"]: f for f in dataset_findings(cfg, "minute_bars", monday)}
+    assert "minute_bars_missing_session" not in after
+    assert after["minute_bars_not_due"]["latest_in_window"] == friday.isoformat()
+
+
+def test_weekly_minutes_due_on_thursday_before_friday_holiday(weekly_minutes):
+    thursday = date(2026, 9, 24)
+    _write_daily_bars(
+        weekly_minutes, [{"symbol": "600519.SH", "trade_date": thursday, "volume": 100}]
+    )
+    findings = dataset_findings(weekly_minutes, "minute_bars", thursday)
+    assert [f["check"] for f in findings] == ["minute_bars_missing_session"]
+    assert findings[0]["due_through"] == thursday.isoformat()
+
+
+def test_daily_group_and_early_bars_keep_their_checks_on_monday(weekly_minutes):
+    cfg = weekly_minutes
+    cfg.schedule_groups["daily"] = ScheduleGroup(steps=["minute_bars_5m"])
+    monday = date(2026, 9, 21)
+    _write_daily_bars(
+        cfg, [{"symbol": "600519.SH", "trade_date": monday, "volume": 24000, "amount": 240000.0}]
+    )
+    rows = _minute_rows(["600519.SH"], [monday], 240)
+    rows[0]["bar_time"] = datetime(2026, 9, 21, 12, 15)
+    _write_minute_bars(cfg, rows)
+
+    findings = minute_bars_findings(cfg, monday)
+    assert not any(f["check"] == "minute_bars_not_due" for f in findings)
+    assert [(f["dataset"], f["check"]) for f in findings if f["severity"] != "info"] == [
+        ("minute_bars", "minute_bars_off_session"),
+        ("minute_bars_5m", "minute_bars_missing_session"),
+    ]
 
 
 def test_full_sessions_produce_no_shape_findings(cfg):
