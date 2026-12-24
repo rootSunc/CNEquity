@@ -164,6 +164,12 @@ jobs:
           uv build --sdist --wheel
           uv build --sdist --wheel src/equitylake_core --out-dir dist
           python scripts/dev/check_public_package.py dist/*.whl dist/*.tar.gz
+          uvx twine check dist/*
+
+      - name: Installed wheels work for a new user
+        # The same check release.yml runs on what it uploads, so a tag finds
+        # nothing new: contract files ship, a clean install opens the sample.
+        run: scripts/dev/wheel_smoke.sh dist "$RUNNER_TEMP/wheel-runtime"
 
       - name: Pinned engine is consistent (and on PyPI outside dev)
         # pip install of a clone resolves equitylake-core from the index, so on
