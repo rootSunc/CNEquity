@@ -213,7 +213,7 @@ def full_audit(
     return 1 if failed or (research_start and not validity["universe_ready"]) else 0
 
 
-@cli.command()
+@cli.command(short_help=N_("Run the quality audit; --full checks the whole lake."))
 @config_option
 @click.option(
     "--run-id",
@@ -753,7 +753,7 @@ def verify(
         raise SystemExit(1)
 
 
-@cli.command()
+@cli.command(short_help=N_("Show whether the lake is current and what to do next."))
 @config_option
 @click.option(
     "--run",
@@ -1422,7 +1422,7 @@ def locks(config_path: str, as_json: bool):
             click.echo("  " + _("holder unknown"))
 
 
-@cli.group("sources")
+@cli.group("sources", short_help=N_("Probe the data sources this lake depends on."))
 def sources_grp():
     """Probe the data sources this lake depends on, and check the related evidence.
 
@@ -1753,7 +1753,9 @@ def sources_substitutes(config_path: str, vantage: str | None, probe: bool, as_j
         raise SystemExit(1)
 
 
-@cli.command("check")
+@cli.command(
+    "check", short_help=N_("Accept this lake: freshness, quality and size in one verdict.")
+)
 @config_option
 @click.option(
     "--full",

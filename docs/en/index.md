@@ -36,7 +36,7 @@ hide:
 </section>
 
 <div class="cne-stats">
-  <div><b>86</b><span>datasets in tiers L0–L9</span></div>
+  <div><b>88</b><span>datasets in tiers L0–L9</span></div>
   <div><b>3</b><span>exchanges: Shanghai, Shenzhen, Beijing</span></div>
   <div><b>0</b><span>sign-ups, tokens, or fees</span></div>
   <div><b>4</b><span>ways to query: Python · SQL · MCP · browser</span></div>
@@ -58,8 +58,8 @@ Requires Python 3.11+ on macOS, Linux, or Windows. Try the demo first, then buil
 
     ```bash
     pip install cnequity
-    cne init --profile demo                          # about a minute
-    cne serve --config configs/cnequity.demo.toml    # open the dashboard in your browser
+    cne init --profile demo    # about a minute
+    cne serve                  # opens the dashboard in your browser
     ```
 
 === "② Hand it to AI"
@@ -67,7 +67,8 @@ Requires Python 3.11+ on macOS, Linux, or Windows. Try the demo first, then buil
     Connect the lake read-only to Claude, ChatGPT, Cursor, or any other MCP client, then ask. See [MCP](query/mcp.md) for every client.
 
     ```bash
-    claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
+    # prints the setup with your paths filled in; or codex, cursor, claude-desktop, vscode...
+    cne mcp --print-config claude-code
     ```
 
     ![Querying a local A-share data lake read-only through cne mcp from an AI assistant: resolve_symbol maps CATL to 300750.SZ and run_sql reads daily_bars](assets/readme-mcp-chat.light.en.svg#only-light)
@@ -90,7 +91,7 @@ Requires Python 3.11+ on macOS, Linux, or Windows. Try the demo first, then buil
     ```bash
     python -m pip install cnequity
     cne init --profile sample
-    cne query --config configs/cnequity.sample.toml --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
+    cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
     ```
 
 </div>
@@ -238,7 +239,7 @@ More in the [query guide](query/guide.md) and the [Python API](query/python-api.
     | Row-level provenance and replay | None | None | None | Yes |
     | Use by AI | Wrap it yourself | Wrap it yourself | Wrap it yourself | `cne mcp` |
     | Real-time / intraday quotes | Yes | Some endpoints | No | Live snapshots, the five-level book, minute lines, and trades |
-    | First data in hand | One line of code | One line after sign-up | One line after login | Build a lake first; the demo takes about a minute |
+    | First data in hand | One line of code | One line after sign-up | One line after login | One line for live quotes and unadjusted daily bars; a lake for the rest, with a one-minute demo |
 
 </div>
 

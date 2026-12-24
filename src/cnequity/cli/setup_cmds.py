@@ -12,7 +12,7 @@ from pathlib import Path
 
 import click
 
-from cnequity.cli._root import cli
+from cnequity.cli._root import LocalizedGroup, cli
 from cnequity.cli._shared import (
     DEMO_CONFIG,
     DEMO_DATA_ROOT,
@@ -620,7 +620,7 @@ CONFIG_ACTIONS: tuple[str, ...] = ("validate", "create", "show", "diff", "upgrad
 CONFIG_ACTIONS_MOVED: dict[str, str] = {"init": "cne config create"}
 
 
-class _ConfigGroup(click.Group):
+class _ConfigGroup(LocalizedGroup):
     """``cne config``: a moved action is named; an unknown one lists the valid ones.
 
     `cne config init` is the first command a new lake ever runs, so the people
@@ -1038,7 +1038,7 @@ def _config_upgrade(path: Path, *, dry_run: bool) -> None:
         raise SystemExit(1)
 
 
-@cli.command()
+@cli.command(short_help=N_("Check the environment, dependencies and config."))
 @config_option
 @click.option("--json", "as_json", is_flag=True, help=N_("Output machine-readable JSON."))
 def doctor(config_path: str, as_json: bool):

@@ -9,10 +9,12 @@ Run these commands in an empty working directory; no network fetching and no cre
 ```bash
 python -m pip install cnequity
 cne init --profile sample
-cne query --config configs/cnequity.sample.toml --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
+cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
 ```
 
 The sample writes synthetic data to `data/cnequity-sample/`. The result identifies its rows as `source=mock`, for checking installation and queries.
+
+While no other config exists, `cne query`, `status`, `check`, and `serve` open the demo or sample lake in the working directory and say which one they used; the demo lake wins when both exist. Once you have a real config, or from another directory, add `--config configs/cnequity.sample.toml`. Commands that fetch or write, the MCP server, and `load()` in Python always need the config named.
 
 !!! tip "Fully offline machines"
 
@@ -22,7 +24,7 @@ The sample writes synthetic data to `data/cnequity-sample/`. The result identifi
 
 | Command | Scope |
 |---|---|
-| `cne init --profile demo` | Collect recent daily bars for a few symbols from real sources into a separate demo lake. Query it with `configs/cnequity.demo.toml`. |
+| `cne init --profile demo` | Collect recent daily bars for a few symbols from real sources into a separate demo lake, with its config in `configs/cnequity.demo.toml`. |
 | `cne init` | The `quick` profile, with about three years of baseline data across the configured universe. |
 | `cne init --profile full` | The same universe with deeper history. The default backfill starts on 2016-01-01, with actual coverage varying by dataset and source. |
 
@@ -38,7 +40,7 @@ Live initialization time depends on the history window, source responses, and ne
 cne serve --read-only
 ```
 
-Open <http://127.0.0.1:8787> to inspect rows, coverage, and run status. Add the corresponding `--config` to open a sample or demo lake. After initializing a production lake, use `cne sync` to update it.
+From a terminal on this machine the browser opens by itself (`--no-open` turns that off); you can also visit <http://127.0.0.1:8787> to inspect rows, coverage, and run status. After initializing a production lake, use `cne sync` to update it.
 
 ![The cne serve dashboard showing offline sample daily bars and their source](../assets/cne-serve-sample.en.png)
 

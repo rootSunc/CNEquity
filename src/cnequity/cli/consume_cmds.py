@@ -13,6 +13,7 @@ import os
 import re
 import socket
 import sys
+import threading
 from pathlib import Path
 
 import click
@@ -23,6 +24,8 @@ from cnequity.cli._shared import (
     _progress_logging,
     config_option,
     resolve_config_path,
+    shell_path,
+    trial_config_fallback,
 )
 from cnequity.config.logging import logging_settings
 from cnequity.i18n import N_, _
@@ -30,6 +33,17 @@ from cnequity.query.on_demand import OnDemandService
 from cnequity.query.reader import ReaderError
 from cnequity.query.views import require_published_sql, single_select, views_connection
 from cnequity.run_scope import set_run_flags
+
+# Clients with their own `mcp add`; the rest read a JSON file.
+_MCP_ADD_COMMANDS = ("claude-code", "codex")
+_MCP_CONFIG_FILES = {
+    "claude-desktop": "claude_desktop_config.json",
+    "cursor": "~/.cursor/mcp.json",
+    "gemini": "~/.gemini/settings.json",
+    "windsurf": "~/.codeium/windsurf/mcp_config.json",
+    "vscode": ".vscode/mcp.json",
+}
+MCP_CLIENTS = (*_MCP_ADD_COMMANDS, *_MCP_CONFIG_FILES)
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 # macOS resolves localhost to ::1 before 127.0.0.1, and a browser does not
@@ -158,6 +172,38 @@ def _run_server(
     uvicorn.run(app, host=host, port=port, log_level=log_level)
 
 
+def _can_open_browser() -> bool:
+    """Whether a person at this machine's own desktop started the command."""
+    if os.environ.get("CI") or os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+        return False
+    if sys.platform.startswith("linux") and not (
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    ):
+        return False
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _open_browser(url: str) -> None:
+    """Open *url* without holding up the server.
+
+    The sockets are listening before this runs, so a browser that is faster
+    than the app waits in the kernel's queue instead of being refused. Failure
+    is not reported: the URL is already on the screen.
+    """
+    import webbrowser
+
+    def run() -> None:
+        try:
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001 — a missing browser must not stop the dashboard
+            logging.getLogger(__name__).debug("could not open a browser", exc_info=True)
+
+    threading.Thread(target=run, name="cne-open-browser", daemon=True).start()
+
+
 @cli.command()
 @config_option
 @click.option(
@@ -190,6 +236,14 @@ def _run_server(
         "Allow starting fetches from the dashboard on non-loopback addresses too. By default remote clients can only browse and run storage cleanup; the token is in the URL and the LAN is plaintext."
     ),
 )
+@click.option(
+    "--open/--no-open",
+    "open_browser",
+    default=None,
+    help=N_(
+        "Open the dashboard in the default browser. Default: yes from a terminal on this machine, no over SSH, in CI or with redirected output."
+    ),
+)
 def serve(
     config_path: str,
     host: str,
@@ -197,6 +251,7 @@ def serve(
     token: str | None,
     read_only: bool,
     allow_remote_ops: bool,
+    open_browser: bool | None,
 ):
     """Start the lake dashboard. On a loopback address the page can start fetches and daily updates.
 
@@ -261,6 +316,8 @@ def serve(
             url = _panel_url(sockets, token)
             click.echo(_("Dashboard: {url}").format(url=url))
             primary = url.split("?", 1)[0].rstrip("/")
+            if _can_open_browser() if open_browser is None else open_browser:
+                _open_browser(url)
         else:
             suffix = f"?token={token}" if token else ""
             primary = f"http://{host}:{port}"
@@ -449,13 +506,31 @@ def query(
         "--http: every request must carry this token (Bearer header, /mcp/<token> path or ?token=). Required when exposed publicly through a tunnel."
     ),
 )
-def mcp_cmd(config_path: str, live: bool, use_http: bool, host: str, port: int, token: str | None):
+@click.option(
+    "--print-config",
+    "client",
+    type=click.Choice(MCP_CLIENTS),
+    default=None,
+    help=N_(
+        "Print what to paste into this MCP client, with absolute paths filled in, and exit. Changes nothing."
+    ),
+)
+def mcp_cmd(
+    config_path: str,
+    live: bool,
+    use_http: bool,
+    host: str,
+    port: int,
+    token: str | None,
+    client: str | None,
+):
     """Open this lake to AI agents over MCP (stdio or HTTP).
 
     \b
     It is not meant to be typed by hand: any MCP-compatible client launches this process
     and speaks JSON-RPC over the pipe. Clients register servers differently, but the
-    portable command and arguments are:
+    portable command and arguments are below; `--print-config <client>` prints them
+    ready to paste, with the real paths:
 
     \b
       cne mcp --config /path/to/cnequity.toml
@@ -478,6 +553,11 @@ def mcp_cmd(config_path: str, live: bool, use_http: bool, host: str, port: int, 
     from cnequity.mcp_server import serve_stdio
 
     ctx = click.get_current_context()
+    if client is not None:
+        if use_http:
+            raise click.UsageError(_("--print-config is for local clients; leave out --http"))
+        if ctx.get_parameter_source("config_path") is click.core.ParameterSource.DEFAULT:
+            config_path = trial_config_fallback() or config_path
     if not use_http:
         given = [
             f"--{name}"
@@ -501,6 +581,9 @@ def mcp_cmd(config_path: str, live: bool, use_http: bool, host: str, port: int, 
     set_run_flags(cfg, mcp_live=live)
     if not live:
         _guard_mcp_data_root(cfg, config_path)
+    if client is not None:
+        _print_mcp_config(client, resolve_config_path(config_path).resolve(), live=live)
+        return
 
     # stdout is the JSON-RPC wire. Anything else written there is a parse error
     # on the client with no indication of where it came from, so every log
@@ -511,6 +594,33 @@ def mcp_cmd(config_path: str, live: bool, use_http: bool, host: str, port: int, 
         _serve_mcp_http(cfg, host, port, token)
         return
     serve_stdio(cfg)
+
+
+def _cne_command() -> list[str]:
+    """This installation's `cne` by absolute path: desktop clients do not inherit the shell's PATH."""
+    script = Path(sys.executable).with_name("cne.exe" if sys.platform == "win32" else "cne")
+    return [str(script)] if script.is_file() else [sys.executable, "-m", "cnequity"]
+
+
+def _print_mcp_config(client: str, config: Path, *, live: bool) -> None:
+    """The registration for *client* on stdout, and where it goes on stderr."""
+    command = [*_cne_command(), "mcp", "--config", str(config), *(["--live"] if live else [])]
+    if client in _MCP_ADD_COMMANDS:
+        click.echo(_("Run this in a terminal:"), err=True)
+        line = " ".join(shell_path(part) for part in command)
+        click.echo(f"{client.split('-')[0]} mcp add cnequity -- {line}")
+        return
+    server = {"command": command[0], "args": command[1:]}
+    if client == "vscode":
+        server = {"type": "stdio", **server}
+    key = "servers" if client == "vscode" else "mcpServers"
+    click.echo(
+        _("Merge this into {path}, then restart the client:").format(
+            path=_MCP_CONFIG_FILES[client]
+        ),
+        err=True,
+    )
+    click.echo(json.dumps({key: {"cnequity": server}}, indent=2, ensure_ascii=False))
 
 
 def _serve_mcp_http(cfg, host: str, port: int, token: str | None) -> None:

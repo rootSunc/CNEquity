@@ -36,7 +36,7 @@ hide:
 </section>
 
 <div class="cne-stats">
-  <div><b>86</b><span>个数据集，L0–L9 十层</span></div>
+  <div><b>88</b><span>个数据集，L0–L9 十层</span></div>
   <div><b>3</b><span>个交易所：沪、深、京</span></div>
   <div><b>0</b><span>注册、Token 与付费</span></div>
   <div><b>4</b><span>种查法：Python · SQL · MCP · 浏览器</span></div>
@@ -58,8 +58,8 @@ hide:
 
     ```bash
     pip install cnequity
-    cne init --profile demo                          # 约 1 分钟
-    cne serve --config configs/cnequity.demo.toml    # 在浏览器里打开控制台
+    cne init --profile demo    # 约 1 分钟
+    cne serve                  # 自动在浏览器里打开控制台
     ```
 
 === "② 接给 AI"
@@ -67,7 +67,8 @@ hide:
     把湖以只读方式接给 Claude、ChatGPT、Cursor 等 MCP 客户端，然后直接提问。各家写法见 [MCP 接入](query/mcp.md)。
 
     ```bash
-    claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
+    # 打印接入配置，路径已填好；也可以换成 codex、cursor、claude-desktop、vscode 等
+    cne mcp --print-config claude-code
     ```
 
     ![在 AI 助手里通过 cne mcp 只读查询本地 A股数据湖：resolve_symbol 解析宁德时代为 300750.SZ，run_sql 查询 daily_bars](assets/readme-mcp-chat.light.zh.svg#only-light)
@@ -90,7 +91,7 @@ hide:
     ```bash
     python -m pip install cnequity
     cne init --profile sample
-    cne query --config configs/cnequity.sample.toml --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
+    cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER BY trade_date DESC LIMIT 5"
     ```
 
 </div>
@@ -238,7 +239,7 @@ hide:
     | 行级溯源与版本复现 | 无 | 无 | 无 | 有 |
     | 给 AI 用 | 自己封装 | 自己封装 | 自己封装 | `cne mcp` |
     | 实时 / 盘中行情 | 有 | 部分接口有 | 无 | 实时快照、五档、分时与逐笔 |
-    | 第一次拿到数据 | 一行代码 | 注册后一行代码 | 登录后一行代码 | 先建湖，demo 约 1 分钟 |
+    | 第一次拿到数据 | 一行代码 | 注册后一行代码 | 登录后一行代码 | 实时行情和未复权日线一行代码；其余先建湖，demo 约 1 分钟 |
 
 </div>
 

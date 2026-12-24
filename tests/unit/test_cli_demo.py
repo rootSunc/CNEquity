@@ -369,7 +369,7 @@ def test_missing_user_config_points_at_the_sample_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "configs").mkdir()
     (tmp_path / "configs" / "cnequity.sample.toml").write_text("", encoding="utf-8")
-    result = CliRunner().invoke(cli, ["status"])
+    result = CliRunner().invoke(cli, ["derive", "adj_factors"])
     assert result.exit_code != 0
     assert "--config configs/cnequity.sample.toml" in result.output
 

@@ -266,7 +266,7 @@ def upgrade(config_path: str, apply: bool, no_backup: bool, as_json: bool):
     )
 
 
-@cli.group()
+@cli.group(short_help=N_("Repair stored data: previews unless you pass --apply."))
 def repair():
     """Repair stored data: previews by default; --apply verifies, publishes, and keeps the old version."""
 

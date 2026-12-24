@@ -7,7 +7,7 @@ from pathlib import Path
 
 import click
 
-from cnequity.cli._root import cli
+from cnequity.cli._root import LocalizedGroup, cli
 from cnequity.cli._shared import _cfg, attach_log_file, config_option
 from cnequity.config.retention import revision_keep
 from cnequity.i18n import N_, _
@@ -17,7 +17,7 @@ from cnequity.storage.revisions import RevisionConsistencyError
 from equitylake_core.lock import LockUnavailable
 
 
-class _LifecycleGroup(click.Group):
+class _LifecycleGroup(LocalizedGroup):
     def invoke(self, ctx: click.Context):
         try:
             return super().invoke(ctx)
@@ -49,7 +49,9 @@ _KEEP_HELP = N_(
 )
 
 
-@cli.group(cls=_LifecycleGroup)
+@cli.group(
+    cls=_LifecycleGroup, short_help=N_("Show disk use, manage old versions, export Parquet.")
+)
 def storage():
     """Version retention: holds, references and a preview of what retention deletes.
 

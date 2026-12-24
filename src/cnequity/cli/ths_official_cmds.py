@@ -59,7 +59,11 @@ def _skip(reason: str) -> None:
 # snapshot` — one freezes the lake into a portable archive, the other fetches a
 # vendor's rows for the arbitration checks, and nothing but position in the
 # command line told them apart.
-@cli.group("ths-official", cls=moved_hints({"snapshot": "cne ths-official capture"}))
+@cli.group(
+    "ths-official",
+    short_help=N_("Cross-check with the THS official API (needs a key)."),
+    cls=moved_hints({"snapshot": "cne ths-official capture"}),
+)
 def ths_official_grp():
     """Cross-check and backfill against the THS (同花顺) official API (needs a key).
 

@@ -24,6 +24,7 @@ from cnequity.i18n import N_
 
 @cli.group(
     "delisted",
+    short_help=N_("Read the directory of delisted securities."),
     cls=moved_hints({"backfill": "cne backfill daily_bars --profile delisted --start <date>"}),
 )
 def delisted_grp():

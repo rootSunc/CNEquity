@@ -70,7 +70,18 @@ MOVED: dict[str, str] = {
 }
 
 
-def moved_hints(mapping: dict[str, str], base: type[click.Group] = click.Group) -> type:
+class LocalizedCommand(core.LocalizedHelpOption, core.TranslatedHelp, click.Command):
+    """A leaf command whose help follows the process language."""
+
+
+class LocalizedGroup(core.LocalizedHelpOption, core.TranslatedHelp, click.Group):
+    """The base for a subgroup that needs its own class; plain `click.Group` help stays English."""
+
+    command_class = LocalizedCommand
+    group_class = type
+
+
+def moved_hints(mapping: dict[str, str], base: type[click.Group] = LocalizedGroup) -> type:
     """A `click.Group` class that answers an old command name with its new one."""
     return core.moved_hints(mapping, base)
 

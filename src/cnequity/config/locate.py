@@ -27,6 +27,11 @@ from pathlib import Path
 
 #: Project-local config, relative to the working directory.
 PROJECT_CONFIG = Path("configs") / "cnequity.toml"
+#: Where ``cne init --profile demo|sample`` writes its config by default, in lookup order.
+TRIAL_CONFIGS = {
+    "demo": Path("configs") / "cnequity.demo.toml",
+    "sample": Path("configs") / "cnequity.sample.toml",
+}
 CONFIG_ENV_VAR = "CNE_CONFIG"
 
 
@@ -58,6 +63,20 @@ def find_config() -> Path | None:
     for path in config_candidates():
         if path.is_file():
             return path
+    return None
+
+
+def find_trial_config() -> tuple[str, Path] | None:
+    """The demo or sample config in the working directory, as (profile, path).
+
+    Not part of :func:`find_config`: a trial lake is a few symbols, sometimes
+    synthetic, so only commands that look at a lake and say which one they
+    opened may fall back to it. Anything that fetches, writes, or answers a
+    program (``load()``, a running MCP server) needs the config named.
+    """
+    for profile, path in TRIAL_CONFIGS.items():
+        if path.is_file():
+            return profile, path
     return None
 
 

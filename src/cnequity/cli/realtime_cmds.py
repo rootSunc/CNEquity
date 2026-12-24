@@ -462,7 +462,7 @@ def _merge(state, moved):
     return merged.sort(pl.col("symbol").replace_strict(rank, default=len(rank)))
 
 
-@cli.group("realtime")
+@cli.group("realtime", short_help=N_("Record realtime quotes into the lake (opt-in)."))
 def realtime_group():
     """Record realtime quotes into the lake (opt-in; see [quote_snapshots])."""
 

@@ -361,6 +361,12 @@ def stop_heartbeat(timeout: float = 5.0) -> None:
         thread.join(timeout)
 
 
+# A slow first request is ordinary; asking a newcomer to send signals after half
+# a minute of it reads as a crash. Measured on the running step, not on silence:
+# each liveness line is itself a record and restarts the silence.
+_STACK_HINT_AFTER_SECONDS = 180.0
+
+
 def _beat_once(interval_seconds: float) -> bool:
     """Emit one liveness line if the log has been quiet that long. Testable."""
     silent_for = time.monotonic() - _last_record
@@ -385,7 +391,8 @@ def _beat_once(interval_seconds: float) -> bool:
         hms(silent_for),
     )
     global _hinted
-    if _stack_dumps and not _hinted:
+    running_for = max(elapsed for _name, elapsed in active)
+    if _stack_dumps and not _hinted and running_for >= _STACK_HINT_AFTER_SECONDS:
         _hinted = True
         if sys.platform == "win32":
             logger.info(

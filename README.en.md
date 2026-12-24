@@ -34,25 +34,34 @@ Free A-share data APIs are easy to find, yet every quant researcher ends up writ
 
 ## Quick start
 
-Requires Python 3.11+ on macOS, Linux, or Windows. Try it in a minute first: fetch the last 30 trading days for 5 stocks into a separate directory that never touches your real lake (or run `cne init --profile sample` offline).
+Requires Python 3.11+ on macOS, Linux, or Windows.
+
+**1. Data right after install**, no lake required:
 
 ```bash
 pip install cnequity
-cne init --profile demo                          # about a minute
-cne serve --config configs/cnequity.demo.toml    # open the dashboard in your browser
-```
-
-Build the full lake (every Shanghai, Shenzhen, and Beijing A-share, last 3 years), then run `cne sync` once a day or let `cne schedule install` do it:
-
-```bash
-cne init     # the first run can take hours; rerun it after an interruption to resume
-cne check    # confirm the data is complete and usable
+cne quote 600519 300750    # live quotes
 ```
 
 ```python
 import cnequity as cne
 
-bars = cne.bars("600519", start="2024-01-01")  # unadjusted daily bars, no lake required
+cne.quote("600519")                     # live quote
+cne.bars("600519", start="2024-01-01")  # unadjusted daily bars
+```
+
+**2. Try the lake in a minute**: fetch the last 30 trading days for 5 stocks into a separate directory under the current one that never touches your real lake (use `--profile sample` offline).
+
+```bash
+cne init --profile demo    # about a minute
+cne serve                  # opens the dashboard in your browser
+```
+
+**3. Build the full lake**: every Shanghai, Shenzhen, and Beijing A-share, last 3 years. Then run `cne sync` once a day or let `cne schedule install` do it:
+
+```bash
+cne init     # the first run can take hours; rerun it after an interruption to resume
+cne check    # confirm the data is complete and usable
 ```
 
 Once a lake exists, read with adjustment and the research conventions:
@@ -78,10 +87,10 @@ The bias is not small: across three five-year windows in 2016–2025, dropping d
 
 ## Ask AI about A-shares
 
-Connect the lake read-only to any MCP client. With Claude Code:
+Connect the lake read-only to any MCP client. This prints the setup with your paths filled in, ready to paste:
 
 ```bash
-claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
+cne mcp --print-config claude-code    # or codex, cursor, claude-desktop, vscode, gemini, windsurf
 ```
 
 Then ask: "Which day had CATL's highest close in the last 30 trading days?" See the [MCP guide](docs/en/query/mcp.md) for every client.
@@ -103,7 +112,7 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 | Row-level provenance and replay | None | None | None | Yes |
 | Use by AI | Wrap it yourself | Wrap it yourself | Wrap it yourself | `cne mcp` |
 | Real-time / intraday quotes | Yes | Some endpoints | No | Live snapshots, the five-level book, minute lines, and trades |
-| First data in hand | One line of code | One line after sign-up | One line after login | Build a lake first; the demo takes about a minute |
+| First data in hand | One line of code | One line after sign-up | One line after login | One line for live quotes and unadjusted daily bars; a lake for the rest, with a one-minute demo |
 
 ## Data coverage
 

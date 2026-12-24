@@ -63,12 +63,14 @@ msgid ""
 "\n"
 "Connect an AI (read-only MCP, Claude Code as the example):\n"
 "  claude mcp add cnequity -- cne mcp --config {value}\n"
-"ChatGPT, Codex, Cursor, VS Code and others: {MCP_GUIDE_URL}\n"
+"Codex, Cursor, Claude Desktop, VS Code and others: `cne mcp --print-config <client>`\n"
+"ChatGPT and the full guide: {MCP_GUIDE_URL}\n"
 msgstr ""
 "\n"
 "接给 AI（只读 MCP，以 Claude Code 为例）：\n"
 "  claude mcp add cnequity -- cne mcp --config {value}\n"
-"ChatGPT、Codex、Cursor、VS Code 等的写法：{MCP_GUIDE_URL}\n"
+"Codex、Cursor、Claude Desktop、VS Code 等：`cne mcp --print-config <客户端>`\n"
+"ChatGPT 和完整说明：{MCP_GUIDE_URL}\n"
 
 #: cnequity/cli/backfill_cmds.py
 msgid ""
@@ -94,7 +96,8 @@ msgid ""
 "Config written to: {config_out}\n"
 "\n"
 "Next steps:\n"
-"  cne query --config {config_arg} --sql \"\n"
+"  cne serve{config_arg}    # browse it in your browser\n"
+"  cne query{config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    WHERE symbol = '{sample_symbol}'\n"
@@ -114,7 +117,8 @@ msgstr ""
 "配置写到：     {config_out}\n"
 "\n"
 "下一步：\n"
-"  cne query --config {config_arg} --sql \"\n"
+"  cne serve{config_arg}    # 在浏览器里查看\n"
+"  cne query{config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    WHERE symbol = '{sample_symbol}'\n"
@@ -181,7 +185,8 @@ msgid ""
 "Every row has source={MOCK_SOURCE}; never use it for research or production.\n"
 "\n"
 "Next steps:\n"
-"  cne query --config {config_arg} --sql \"\n"
+"  cne serve{config_arg}    # browse it in your browser\n"
+"  cne query{config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    ORDER BY trade_date DESC\n"
@@ -197,7 +202,8 @@ msgstr ""
 "所有行的 source={MOCK_SOURCE}；绝不可用于研究或生产。\n"
 "\n"
 "下一步：\n"
-"  cne query --config {config_arg} --sql \"\n"
+"  cne serve{config_arg}    # 在浏览器里查看\n"
+"  cne query{config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    ORDER BY trade_date DESC\n"
@@ -1184,6 +1190,10 @@ msgstr "--phase 已不再使用：标记阶段已移除，这条命令只做预�
 msgid "--plan needs a dataset scope; --outstanding repairs from the debt ledger"
 msgstr "--plan 请指定数据集范围；--outstanding 使用欠账台账执行修复"
 
+#: cnequity/cli/consume_cmds.py
+msgid "--print-config is for local clients; leave out --http"
+msgstr "--print-config 用于本机客户端，请去掉 --http"
+
 #: cnequity/orchestrator/backfill_request.py
 msgid "--profile delisted only accepts --start, --plan and --config"
 msgstr "--profile delisted 只接受 --start、--plan 与 --config"
@@ -1448,6 +1458,10 @@ msgstr ""
 "只有核心档数据集（见数据集目录的支持档位）会让验收失败；其余问题照常列出，不计入结论。\n"
 "退出码取最差的一项：0 可用；1 有缺口或质量 error；2 证明不了（缺证据或配置问题）。\n"
 "`--pack` 另按研究包给出窗口、缺口和下一步。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Accept this lake: freshness, quality and size in one verdict."
+msgstr "验收这个湖：新鲜度与覆盖、数据质量、规模，一条命令给出结论。"
 
 #: cnequity/cli/ths_official_cmds.py
 msgid "Actually write. Without it, only fetch and report, changing nothing."
@@ -1774,6 +1788,10 @@ msgid "Blocked"
 msgstr "被阻断"
 
 #: cnequity/cli/sync_cmds.py
+msgid "Bring the lake up to date, or fill a date window."
+msgstr "把湖更新到最新，或回补一个窗口：日更、补抓和回补共用这一条命令。"
+
+#: cnequity/cli/sync_cmds.py
 msgid ""
 "Bring the lake up to date, or fill a window: one command for daily, catch-up and backfill.\n"
 "\n"
@@ -2002,6 +2020,10 @@ msgstr ""
 "有湖目录时，维护会先合并已稳定分区的小文件，再应用保留策略，可能清理到期快照与文件。\n"
 "维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、删除超过 7 天且无人持有的锁文件、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
+
+#: cnequity/cli/setup_cmds.py
+msgid "Check the environment, dependencies and config."
+msgstr "检查环境、依赖和配置。"
 
 #: cnequity/cli/setup_cmds.py
 msgid ""
@@ -2313,6 +2335,10 @@ msgstr ""
 "不会承诺替换本湖所有历史，也不会删除源没有返回的旧行。\n"
 "\n"
 "写入 staging 后自动 compact 发布。"
+
+#: cnequity/cli/ths_official_cmds.py
+msgid "Cross-check with the THS official API (needs a key)."
+msgstr "用同花顺官方 API 交叉核对（需要密钥）。"
 
 #: cnequity/diagnostics/source_health.py
 msgid "DCE website (per-contract daily quotes, dce_route = official)"
@@ -3802,6 +3828,11 @@ msgstr "现在实测，而不是读已存的报告。请求和 `sources probe` �
 msgid "Merge small files of settled partitions into files of about 64 MB; rows stay the same."
 msgstr "把已稳定分区的小文件合并成约 64 MB 的文件；行不变。"
 
+#: cnequity/cli/consume_cmds.py
+#, python-brace-format
+msgid "Merge this into {path}, then restart the client:"
+msgstr "把下面的内容合并进 {path}，然后重启客户端："
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Merging small files"
 msgstr "合并小文件"
@@ -4212,13 +4243,18 @@ msgid "Open the dashboard at localhost or 127.0.0.1; any other address needs a t
 msgstr "请通过 localhost 或 127.0.0.1 打开面板；其他地址须配置令牌。"
 
 #: cnequity/cli/consume_cmds.py
+msgid "Open the dashboard in the default browser. Default: yes from a terminal on this machine, no over SSH, in CI or with redirected output."
+msgstr "用默认浏览器打开控制台。默认：在本机终端里运行时打开；通过 SSH、在 CI 里或输出被重定向时不打开。"
+
+#: cnequity/cli/consume_cmds.py
 msgid ""
 "Open this lake to AI agents over MCP (stdio or HTTP).\n"
 "\n"
 "\n"
 "It is not meant to be typed by hand: any MCP-compatible client launches this process\n"
 "and speaks JSON-RPC over the pipe. Clients register servers differently, but the\n"
-"portable command and arguments are:\n"
+"portable command and arguments are below; `--print-config <client>` prints them\n"
+"ready to paste, with the real paths:\n"
 "\n"
 "\n"
 "  cne mcp --config /path/to/cnequity.toml\n"
@@ -4240,7 +4276,8 @@ msgstr ""
 "\n"
 "\n"
 "它不是拿来手敲的：任何兼容 MCP 的客户端会拉起这个进程，并在管道上讲 JSON-RPC。\n"
-"各家客户端的注册界面不一样，但可移植的命令和参数就是：\n"
+"各家客户端的注册界面不一样，但命令和参数都是下面这条；\n"
+"`--print-config <客户端>` 会填好真实路径，打印出可以直接粘贴的配置：\n"
 "\n"
 "\n"
 "  cne mcp --config /path/to/cnequity.toml\n"
@@ -4561,6 +4598,10 @@ msgstr "只打印预览，不询问是否删除。"
 msgid "Print the result as JSON."
 msgstr "以 JSON 打印结果。"
 
+#: cnequity/cli/consume_cmds.py
+msgid "Print what to paste into this MCP client, with absolute paths filled in, and exit. Changes nothing."
+msgstr "打印可以直接粘贴到这个 MCP 客户端的配置（路径已填好）并退出，不改动任何文件。"
+
 #: cnequity/cli/sync_cmds.py
 msgid "Print what would run: the day's update, a catch-up, or a window. Fetches no data and does not write the lake."
 msgstr "打印将要运行的内容：当天的更新、一次补抓，或一个窗口。不取数，也不写湖。"
@@ -4588,6 +4629,10 @@ msgstr ""
 "\n"
 "它们以前是 `cne sources` 和 `cne source <子命令>` —— 两个只差一个字母的顶层命令，\n"
 "以至于这个组的帮助文本本身得先解释哪个是哪个。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Probe the data sources this lake depends on."
+msgstr "探测这个湖依赖的数据源，并检查相关证据。"
 
 #: cnequity/cli/quality_cmds.py
 msgid ""
@@ -4797,6 +4842,10 @@ msgstr ""
 "重建名录本身 —— 代码空间扫描、终态对账、instruments 修复和覆盖门禁 ——\n"
 "是一次性的工程而不是日常运维，放在 `scripts/delisted_ops.py` 里。"
 
+#: cnequity/cli/delisted_cmds.py
+msgid "Read the directory of delisted securities."
+msgstr "读取退市证券名录。"
+
 #: cnequity/cli/consume_cmds.py
 msgid "Read-only DuckDB SQL; each dataset is a view named as in `cne status --datasets`."
 msgstr "只读 DuckDB SQL；每个数据集是一个视图，名称同 `cne status --datasets`。"
@@ -4869,6 +4918,10 @@ msgstr "已重算（{value}）：{value2} 个数据集、{rows:,} 行，耗时 {
 #: cnequity/cli/repair_cmds.py
 msgid "Record it in the lake; without it, only report."
 msgstr "写入湖里；不加则只报告。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Record realtime quotes into the lake (opt-in)."
+msgstr "把实时行情录制到湖里（需打开）。"
 
 #: cnequity/cli/realtime_cmds.py
 msgid "Record realtime quotes into the lake (opt-in; see [quote_snapshots])."
@@ -4992,6 +5045,10 @@ msgstr "统一修复股票因子与 ETF/LOF 份额折算；默认离线预览并
 #: cnequity/cli/repair_cmds.py
 msgid "Repair stored data: previews by default; --apply verifies, publishes, and keeps the old version."
 msgstr "修复已存数据：默认只预览，--apply 核验后发布并保留旧版本。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Repair stored data: previews unless you pass --apply."
+msgstr "修复已存数据：默认只预览，加 --apply 才写入。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Reparse existing original reports; unchanged facts retain their original observation times."
@@ -5407,6 +5464,10 @@ msgstr ""
 "所以正常的一天不会用到这三条。"
 
 #: cnequity/cli/quality_cmds.py
+msgid "Run the quality audit; --full checks the whole lake."
+msgstr "运行质量审计；加 --full 检查全湖。"
+
+#: cnequity/cli/quality_cmds.py
 msgid ""
 "Run the quality audit; add --full for a health snapshot of the whole lake as it is now.\n"
 "\n"
@@ -5421,6 +5482,10 @@ msgstr ""
 "\n"
 "不带参数的 `cne run daily` 会在全部调度组结束后审计一次（`--core-only` 在 `finalize` wave 的最后一步审计）。\n"
 "定时器每周独立运行 `--full`，评估当前全湖状态。健康检查和面板也使用这一模式。"
+
+#: cnequity/cli/consume_cmds.py
+msgid "Run this in a terminal:"
+msgstr "在终端里运行："
 
 #: cnequity/cli/run_cmds.py cnequity/cli/sync_cmds.py
 msgid "Run with backfill semantics: skip the trading-day gate and each step's own incremental window, and fetch the window given by the backfill scope in the config instead. Used to rerun a day the schedule missed; scheduled runs never pass it."
@@ -5615,6 +5680,10 @@ msgstr "这里看不出克隆共享的数据块，删除实际释放的空间可
 msgid "Shared risk-control surface: {radius} (the {count} endpoints below go down together)"
 msgstr "共用风控面：{radius}（下面 {count} 个端点会一起挂）"
 
+#: cnequity/cli/storage_cmds.py
+msgid "Show disk use, manage old versions, export Parquet."
+msgstr "查看占用、管理旧版本、导出 Parquet。"
+
 #: cnequity/cli/realtime_cmds.py
 msgid "Show one symbol's minute line for the session instead of its quote."
 msgstr "显示一个代码当天的分时线，而不是行情。"
@@ -5736,6 +5805,10 @@ msgstr "显示帮助并退出。"
 #: cnequity/cli/storage_cmds.py
 msgid "Show where the lake's disk space goes and what deleting each part would free; reads only."
 msgstr "显示湖的磁盘空间用在哪里、删除各部分能释放多少；只读。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Show whether the lake is current and what to do next."
+msgstr "显示湖是否最新、最近一次更新缺了什么、需要做什么。"
 
 #: cnequity/cli/quality_cmds.py
 msgid ""
@@ -7045,6 +7118,11 @@ msgstr "使用湖中股票目录；与 --symbols 二选一。"
 #: cnequity/diagnostics/source_health.py
 msgid "Used to cross-check EastMoney's PMI values."
 msgstr "用于交叉核验东财的 PMI 取值。"
+
+#: cnequity/cli/_shared.py
+#, python-brace-format
+msgid "Using the {profile} lake ({config}): there is no other config yet. `cne init` builds the full lake."
+msgstr "正在使用 {profile} 湖（{config}）：还没有其他配置。要建完整的湖，运行 `cne init`。"
 
 #: cnequity/cli/govern_cmds.py
 msgid "Validate a contract file; without one, validate the current registry."

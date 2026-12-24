@@ -20,7 +20,7 @@ In the MCP client, register a stdio server:
 - command: `cne`
 - arguments: `["mcp", "--config", "/path/to/config.toml"]`
 
-Use the absolute config path printed by initialization. For the default sample, the config is `configs/cnequity.sample.toml` under the initialization directory.
+`cne mcp --print-config <client>` prints this registration with absolute paths filled in (`claude-code`, `codex`, `claude-desktop`, `cursor`, `gemini`, `windsurf`, `vscode`). Otherwise use the absolute config path printed by initialization. For the default sample, the config is `configs/cnequity.sample.toml` under the initialization directory.
 
 ## 3. Confirm
 

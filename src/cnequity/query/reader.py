@@ -184,15 +184,24 @@ def resolve_config(
         PROJECT_CONFIG,
         config_from_environment,
         find_config,
+        find_trial_config,
         user_config_path,
     )
 
     path = config_from_environment() or find_config()
     if path is not None:
         return load_config(path)
+    # Named, never opened: a notebook must not compute on five symbols, or on
+    # synthetic prices, because a trial lake happened to be in its directory.
+    trial = find_trial_config()
+    hint = (
+        f'. A {trial[0]} lake is here: pass config="{trial[1].as_posix()}" to read it'
+        if trial
+        else ""
+    )
     raise ReaderError(
         "No config found: pass config= or data_root=, set CNE_CONFIG, or create "
-        f"{PROJECT_CONFIG.as_posix()} or {user_config_path()} (`cne init` writes the latter)"
+        f"{PROJECT_CONFIG.as_posix()} or {user_config_path()} (`cne init` writes the latter){hint}"
     )
 
 

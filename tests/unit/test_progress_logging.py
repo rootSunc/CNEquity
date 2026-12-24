@@ -264,11 +264,24 @@ def test_heartbeat_says_how_to_dump_stacks_once(caplog, monkeypatch):
 
     monkeypatch.setattr(progress, "_stack_dumps", True)
     monkeypatch.setattr(progress, "_hinted", False)
+    monkeypatch.setattr(progress, "_STACK_HINT_AFTER_SECONDS", 0.0)
     with caplog.at_level(logging.INFO, logger="cnequity.progress"):
         with progress.step_scope("daily_bars"):
             progress._beat_once(interval_seconds=0.0)
             progress._beat_once(interval_seconds=0.0)
     assert sum("kill -USR1" in r.message for r in caplog.records) == 1
+
+
+def test_heartbeat_keeps_the_stack_hint_for_a_step_that_runs_long(caplog, monkeypatch):
+    from cnequity import progress
+
+    monkeypatch.setattr(progress, "_stack_dumps", True)
+    monkeypatch.setattr(progress, "_hinted", False)
+    with caplog.at_level(logging.INFO, logger="cnequity.progress"):
+        with progress.step_scope("cne init"):
+            assert progress._beat_once(interval_seconds=0.0)
+    assert any("still working" in r.message for r in caplog.records)
+    assert not progress._hinted
 
 
 def test_trigger_file_dumps_the_stacks_once(tmp_path):
@@ -290,6 +303,7 @@ def test_windows_heartbeat_names_the_trigger_file(caplog, monkeypatch):
     monkeypatch.setattr(progress.sys, "platform", "win32")
     monkeypatch.setattr(progress, "_stack_dumps", True)
     monkeypatch.setattr(progress, "_hinted", False)
+    monkeypatch.setattr(progress, "_STACK_HINT_AFTER_SECONDS", 0.0)
     with caplog.at_level(logging.INFO, logger="cnequity.progress"):
         with progress.step_scope("daily_bars"):
             progress._beat_once(interval_seconds=0.0)

@@ -24,7 +24,10 @@ from cnequity.config.errors import ConfigError
 from cnequity.config.locate import (
     CONFIG_ENV_VAR,
     PROJECT_CONFIG,
+    TRIAL_CONFIGS,
     default_config_path,
+    find_config,
+    find_trial_config,
     user_config_path,
 )
 from cnequity.config.logging import DEFAULT_LOGGING, logging_settings
@@ -34,9 +37,9 @@ from cnequity.terminal_log import RedactedFormatter, configured_log_secrets, dia
 
 USER_CONFIG = PROJECT_CONFIG.as_posix()
 EXAMPLE_CONFIG = "configs/cnequity.example.toml"
-DEMO_CONFIG = "configs/cnequity.demo.toml"
+DEMO_CONFIG = TRIAL_CONFIGS["demo"].as_posix()
 DEMO_DATA_ROOT = "data/cnequity-demo"
-SAMPLE_CONFIG = "configs/cnequity.sample.toml"
+SAMPLE_CONFIG = TRIAL_CONFIGS["sample"].as_posix()
 SAMPLE_DATA_ROOT = "data/cnequity-sample"
 DEFAULT_CONFIG = USER_CONFIG
 
@@ -79,7 +82,49 @@ def config_option(func):
 
 
 def _implicit_config(ctx: click.Context, param: click.Parameter, value: str | None) -> str:
-    return str(default_config_path()) if value is None else value
+    if value is not None:
+        return value
+    if ctx.info_name in TRIAL_READERS and ctx.parent is not None and ctx.parent.parent is None:
+        trial = trial_config_fallback()
+        if trial is not None:
+            return trial
+    return str(default_config_path())
+
+
+# Top-level commands that only look at a lake. Right after `cne init --profile
+# demo` the demo lake is the only one there is, so these open it without
+# --config. Commands that fetch or write still ask for the config by name.
+TRIAL_READERS = frozenset({"query", "status", "check", "serve"})
+
+
+def trial_config_fallback() -> str | None:
+    """The trial config a bare read opens when no other config exists, announced on stderr."""
+    if find_config() is not None:
+        return None
+    trial = find_trial_config()
+    if trial is None:
+        return None
+    profile, path = trial
+    click.echo(
+        _(
+            "Using the {profile} lake ({config}): there is no other config yet. `cne init` builds the full lake."
+        ).format(profile=profile, config=path.as_posix()),
+        err=True,
+    )
+    return path.as_posix()
+
+
+def config_argument(config: Path) -> str:
+    """`` --config X`` for a printed read command, or nothing where the bare command opens *config*."""
+    trial = find_trial_config()
+    if (
+        not os.environ.get(CONFIG_ENV_VAR)
+        and find_config() is None
+        and trial is not None
+        and trial[1].resolve() == Path(config).resolve()
+    ):
+        return ""
+    return f" --config {shell_path(config)}"
 
 
 def config_is_implicit() -> bool:
@@ -96,17 +141,16 @@ def resolve_config_path(config_path: str):
         # `cne init --profile demo` writes the demo config, not the user one, so every
         # command it points at afterwards ("if this fails, run `cne sources
         # probe ...`") used to die here on a second, unrelated error — at
-        # exactly the moment the user was already trying to recover. Name the
-        # config that does exist rather than falling back to it silently:
+        # exactly the moment the user was already trying to recover. Reads fall
+        # back to it and say so (`TRIAL_READERS`); everything else names it:
         # `cne init` against a demo data_root is destructive enough that the
         # choice has to stay the user's.
         hint = ""
-        for small, profile in ((DEMO_CONFIG, "demo"), (SAMPLE_CONFIG, "sample")):
-            if Path(small).exists():
-                hint = _(
-                    "\nFound {config}, written by `cne init --profile {profile}`. To work on that lake, add `--config {config}`."
-                ).format(config=small, profile=profile)
-                break
+        trial = find_trial_config()
+        if trial is not None:
+            hint = _(
+                "\nFound {config}, written by `cne init --profile {profile}`. To work on that lake, add `--config {config}`."
+            ).format(config=trial[1].as_posix(), profile=trial[0])
         raise click.ClickException(
             _(
                 "No config found: looked for {project} in the current directory and {user}. On first use, just run `cne init`: it writes {user} and starts initializing. To only write the config, use `cne config create`. A config elsewhere is named with --config or CNE_CONFIG.{hint}"

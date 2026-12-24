@@ -33,28 +33,37 @@
 
 ## 快速开始
 
-需要 Python 3.11+，支持 macOS / Linux / Windows。先花一分钟试用：抓 5 只股票最近 30 个交易日，建在独立目录里，不影响以后的正式湖（离线环境可用 `cne init --profile sample`）。
+需要 Python 3.11+，支持 macOS / Linux / Windows。
+
+**① 装好就能取数**，不用建湖：
 
 ```bash
 pip install cnequity
-cne init --profile demo                          # 约 1 分钟
-cne serve --config configs/cnequity.demo.toml    # 在浏览器里打开控制台
+cne quote 600519 宁德时代    # 实时行情
 ```
 
-建正式湖（沪深京全市场、最近 3 年），之后每天运行一次 `cne sync`，或用 `cne schedule install` 交给定时任务：
+```python
+import cnequity as cne
+
+cne.quote("600519")                     # 实时行情
+cne.bars("600519", start="2024-01-01")  # 未复权日线
+```
+
+**② 一分钟试用数据湖**：抓 5 只股票最近 30 个交易日，建在当前目录下的独立目录里，不影响以后的正式湖（离线环境可用 `--profile sample`）。
+
+```bash
+cne init --profile demo    # 约 1 分钟
+cne serve                  # 自动在浏览器里打开控制台
+```
+
+**③ 建正式湖**：沪深京全市场、最近 3 年。之后每天运行一次 `cne sync`，或用 `cne schedule install` 交给定时任务：
 
 ```bash
 cne init     # 首次可能要数小时，中断后重跑即续上
 cne check    # 检查数据是否完整、可用
 ```
 
-```python
-import cnequity as cne
-
-bars = cne.bars("600519", start="2024-01-01")  # 没有湖也能取未复权日线
-```
-
-有湖之后再用复权和研究口径：
+有湖之后就能用复权和研究口径：
 
 ```python
 from cnequity.query import load
@@ -77,10 +86,10 @@ bars = load("daily_bars", symbols=["600519.SH"], adjust="hfq")
 
 ## 让 AI 直接查 A股
 
-把湖以只读方式接给支持 MCP 的客户端。以 Claude Code 为例：
+把湖以只读方式接给支持 MCP 的客户端。下面的命令打印接入配置，路径已经填好，照着粘贴即可：
 
 ```bash
-claude mcp add cnequity -- cne mcp --config /abs/path/to/configs/cnequity.demo.toml
+cne mcp --print-config claude-code    # 或 codex、cursor、claude-desktop、vscode、gemini、windsurf
 ```
 
 然后直接问：「宁德时代最近 30 个交易日的最高收盘价是哪天？」各家客户端的写法见 [MCP 接入指南](docs/zh/query/mcp.md)。
@@ -102,7 +111,7 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 | 行级溯源与版本复现 | 无 | 无 | 无 | 有 |
 | 给 AI 用 | 自己封装 | 自己封装 | 自己封装 | `cne mcp` |
 | 实时 / 盘中行情 | 有 | 部分接口有 | 无 | 实时快照、五档、分时与逐笔 |
-| 第一次拿到数据 | 一行代码 | 注册后一行代码 | 登录后一行代码 | 先建湖，demo 约 1 分钟 |
+| 第一次拿到数据 | 一行代码 | 注册后一行代码 | 登录后一行代码 | 实时行情和未复权日线一行代码；其余先建湖，demo 约 1 分钟 |
 
 ## 数据范围
 

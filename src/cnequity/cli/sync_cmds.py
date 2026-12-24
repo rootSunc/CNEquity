@@ -51,7 +51,7 @@ def suggest_sync(name: str, typed: str, replacement: str) -> None:
         )
 
 
-@cli.command("sync")
+@cli.command("sync", short_help=N_("Bring the lake up to date, or fill a date window."))
 @config_option
 @comma_option(
     "--datasets",

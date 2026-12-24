@@ -142,6 +142,7 @@ cne mcp --host
 cne mcp --http
 cne mcp --live
 cne mcp --port
+cne mcp --print-config
 cne mcp --token
 cne migrate
 cne migrate --apply
@@ -347,6 +348,7 @@ cne serve
 cne serve --allow-remote-ops
 cne serve --config
 cne serve --host
+cne serve --no-open / --open
 cne serve --port
 cne serve --read-only
 cne serve --token

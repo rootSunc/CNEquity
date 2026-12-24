@@ -16,7 +16,15 @@ cne mcp --config /abs/path/to/cnequity.toml --live      # 不建湖：现取现�
 
 ## 接入客户端 {#clients}
 
-支持 stdio 的客户端都用同一条命令和参数，区别只是配置文件的位置：
+最省事的办法是让 CNEquity 打印接入配置，`cne` 和配置文件的绝对路径都已填好：
+
+```bash
+cne mcp --print-config claude-code   # 或 codex、claude-desktop、cursor、gemini、windsurf、vscode
+```
+
+Claude Code 和 Codex 得到一条可以直接运行的命令，其他客户端得到一段 JSON 和它要写进的文件。这个命令只打印，不改动任何客户端的配置。
+
+手动配置时，支持 stdio 的客户端都用同一条命令和参数，区别只是配置文件的位置：
 
 ```json
 {

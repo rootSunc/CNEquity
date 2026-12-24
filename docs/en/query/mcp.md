@@ -16,7 +16,15 @@ Write `--config` as an absolute path: you cannot know which directory a client s
 
 ## Connect a client {#clients}
 
-Every stdio client uses the same command and arguments; only the config file location differs:
+The easiest way is to let CNEquity print the setup, with the absolute paths of `cne` and the config filled in:
+
+```bash
+cne mcp --print-config claude-code   # or codex, claude-desktop, cursor, gemini, windsurf, vscode
+```
+
+Claude Code and Codex get a command to run; the other clients get a JSON block and the file it belongs in. The command only prints and changes no client's configuration.
+
+To set it up by hand, every stdio client uses the same command and arguments; only the config file location differs:
 
 ```json
 {
