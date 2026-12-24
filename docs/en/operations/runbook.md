@@ -14,6 +14,8 @@ On trading days, `cne sync` without extra options runs the daily groups and then
 
 Use `cne schedule install` to install the current user's system timer and `cne schedule status` to inspect it. The system timer checks once per minute. Daily and catch-up `run_at` times use China Standard Time. See `cne schedule install --help` for research packs, event streams, and catch-up options. Custom schedulers use their own timezone settings.
 
+Snapshots such as money flow, hot rank, and sector members exist only as the day's page, with no historical source. The daily update fetches them first. The catch-up job asks again for any it missed every 30 minutes until the next session opens at 09:15 Beijing time; time spent offline does not count. A session still missing after that is recorded as lost by the next daily update, with the last failure as the reason. `cne status --datasets` lists it, and it is neither retried nor reported as a failure again. A day that was fetched but never published because the run died is not lost: its raw response is still in the archive.
+
 Run `cne config path` to see the active config and `cne config validate` to check it. With `extends = "builtin"`, keep local overrides such as `[data].root` in your config. See the [configuration reference](../getting-started/configuration.md) for what each section controls.
 
 ## Results and coverage {#results}

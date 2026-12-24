@@ -30,7 +30,7 @@ def _sqlite_path(target: object) -> str:
 @pytest.mark.parametrize(
     "read",
     [
-        lambda cfg: _ran_in_manifest(cfg, "daily", date(2024, 6, 28)),
+        lambda cfg: _ran_in_manifest(cfg, date(2024, 6, 28)),
         _latest_run_metrics,
         lambda cfg: launch_runs(cfg, "test-launch", None),
     ],

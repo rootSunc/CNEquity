@@ -95,14 +95,14 @@ Tushare is used only for on-demand backfill by default (`[sources.tushare].daily
 |---|---|
 | `[[job.daily.waves]]` | The dependency order of the daily backbone |
 | `[job.daily.groups.<name>]` | Daily schedule groups: `steps`, `cadence` (`daily` or `weekly`), `weekday`. A weekly group rests only datasets that can catch up by date; snapshot datasets still run every session, because a missed day cannot be recovered. Every group runs together at `[job.daily] run_at`; a group's `at` does nothing, and a config that still sets it gets one warning to remove it |
-| `[job.daily]`, `[job.stale]` | `run_at` in Beijing time: 17:30 for the daily update and 21:00 for the snapshot catch-up by default. The system timer runs each once per trading day after that time, regardless of the machine's time zone |
+| `[job.daily]`, `[job.stale]` | `run_at` in Beijing time: 17:30 for the daily update and 21:00 for the snapshot catch-up by default. The system timer runs each once per trading day after that time, regardless of the machine's time zone; while a snapshot is still missing, the catch-up runs again every 30 minutes until it is filled or the next session opens at 09:15 |
 | `[job.events.groups.<name>]` | Event stream groups (announcements, regulatory events, news): they ignore the trading calendar and use a separate run lock, so they can run alongside the daily update |
 | `[[job.events.schedules]]` | The timer installed by `cne schedule install --events` follows these: `group`, `every_minutes`, `jitter_seconds`, `quiet_hours`, `quiet_every_minutes` |
 | `[job.maintenance]` | `cne run maintain`: `full_audit_weekday` (weekday of the whole-lake audit, 0 never), `backup_dir`, `backup_retention_days`, `backup_retention_count`, `gate_groups` (failures of these groups fail maintenance at once), `soft_fail_max_days` |
 | `[job.init.phases]` | The phase order of `cne init` |
 | `[source_health]` | `vantage`: a label for this machine's network egress; source probe results are read per label |
 
-`cne sync` (or `cne run daily`) without arguments runs every daily group in config order, then every event group; `--group <name>` runs one group.
+`cne sync` (or `cne run daily`) without arguments first fetches the snapshots that have no historical source and exist only that day (`daily:snapshots` in the run record), then runs every daily group in config order, then every event group; a snapshot missed the first time is tried again in its own group. `--group <name>` runs one group.
 
 ## Quality and storage {#quality-and-storage}
 

@@ -592,7 +592,8 @@ steps = [
 [job.daily]
 run_at = "17:30"
 [job.stale]
-# Only retries the snapshot datasets the day's run missed.
+# Only retries the snapshot datasets the day's run missed: every 30 minutes from
+# this time until none is missing or the next session opens at 09:15.
 run_at = "21:00"
 # `cne run maintain`, which the scheduled timer runs once after each session's
 # daily update: run audit, freshness gate,

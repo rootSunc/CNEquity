@@ -175,10 +175,10 @@ def test_a_terminal_daily_run_still_counts_as_the_days_run(config, monkeypatch):
     monkeypatch.setenv(terminal.LAUNCH_ENV, "a" * 32)
     monkeypatch.setenv(terminal.LAUNCH_SOURCE_ENV, "serve")
     manifest.start_run("daily:core", {"trade_date": "2026-12-15"})
-    assert not _ran_in_manifest(config, "daily", __import__("datetime").date(2026, 12, 15))
+    assert not _ran_in_manifest(config, __import__("datetime").date(2026, 12, 15))
     monkeypatch.setenv(terminal.LAUNCH_SOURCE_ENV, "terminal")
     manifest.start_run("daily:core", {"trade_date": "2026-12-15"})
-    assert _ran_in_manifest(config, "daily", __import__("datetime").date(2026, 12, 15))
+    assert _ran_in_manifest(config, __import__("datetime").date(2026, 12, 15))
 
 
 def test_the_wait_names_the_jobs_ahead(queued):

@@ -24,11 +24,13 @@ from cnequity.orchestrator.run_window import (
     FULL_AUDIT_JOB,
     full_audit_retry_due,
     is_done,
+    job_attempts,
     mark_done,
     parse_run_at,
     pending_full_audit,
     pending_session,
-    record_full_audit_attempt,
+    record_attempt,
+    stale_retry_due,
 )
 from cnequity.terminal_log import diagnostic_formatter
 from equitylake_core.files import raise_open_file_limit
@@ -56,6 +58,27 @@ def _stale_params(saved: dict) -> dict | None:
         return None
     params["groups"] = groups
     return params
+
+
+def _catch_up_params(config, saved: dict, session, now, report: dict) -> dict | None:
+    """What the snapshot catch-up asks for on this check; ``None`` when nothing.
+
+    The first start of a session takes the whole plan, missed weekly groups
+    included. Later ones ask only for the snapshots still missing, and the
+    session is marked done once there are none.
+    """
+    params = _stale_params(saved)
+    if params is None or not stale_retry_due(config, session, now):
+        return None
+    if not job_attempts(config.meta_root, "stale", session) or _offline(report):
+        return params
+    from cnequity.services.same_day import missing
+
+    left = missing(config, session, params.get("groups"))
+    if not left:
+        mark_done(config.meta_root, "stale", session)
+        return None
+    return {"snapshots_only": True, "datasets": left}
 
 
 def backup_session(config, saved: dict, now: datetime | None = None):
@@ -110,7 +133,7 @@ def claim_session(config, scheduled: dict) -> None:
                 raise OpsError(_("This full audit is no longer due."))
             # The audit records completion after evaluating the lake; the
             # attempt is recorded now, so a crash is not retried every check.
-            record_full_audit_attempt(config.meta_root, due)
+            record_attempt(config.meta_root, FULL_AUDIT_JOB, due)
             return
         if job == "events" and scheduled.get("schedule"):
             from cnequity.ops import event_schedules
@@ -153,12 +176,18 @@ def claim_session(config, scheduled: dict) -> None:
             session = backup_session(config, saved)
         else:
             session = pending_session(config, job)
+            if job == "stale" and session is not None and not stale_retry_due(config, session):
+                session = None
         if session is None or session.isoformat() != scheduled.get("session"):
             raise OpsError(
                 _(
                     "This trading day already ran or is outside the current run window, so nothing was fetched twice."
                 )
             )
+        if job == "stale":
+            # Done only once nothing is missing; see `_catch_up_params`.
+            record_attempt(config.meta_root, job, session)
+            return
         mark_done(config.meta_root, job, session)
 
 
@@ -329,7 +358,7 @@ def tick(config, *, now: datetime | None = None) -> dict:
                             params = (
                                 _daily_params(saved, session)
                                 if job == "daily"
-                                else _stale_params(saved)
+                                else _catch_up_params(config, saved, session, now, report)
                             )
                             if params is None:
                                 continue

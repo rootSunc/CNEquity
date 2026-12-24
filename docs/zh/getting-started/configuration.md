@@ -95,14 +95,14 @@ Tushare 默认只用于按需回填（`[sources.tushare].daily = false`）。设
 |---|---|
 | `[[job.daily.waves]]` | 日更的骨干依赖顺序 |
 | `[job.daily.groups.<名称>]` | 日更调度组：`steps`、`cadence`（`daily` 或 `weekly`）、`weekday`。每周组只让能按日期补的数据集休息；快照类数据集照常每天跑，因为漏掉的一天补不回来。所有组都在 `[job.daily] run_at` 一起跑；组的 `at` 已不起作用，配置里还有时只提示一次，请删除 |
-| `[job.daily]`、`[job.stale]` | `run_at`：北京时间，日更默认 17:30，补抓快照类默认 21:00。系统定时任务每个交易日过了这个时间各跑一次，与本机时区无关 |
+| `[job.daily]`、`[job.stale]` | `run_at`：北京时间，日更默认 17:30，补抓快照类默认 21:00。系统定时任务每个交易日过了这个时间各跑一次，与本机时区无关；快照还有缺时，补抓每 30 分钟再试，直到补齐或下一交易日 09:15 |
 | `[job.events.groups.<名称>]` | 事件流组（公告、监管事件、新闻）：不看交易日历，用另一把运行锁，可以和日更并行 |
 | `[[job.events.schedules]]` | `cne schedule install --events` 安装的定时任务按这里运行：`group`、`every_minutes`、`jitter_seconds`、`quiet_hours`、`quiet_every_minutes` |
 | `[job.maintenance]` | `cne run maintain`：`full_audit_weekday`（全湖审计的星期，0 不跑）、`backup_dir`、`backup_retention_days`、`backup_retention_count`、`gate_groups`（这些组失败时维护立即判失败）、`soft_fail_max_days` |
 | `[job.init.phases]` | `cne init` 的阶段顺序 |
 | `[source_health]` | `vantage`：本机网络出口的标签，来源探测结果按标签分开解读 |
 
-不带参数的 `cne sync`（或 `cne run daily`）按配置顺序跑完全部日更组，再跑事件流组；`--group <名称>` 只跑一个组。
+不带参数的 `cne sync`（或 `cne run daily`）先抓没有历史接口、只能当天取的快照（运行记录里的 `daily:snapshots`），再按配置顺序跑完全部日更组，最后跑事件流组；快照没抓到的会在原来的组里再试一次。`--group <名称>` 只跑一个组。
 
 ## 质量与存储 {#quality-and-storage}
 

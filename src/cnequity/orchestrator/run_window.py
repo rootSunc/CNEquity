@@ -12,6 +12,11 @@ schedule host-independent: no timezone arithmetic at install time, nothing to
 reinstall when daylight saving flips, and a laptop that slept through the
 evening still runs on waking. The "already ran" marker is written by the
 pipeline after it takes the scheduler lock, so each job runs once per session.
+
+The snapshot catch-up (``stale``) is the exception: a source that was down at
+its ``run_at`` may be back an hour later, and until the next open the live page
+still describes the session. It is started again every ``STALE_RETRY_AFTER``
+and marked done once nothing is missing.
 """
 
 from __future__ import annotations
@@ -61,8 +66,8 @@ def marker_path(meta_root: Path, job: str, session: date) -> Path:
     return Path(meta_root) / SCHEDULER_MARKERS / f"{job}-{session.isoformat()}.done"
 
 
-def _ran_in_manifest(config, job: str, session: date) -> bool:
-    """Whether the manifest already holds a run of *job* for *session*.
+def _ran_in_manifest(config, session: date) -> bool:
+    """Whether the manifest already holds a daily update for *session*.
 
     Covers sessions from before the markers existed and runs started by hand,
     so a manual run never triggers a second full pipeline for the same session.
@@ -78,18 +83,17 @@ def _ran_in_manifest(config, job: str, session: date) -> bool:
         return False
     import sqlite3
 
-    pattern = "daily:stale" if job == "stale" else "daily:%"
     query = (
-        f"SELECT 1 FROM {RUNS} WHERE job_name LIKE ? "
+        f"SELECT 1 FROM {RUNS} WHERE job_name LIKE 'daily:%' "
         "AND json_extract(metadata_json, '$.trade_date') = ? "
-        + ("" if job == "stale" else "AND job_name != 'daily:stale' ")
-        + "AND (json_extract(metadata_json, '$.launch.id') IS NULL "
-        + "OR json_extract(metadata_json, '$.launch.source') = 'terminal') "
-        + "LIMIT 1"
+        "AND job_name != 'daily:stale' "
+        "AND (json_extract(metadata_json, '$.launch.id') IS NULL "
+        "OR json_extract(metadata_json, '$.launch.source') = 'terminal') "
+        "LIMIT 1"
     )
     try:
         with closing(connect_readonly(path)) as conn:
-            return conn.execute(query, (pattern, session.isoformat())).fetchone() is not None
+            return conn.execute(query, (session.isoformat(),)).fetchone() is not None
     except sqlite3.Error:
         return False
 
@@ -97,8 +101,9 @@ def _ran_in_manifest(config, job: str, session: date) -> bool:
 def is_done(meta_root: Path, job: str, session: date, config=None) -> bool:
     if marker_path(meta_root, job, session).exists():
         return True
-    # Maintenance leaves no ingestion run behind; only its marker counts.
-    return config is not None and job != "maintain" and _ran_in_manifest(config, job, session)
+    # Maintenance leaves no ingestion run behind, and one catch-up run says
+    # nothing about what is still missing; only their markers count.
+    return config is not None and job == "daily" and _ran_in_manifest(config, session)
 
 
 def mark_done(meta_root: Path, job: str, session: date) -> Path:
@@ -143,21 +148,20 @@ def pending_full_audit(config, today: date | None = None) -> date | None:
 FULL_AUDIT_ATTEMPTS = 3
 FULL_AUDIT_RETRY_AFTER = timedelta(hours=1)
 
+#: The least time between two starts of one session's snapshot catch-up.
+STALE_RETRY_AFTER = timedelta(minutes=30)
 
-def _audit_attempts_path(meta_root: Path, due: date) -> Path:
-    return marker_path(meta_root, FULL_AUDIT_JOB, due).with_suffix(".attempts")
 
-
-def full_audit_attempts(meta_root: Path, due: date) -> list[datetime]:
-    """When the timer started the audit due on *due*, oldest first."""
-    path = _audit_attempts_path(meta_root, due)
+def job_attempts(meta_root: Path, job: str, due: date) -> list[datetime]:
+    """When the timer started *job* for *due*, oldest first."""
+    path = marker_path(meta_root, job, due).with_suffix(".attempts")
     if not path.exists():
         return []
     return [datetime.fromisoformat(line) for line in path.read_text().split() if line]
 
 
-def record_full_audit_attempt(meta_root: Path, due: date, now: datetime | None = None) -> None:
-    path = _audit_attempts_path(meta_root, due)
+def record_attempt(meta_root: Path, job: str, due: date, now: datetime | None = None) -> None:
+    path = marker_path(meta_root, job, due).with_suffix(".attempts")
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = (now or datetime.now(timezone.utc)).isoformat()
     with path.open("a", encoding="utf-8") as handle:
@@ -166,11 +170,18 @@ def record_full_audit_attempt(meta_root: Path, due: date, now: datetime | None =
 
 def full_audit_retry_due(config, due: date, now: datetime | None = None) -> bool:
     """Whether the timer may start the audit due on *due* again now."""
-    attempts = full_audit_attempts(config.meta_root, due)
+    attempts = job_attempts(config.meta_root, FULL_AUDIT_JOB, due)
     if len(attempts) >= FULL_AUDIT_ATTEMPTS:
         return False
     now = now or datetime.now(timezone.utc)
     return not attempts or now - attempts[-1] >= FULL_AUDIT_RETRY_AFTER
+
+
+def stale_retry_due(config, session: date, now: datetime | None = None) -> bool:
+    """Whether the snapshot catch-up for *session* may start (again) now."""
+    attempts = job_attempts(config.meta_root, "stale", session)
+    now = now or datetime.now(timezone.utc)
+    return not attempts or now - attempts[-1] >= STALE_RETRY_AFTER
 
 
 def current_anchor(config, now: datetime | None = None) -> date:

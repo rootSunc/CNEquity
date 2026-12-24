@@ -9,6 +9,7 @@ the late stale-only pass — is `run maintain` and the packaged timer
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 from datetime import date
@@ -36,6 +37,8 @@ from cnequity.orchestrator.engine import JobEngine
 from cnequity.orchestrator.run_window import current_anchor
 from cnequity.query.calendar import last_trading_day
 from equitylake_core.runs import RunLockError
+
+logger = logging.getLogger(__name__)
 
 
 def _stale_priority(spec, row: dict, anchor: date) -> tuple[int, int, int, str]:
@@ -114,7 +117,8 @@ def _row_stale_mark(
 ) -> tuple[bool, date | None]:
     """Whether one ``list_datasets()`` row is stale as of *anchor*, with its latest mark."""
     from cnequity.domain.datasets import removed_from_schedule
-    from cnequity.quality.freshness import dataset_freshness
+    from cnequity.quality.freshness import dataset_freshness, misses_session
+    from cnequity.services.same_day import scheduled_snapshots
 
     if removed_from_schedule(cfg, spec.name):
         return False, None
@@ -147,6 +151,9 @@ def _row_stale_mark(
     if not row.get("has_data") or not row.get("watermarked"):
         return False, None
     mark = row.get("watermark") or row.get("coverage_end")
+    if spec.fetch_semantics == "snapshot" and spec.name in scheduled_snapshots(cfg):
+        # The tolerated day of lag would hide exactly the session still within reach.
+        return misses_session(cfg, row, anchor), mark
     return dataset_freshness(cfg, row, anchor) == "stale", mark
 
 
@@ -555,6 +562,83 @@ def _warn_schedule_drift(config_path: str) -> None:
         )
 
 
+#: The job that fetches, before any group, what no source can replay.
+SAME_DAY_GROUP = "snapshots"
+
+
+def _run_same_day_first(cfg, engine: JobEngine, session: date | None, selected, due) -> dict | None:
+    """Fetch the groups' snapshots no source replays before the long work; None when there are none.
+
+    They used to wait behind ``core``. On 2026-12-14 its first step hung until
+    the next afternoon and every later group lost the session. None of these
+    steps reads another step's output; a snapshot with a historical source
+    stays in its group, where the day's instruments come first.
+    """
+    from cnequity.domain.datasets import DATASETS, history_mode_for
+    from cnequity.query.calendar import is_trading_day
+    from cnequity.services.same_day import scheduled_snapshots
+
+    if SAME_DAY_GROUP in cfg.schedule_groups:
+        return None
+    if session is None and not is_trading_day(cfg, shanghai_today()):
+        return None
+    wanted = [
+        step
+        for step in scheduled_snapshots(cfg, [name for name, _group in selected])
+        if history_mode_for(DATASETS[step], cfg) == "snapshot_only"
+        and any(step in steps for steps in due.values())
+    ]
+    if not wanted:
+        return None
+    try:
+        return engine.run_job(
+            f"daily:{SAME_DAY_GROUP}",
+            trade_date=session,
+            waves=[
+                WaveConfig(
+                    name=f"group:{SAME_DAY_GROUP}", parallel=True, steps=[*wanted, "compact"]
+                )
+            ],
+        )
+    except RunLockError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — each group still fetches its own
+        click.echo(
+            _("Schedule group {name}: {name2}: {exc}").format(
+                name=SAME_DAY_GROUP, name2=type(exc).__name__, exc=exc
+            ),
+            err=True,
+        )
+        return {"status": "failed", "error": str(exc)}
+
+
+def _delivered_steps(result: dict | None) -> set[str]:
+    """The steps of a finished job whose rows are published; the rest run again in their group."""
+    done = {
+        row["step"]
+        for row in (result or {}).get("results") or []
+        if row.get("step") and row.get("status") == "success"
+    }
+    return done - {"compact"} if "compact" in done else set()
+
+
+def _record_lost_snapshots(cfg, session: date) -> None:
+    from cnequity.services.same_day import record_lost
+
+    try:
+        lost = record_lost(cfg, session)
+    except Exception as exc:  # noqa: BLE001 — a record of old days must not stop today's update
+        logger.warning("lost snapshot sessions could not be recorded: %s", exc)
+        return
+    for name, days in lost.items():
+        click.echo(
+            _("{name}: {count} session(s) can no longer be fetched and are recorded lost").format(
+                name=name, count=len(days)
+            ),
+            err=True,
+        )
+
+
 def _run_all_groups(
     cfg,
     engine: JobEngine,
@@ -609,6 +693,23 @@ def _run_all_groups(
             emit_json({"groups": [], "repairs": repairs}, indent=2)
             return
     _recheck_daily_keys(cfg, [name for name, _group in selected])
+    due = {
+        name: list(group.steps) if backfill else due_steps(group, schedule_date)
+        for name, group in selected
+    }
+    delivered: set[str] = set()
+    if not backfill:
+        _record_lost_snapshots(cfg, schedule_date)
+        first = _run_same_day_first(cfg, engine, session, selected, due)
+        if first is not None:
+            delivered = _delivered_steps(first)
+            results.append({"group": SAME_DAY_GROUP, **first})
+            click.echo(
+                _("Schedule group {name}: {status}").format(
+                    name=SAME_DAY_GROUP, status=first["status"]
+                ),
+                err=True,
+            )
     for name, group in selected:
         if not _group_is_runnable(cfg, group):
             click.echo(
@@ -619,7 +720,9 @@ def _run_all_groups(
             )
             results.append({"group": name, "status": "skipped", "reason_code": "disabled"})
             continue
-        steps = group.steps if backfill else due_steps(group, schedule_date)
+        # What the snapshot job published is not fetched twice; what it missed
+        # gets its second try here, so the group's status still speaks for it.
+        steps = [step for step in due[name] if step not in delivered]
         if not steps:
             results.append(
                 {

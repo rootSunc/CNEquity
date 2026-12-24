@@ -8392,6 +8392,11 @@ msgstr "{name}（{step}）"
 msgid "{name} is a SQL view now; read it with: cne query --sql \"SELECT * FROM {name}\""
 msgstr "{name} 现在是 SQL 视图，这样读取：cne query --sql \"SELECT * FROM {name}\""
 
+#: cnequity/cli/run_cmds.py
+#, python-brace-format
+msgid "{name}: {count} session(s) can no longer be fetched and are recorded lost"
+msgstr "{name}：{count} 个交易日已无法再取，记为永久缺失"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "{note}, {found}"

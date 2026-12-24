@@ -411,7 +411,7 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     monkeypatch.setenv("CNE_OPS_STUB_MODE", "unicode")
     tests = str(Path(__file__).resolve().parents[1])
     monkeypatch.setenv("PYTHONPATH", tests + os.pathsep + os.environ.get("PYTHONPATH", ""))
-    from cnequity.orchestrator.run_window import pending_session
+    from cnequity.orchestrator.run_window import job_attempts, pending_session
     from cnequity.serve.ops.runner import OpsService
 
     session = pending_session(config, "daily")
@@ -447,7 +447,8 @@ def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch
     assert ended["stale"]["state"] == "succeeded", ended
     assert ended["maintain"]["finished_at"] <= ended["stale"]["started_at"]
     assert marker_path(config.meta_root, "maintain", session).exists()
-    assert marker_path(config.meta_root, "stale", session).exists()
+    # One start is recorded; the session is done once a later check finds nothing missing.
+    assert len(job_attempts(config.meta_root, "stale", session)) == 1
     assert tick(config)["status"] in {"idle", "waiting"}
     assert read_record(state_dir(config) / "last_tick.json")["status"] in {"idle", "waiting"}
 

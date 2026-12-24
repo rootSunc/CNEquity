@@ -90,6 +90,30 @@ def is_stale(
     return stale_between(dataset, mark, anchor, config)
 
 
+def misses_session(config, row: dict, session: date) -> bool:
+    """Whether a scheduled session snapshot, from a ``list_datasets()`` row, still lacks *session*.
+
+    Stricter than :func:`is_stale`: the tolerance of a day says when a reader
+    should worry, while a live page can only be asked again until the next
+    session opens. A retired source, one this lake's history ends before, and
+    a dataset that has never held a row are not missing anything.
+    """
+    dataset = row["dataset"]
+    spec = DATASETS[dataset]
+    if not freshness_owed(config, dataset):
+        return False
+    if not spec.watermark:
+        # A rolling window has no session of its own; ``snapshot_date`` is when
+        # it was last captured, ``coverage_end`` what older lakes hold.
+        mark = row.get("snapshot_date") or row.get("coverage_end")
+        return mark is None or mark < session
+    if not row.get("has_data"):
+        return False
+    until = spec.source_retired_date or (getattr(config, "history_until", None) or {}).get(dataset)
+    mark = freshness_mark(config, dataset, row.get("watermark") or row.get("coverage_end"))
+    return mark is not None and mark < (session if until is None else min(session, until))
+
+
 def freshness_state(
     dataset: str, mark, anchor, config=None, *, answered: Mapping[str, date] | None = None
 ) -> str:

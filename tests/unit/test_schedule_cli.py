@@ -411,18 +411,19 @@ def test_the_timer_retries_a_crashed_full_audit_a_few_times_an_hour_apart(config
 
     from cnequity.orchestrator.run_window import (
         FULL_AUDIT_ATTEMPTS,
+        FULL_AUDIT_JOB,
         full_audit_retry_due,
-        record_full_audit_attempt,
+        record_attempt,
     )
 
     due = date(2026, 12, 19)
     start = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)
     assert full_audit_retry_due(config, due, start)
-    record_full_audit_attempt(config.meta_root, due, start)
+    record_attempt(config.meta_root, FULL_AUDIT_JOB, due, start)
     assert not full_audit_retry_due(config, due, start + timedelta(minutes=3))
     assert full_audit_retry_due(config, due, start + timedelta(hours=1))
     for hour in range(1, FULL_AUDIT_ATTEMPTS):
-        record_full_audit_attempt(config.meta_root, due, start + timedelta(hours=hour))
+        record_attempt(config.meta_root, FULL_AUDIT_JOB, due, start + timedelta(hours=hour))
     assert not full_audit_retry_due(config, due, start + timedelta(days=1))
     # Next week's audit starts afresh.
     assert full_audit_retry_due(config, due + timedelta(days=7), start + timedelta(days=7))

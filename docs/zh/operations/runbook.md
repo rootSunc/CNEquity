@@ -14,6 +14,8 @@ cne check
 
 可用 `cne schedule install` 安装当前用户的系统定时任务，`cne schedule status` 查看状态。系统任务每分钟检查一次，日更与补抓的 `run_at` 按北京时间判断。用 `cne schedule install --help` 查看研究包、事件流和补抓选项。自定义调度器用自己的时区设置。
 
+资金流、人气榜、板块成分这类快照只有当天的页面，没有历史接口。日更先抓它们，没抓到的由补抓任务每 30 分钟再试，直到下一交易日 09:15 开盘；断网时不消耗次数。过了这个时间仍没有的，下次日更记为永久缺失（附最后一次失败原因），列在 `cne status --datasets` 里，不再重试或报错。取数成功但运行中断、没有发布的日子不算永久缺失，原始响应还在归档里。
+
 用 `cne config path` 查看当前配置，`cne config validate` 校验。配置通过 `extends = "builtin"` 继承随包默认值时，可以只写需要覆盖的设置，例如 `[data].root`。各段的含义见[配置参考](../getting-started/configuration.md)。
 
 ## 结果与覆盖 {#results}
