@@ -771,6 +771,8 @@ def test_retry_reruns_failed_symbol_batch_only(worker_config, monkeypatch):
     engine = JobEngine(worker_config)
     result = engine.run_job("daily", date(2024, 6, 28), steps=["daily_bars"])
     assert result["status"] == "degraded"
+    # One of two securities lacks the day: over any fraction the tolerance allows.
+    assert result["causes"][0]["reason"] == "gap_over_tolerance"
     assert list(worker_config.staging_root.glob("daily_bars/**/*.parquet"))
     assert not list(worker_config.curated_root.glob("daily_bars/**/*.parquet"))
 

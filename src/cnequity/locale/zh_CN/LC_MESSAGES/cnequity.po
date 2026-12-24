@@ -165,17 +165,6 @@ msgstr ""
 "init 尚未完成：run {run_id} 当前为 {status}。上表的 fresh 只表示已有数据的日期新鲜，不代表全市场覆盖完整；运行 `cne init` 会从这个 run 继续。"
 
 #: cnequity/cli/quality_cmds.py
-#, python-brace-format
-msgid ""
-"\n"
-"Keys owed by tolerated gaps: {summary}\n"
-"The daily run asks the last 45 days of them again; fill older ones with `cne backfill <dataset> --outstanding`."
-msgstr ""
-"\n"
-"被容忍缺口欠下的 key：{summary}\n"
-"日更会再问最近 45 天的这些 key；更早的用 `cne backfill <数据集> --outstanding` 补上。"
-
-#: cnequity/cli/quality_cmds.py
 msgid ""
 "\n"
 "No repairable gaps."
@@ -515,7 +504,7 @@ msgstr "  日志：{log_path}"
 msgid "  Months changed:     {first:%Y-%m} .. {last:%Y-%m}"
 msgstr "  变化月份：        {first:%Y-%m} .. {last:%Y-%m}"
 
-#: cnequity/research/packs.py
+#: cnequity/cli/quality_cmds.py cnequity/research/packs.py
 #, python-brace-format
 msgid "  Next: {command}"
 msgstr "  下一步：{command}"
@@ -1442,7 +1431,7 @@ msgid ""
 "\n"
 "\n"
 "In order:\n"
-"  1. Freshness and coverage: the same as `cne status --datasets --gate --core-only` (including the cross-section check and unfinished init);\n"
+"  1. Freshness and coverage: the same as `cne status --datasets --gate` (including the cross-section check and unfinished init);\n"
 "  2. Data quality: the latest run's audit and the latest whole-lake audit snapshot; `--full` re-runs the whole-lake audit on the spot;\n"
 "  3. Size: datasets, rows and volume (stats are recomputed first when stale).\n"
 "Only the core datasets (see the catalog's support levels) can fail it; problems elsewhere are listed, not counted.\n"
@@ -1453,7 +1442,7 @@ msgstr ""
 "\n"
 "\n"
 "依次给出：\n"
-"  1. 新鲜度与覆盖 —— 与 `cne status --datasets --gate --core-only` 相同（含截面核对、未完成的 init）；\n"
+"  1. 新鲜度与覆盖 —— 与 `cne status --datasets --gate` 相同（含截面核对、未完成的 init）；\n"
 "  2. 数据质量 —— 最近一次 run 的审计和最近的全湖审计快照；`--full` 当场重跑全湖审计；\n"
 "  3. 规模 —— 数据集、行数和体积（统计表过期时先自动重算）。\n"
 "只有核心档数据集（见数据集目录的支持档位）会让验收失败；其余问题照常列出，不计入结论。\n"
@@ -1841,6 +1830,10 @@ msgstr "郑商所官网（逐合约日行情）"
 msgid "Calendar day"
 msgstr "自然日"
 
+#: cnequity/cli/quality_cmds.py
+msgid "Came back short, not confirmed since"
+msgstr "待核：返回不全，之后没有确认"
+
 #: cnequity/ops/records.py cnequity/ops/terminal.py
 msgid "Cancelled before it started."
 msgstr "开始前已取消。"
@@ -2213,6 +2206,16 @@ msgstr "核心"
 #: cnequity/cli/sync_cmds.py
 msgid "Core backbone only ([[job.daily.waves]])."
 msgstr "只跑核心主干（[[job.daily.waves]]）。"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "Core data: through {through}, behind {last}: {names}"
+msgstr "核心数据：只到 {through}，落后于最近交易日 {last}：{names}"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "Core data: up to date through {through}"
+msgstr "核心数据：已更新到 {through}"
 
 #: cnequity/domain/datasets.py
 msgid "Corporate events"
@@ -3639,6 +3642,15 @@ msgstr "检查的最后一个交易日（YYYY-MM-DD）。"
 msgid "Last trading day: {value}"
 msgstr "最后交易日：{value}"
 
+#: cnequity/cli/quality_cmds.py
+msgid "Latest update: everything due was fetched"
+msgstr "最近更新：该取的都取到了"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "Latest update: {count} not fetched: {detail}"
+msgstr "最近更新：{count} 个没取到：{detail}"
+
 #: cnequity/ops/catalog.py
 msgid "Leave empty for all enabled groups."
 msgstr "不选就是全部已启用的组。"
@@ -3735,6 +3747,10 @@ msgstr "未给 --config 时的查找顺序：CNE_CONFIG，然后："
 #: cnequity/cli/run_cmds.py
 msgid "Lost for good if a day is missed: "
 msgstr "漏一天就补不回："
+
+#: cnequity/cli/quality_cmds.py
+msgid "Lost for good, no source serves it"
+msgstr "永久缺失：没有来源再提供"
 
 #: cnequity/diagnostics/memory_check.py
 msgid "Lower memory_limit under [duckdb] and [duckdb.<workload>], and the [orchestrator] workers; see the configuration reference, Machines with little memory or disk."
@@ -4119,6 +4135,10 @@ msgstr "预览超过指定天数的 `logs/cne-*.log`。默认取 [logging].reten
 msgid "Offer meta/source_snapshots run_id directories older than this many days whose every reading a newer run repeats (the latest one per dataset / source is always kept)."
 msgstr "列出超过这个天数、且每条读数都被更新的运行重复过的 meta/source_snapshots run_id 目录供确认删除（每个数据集 / 来源最新的一份始终保留）。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "Offline"
+msgstr "断网"
+
 #: cnequity/ops/catalog.py
 msgid "Offline check of config, dependencies and silent failure points. No network access."
 msgstr "离线检查配置、依赖和会悄悄坏掉的地方。不访问网络。"
@@ -4317,6 +4337,15 @@ msgstr "欠下的派生"
 #, python-brace-format
 msgid "Owed derivations: failed ({error})"
 msgstr "欠下的派生：失败（{error}）"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Owed, asked again by later updates (last 45 days)"
+msgstr "可补：之后的更新会再取（近 45 天）"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "Owed: {count} datasets, the oldest from {earliest}; later updates ask again. `cne status --datasets` lists them."
+msgstr "欠账：{count} 个数据集，最早从 {earliest} 起；之后的更新会再取。明细见 `cne status --datasets`。"
 
 #: cnequity/diagnostics/source_health.py
 msgid "PBOC Survey and Statistics Department (total social financing)"
@@ -5696,20 +5725,6 @@ msgstr ""
 "`--out PATH` 表示写文件而不是打印：那份文件就是随发布一起提交的契约快照，\n"
 "也正是 `cne contract diff` 回读、用来判断后来的注册表是兼容还是破坏性变更的东西。"
 
-#: cnequity/cli/quality_cmds.py
-msgid ""
-"Show the latest run's status; add --datasets for per-dataset freshness.\n"
-"\n"
-"\n"
-"Exit codes with --gate: 0 fine; 1 genuinely failing (a dataset STALE, symbols missing from the cross-section, init not finished);\n"
-"2 cannot be proven (instruments missing, evidence unreadable). The latter is a setup problem, not a data gap."
-msgstr ""
-"查看最近一次 run 的状态；加 --datasets 则看逐数据集的新鲜度。\n"
-"\n"
-"\n"
-"--gate 的退出码：0 正常；1 确实不合格（数据集 STALE、截面缺标的、init 没跑完）；\n"
-"2 证明不了（instruments 缺失、证据读不出来）。后者是装配问题，不是数据缺口。"
-
 #: cnequity/cli/_root.py
 msgid "Show the version and exit."
 msgstr "显示版本并退出。"
@@ -5721,6 +5736,24 @@ msgstr "显示帮助并退出。"
 #: cnequity/cli/storage_cmds.py
 msgid "Show where the lake's disk space goes and what deleting each part would free; reads only."
 msgstr "显示湖的磁盘空间用在哪里、删除各部分能释放多少；只读。"
+
+#: cnequity/cli/quality_cmds.py
+msgid ""
+"Show whether the lake is current, what the latest update missed, and what to do.\n"
+"\n"
+"\n"
+"Below that comes the latest run. Gaps from earlier days are listed as owed, apart from\n"
+"how the run ended; they never change an exit code. Add --datasets for per-dataset freshness.\n"
+"Exit codes with --gate: 0 fine; 1 genuinely failing (a dataset STALE, symbols missing from the cross-section, init not finished);\n"
+"2 cannot be proven (instruments missing, evidence unreadable). The latter is a setup problem, not a data gap."
+msgstr ""
+"显示湖是否最新、最近一次更新缺了什么、需要做什么。\n"
+"\n"
+"\n"
+"其后是最近一次运行。以前留下的缺口单独列为欠账，不算在运行结果里，\n"
+"也从不影响退出码。加 --datasets 看各数据集的新鲜度。\n"
+"配合 --gate 的退出码：0 正常；1 确实不合格（数据集 STALE、横截面缺证券、初始化未完成）；\n"
+"2 无法证明（缺 instruments、证据读不出）。后者是配置或环境问题，不是数据缺口。"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "Show whether the timer is installed and active, what it runs, and when it last checked."
@@ -5817,6 +5850,10 @@ msgstr "源健康：  {primary}/source-health{query}"
 #: cnequity/cli/schedule_cmds.py
 msgid "Source probes"
 msgstr "源探针"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Source stopped publishing"
+msgstr "来源停更"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
 msgid "Source to use for this backfill instead of the configured one, without editing the config. Supported for margin_trading (exchange or eastmoney), financial_statement_items (tdx_fin or eastmoney_f10: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF options)."
@@ -6738,6 +6775,15 @@ msgstr "当前用户无法使用系统调度器（{backend}）。"
 msgid "Tip: `{replacement}` does the same; `{typed}` stays for now."
 msgstr "提示：`{replacement}` 做同样的事；`{typed}` 暂时保留。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "To do: nothing"
+msgstr "需要你做：无"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "To do: {commands}"
+msgstr "需要你做：{commands}"
+
 #: cnequity/progress.py
 #, python-format
 msgid "To see where it is, create the file %s (PowerShell: `New-Item %s`): every thread's stack goes to stderr."
@@ -7191,8 +7237,8 @@ msgid "With --bars/--derivatives: coverage window start (inclusive)."
 msgstr "配合 --bars/--derivatives：覆盖窗口起点（含）。"
 
 #: cnequity/cli/quality_cmds.py
-msgid "With --datasets --gate: only core datasets can fail the gate; the rest are still listed. `cne check` uses this."
-msgstr "配合 --datasets --gate：只有核心档数据集会让门槛失败，其余照常列出。`cne check` 使用此项。"
+msgid "With --datasets --gate: whether only core datasets can fail the gate, with the rest listed. Default: core only, or every dataset of the groups named by --groups."
+msgstr "配合 --datasets --gate：是否只让核心数据集使门禁失败、其余只列出。默认只看核心；用 --groups 点名时按这些组的全部数据集。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "With --datasets: fail only on datasets owned by these schedule groups (space- or comma-separated). Datasets of other groups are still listed and reported as schedule gaps but do not fail the gate. The cross-section check follows it too: daily_bars coverage is judged by whichever group owns it. An unfinished init belongs to no schedule group and always fails."
@@ -7596,6 +7642,10 @@ msgstr "doctor 只检查环境/依赖/配置；数据湖状态用 `cne status --
 msgid "e.g. local, cn. Defaults to local."
 msgstr "如 local、cn。不填用 local。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "earlier gaps remain"
+msgstr "仍有以前的缺口"
+
 #: cnequity/cli/setup_cmds.py
 msgid "edited by steps_add / steps_remove"
 msgstr "由 steps_add / steps_remove 修改"
@@ -7749,6 +7799,18 @@ msgstr "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60
 msgid "installed={installed}, active={active}, matches={matches}"
 msgstr "installed={installed}，active={active}，matches={matches}"
 
+#: cnequity/cli/quality_cmds.py
+msgid "it was interrupted"
+msgstr "被中断"
+
+#: cnequity/cli/quality_cmds.py
+msgid "its input is missing"
+msgstr "缺少输入"
+
+#: cnequity/cli/quality_cmds.py
+msgid "its input still has gaps"
+msgstr "输入仍有缺口"
+
 #: cnequity/cli/storage_cmds.py
 msgid "kept for older revisions"
 msgstr "为旧修订保留"
@@ -7793,6 +7855,10 @@ msgstr "minute_bars 失败：{result}"
 msgid "minute_bars returned no rows inside the demo window"
 msgstr "minute_bars 在 demo 窗口内没有返回任何行"
 
+#: cnequity/cli/quality_cmds.py
+msgid "more securities are missing than tolerated"
+msgstr "缺失证券超过容忍上限"
+
 #: cnequity/cli/setup_cmds.py
 msgid "named by CNE_CONFIG"
 msgstr "由 CNE_CONFIG 指定"
@@ -7822,6 +7888,10 @@ msgstr "%g 秒内没有响应"
 msgid "no session today"
 msgstr "今日休市"
 
+#: cnequity/cli/quality_cmds.py
+msgid "no source answered"
+msgstr "没有来源返回数据"
+
 #: cnequity/diagnostics/substitutes.py
 msgid "no substitute available"
 msgstr "无可用替代"
@@ -7842,6 +7912,10 @@ msgstr "默认不计算；从 1m / 5m 重采样后入湖"
 #: cnequity/cli/schedule_cmds.py
 msgid "not enabled"
 msgstr "未启用"
+
+#: cnequity/cli/quality_cmds.py
+msgid "not everything was covered"
+msgstr "未完全覆盖"
 
 #: cnequity/diagnostics/health_page.py cnequity/diagnostics/source_health.py
 msgid "not probed"
@@ -7974,6 +8048,14 @@ msgstr "已跳过"
 msgid "snapshot_only: each run lands one snapshot of that day. A day that did not run has no snapshot and cannot be made up; replaying would fabricate rows. The list only has dates that really exist."
 msgstr "snapshot_only：每个 run 落一份当日快照。没跑的那天没有快照，而且补不出来——重放会伪造行。列表里只有真实存在的日期。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "some requests failed"
+msgstr "部分请求失败"
+
+#: cnequity/cli/quality_cmds.py
+msgid "some staged data was held back"
+msgstr "部分暂存数据未发布"
+
 #: cnequity/diagnostics/substitutes.py
 msgid "source still available, but some endpoints are unreachable"
 msgstr "源仍可用，但部分端点不可达"
@@ -8015,12 +8097,32 @@ msgid "the per-user config"
 msgstr "用户级配置"
 
 #: cnequity/cli/quality_cmds.py
+msgid "the source does not serve that range"
+msgstr "来源不提供该范围"
+
+#: cnequity/cli/quality_cmds.py
+msgid "the source refused or timed out"
+msgstr "来源拒绝或超时"
+
+#: cnequity/cli/quality_cmds.py
+msgid "the source sent an unusable answer"
+msgstr "来源返回的数据不可用"
+
+#: cnequity/cli/quality_cmds.py
 msgid "the source's shape, cannot be backfilled"
 msgstr "源的形态，无法回填"
+
+#: cnequity/cli/quality_cmds.py
+msgid "the step failed"
+msgstr "步骤出错"
 
 #: cnequity/diagnostics/health_page.py
 msgid "this machine"
 msgstr "本机"
+
+#: cnequity/cli/quality_cmds.py
+msgid "this machine was offline"
+msgstr "本机断网"
 
 #: cnequity/cli/realtime_cmds.py
 msgid "trading"
@@ -8120,6 +8222,11 @@ msgstr "{config} 里没有 [job.daily.groups] —— `cne config create` 生成�
 #, python-brace-format
 msgid "{count} earlier runs are still marked running but stopped long ago; the next `cne sync` closes them, or `cne run clean --reconcile-runs` now."
 msgstr "有 {count} 次更早的运行仍标记为运行中，但早已停止；下一次 `cne sync` 会关闭它们，也可以现在运行 `cne run clean --reconcile-runs`。"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "{count} since {earliest}"
+msgstr "{count} 项，最早 {earliest}"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

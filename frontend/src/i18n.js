@@ -204,7 +204,7 @@ const STATUS = {
   failed: ["失败", "Failed"],
   error: ["错误", "Error"],
   warning: ["警告", "Warning"],
-  degraded: ["降级", "Degraded"],
+  degraded: ["未取全", "Incomplete"],
   interrupted: ["中断", "Interrupted"],
   info: ["信息", "Info"],
 };

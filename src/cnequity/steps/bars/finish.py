@@ -8,6 +8,7 @@ from datetime import date
 
 from cnequity.config import Config
 from cnequity.orchestrator.outcomes import SourceUnavailableError
+from cnequity.orchestrator.verdict import OVER_TOLERANCE
 from cnequity.quality.audit import persist_step_findings
 from cnequity.steps.bars import admission, gapfill_chain, staging
 from cnequity.steps.bars._base import logger
@@ -295,6 +296,7 @@ def _finish_daily_bars(
     # from before a listing that has not happened.
     certified_no_data: set[str] = set(probe_settled)
     unresolved_tolerated: set[str] = set()
+    over_tolerance = False
     # A quiet tip settles only that session. A symbol with other staged
     # sessions still goes through the interior-key check below.
     quiet_tip = {s for s, d in no_trade_keys if d == end}
@@ -389,6 +391,7 @@ def _finish_daily_bars(
                     reason="unresolved_tip",
                 )
                 unresolved_tolerated.update(unknown)
+                over_tolerance = len(unknown) > budget
                 logger.warning(
                     "%s; coverage threshold %d keys, publishing valid rows "
                     "(%d key(s) now owed — `cne backfill daily_bars --outstanding`).%s",
@@ -510,6 +513,10 @@ def _finish_daily_bars(
                     config, "daily_bars", owed_pairs, run_id=run_id, reason="unresolved_symbol"
                 )
                 unresolved_tolerated.update(unknown)
+                # ``unknown`` lacks the window's last session: the day asked for.
+                over_tolerance = len(unknown) > admission._unresolved_budget(
+                    config, len(all_expected_symbols), tip=True
+                )
                 logger.warning(
                     "%s; continuing (%d key(s) now owed — "
                     "`cne backfill daily_bars --outstanding`).%s",
@@ -685,7 +692,7 @@ def _finish_daily_bars(
         # init staged 3,894,608 rows and published none of them.
         result["batch_settled"] = True
         result["coverage_status"] = "partial"
-        result["reason_code"] = "source_scope_incomplete"
+        result["reason_code"] = OVER_TOLERANCE if over_tolerance else "source_scope_incomplete"
     return result
 
 

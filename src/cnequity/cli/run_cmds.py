@@ -20,6 +20,7 @@ from cnequity.cli._root import run
 from cnequity.cli._shared import (
     _cfg,
     _progress_logging,
+    _result_exit_code,
     _run_status_exit_code,
     attach_log_file,
     attach_revision_retention,
@@ -665,7 +666,7 @@ def _run_all_groups(
         status = result["status"]
         results.append({"group": name, **result})
         click.echo(_("Schedule group {name}: {status}").format(name=name, status=status), err=True)
-        exit_code = _run_status_exit_code(status, result.get("reason_code"))
+        exit_code = _result_exit_code(result)
         # Exit 1 is a terminal/core failure; 2 is usable but degraded.
         # Numeric max would hide a core failure behind a later advisory one.
         if exit_code == 1 or worst == 0:
@@ -689,7 +690,7 @@ def _run_all_groups(
             audit = {"status": "failed", "error": str(exc)}
         payload["audit"] = audit
         click.echo(_("Audit: {status}").format(status=audit["status"]), err=True)
-        exit_code = _run_status_exit_code(audit["status"], audit.get("reason_code"))
+        exit_code = _result_exit_code(audit)
         if exit_code == 1 or worst == 0:
             worst = exit_code
     if include_events and cfg.events_groups:
@@ -706,7 +707,7 @@ def _run_all_groups(
             events = {"status": "failed", "error": str(exc)}
         payload["events"] = events
         click.echo(_("Event streams: {status}").format(status=events["status"]), err=True)
-        exit_code = _run_status_exit_code(events["status"], events.get("reason_code"))
+        exit_code = _result_exit_code(events)
         if exit_code == 1 or worst == 0:
             worst = exit_code
     attach_revision_retention(cfg, payload)
@@ -859,9 +860,7 @@ def _run_stale_only(
         )
     results = ([daily_result] if daily_result is not None else []) + events_results
     statuses = {result["status"] for result in results}
-    exit_code = max(
-        _run_status_exit_code(result["status"], result.get("reason_code")) for result in results
-    )
+    exit_code = max(_result_exit_code(result) for result in results)
     if exit_code:
         overall_status = "failed"
     elif "degraded" in statuses:
@@ -1274,7 +1273,7 @@ def run_daily(
     emit_json(result, indent=2, default=str)
     # Exit non-zero on failure so schedulers (launchd/cron) and the daily
     # pipeline can detect it; a non-trading-day skip is a success (exit 0).
-    exit_code = _run_status_exit_code(result["status"], result.get("reason_code"))
+    exit_code = _result_exit_code(result)
     if exit_code:
         raise SystemExit(exit_code)
 
@@ -1331,7 +1330,7 @@ def run_events(config_path: str, group_name: str | None, trade_date_str: str | N
     except RunLockError as exc:
         raise click.ClickException(str(exc)) from exc
     emit_json(result, indent=2, default=str)
-    exit_code = _run_status_exit_code(result["status"], result.get("reason_code"))
+    exit_code = _result_exit_code(result)
     if exit_code:
         raise SystemExit(exit_code)
 

@@ -494,6 +494,17 @@ def _run_status_exit_code(status: str, reason: str | None = None) -> int:
     return execution_exit_code(status, reason)
 
 
+def _result_exit_code(result: dict) -> int:
+    """The exit code of a daily or event run: 0 when it got what was due.
+
+    Older gaps never count (``orchestrator.verdict``); a run that was skipped,
+    or that ended before it had a verdict, answers by its status.
+    """
+    if result.get("run_state") and result.get("status") != "skipped":
+        return 0 if result["run_state"] == "ok" else 1
+    return _run_status_exit_code(result["status"], result.get("reason_code"))
+
+
 STAR_URL = "https://github.com/rootSunc/CNEquity"
 
 

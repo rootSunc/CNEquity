@@ -1731,7 +1731,8 @@ def step_trading_status_derive(
         },
         "usable_result": True,
         "coverage_status": "partial" if partial else "unknown",
-        "status": "warning" if partial else "success",
+        # The bars owe those keys; every halt they can show was derived.
+        "status": "success",
         "reason_code": "input_coverage_limited" if partial else None,
     }
 

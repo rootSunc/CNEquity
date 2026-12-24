@@ -18,6 +18,7 @@ import polars as pl
 from cnequity.cli._root import cli, run
 from cnequity.cli._shared import (
     _cfg,
+    _result_exit_code,
     _run_status_exit_code,
     attach_log_file,
     config_option,
@@ -219,7 +220,9 @@ def _list_derive_targets() -> None:
 
 
 def _exit_if_derive_degraded(outcome: dict) -> None:
-    """A degraded derive is a failed command: the run record and the exit code agree."""
+    """A degraded derive is a failed command; gaps in its input are only a note."""
+    if outcome.get("note"):
+        click.echo(outcome["note"], err=True)
     if outcome.get("status") == "degraded":
         if outcome.get("error_message"):
             click.echo(outcome["error_message"], err=True)
@@ -312,10 +315,9 @@ def _published_derive(cfg, dataset: str):
                 else "unknown",
             )
             if revision:
-                if revision["coverage_status"] == "partial":
-                    outcome["status"] = "degraded"
-                    if not outcome.get("error_message"):
-                        outcome["error_message"] = _partial_inputs_message(dataset, inputs)
+                if revision["coverage_status"] == "partial" and outcome["status"] == "success":
+                    # Everything was derived; the gaps are the input's to fill.
+                    outcome["note"] = _partial_inputs_message(dataset, inputs)
             if outcome["status"] in {"degraded", "warning"} and not outcome.get("error_message"):
                 outcome["error_message"] = _("{dataset} derive finished {status}").format(
                     dataset=dataset, status=outcome["status"]
@@ -551,9 +553,8 @@ def derive(
         summary = _derive_trading_status(cfg, start=start, end=end)
         emit_json(summary, indent=2, default=str)
         status = str(summary.get("status", "failed"))
-        if status == "degraded":
-            raise SystemExit(1)
-        exit_code = _run_status_exit_code(status, summary.get("reason_code"))
+        exit_code = _result_exit_code(summary) if status == "degraded" else 0
+        exit_code = exit_code or _run_status_exit_code(status, summary.get("reason_code"))
         if exit_code:
             raise SystemExit(exit_code)
     elif name in ("industry_taxonomy", "industry_crosswalk"):

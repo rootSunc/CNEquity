@@ -426,8 +426,8 @@ cne stats show --dataset
 cne stats show --json
 cne status
 cne status --all-columns
+cne status --all-datasets / --core-only
 cne status --config
-cne status --core-only
 cne status --datasets
 cne status --gate
 cne status --groups

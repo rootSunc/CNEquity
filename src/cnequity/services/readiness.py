@@ -19,7 +19,6 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.domain.market_profile import BSE_FIRST_SESSION
-from cnequity.domain.market_time import shanghai_today
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.quality.gate import is_core
 from cnequity.query.parquet_scan import scan_dataset
@@ -374,6 +373,7 @@ def outstanding_keys(cfg, datasets: list[str]) -> dict[str, int]:
     A tolerated gap is invisible in freshness: the watermark moved over the
     hole, so the dataset reads fresh while still owing keys.
     """
+    from cnequity.orchestrator.run_window import current_anchor
     from cnequity.quality.planned_coverage import gap_keys
 
     # Synthetic rows are dated in 2024 and no source can answer for them: a
@@ -381,9 +381,12 @@ def outstanding_keys(cfg, datasets: list[str]) -> dict[str, int]:
     if getattr(cfg, "lake_profile", None) == "sample":
         return {}
     owed = {}
+    # Through the last due session: before tonight's update runs, today's
+    # whole market is not a gap.
+    through = current_anchor(cfg)
     for dataset in datasets:
         try:
-            keys = gap_keys(cfg, dataset, shanghai_today())
+            keys = gap_keys(cfg, dataset, through)
         except Exception:  # noqa: BLE001 — a planner that cannot plan is not a gate failure
             continue
         if keys:
@@ -396,13 +399,13 @@ def readiness(
     *,
     groups: set[str] | None = None,
     scope: bool = True,
-    core_only: bool = False,
+    core_only: bool = True,
 ) -> Readiness:
     """Judge freshness and coverage once, for every caller.
 
     *groups* names the schedule groups this host runs (None: all); *scope*
     adds the tip cross-section, derivative and option greek checks;
-    *core_only* lets only core datasets fail the gate.
+    *core_only* (the default) lets only core datasets fail the gate.
     """
     from equitylake_core.catalog import pinned_snapshots
 
@@ -426,7 +429,7 @@ def readiness(
         return verdict
 
 
-_READINESS_VERSION = 3
+_READINESS_VERSION = 4
 
 
 def _core_only_verdict(cfg, verdict: Readiness, *, groups: set[str] | None) -> Readiness:

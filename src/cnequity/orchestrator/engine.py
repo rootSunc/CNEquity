@@ -63,6 +63,7 @@ from cnequity.orchestrator.registry import (
     receipt_dataset,
 )
 from cnequity.orchestrator.run_lock import EVENTS_SWEEP_LOCK
+from cnequity.orchestrator.verdict import CORE_FAILED
 from cnequity.progress import step_scope
 from cnequity.run_scope import backfill_of, set_backfill
 from equitylake_core.app.steps import Outcome as CoreOutcome
@@ -375,9 +376,7 @@ class JobEngine:
                         status,
                         rows_read=total_read,
                         rows_written=total_written,
-                        error_message=(
-                            "one or more core steps failed" if status == "failed" else None
-                        ),
+                        error_message=(CORE_FAILED if status == "failed" else None),
                     )
                     finalized = True
                 return {
@@ -1128,6 +1127,7 @@ class JobEngine:
                 )
             },
             "usable_result": aggregate["usable_result"],
+            **self.manifest.run_verdict(run_id).to_dict(),
             "fallback": fallback_options(self.config, self.manifest, run_id),
         }
 

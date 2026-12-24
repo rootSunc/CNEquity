@@ -566,7 +566,9 @@ def test_a_failed_gate_group_is_a_problem_at_once(grouped):
     config, advance = grouped
     _runs(config, advance(), {"core": "failed", "fundamentals": "degraded"})
     problems, notes = _check_daily_groups(config)
-    assert problems == ["daily group core failed"] and notes == []
+    assert problems == ["daily group core failed"]
+    # Without a receipt to say what fell short, a degraded run counts as a miss.
+    assert notes == ["daily group fundamentals failed 1 session(s) in a row"]
 
 
 def test_a_soft_group_escalates_after_consecutive_failures_and_resets(grouped):

@@ -1450,7 +1450,8 @@ class LakeView:
             run["batches"] = sum(counts.values())
             run["batch_status"] = counts
             run["datasets"] = []
-            run["failures"] = failures.get(run["run_id"], [])
+            # A run that got its day has nothing to handle; older gaps are the lake's.
+            run["failures"] = [] if run["status"] == "success" else failures.get(run["run_id"], [])
             run["launch_id"] = _launch_id(run.pop("metadata_json", None))
             run["has_staging"] = self._has_staging(run["run_id"])
         return runs

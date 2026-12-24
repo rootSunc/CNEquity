@@ -276,6 +276,7 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
         if not frames:
             raise SourceUnavailableError(
                 "index_constituents: no publisher book and no EastMoney backup for any index"
+                + "".join(f"; {name}: {why}" for name, why in sorted(failed.items())[:1])
             )
         frame = pl.concat(frames, how="diagonal_relaxed")
         short = (

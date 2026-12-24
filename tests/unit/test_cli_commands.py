@@ -432,7 +432,7 @@ def test_status_latest_run(cfg_path, monkeypatch):
     assert payload["status"] == "success"
 
 
-def test_status_run_degraded_exits_two_and_lists_dataset_stages(tmp_path, cfg_path):
+def test_status_run_that_missed_a_dataset_exits_one_and_lists_dataset_stages(tmp_path, cfg_path):
     cfg = Config(data_root=tmp_path / "data")
     manifest = Manifest(cfg.manifest_path)
     run_id = manifest.start_run("daily")
@@ -453,10 +453,12 @@ def test_status_run_degraded_exits_two_and_lists_dataset_stages(tmp_path, cfg_pa
         cli, ["status", "--json", "--gate", "--run", "latest", "--config", cfg_path]
     )
 
-    assert result.exit_code == 2, result.output
+    assert result.exit_code == 1, result.output
     shown = CliRunner().invoke(cli, ["status", "--gate", "--config", cfg_path])
-    assert shown.exit_code == 2
-    [line] = [line for line in shown.output.splitlines() if "adj_factors" in line]
+    assert shown.exit_code == 1
+    assert "Error: adj_factors: source_down" in shown.output
+    assert "Next: cne run retry --run-id " in shown.output
+    [line] = [line for line in shown.output.splitlines() if line.startswith("  adj_factors")]
     assert "Partly delivered" in line and "source_down" in line
     payload = json.loads(result.output)
     assert payload["dataset_status"] == "degraded"
@@ -2068,10 +2070,12 @@ def test_a_scoped_gate_still_fails_on_its_own_group(cfg_path, monkeypatch):
 
 
 def test_an_unscoped_gate_still_fails_on_everything(cfg_path, monkeypatch):
-    """The default is unchanged: without --groups, any stale dataset fails."""
+    """With --all-datasets and no --groups, any stale dataset fails."""
     _stale_lake(monkeypatch, ["valuation_metrics"])
 
-    result = CliRunner().invoke(cli, ["status", "--gate", "--datasets", "--config", cfg_path])
+    result = CliRunner().invoke(
+        cli, ["status", "--gate", "--datasets", "--all-datasets", "--config", cfg_path]
+    )
 
     assert result.exit_code == 1, result.output
 

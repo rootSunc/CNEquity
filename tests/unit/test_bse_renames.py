@@ -198,7 +198,8 @@ def test_suspension_receipt_preserves_unanswered_dates_and_bounds_the_sample(tmp
     result = step_trading_status_derive(
         cfg, DAYS[-1], "receipt", {"derive_start": DAYS[0], "derive_end": DAYS[-1]}
     )
-    assert result["status"] == "warning" and result["reason_code"] == "input_coverage_limited"
+    assert (result["status"], result["coverage_status"]) == ("success", "partial")
+    assert result["reason_code"] == "input_coverage_limited"
     evidence = result["input_gaps"]
     assert evidence["missing_keys"] == n and len(evidence["sample_keys"]) == GAP_SAMPLE_LIMIT
     assert evidence["sample_keys"][0] == {"symbol": "000000.SZ", "trade_date": str(DAYS[1])}

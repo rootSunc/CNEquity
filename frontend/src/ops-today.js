@@ -62,6 +62,11 @@ const REASONS = {
   coverage_gap: () => tr("覆盖有缺口", "coverage gap"),
   breaker_open: () => tr("熔断中", "circuit breaker open"),
   coverage_limited: () => tr("覆盖受限", "coverage limited"),
+  offline: () => tr("本机断网", "this machine was offline"),
+  gap_over_tolerance: () => tr("缺失证券超过容忍上限", "more securities missing than tolerated"),
+  partial_fetch: () => tr("部分请求失败", "some requests failed"),
+  publish_incomplete: () => tr("部分暂存数据未发布", "some staged data was held back"),
+  input_unavailable: () => tr("缺少输入", "its input is missing"),
   source_payload_invalid: () => tr("源返回的数据无效", "invalid data from the source"),
 };
 
@@ -80,6 +85,8 @@ export function jobReasons(job) {
   const parts = [summary, ...(Array.isArray(summary.groups) ? summary.groups : []), summary.events];
   const found = [];
   for (const part of parts) {
+    // A group that got its day may still list older gaps; they are not why the job fell short.
+    if (part?.run_state === "ok") continue;
     for (const item of Array.isArray(part?.fallback) ? part.fallback : []) {
       if (item?.dataset) found.push({ dataset: item.dataset, codes: Array.isArray(item.reason_codes) ? item.reason_codes : [] });
     }
@@ -113,12 +120,17 @@ function runLinks(job) {
 export function groupText(job) {
   const groups = job?.result?.summary?.groups;
   if (!Array.isArray(groups) || !groups.length) return "";
-  const pick = (statuses) => groups.filter((group) => statuses.includes(group.status)).map((group) => dailyGroupText(group.group));
+  const offline = groups.filter((group) => group.run_state === "offline");
+  const pick = (statuses) => groups.filter((group) => statuses.includes(group.status) && !offline.includes(group)).map((group) => dailyGroupText(group.group));
   const failed = pick(["failed", "interrupted", "blocked"]);
   const degraded = pick(["degraded", "warning", "partial"]);
   const parts = [];
   if (failed.length) parts.push(tr(`失败：${failed.join("、")}`, `Failed: ${failed.join(", ")}`));
-  if (degraded.length) parts.push(tr(`降级：${degraded.join("、")}`, `Degraded: ${degraded.join(", ")}`));
+  if (degraded.length) parts.push(tr(`未取全：${degraded.join("、")}`, `Incomplete: ${degraded.join(", ")}`));
+  if (offline.length) {
+    const names = offline.map((group) => dailyGroupText(group.group));
+    parts.push(tr(`断网：${names.join("、")}`, `Offline: ${names.join(", ")}`));
+  }
   return parts.join(" · ");
 }
 

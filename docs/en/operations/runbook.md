@@ -18,13 +18,23 @@ Run `cne config path` to see the active config and `cne config validate` to chec
 
 ## Results and coverage {#results}
 
+The first lines of `cne status` say how far the core data reaches, whether the latest update missed anything, and what you need to do. When there is nothing to do, it says so.
+
+How a run ended and what earlier days still owe are separate:
+
+- **The run** (`run_state` in `--json`) only asks whether this run fetched what was due: `ok`, `failed`, or `offline` when this machine lost its network. The exit code of the daily update and event streams follows it alone: 0 for `ok`, 1 otherwise. `causes` gives a reason code per dataset, and `next_command` the suggested next step.
+- **Debts** are gaps from earlier days, listed per dataset. They change neither the run's result nor an exit code: fillable (later updates ask again), unverified (came back short and never confirmed), lost (with the reason), and source retired. See `cne status --datasets`.
+
+When more of the day's securities are missing than `daily_bars_tip_unresolved_tolerance` allows (0.2% by default), the daily bars count as not fetched and the run is `failed`.
+
 | Signal | Meaning and next step |
 |---|---|
-| `success` or `degraded` | For the daily update, backfill, and event streams, both run statuses map to exit code 0. A degraded run produced usable partial results. Check the remaining gaps. A daily command takes the worst exit code across its stages. A degraded `cne derive` exits non-zero, and the run record stores the failed symbols or ratio. `cne derive` without a name lists the targets and writes nothing. |
+| `success` | Everything due was fetched. Older gaps do not affect it. |
+| `degraded` | In the daily update and event streams, a dataset was not fetched this time: `run_state` is `failed` or `offline`, and the exit code is 1. In a backfill, part of the range is still missing; what was fetched is usable, and the exit code is 0. In `cne derive`, some securities or sessions were not computed, and the exit code is non-zero; when only the input has gaps, the result is published, the exit code is 0, and a note names the input to fill. A daily command takes the worst exit code across its stages. `cne derive` without a name lists the targets and writes nothing. |
 | `skipped` | Read the `reason_code`, for example `non_trading_day` or `locked`. |
 | `failed` or `blocked` | Inspect `cne status --run <run ID>` (`--json` prints the full record) and the logs. Address the cause before retrying. |
 
-Freshness, coverage of the requested scope, and data quality are separate checks. Use `cne status --datasets` to inspect local coverage and `cne check` to evaluate readiness. For an individual run, check its result and the affected datasets.
+Freshness, coverage of the requested scope, and data quality are separate checks. Use `cne status --datasets` to inspect local coverage and `cne check` to evaluate readiness. In both `cne check` and `cne status --datasets --gate`, only core datasets decide the result and the rest are listed; add `--all-datasets` to let every dataset count. With `--groups`, every dataset of the named schedule groups counts. For an individual run, check its result and the affected datasets.
 
 The Today tab in `cne serve` opens with the daily update, schedule, sources, writes, and failed jobs that still need a look. Coverage and freshness collapse to one line when nothing is behind; a gap or a stale dataset expands the range and the catch-up action. The job timeline sits beside recent jobs, with the last 14 sessions of daily groups below. Recent coverage gives the date range from the lake's coverage plan and opens a backfill preview for that range. Use the quality reports link to see existing findings.
 

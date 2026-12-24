@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -86,29 +87,37 @@ def _scheduled_groups(cfg) -> list[str]:
 def _group_failures(cfg, session) -> tuple[dict[str, str], set[str]]:
     """Failed groups (``group -> status``) and every group that ran for *session*.
 
-    "Failed" is what fails the command (`orchestrator.outcomes.execution_exit_code`):
-    ``degraded`` and ``warning`` runs delivered and are not counted.
+    "Failed" is what fails the command (``orchestrator.verdict``): a group that
+    did not get what was due. Older gaps are not counted.
     """
     from contextlib import closing
 
     from cnequity.orchestrator.outcomes import execution_exit_code
+    from cnequity.orchestrator.verdict import stored_verdict
 
     path = Path(cfg.manifest_path)
     if not path.exists():
         return {}, set()
-    latest: dict[str, tuple[str, str | None]] = {}
+    latest: dict[str, str | None] = {}
     with closing(connect_readonly(path)) as conn:
         query = (
-            f"SELECT job_name, status, reason_code FROM {RUNS} "
+            f"SELECT run_id, job_name, status, reason_code, error_message FROM {RUNS} "
             "WHERE job_name LIKE 'daily:%' AND json_extract(metadata_json, '$.trade_date') = ? "
             "ORDER BY started_at"
         )
-        for job_name, status, why in conn.execute(query, (session.isoformat(),)):
-            group = job_name.removeprefix("daily:")
-            if group in cfg.schedule_groups:
-                latest[group] = (str(status), why)
-    failing = {g: s for g, (s, why) in latest.items() if execution_exit_code(s, why)}
-    return failing, set(latest)
+        names = ("run_id", "job_name", "status", "reason_code", "error_message")
+        for values in conn.execute(query, (session.isoformat(),)).fetchall():
+            row: dict[str, Any] = dict(zip(names, values, strict=True))
+            group = row["job_name"].removeprefix("daily:")
+            if group not in cfg.schedule_groups:
+                continue
+            if row["status"] in {"success", "degraded", "failed", "interrupted"}:
+                verdict = stored_verdict(conn, row)
+                latest[group] = None if verdict.ok else verdict.state.value
+            else:
+                failed = execution_exit_code(row["status"], row["reason_code"])
+                latest[group] = row["status"] if failed else None
+    return {g: state for g, state in latest.items() if state}, set(latest)
 
 
 def _streak_path(cfg, group: str) -> Path:
@@ -347,6 +356,8 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
         argv = list(args)
         if args[0] == "status" and gate_groups:
             argv += ["--groups", gate_groups]
+            if groups is None:
+                argv.append("--core-only")
         if args[:2] == ("sources", "probe"):
             argv += ["--vantage", effective_vantage(cfg)]
         if _maintenance_check(label, _cne(*argv, "--config", path)):

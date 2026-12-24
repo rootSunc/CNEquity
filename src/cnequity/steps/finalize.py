@@ -868,7 +868,7 @@ def _compact_datasets(
         # Skipping is an intentional integrity gate, but it is not a
         # successful compact: callers must surface the run as retryable and
         # must not report that every staged dataset reached curated storage.
-        result["status"] = "warning"
+        result.update(status="warning", reason_code="publish_incomplete")
     if coverage_receipts:
         result["coverage_receipts"] = coverage_receipts
     if committed_revisions:
@@ -941,9 +941,8 @@ def step_derive_adj_factors(config: Config, trade_date: date, run_id: str, conte
     if published_revision is not None:
         out["dataset_revision"] = published_revision
         if published_revision["coverage_status"] == CoverageStatus.PARTIAL:
-            out.update(
-                status="warning", coverage_status="partial", reason_code="input_coverage_limited"
-            )
+            # Every row was derived; only its input has gaps, and those are owed there.
+            out.update(coverage_status="partial", reason_code="input_coverage_limited")
         _record_dataset_result(
             config,
             run_id,
@@ -1182,9 +1181,8 @@ def step_derive_industry_index(
     if published_revision is not None:
         out["dataset_revision"] = published_revision
         if published_revision["coverage_status"] == CoverageStatus.PARTIAL:
-            out.update(
-                status="warning", coverage_status="partial", reason_code="input_coverage_limited"
-            )
+            # Every row was derived; only its input has gaps, and those are owed there.
+            out.update(coverage_status="partial", reason_code="input_coverage_limited")
         _record_dataset_result(
             config,
             run_id,

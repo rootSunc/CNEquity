@@ -61,9 +61,10 @@ def test_daily_job_mock(config, monkeypatch, caplog):
     result = engine.run_job("daily", date(2024, 6, 28))
     assert result["run_id"]
     assert result["execution_status"] == "completed", result
-    # Mock provenance remains an explicit quality warning after successful
-    # execution, rather than being made to look like real market evidence.
-    assert result["status"] == "degraded", result
+    # The day arrived, so the run is fine. What the mock could not prove stays on
+    # the record as partial coverage, not as real market evidence.
+    assert (result["status"], result["run_state"]) == ("success", "ok"), result
+    assert result["coverage_status"] == "partial"
     assert all(row["status"] != "failed" for row in result["results"])
 
     from cnequity.query import load

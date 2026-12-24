@@ -2,7 +2,7 @@
 
 Look up causes and fixes by symptom: find the scope of the failure with the commands below, then look for the symptom in the matching section's table.
 
-`cne status` shows the latest run, `cne status --run <run id>` its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake state. Findings are written to `meta/quality/findings/<run id>.json`.
+`cne status` first says how far the core data reaches, what the latest update missed, and what to do, then shows the latest run; `cne status --run <run id>` shows its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake state. Findings are written to `meta/quality/findings/<run id>.json`.
 
 !!! warning "Do not delete files to clear an error"
 

@@ -55,6 +55,8 @@ _RANKS: dict[str, int] = {
     # Outcome vocabulary (error types, reason codes) adapters raise and steps
     # report; no first-party imports.
     "cnequity.orchestrator.outcomes": 25,
+    # How a run ended, read from its receipts; imports only outcomes.
+    "cnequity.orchestrator.verdict": 25,
     # Per-step resource accounting; no first-party imports.
     "cnequity.diagnostics.metrics": 25,
     # Which init phase a step belongs to; imports only outcomes.

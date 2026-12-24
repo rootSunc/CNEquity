@@ -120,7 +120,7 @@ Every lock is taken in one order: job → lake maintenance → write → data fi
 
 ## Runs and statuses {#runs}
 
-Runs, batches, steps, and dataset results share one set of statuses: `running`, `success`, `degraded`, `failed`, `skipped`, `blocked`, `interrupted`, `superseded` (batches also use `queued` and `stale`). `degraded` means the result is usable but did not cover the whole requested range. The reason for a skip is in `reason_code` (such as `non_trading_day`, `not_scheduled`, `locked`, `disabled`). For the daily update, backfill, and event streams, `success`, `degraded`, and these skips all exit with 0. A degraded `cne derive` exits non-zero.
+Runs, batches, steps, and dataset results share one set of statuses: `running`, `success`, `degraded`, `failed`, `skipped`, `blocked`, `interrupted`, `superseded` (batches also use `queued` and `stale`). In the daily update and event streams, `degraded` means a dataset was not fetched this time; in a backfill, part of the range is still missing. Older gaps are kept in the coverage ledger and do not change the status of a daily run. The reason for a skip is in `reason_code` (such as `non_trading_day`, `not_scheduled`, `locked`, `disabled`). For exit codes, see [Results and coverage](../operations/runbook.md#results).
 
 The daily update runs schedule groups in dependency order, then the event streams (announcements and news), which ignore the trading calendar. `cne schedule install` installs a system timer that runs maintenance (audit, metadata backup, merging small files, retention) after each session's daily update. See [Daily updates](../operations/runbook.md).
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -39,6 +40,8 @@ from cnequity.quality.gate import audit_verdict
 from cnequity.query.calendar import last_trading_day
 from cnequity.query.parquet_scan import scan_dataset
 from equitylake_core.files import write_json_atomic
+
+logger = logging.getLogger(__name__)
 
 
 def full_audit(
@@ -807,11 +810,11 @@ def verify(
     help=N_("Enforce the gate for the selected scope and freshness; by default only reports."),
 )
 @click.option(
-    "--core-only",
+    "--core-only/--all-datasets",
     "core_only",
-    is_flag=True,
+    default=None,
     help=N_(
-        "With --datasets --gate: only core datasets can fail the gate; the rest are still listed. `cne check` uses this."
+        "With --datasets --gate: whether only core datasets can fail the gate, with the rest listed. Default: core only, or every dataset of the groups named by --groups."
     ),
 )
 @click.option(
@@ -831,12 +834,14 @@ def status(
     gate_groups: str | None,
     scope: bool,
     gate: bool,
-    core_only: bool = False,
+    core_only: bool | None = None,
     as_json: bool = False,
 ):
-    """Show the latest run's status; add --datasets for per-dataset freshness.
+    """Show whether the lake is current, what the latest update missed, and what to do.
 
     \b
+    Below that comes the latest run. Gaps from earlier days are listed as owed, apart from
+    how the run ended; they never change an exit code. Add --datasets for per-dataset freshness.
     Exit codes with --gate: 0 fine; 1 genuinely failing (a dataset STALE, symbols missing from the cross-section, init not finished);
     2 cannot be proven (instruments missing, evidence unreadable). The latter is a setup problem, not a data gap.
 
@@ -854,6 +859,9 @@ def status(
     if show_datasets:
         from cnequity.services.readiness import _gate_groups, readiness, record
 
+        if core_only is None:
+            # Naming groups asks about those groups, whatever their datasets' level.
+            core_only = not gate_groups
         verdict = readiness(cfg, groups=_gate_groups(gate_groups), scope=scope, core_only=core_only)
         if scope:
             record(cfg, verdict, core_only=core_only)
@@ -895,16 +903,101 @@ def status(
             f">={int(cfg.batch_stale_seconds)}s — next cne run reconciles them; "
             "or `cne run clean --reconcile-runs`"
         )
+    screen = None if run_selector else _today(cfg)
     if as_json:
+        if screen is not None:
+            summary["today"] = screen
         click.echo(json.dumps(summary, indent=2, default=str))
     else:
-        for line in _run_summary_lines(summary):
+        for line in [*_today_lines(screen), *_run_summary_lines(summary)]:
             click.echo(line)
-    run_status = str(summary.get("dataset_status") or summary.get("status") or "success")
-    if gate and run_status == "degraded":
-        raise SystemExit(2)
-    if gate and run_status == "failed":
+    if gate and summary.get("run_state") not in (None, "ok"):
         raise SystemExit(1)
+
+
+def _today(cfg) -> dict | None:
+    """The first screen's facts, or None for a lake that cannot give them yet."""
+    from cnequity.services.today import today
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+
+    if getattr(cfg, "lake_profile", None) in {"sample", "demo"}:
+        return None
+    if not (lake_root(cfg) / CATALOG_FILE).is_file():
+        return None
+    try:
+        return today(cfg)
+    except Exception as exc:  # noqa: BLE001 — the run record below still answers
+        logger.warning("status: the lake's own state could not be read: %s", exc)
+        return None
+
+
+#: Why a dataset was not fetched, in the reader's words; an unlisted code is shown as is.
+_REASON_WORDS = {
+    "offline": N_("this machine was offline"),
+    "source_unavailable": N_("no source answered"),
+    "source_transient": N_("the source refused or timed out"),
+    "source_payload_invalid": N_("the source sent an unusable answer"),
+    "capability_limit": N_("the source does not serve that range"),
+    "input_unavailable": N_("its input is missing"),
+    "input_coverage_limited": N_("its input still has gaps"),
+    "gap_over_tolerance": N_("more securities are missing than tolerated"),
+    "partial_fetch": N_("some requests failed"),
+    "publish_incomplete": N_("some staged data was held back"),
+    "source_scope_incomplete": N_("earlier gaps remain"),
+    "coverage_limited": N_("not everything was covered"),
+    "execution_error": N_("the step failed"),
+    "interrupted": N_("it was interrupted"),
+}
+
+
+def _reason_word(code) -> str:
+    return _(_REASON_WORDS[code]) if code in _REASON_WORDS else str(code)
+
+
+def _named(items: list[str], limit: int = 6) -> str:
+    shown = _(", ").join(items[:limit])
+    return shown if len(items) <= limit else f"{shown} (+{len(items) - limit})"
+
+
+def _today_lines(screen: dict | None) -> list[str]:
+    if screen is None:
+        return []
+    through, last = screen["core_through"], screen["last_trading_day"]
+    if screen["core_stale"]:
+        core = _("Core data: through {through}, behind {last}: {names}").format(
+            through=through, last=last, names=_named(screen["core_stale"])
+        )
+    else:
+        core = _("Core data: up to date through {through}").format(through=through)
+    missing = screen["missing"]
+    if missing:
+        by_reason: dict[str, list[str]] = {}
+        for item in missing:
+            by_reason.setdefault(item["reason"], []).append(item["dataset"])
+        update = _("Latest update: {count} not fetched: {detail}").format(
+            count=len(missing),
+            detail=_("; ").join(
+                f"{_named(names)} ({_reason_word(code)})" for code, names in by_reason.items()
+            ),
+        )
+    else:
+        update = _("Latest update: everything due was fetched")
+    commands = screen["next_commands"]
+    todo = (
+        _("To do: {commands}").format(commands=_(", ").join(f"`{c}`" for c in commands))
+        if commands
+        else _("To do: nothing")
+    )
+    lines = [core, update, todo]
+    fillable = [d for d in screen["debts"] if d["kind"] == "fillable"]
+    if fillable:
+        lines.append(
+            _(
+                "Owed: {count} datasets, the oldest from {earliest}; later updates ask again. `cne status --datasets` lists them."
+            ).format(count=len(fillable), earliest=min(d["earliest"] for d in fillable))
+        )
+    return [*lines, ""]
 
 
 _RUN_WORDS = {
@@ -928,6 +1021,17 @@ _WORST_FIRST = (
     "skipped",
     "success",
 )
+
+
+_STATE_WORDS = {"ok": N_("Succeeded"), "failed": N_("Failed"), "offline": N_("Offline")}
+
+
+def _ending_word(summary: dict) -> str:
+    """How a finished run ended; a running or skipped one keeps its own word."""
+    state = summary.get("run_state")
+    if summary.get("status") in {"success", "degraded", "warning", "failed"} and state:
+        return _(_STATE_WORDS[state])
+    return _run_word(summary.get("status"))
 
 
 def _run_word(status) -> str:
@@ -959,7 +1063,7 @@ def _run_summary_lines(summary: dict) -> list[str]:
         _("Run {run_id} ({job_name}): {status}").format(
             run_id=summary.get("run_id"),
             job_name=summary.get("job_name"),
-            status=_run_word(summary.get("status")),
+            status=_ending_word(summary),
         )
     ]
     if run.get("started_at"):
@@ -969,8 +1073,10 @@ def _run_summary_lines(summary: dict) -> list[str]:
                 finished=_beijing(run.get("finished_at")),
             )
         )
-    if run.get("error_message"):
+    if run.get("error_message") and summary.get("run_state") != "ok":
         lines.append(_("  Error: {message}").format(message=run["error_message"]))
+    if summary.get("next_command"):
+        lines.append(_("  Next: {command}").format(command=summary["next_command"]))
 
     datasets: dict[str, list[dict]] = {}
     for row in summary.get("dataset_results") or []:
@@ -979,6 +1085,7 @@ def _run_summary_lines(summary: dict) -> list[str]:
         width = max(map(len, datasets))
         lines.append("")
         order = {word: at for at, word in enumerate(_WORST_FIRST)}
+        notes = {item["dataset"]: item["reason"] for item in summary.get("notes") or []}
         folded = 0
         for name, rows in datasets.items():
             worst = min(rows, key=lambda row: order.get(str(row["status"]), len(order)))
@@ -990,6 +1097,12 @@ def _run_summary_lines(summary: dict) -> list[str]:
                 dataset=name.ljust(width), rows=written, status=_run_word(worst["status"])
             )
             reason = worst.get("error_message") or worst.get("error_code")
+            if noted := notes.get(name):
+                line = _("  {dataset}  {rows:>12,} rows  {status}").format(
+                    dataset=name.ljust(width), rows=written, status=_run_word("success")
+                )
+                reason = None
+                line = f"{line}  {_reason_word(noted)}"
             lines.append(f"{line}  {reason}" if reason and worst["status"] != "success" else line)
         if folded:
             lines.append(_("  {count} more datasets succeeded.").format(count=folded))
@@ -1106,13 +1219,7 @@ def _render_findings(cfg, verdict, *, hidden: list[str], all_columns: bool) -> N
             ).format(run_id=incomplete_init["run_id"], status=incomplete_init["status"]),
             err=True,
         )
-    if verdict.outstanding:
-        summary = ", ".join(f"{dataset} {count}" for dataset, count in verdict.outstanding.items())
-        click.echo(
-            _(
-                "\nKeys owed by tolerated gaps: {summary}\nThe daily run asks the last 45 days of them again; fill older ones with `cne backfill <dataset> --outstanding`."
-            ).format(summary=summary)
-        )
+    _render_debts(cfg)
     if verdict.stale_not_core:
         click.echo(
             _("\nStale but not core, so not gating: {value}").format(
@@ -1151,6 +1258,37 @@ def _render_findings(cfg, verdict, *, hidden: list[str], all_columns: bool) -> N
                 skipped=skipped,
             )
         )
+
+
+_DEBT_WORDS = {
+    "fillable": N_("Owed, asked again by later updates (last 45 days)"),
+    "unverified": N_("Came back short, not confirmed since"),
+    "lost": N_("Lost for good, no source serves it"),
+    "retired": N_("Source stopped publishing"),
+}
+
+
+def _render_debts(cfg) -> None:
+    """What earlier days still owe, by kind; never part of the gate."""
+    from cnequity.services.debts import KINDS, debts
+
+    try:
+        owed = debts(cfg)
+    except Exception as exc:  # noqa: BLE001 — a planner that cannot plan owes nothing here
+        logger.warning("status: the debts could not be read: %s", exc)
+        return
+    for kind in KINDS:
+        found = [item for item in owed if item.kind == kind]
+        if not found:
+            continue
+        click.echo(f"\n{_(_DEBT_WORDS[kind])}:")
+        for item in found:
+            cells = _("{count} since {earliest}").format(count=item.cells, earliest=item.earliest)
+            tail = item.command or item.reason
+            click.echo(
+                f"  {item.dataset}  {cells if item.cells else item.earliest}"
+                + (f"  {tail}" if tail else "")
+            )
 
 
 def _render_scope(report: dict, default_heading: str, *, all_columns: bool) -> None:
@@ -1638,7 +1776,7 @@ def check(config_path: str, full: bool, pack_names: tuple[str, ...]):
 
     \b
     In order:
-      1. Freshness and coverage: the same as `cne status --datasets --gate --core-only` (including the cross-section check and unfinished init);
+      1. Freshness and coverage: the same as `cne status --datasets --gate` (including the cross-section check and unfinished init);
       2. Data quality: the latest run's audit and the latest whole-lake audit snapshot; `--full` re-runs the whole-lake audit on the spot;
       3. Size: datasets, rows and volume (stats are recomputed first when stale).
     Only the core datasets (see the catalog's support levels) can fail it; problems elsewhere are listed, not counted.

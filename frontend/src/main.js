@@ -223,7 +223,7 @@ function failureLine(message) {
   const cut = line.indexOf(" For more information check:");
   const text = cut === -1 ? line : line.slice(0, cut).trimEnd();
   return text
-    .replace(/step completed with status=degraded/g, tr("步骤以降级结束", "step finished degraded"))
+    .replace(/step completed with status=degraded/g, tr("步骤未取全", "step did not cover everything"))
     .replace(/step completed with status=failed/g, tr("步骤失败", "step failed"))
     .replace(/daily_bars: TDX returned no bars.*/g, tr("通达信没有返回日线", "TDX returned no daily bars"))
     .replace(/daily_bars exact symbol×session gap requires retry/g, tr("日线仍有证券交易日缺口，需要重试", "Daily bars still have a symbol-session gap and need a retry"))

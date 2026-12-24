@@ -23,6 +23,7 @@ from cnequity.orchestrator.outcomes import (
     summarize_publication,
 )
 from cnequity.orchestrator.run_table import RUN_RESULTS, RUN_ROW
+from cnequity.orchestrator.verdict import CORE_FAILED, RunState, Verdict, catches_up, run_verdict
 from equitylake_core.app import journal
 from equitylake_core.runs import UNLOCKED_RUN_GRACE_SECONDS
 
@@ -474,10 +475,24 @@ class Manifest:
             if aggregate["results"]:
                 if aggregate["status"] == "failed" or status == "failed":
                     status = "failed"
-                elif aggregate["status"] == "degraded" or status == "degraded":
+                elif aggregate["status"] == "degraded" or (
+                    status == "degraded" and not aggregate["caught_up"]
+                ):
                     status = "degraded"
                 else:
                     status = "success"
+        if status in {"degraded", "failed"}:
+            # A run that is not plainly done always says why.
+            verdict = self.run_verdict(
+                run_id, status=status, reason=reason_code, error=error_message
+            )
+            if verdict.causes:
+                first = verdict.causes[0]
+                reason_code = reason_code or (
+                    "offline" if verdict.state is RunState.OFFLINE else first.reason
+                )
+                if not error_message or (error_message == CORE_FAILED != first.message):
+                    error_message = verdict.summary()
         with self._connect() as conn:
             journal.close_run(
                 conn,
@@ -1451,9 +1466,17 @@ class Manifest:
             and (row["usable_result"] or row["rows_written"] > 0)
             for row in rows
         )
+        run = self.get_run(run_id)
+        job_name = None if run is None else run["job_name"]
+        # A scheduled run is asked for a day. Older gaps are on the lake's
+        # ledger, not a mark against the run that delivered its own rows.
+        caught_up = (
+            catches_up(job_name)
+            and run_verdict(map(dict, rows), run_id=run_id, job_name=job_name).ok
+        )
         if core_failures:
             status = "failed"
-        elif degraded_results:
+        elif degraded_results and not caught_up:
             status = "degraded"
         else:
             status = "success"
@@ -1469,12 +1492,34 @@ class Manifest:
                 row["publication_status"] for row in rows if row["stage"] == "publish_revision"
             ).value,
             "usable_result": usable,
+            "caught_up": caught_up,
             "counts": counts,
             "core_failures": core_failures,
             "degraded_results": degraded_results,
             "source_failures": source_failures,
             "results": [dict(row) for row in rows],
         }
+
+    def run_verdict(self, run_id: str, **ending: Any) -> Verdict:
+        """Whether the run got what was due, and why not (``orchestrator.verdict``).
+
+        *ending* (``status``, ``reason``, ``error``) stands in for the run row
+        while the run is being closed.
+        """
+        run = self.get_run(run_id)
+        stored = {} if run is None else dict(run)
+        given = {
+            "status": stored.get("status"),
+            "reason": stored.get("reason_code"),
+            "error": stored.get("error_message"),
+            **ending,
+        }
+        return run_verdict(
+            map(dict, self.get_dataset_results(run_id)),
+            run_id=run_id,
+            job_name=stored.get("job_name"),
+            **given,
+        )
 
     # ``dataset_status`` reads naturally at call sites that need only the
     # aggregate and is kept as an alias for compatibility with status UIs.
@@ -1591,6 +1636,7 @@ class Manifest:
             "job_name": run_payload.get("job_name") if run_payload else None,
             "status": run_payload.get("status") if run_payload else None,
             "batch_counts": {row["status"]: row["cnt"] for row in batches},
+            **self.run_verdict(run_id).to_dict(),
             "dataset_results": dataset_status["results"],
             "dataset_status": public_dataset_status,
             "dataset_result_counts": dataset_status["counts"],
