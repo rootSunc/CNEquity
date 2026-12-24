@@ -47,17 +47,24 @@ def _closest(starts: list[float]) -> float:
     return min(b - a for a, b in zip(starts, starts[1:], strict=False))
 
 
-def _span(starts: list[float]) -> float:
-    """First to last start. A loaded machine can delay a request after its turn
-    came, which narrows one gap but not the whole span, so pacing is judged on it."""
-    return max(starts) - min(starts)
+def _never_ahead(starts: list[float], began: float, interval: float) -> bool:
+    """Whether the k-th start came no sooner than k intervals after *began*.
+
+    The lane books its first slot after *began* and each next one an interval
+    later; a start never runs before its slot. A thread or process that wakes
+    late only moves its own start later, so this holds on any loaded machine,
+    while a lane that stops pacing fails it at once. Measuring from the first
+    observed start instead fails whenever that first start runs late.
+    """
+    return all(at >= began + k * interval for k, at in enumerate(sorted(starts)))
 
 
 @pytest.mark.real_backoff
 def test_two_processes_on_one_pacing_directory_share_the_interval(tmp_path):
+    began = time.time()
     starts = _starts(tmp_path, tmp_path / "pacing")
     assert len(starts) == 10
-    assert _span(starts) >= 9 * INTERVAL - 0.1
+    assert _never_ahead(starts, began, INTERVAL)
 
 
 @pytest.mark.real_backoff
@@ -95,8 +102,6 @@ def test_threads_of_one_fetcher_keep_the_shared_interval(tmp_path):
         pacing=tmp_path / "pacing",
     )
     requests = [Request("vendor", str(n), "https://vendor.test/") for n in range(6)]
+    began = time.time()
     assert fetcher.fetch_all(requests) == [b"ok"] * 6
-    # Starts are booked 0.2 s apart. A loaded runner can enter the first
-    # transport late, which shortens the span without the lane starting early.
-    starts.sort()
-    assert all(at - starts[0] >= k * 0.2 - 0.05 for k, at in enumerate(starts))
+    assert _never_ahead(starts, began, 0.2)

@@ -160,12 +160,18 @@ def test_several_requests_are_in_flight_but_their_starts_keep_their_distance():
     import time
 
     starts: list[float] = []
+    in_flight = peak = 0
     lock = threading.Lock()
 
     def slow(url, headers, timeout):
+        nonlocal in_flight, peak
         with lock:
             starts.append(time.monotonic())
+            in_flight += 1
+            peak = max(peak, in_flight)
         time.sleep(0.2)
+        with lock:
+            in_flight -= 1
         return Response(404 if url.endswith("/7") else 200, url.encode())
 
     fetcher = Fetcher(
@@ -174,20 +180,17 @@ def test_several_requests_are_in_flight_but_their_starts_keep_their_distance():
     requests = [Request("vendor", str(i), f"https://example.test/{i}") for i in range(12)]
     began = time.monotonic()
     answers = fetcher.fetch_all(requests)
-    took = time.monotonic() - began
     assert [a for i, a in enumerate(answers) if i != 7] == [
         f"https://example.test/{i}".encode() for i in range(12) if i != 7
     ]
     assert isinstance(answers[7], FetchError) and answers[7].status == 404
-    # Starts are booked min_interval apart and none begins before its slot, so
-    # the k-th is never sooner than k intervals after the first. A thread that
-    # wakes a few ms late narrows one measured gap (42 ms seen) without the
-    # rate ever running ahead; the allowance is for the first start's wake-up.
-    starts.sort()
-    assert all(at - starts[0] >= k * 0.05 - 0.01 for k, at in enumerate(starts))
-    # One at a time this is at least 12 x 0.25 = 3 s; four in flight take about
-    # 0.75 s, and the bound leaves a loaded CI runner room below the serial time.
-    assert took < 2.0
+    # Slots are booked min_interval apart from a first one taken after `began`,
+    # and none starts before its slot. A thread that wakes late only moves its
+    # own start later, so this holds however loaded the machine is.
+    assert all(at >= began + k * 0.05 for k, at in enumerate(sorted(starts)))
+    # Each request holds the transport four slots long, so requests overlap,
+    # and never more than the policy allows. Counted, not timed.
+    assert 1 < peak <= 4
     assert fetcher.requests == {"vendor": 12}
 
 
