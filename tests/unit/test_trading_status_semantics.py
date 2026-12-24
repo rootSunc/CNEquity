@@ -252,23 +252,6 @@ def test_a_lake_with_no_delistings_writes_only_vendor_rows(lake, monkeypatch):
 # --- downstream consumers -----------------------------------------------------
 
 
-def test_a_halted_st_name_keeps_the_narrow_limit_band():
-    """The concrete damage the single column caused, in the derive that read it.
-
-    `market_breadth` picks ±5% for a risk-warned name and ±10% otherwise. Under
-    the old encoding a halted ST stock read as `suspended`, so every one of its
-    sessions was measured against the wrong band.
-    """
-    from cnequity.derive.market_breadth import _limit_threshold
-
-    assert _limit_threshold("000711.SZ", True) == 0.045
-    assert _limit_threshold("000711.SZ", False) == 0.095
-    assert _limit_threshold("000711.SZ", None) == 0.095
-    # Board bands still apply when there is no risk warning.
-    assert _limit_threshold("300750.SZ", False) == 0.195
-    assert _limit_threshold("920001.BJ", False) == 0.295
-
-
 def test_market_breadth_reads_risk_warning_from_a_halted_st_row(tmp_path):
     """End to end: the frame `market_breadth` builds must carry the flag."""
     from tests.catalog_seed import publish_rows

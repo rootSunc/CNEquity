@@ -848,6 +848,8 @@ Except for LPR, a monthly indicator's `obs_date` is the last day of its month, n
 
 Computed from published ``daily_bars`` relative to the previous trading day.
 
+Moves are measured from the exchange's previous close: ``pre_close`` of the day's bar, or, where it is missing, the previous day's close scaled by that day's change in ``adj_factors``, so an ex-date is measured from the ex-rights reference price. ``limit_up_count`` and ``limit_down_count`` count stocks closing exactly at the limit price, which follows from the board, the date and the risk-warning state. A close beyond that price means the session had no limit (a new listing's first days, the first day of a delisting period) and is not counted. Stocks marked S (share reform unfinished) are measured with 10%; their limit is 5%.
+
 | Column | Type | Description |
 |--------|------|-------|
 | trade_date | date |  |

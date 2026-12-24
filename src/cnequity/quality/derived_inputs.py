@@ -37,11 +37,11 @@ CHECK = "derived_inputs"
 #: Per derived dataset: the inputs it reads on the day itself, and on the session before.
 SAME_DAY: dict[str, tuple[str, ...]] = {
     "industry_index": ("daily_bars", "adj_factors"),
-    "market_breadth": ("daily_bars", "trading_status"),
+    "market_breadth": ("daily_bars", "trading_status", "adj_factors"),
 }
 PRIOR_SESSION: dict[str, tuple[str, ...]] = {
     "industry_index": ("daily_bars", "adj_factors"),
-    "market_breadth": ("daily_bars",),
+    "market_breadth": ("daily_bars", "adj_factors"),
 }
 
 #: How far back a daily run looks for revised days; older ones are ``cne derive``'s.

@@ -354,7 +354,12 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
     return result
 
 
-@register_step("market_breadth", group="macro_risk", depends_on=["daily_bars"])
+@register_step(
+    "market_breadth",
+    group="macro_risk",
+    depends_on=["daily_bars"],
+    optional_inputs=("adj_factors",),
+)
 def step_market_breadth(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if backfill_of(config).active:
         from cnequity.steps.common import walk_day_backfill

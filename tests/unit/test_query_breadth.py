@@ -29,7 +29,7 @@ def inputs():
         {
             "trade_date": [PREV] * 6 + [DAY] * 6,
             "symbol": symbols * 2,
-            "close": [100.0] * 6 + [105.0, 100.0, 80.0, 130.0, 111.0, 111.0],
+            "close": [100.0] * 6 + [110.0, 100.0, 80.0, 130.0, 111.0, 111.0],
             "volume": [20] * 6 + [20, 0, 20, 20, 20, 20],
         }
     )
@@ -77,3 +77,50 @@ def test_snapshot_rejects_reversed_dates_and_unresolved_revisions():
     for left, right in ((bars.vstack(bars.head(1)), status), (bars, status.vstack(status.tail(1)))):
         with pytest.raises(ValueError, match="duplicate"):
             query.market_breadth_from_frames(left, right, previous_date=PREV, trade_date=DAY)
+
+
+def test_snapshot_measures_an_ex_date_from_the_reference_price():
+    # 100.00 goes ex a 50.00 dividend: 55.00 is that day's upper limit, not a 45% fall.
+    bars = pl.DataFrame(
+        {"trade_date": [PREV, DAY], "symbol": ["600000.SH"] * 2, "close": [100.0, 55.0]}
+    )
+    status = pl.DataFrame(
+        {"trade_date": [DAY], "symbol": ["600000.SH"], "status": ["normal"], "risk_warning": False}
+    )
+    factors = pl.DataFrame(
+        {
+            "trade_date": [PREV, DAY],
+            "symbol": ["600000.SH"] * 2,
+            "adjust_type": ["hfq"] * 2,
+            "factor": [3.0, 6.0],
+        }
+    )
+
+    def metrics(bars, **kwargs):
+        frame = query.market_breadth_from_frames(
+            bars, status, previous_date=PREV, trade_date=DAY, **kwargs
+        )
+        return dict(frame.select("metric_id", "value").iter_rows())
+
+    by_factor = metrics(bars, factors=factors)
+    assert (by_factor["limit_up_count"], by_factor["advance_count"]) == (1, 1)
+    # A published reference price needs no factor.
+    assert metrics(bars.with_columns(pre_close=pl.lit(50.0))) == by_factor
+    assert metrics(bars)["decline_count"] == 1
+    with pytest.raises(ValueError, match="duplicate"):
+        metrics(bars, factors=factors.vstack(factors.head(1)))
+
+
+def test_a_close_beyond_the_limit_is_a_session_without_one():
+    bars = pl.DataFrame(
+        {
+            "trade_date": [PREV] * 2 + [DAY] * 2,
+            "symbol": ["301000.SZ", "600001.SH"] * 2,
+            "close": [100.0, 5.0, 180.0, 0.4],  # a new listing, a delisting period's first day
+        }
+    )
+    status = pl.DataFrame(schema={"trade_date": pl.Date, "symbol": pl.Utf8, "status": pl.Utf8})
+    frame = query.market_breadth_from_frames(bars, status, previous_date=PREV, trade_date=DAY)
+    found = dict(frame.select("metric_id", "value").iter_rows())
+    assert (found["limit_up_count"], found["limit_down_count"]) == (0, 0)
+    assert (found["advance_count"], found["decline_count"]) == (1, 1)

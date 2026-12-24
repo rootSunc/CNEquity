@@ -1,0 +1,71 @@
+"""Daily price limits of A-share stocks, by board, risk-warning state and date.
+
+The exchanges set a day's limits from the reference price (the previous close,
+adjusted on an ex-date) and round them to the cent. Checked against the
+exchange limits in ``limit_prices`` (2009 to 2026-11): besides sessions that had
+no limit, only stocks still marked "S" (share reform unfinished, 5%) differ,
+which no dataset here marks in history.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import polars as pl
+
+from cnequity.domain.market_profile import BJ
+
+#: ChiNext moved from the main board's limits to 20%, risk-warning stocks included.
+CHINEXT_WIDENED = date(2020, 8, 24)
+#: Main-board risk-warning stocks moved from 5% to the ordinary 10%.
+MAIN_RISK_WARNING_WIDENED = date(2026, 7, 6)
+
+_TICK = 0.01
+#: Keeps a product such as 10.05 * 1.1 on its own side of a rounding boundary.
+_NOISE = 1e-6
+
+
+def limit_band_expr(
+    day: date, *, symbol: str = "symbol", risk_warning: str = "risk_warning"
+) -> pl.Expr:
+    """The limit on *day* as a fraction; null where the market had none."""
+    name = pl.col(symbol)
+    main = pl.lit(0.10)
+    if day < MAIN_RISK_WARNING_WIDENED:
+        main = pl.when(pl.col(risk_warning).fill_null(False)).then(0.05).otherwise(main)
+    chinext = pl.lit(0.20) if day >= CHINEXT_WIDENED else main
+    return (
+        pl.when(name.str.ends_with(f".{BJ.exchange}"))
+        .then(pl.lit(BJ.era_on(day).price_limit, dtype=pl.Float64))
+        .when(name.str.starts_with("68"))
+        .then(0.20)
+        .when(name.str.starts_with("30"))
+        .then(chinext)
+        .otherwise(main)
+    )
+
+
+def round_to_cent(price: pl.Expr) -> pl.Expr:
+    """Half up, as the exchanges round; ``Expr.round`` does not promise that."""
+    return (price * 100 + 0.5 + _NOISE).floor() / 100
+
+
+def limit_price_exprs(
+    reference: pl.Expr, band: pl.Expr, *, symbol: str = "symbol"
+) -> tuple[pl.Expr, pl.Expr]:
+    """``(upper, lower)`` limit prices.
+
+    Shanghai and Shenzhen round to the nearest cent, Beijing towards the
+    reference price. A limit is at least one tick away from it.
+    """
+    beijing = pl.col(symbol).str.ends_with(f".{BJ.exchange}")
+    high, low = reference * (1 + band), reference * (1 - band)
+    upper = (
+        pl.when(beijing).then((high * 100 + _NOISE).floor() / 100).otherwise(round_to_cent(high))
+    )
+    lower = pl.when(beijing).then((low * 100 - _NOISE).ceil() / 100).otherwise(round_to_cent(low))
+    # max/min_horizontal skip nulls, which would give a market without limits one.
+    return (
+        pl.when(band.is_not_null()).then(pl.max_horizontal(upper, reference + _TICK)),
+        pl.when(band.is_not_null()).then(pl.min_horizontal(lower, reference - _TICK)),
+    )

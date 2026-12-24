@@ -9,7 +9,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
-from cnequity.domain.market_profile import BJ
+from cnequity.domain.price_limits import limit_band_expr, limit_price_exprs, round_to_cent
 from cnequity.domain.symbols import filter_ingest_universe, is_cdr_symbol
 from cnequity.domain.trading_status import risk_warning_expr
 from cnequity.query.parquet_scan import scan_dataset
@@ -23,6 +23,10 @@ MARKET_BREADTH_METRICS = (
     "advance_ratio",
     "total_count",
 )
+
+_HALF_CENT = 0.005
+#: Closes are cents held as floats; the reference is one computed.
+_SAME_PRICE = 1e-6
 
 
 def _read_bars(config: Config, trade_date: date) -> pl.DataFrame:
@@ -76,19 +80,17 @@ def _read_trading_status(config: Config, trade_date: date) -> pl.DataFrame:
     )
 
 
-def _limit_threshold(symbol: str, risk_warning: bool | None) -> float:
-    """Return a conservative daily limit threshold for a symbol."""
-    if risk_warning:
-        return 0.045
-    code, _, exchange = str(symbol).partition(".")
-    if exchange == BJ.exchange:
-        limit = BJ.era("bse").price_limit
-        assert limit is not None  # the BSE era sets one
-        # Half a percent under the current limit: a close at the limit rounds to it.
-        return limit - 0.005
-    if code.startswith("30") or code.startswith("688"):
-        return 0.195
-    return 0.095
+def _read_factors(config: Config, start: date, end: date) -> pl.DataFrame:
+    """The back-adjusted factors of the two sessions, empty when there are none."""
+    try:
+        df = scan_dataset(
+            config, "adj_factors", partition_col="trade_date", start=start, end=end
+        ).collect()
+    except FileNotFoundError:
+        return pl.DataFrame()
+    if not {"symbol", "trade_date", "adjust_type", "factor"}.issubset(df.columns):
+        return pl.DataFrame()
+    return dedupe_by_primary_key(df, "adj_factors")
 
 
 def market_breadth_symbols(symbols: Iterable[str]) -> list[str]:
@@ -126,23 +128,43 @@ def compute_market_breadth(config: Config, trade_date: date) -> pl.DataFrame:
     prev = _read_bars(config, prev_date)
     if prev.is_empty():
         return pl.DataFrame()
-    return _calculate(today, prev, _read_trading_status(config, trade_date), trade_date)
+    status = _read_trading_status(config, trade_date)
+    factors = _read_factors(config, prev_date, trade_date)
+    return _calculate(today, prev, status, factors, prev_date, trade_date)
 
 
 def market_breadth_from_frames(
-    bars: pl.DataFrame, status: pl.DataFrame, *, previous_date: date, trade_date: date
+    bars: pl.DataFrame,
+    status: pl.DataFrame,
+    *,
+    previous_date: date,
+    trade_date: date,
+    factors: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """Compute breadth from an already selected snapshot without reading a lake.
 
     Supply unadjusted daily bars and trading status at the same cutoff. The caller
     selects the preceding trading session and checks coverage. Other dates are ignored.
     Each symbol may have only one observation per dataset and session.
+
+    Moves and limits are measured from ``pre_close``. Where the bars lack it, pass
+    ``adj_factors`` rows of both sessions as *factors*; without them an ex-date is
+    measured from the unadjusted previous close.
     """
     if previous_date >= trade_date:
         raise ValueError("previous_date must precede trade_date")
     today = bars.filter(pl.col("trade_date") == trade_date)
     prev = bars.filter(pl.col("trade_date") == previous_date)
     states = status.filter(pl.col("trade_date") == trade_date)
+    if factors is None:
+        factors = pl.DataFrame()
+    else:
+        factors = factors.filter(
+            pl.col("trade_date").is_in([previous_date, trade_date])
+            & (pl.col("adjust_type") == "hfq")
+        )
+        if factors.select("symbol", "trade_date").is_duplicated().any():
+            raise ValueError("duplicate market breadth input for a symbol and session")
     for frame in (today, prev, states):
         if frame["symbol"].n_unique() != frame.height:
             raise ValueError("duplicate market breadth input for a symbol and session")
@@ -151,38 +173,74 @@ def market_breadth_from_frames(
         return pl.DataFrame()
     if not states.is_empty():
         states = states.select("symbol", risk_warning_expr(states.columns).alias("risk_warning"))
-    return _calculate(today, prev, states, trade_date)
+    return _calculate(today, prev, states, factors, previous_date, trade_date)
+
+
+def _with_reference(
+    today: pl.DataFrame,
+    prev: pl.DataFrame,
+    factors: pl.DataFrame,
+    prev_date: date,
+    trade_date: date,
+) -> pl.DataFrame:
+    """Add ``reference``: the price the exchange measures the day's move from.
+
+    ``pre_close`` where a source gave it. K-line history has none, so there the
+    previous close is taken through the day's factor step, which is 1 except on
+    an ex-date.
+    """
+    if "pre_close" not in today.columns:
+        today = today.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
+    joined = today.select("symbol", "close", "trade_date", "pre_close").join(
+        prev.select("symbol", pl.col("close").alias("prev_close")), on="symbol", how="inner"
+    )
+    step = pl.lit(1.0)
+    if not factors.is_empty():
+        factors = factors.filter((pl.col("adjust_type") == "hfq") & (pl.col("factor") > 0))
+        for day, name in ((prev_date, "prev_factor"), (trade_date, "factor")):
+            of_day = factors.filter(pl.col("trade_date") == day)
+            joined = joined.join(
+                of_day.select("symbol", pl.col("factor").alias(name)), on="symbol", how="left"
+            )
+        step = pl.col("prev_factor") / pl.col("factor")
+    return joined.with_columns(
+        pl.coalesce(
+            pl.when(pl.col("pre_close") > 0).then(pl.col("pre_close")),
+            round_to_cent(pl.col("prev_close") * step),
+            pl.col("prev_close"),
+        ).alias("reference")
+    ).filter(pl.col("prev_close") > 0)
 
 
 def _calculate(
-    today: pl.DataFrame, prev: pl.DataFrame, status: pl.DataFrame, trade_date: date
+    today: pl.DataFrame,
+    prev: pl.DataFrame,
+    status: pl.DataFrame,
+    factors: pl.DataFrame,
+    prev_date: date,
+    trade_date: date,
 ) -> pl.DataFrame:
-    joined = today.select(["symbol", "close", "trade_date"]).join(
-        prev.select(["symbol", pl.col("close").alias("prev_close")]),
-        on="symbol",
-        how="inner",
-    )
+    joined = _with_reference(today, prev, factors, prev_date, trade_date)
     if status.is_empty():
         joined = joined.with_columns(pl.lit(None, dtype=pl.Boolean).alias("risk_warning"))
     else:
         joined = joined.join(status.select(["symbol", "risk_warning"]), on="symbol", how="left")
+    upper, lower = limit_price_exprs(pl.col("reference"), limit_band_expr(trade_date))
+    # A close beyond a limit proves the session had none (a new listing's first
+    # days, the first day of a delisting period), so only a close *at* it counts.
+    at = pl.col("close")
     joined = joined.with_columns(
-        ((pl.col("close") - pl.col("prev_close")) / pl.col("prev_close")).alias("pct"),
-        pl.struct(["symbol", "risk_warning"])
-        .map_elements(
-            lambda row: _limit_threshold(row["symbol"], row["risk_warning"]),
-            return_dtype=pl.Float64,
-        )
-        .alias("limit_threshold"),
+        (at - pl.col("reference")).alias("move"),
+        ((at - upper).abs() < _HALF_CENT).fill_null(False).alias("at_upper"),
+        ((at - lower).abs() < _HALF_CENT).fill_null(False).alias("at_lower"),
     )
-    joined = joined.filter(pl.col("prev_close") > 0)
 
     total = joined.height
-    advance = joined.filter(pl.col("pct") > 0).height
-    decline = joined.filter(pl.col("pct") < 0).height
-    flat = joined.filter(pl.col("pct") == 0).height
-    limit_up = joined.filter(pl.col("pct") >= pl.col("limit_threshold")).height
-    limit_down = joined.filter(pl.col("pct") <= -pl.col("limit_threshold")).height
+    advance = joined.filter(pl.col("move") > _SAME_PRICE).height
+    decline = joined.filter(pl.col("move") < -_SAME_PRICE).height
+    flat = joined.filter(pl.col("move").abs() <= _SAME_PRICE).height
+    limit_up = joined.filter("at_upper").height
+    limit_down = joined.filter("at_lower").height
     ratio = advance / total if total else 0.0
 
     values = {
