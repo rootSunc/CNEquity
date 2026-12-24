@@ -47,6 +47,7 @@ from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
 from cnequity.realtime._symbols import number, positive
 from cnequity.realtime.market import previous_session, user_cache_dir
 from cnequity.sources import sina
+from equitylake_core.files import replace_with_retry
 from equitylake_core.realtime import (
     DEPTH_LEVELS,
     RealtimeUnavailable,
@@ -551,7 +552,7 @@ class FuturesMarket:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
             pl.DataFrame({"symbol": symbols}, schema={"symbol": pl.Utf8}).write_parquet(tmp)
-            tmp.replace(path)
+            replace_with_retry(tmp, path)
             for old in path.parent.glob("futures-*.parquet"):
                 if old != path:
                     old.unlink(missing_ok=True)
