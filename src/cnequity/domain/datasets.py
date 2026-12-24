@@ -1360,7 +1360,8 @@ _SPECS = [
             # Five leftover 2026-07-14..17 rows still carry the old
             # `tdx_protocol` label. Declaring it here keeps those terms in the
             # compliance matrix without putting TDX back on the live route.
-            repair_sources=("tdx_protocol",),
+            # Reviewed issuer halts retain the source of the original PDF.
+            repair_sources=("tdx_protocol", "cninfo"),
         ),
         tier="L0",
         partition_col="trade_date",

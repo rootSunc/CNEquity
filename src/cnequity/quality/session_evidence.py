@@ -11,7 +11,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from cnequity.datasets.adj_factors.sina import to_sina_symbol
 from cnequity.datasets.daily_bars.baostock_history import reviewed_observation, reviewed_suspension
 from cnequity.datasets.daily_bars.sina import _KLINE_URL
-from cnequity.domain.announced_halts import ANNOUNCEMENT_SOURCE
 from cnequity.domain.symbols import is_baostock_stock, to_baostock_symbol
 from cnequity.quality.legacy_answers import FIELDS, reviewed_capture, reviewed_dayk
 
@@ -173,7 +172,9 @@ def confirmed_halt(kind, symbol, day, proof, previous):
     if kind == "issuer_halts":
         if risk:
             raise ValueError("Unexpected risk designation for issuer halt")
-        source = ANNOUNCEMENT_SOURCE
+        # Unlike a read-time inference from notice titles, this stored row
+        # is backed by the issuer's original CNINFO disclosure.
+        source = "cninfo"
         stamp = proof["notice"]["captured_at"]
     else:
         if not is_baostock_stock(symbol):

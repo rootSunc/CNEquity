@@ -124,7 +124,7 @@ def test_issuer_resumption_is_exclusive(monkeypatch):
     notice = "自2020年1月7日起停牌自2020年1月8日起复牌"  # i18n-ignore
     monkeypatch.setattr(evidence, "_issuer_text", lambda *_: notice)
     result = evidence.confirmed_halt("issuer_halts", "920123.BJ", DAY, proof, prior)
-    assert result["source"] == evidence.ANNOUNCEMENT_SOURCE and not result["is_trading"]
+    assert result["source"] == "cninfo" and not result["is_trading"]
     with pytest.raises(ValueError, match="outside"):
         evidence.confirmed_halt("issuer_halts", "920123.BJ", LATER, proof, prior)
 
@@ -259,3 +259,11 @@ def test_refusal_keeps_both_tables_and_prior_answer(tmp_path, monkeypatch, chang
     assert _latest(cfg) == prior and not receipt.exists()
     for ds in ("daily_bars", "adj_factors"):
         assert _read(cfg, ds)["trade_date"].to_list() == [LATER]
+
+
+def test_issuer_proof_uses_a_registered_repair_source_only():
+    from cnequity.compliance.source_policy import policies_for_dataset
+    from cnequity.diagnostics.substitutes import _declared_sources
+
+    assert "cninfo" in {item.name for item in policies_for_dataset("trading_status").repair}
+    assert "cninfo" not in {name for name, _role in _declared_sources("trading_status")}
