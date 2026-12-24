@@ -13,6 +13,8 @@ from cnequity.cli import consume_cmds
 from cnequity.cli._root import SECTIONS
 from cnequity.cli.main import cli
 from cnequity.query.reader import ReaderError, resolve_config
+from cnequity.serve.lake import LakeView
+from cnequity.serve.storage import StorageMaintenance
 
 
 @pytest.fixture
@@ -105,6 +107,9 @@ def test_a_browser_opens_only_for_someone_at_this_machine(monkeypatch):
 def test_serve_opens_the_sample_lake(sample, monkeypatch, flag, opened):
     urls: list[str] = []
     states: list[bool] = []
+    # No server runs here, so nothing would end the threads that warm its pages.
+    monkeypatch.setattr(LakeView, "start_watcher", lambda _view: None)
+    monkeypatch.setattr(StorageMaintenance, "warm", lambda _maintenance: None)
     monkeypatch.setattr(consume_cmds, "_open_browser", urls.append)
     monkeypatch.setattr(
         consume_cmds, "_run_server", lambda app, *_a, **_k: states.append(app.state.setup)
