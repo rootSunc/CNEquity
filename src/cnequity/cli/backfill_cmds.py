@@ -653,8 +653,21 @@ def settle_owed_derivations(cfg) -> list[dict]:
                 err=True,
             )
             result: dict = {"status": "success"}
+            terminal = {}
             if debt.kind == "daily_bars":
-                debt.settled = _bar_derives(cfg, result, debt.symbols, debt.spans)
+                from cnequity.steps.reference import DERIVE_TAIL_DAYS
+                from cnequity.storage.repairs.terminal_suspensions import (
+                    repair_terminal_suspensions,
+                )
+
+                terminal = _follow_lineage(
+                    result,
+                    lambda d=debt: repair_terminal_suspensions(
+                        cfg, d, _suspension_windows(d.spans, DERIVE_TAIL_DAYS), apply=True
+                    ),
+                )
+                completed = _bar_derives(cfg, result, debt.symbols, debt.spans)
+                debt.settled = completed and "error" not in terminal
             else:
                 summary = _follow_lineage(result, lambda d=debt: _action_derives(cfg, d.symbols))
                 result["adj_factors_sync"] = summary
@@ -666,6 +679,7 @@ def settle_owed_derivations(cfg) -> list[dict]:
                     "kind": debt.kind,
                     "symbols": len(debt.symbols),
                     "owed_since": debt.created_at,
+                    **({"terminal_suspensions": terminal} if terminal else {}),
                     "settled": debt.settled,
                     "status": result.get("status"),
                     "adj_factors_sync": result["adj_factors_sync"],

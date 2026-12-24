@@ -35,6 +35,7 @@ from contextlib import nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
+from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.sources import exchange_boards
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
 
@@ -105,6 +106,8 @@ def _parse_page(text: str) -> tuple[list[dict[str, Any]], int]:
 
 def parse_date(value: object) -> date | None:
     text = str(value or "").strip()
+    if len(text) != 8 or not text.isascii() or not text.isdigit():
+        return None
     try:
         return datetime.strptime(text, "%Y%m%d").date()
     except ValueError:
@@ -175,10 +178,20 @@ def policy(config, client) -> Policy:
     return Policy(SOURCE, attempts=1, timeout=20.0, transport=transport)
 
 
+def _distinct_securities(rows: list[dict[str, Any]]) -> bool:
+    # Pages are ordered by volume. A symbol repeated at a page boundary
+    # can conceal a missing name even when the reported row count agrees.
+    codes = {str(row.get("hqzqdm") or "").strip() for row in rows}
+    return len(codes) == len(rows) and all(
+        code.isascii() and is_all_a_symbol(code, "BJ") for code in codes
+    )
+
+
 def _complete_session(rows: list[dict[str, Any]], total: int, day: date) -> bool:
     return (
         bool(total)
-        and len(rows) >= total
+        and len(rows) == total
+        and _distinct_securities(rows)
         and all(parse_date(row.get("hqjsrq")) == day for row in rows)
     )
 
@@ -210,6 +223,8 @@ def _kept_board(
         try:
             page_rows, page_total = _parse_page(body.decode("utf-8", "replace"))
         except BseMarketDataError:
+            return None
+        if total and page_total and total != page_total:
             return None
         total = page_total or total
         rows.extend(page_rows)
@@ -269,6 +284,8 @@ def _walk(fetcher: Fetcher, config, label: str) -> tuple[list[dict[str, Any]], i
             break
         first_page = False
         page += 1
+    if len(rows) > total or not _distinct_securities(rows):
+        raise BseMarketDataError("BSE quotation board has invalid or duplicate securities")
     return rows, total
 
 

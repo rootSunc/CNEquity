@@ -60,3 +60,44 @@ def fetch_bse_instruments(trade_date: date, *, client=None, config=None) -> pl.D
         },
         schema_overrides={"name": pl.Utf8},
     )
+
+
+def fill_recent_listing_dates(config, frame: pl.DataFrame, trade_date: date) -> pl.DataFrame:
+    """Recover IPOs missed during a board outage, after carrying known dates.
+
+    A first appearance is not a listing date. Only a dated CNINFO listing
+    event can fill it. Limit scans to the previous five published sessions.
+    """
+    from datetime import timedelta
+
+    from cnequity.datasets.instruments.list_dates import _fill_list_dates
+    from cnequity.query.calendar import list_trading_dates
+
+    if not config.sources.get("cninfo", False) or "source" not in frame.columns:
+        return frame
+    missing = frame.filter(
+        (pl.col("source") == "bse")
+        & (pl.col("asset_type") == "stock")
+        & pl.col("symbol").str.ends_with(".BJ")
+        & pl.col("list_date").is_null()
+        & pl.col("delist_date").is_null()
+    )
+    if missing.is_empty():
+        return frame
+    wanted = set(missing["symbol"])
+    days = list_trading_dates(
+        config, trade_date - timedelta(days=30), trade_date - timedelta(days=1), warn_partial=False
+    )
+    dates: dict[str, date] = {}
+    conflicts: set[str] = set()
+    for day in reversed(days[-5:]):
+        try:
+            events = fetch_listing_calendar(config, day)
+        except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:
+            logger.warning("BSE listing-date enrichment unavailable for %s: %s", day, exc)
+            break
+        for symbol in wanted.intersection(events):
+            if events[symbol] != day or symbol in dates:
+                conflicts.add(symbol)
+            dates[symbol] = day
+    return _fill_list_dates(frame, {s: d for s, d in dates.items() if s not in conflicts})

@@ -34,7 +34,7 @@ import polars as pl
 from cnequity.datasets.trading_status.exchange_names import is_st_name
 from cnequity.domain.symbols import format_symbol
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
-from cnequity.sources.bse import BseMarketDataError, read_board
+from cnequity.sources.bse import BseMarketDataError, parse_date, read_board
 
 logger = logging.getLogger(__name__)
 
@@ -51,14 +51,6 @@ class BseStatusResult:
     @property
     def is_empty(self) -> bool:
         return self.rows.is_empty()
-
-
-def _parse_date(value: object) -> date | None:
-    raw = str(value or "").strip()
-    try:
-        return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8]))
-    except (TypeError, ValueError):
-        return None
 
 
 def _zeroed(item: dict) -> bool:
@@ -88,13 +80,16 @@ def _board(
         code = str(item.get("hqzqdm") or "").strip().zfill(6)
         if len(code) != 6 or not code.isdigit():
             continue
-        if _parse_date(item.get("hqjsrq")) != trade_date:
+        if parse_date(item.get("hqjsrq")) != trade_date:
             continue
         symbol = format_symbol(code, "BJ")
         listed[symbol] = str(item.get("hqzqjc") or "")
         if _zeroed(item):
             zeroed.add(symbol)
-    return listed, frozenset(zeroed), bool(total) and len(raw) >= total
+    # Preserve the walk result for an entirely stale board (no verdict).
+    # A mixed session can only speak for its explicitly dated rows.
+    complete = bool(total) and len(raw) == total and (not listed or len(listed) == total)
+    return listed, frozenset(zeroed), complete
 
 
 def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str, str], bool]:
@@ -114,8 +109,10 @@ def latest_board_names(*, client=None, config=None) -> dict[str, str]:
     raw, total = read_board(client=client, config=config)
     if not total or len(raw) < total:
         raise BseMarketDataError(f"BSE board incomplete: {len(raw)} of {total} rows")
-    dated = [(_parse_date(item.get("hqjsrq")), item) for item in raw]
+    dated = [(parse_date(item.get("hqjsrq")), item) for item in raw]
     latest = max((day for day, _ in dated if day is not None), default=None)
+    if latest is None:
+        raise BseMarketDataError("BSE board lacks a valid session date")
     listed: dict[str, str] = {}
     for day, item in dated:
         code = str(item.get("hqzqdm") or "").strip().zfill(6)

@@ -10,6 +10,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.datasets.instruments.bse import fill_recent_listing_dates
 from cnequity.datasets.instruments.list_dates import enrich_instrument_list_dates
 from cnequity.datasets.instruments.tdx import fetch_instruments
 from cnequity.datasets.trading_calendar.exchange_calendar import (
@@ -131,6 +132,7 @@ def step_instruments(config: Config, trade_date: date, run_id: str, context: dic
     # names it cannot date yet. Re-deriving every date daily cost ~100s of
     # Baostock paging (2,000 rows per ~14s page) for answers already held.
     df = _carry_known_list_dates(config, df)
+    df = fill_recent_listing_dates(config, df, trade_date)
     ask_vendors = _undated_need_vendors(config, df, trade_date)
     stage(N_("fund listing dates"), held=df.height)
     df = _enrich_etf_list_dates_from_profiles(config, df, trade_date)

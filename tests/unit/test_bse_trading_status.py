@@ -223,3 +223,62 @@ def test_a_zeroed_row_on_the_board_is_a_halt(tmp_path):
     assert rows["920023.BJ"]["is_trading"] is False
     assert rows["920023.BJ"]["risk_warning"] is True
     assert rows["920425.BJ"]["status"] == STATUS_NORMAL
+
+
+@pytest.mark.parametrize("other", ["920571", "", "600001", "BAD"])
+def test_invalid_or_duplicate_securities_do_not_prove_a_complete_board(tmp_path, other):
+    from cnequity.sources.bse import BseMarketDataError, _complete_session
+
+    rows = [_row("920571", "中裕科技"), _row(other, "另一只")]
+    day = date(2026, 9, 15)
+    assert not _complete_session(rows, 2, day)
+    with pytest.raises(BseMarketDataError):
+        fetch_trading_status_bse(
+            ["920999.BJ"], day, config=_config(tmp_path), client=_Client({0: _jsonp(rows, 2)})
+        )
+
+
+@pytest.mark.parametrize("other_day", ["20260914", "20260915x", "2026915"])
+def test_mixed_session_never_proves_absence(tmp_path, other_day):
+    rows = [_row("920571", "中裕科技"), _row("920572", "另一只", other_day)]
+    result = fetch_trading_status_bse(
+        ["920571.BJ", "920999.BJ"],
+        date(2026, 9, 15),
+        config=_config(tmp_path),
+        client=_Client({0: _jsonp(rows, 2)}),
+    )
+    assert not result.complete
+    assert result.rows["symbol"].to_list() == ["920571.BJ"]
+
+
+def test_newly_seen_beijing_listing_uses_only_unambiguous_confirmed_dates(tmp_path, monkeypatch):
+    from cnequity.datasets.instruments import bse
+
+    config = _config(tmp_path)
+    config.sources["cninfo"] = True
+    listed = date(2026, 9, 11)
+    held = date(2024, 2, 1)
+    frame = pl.DataFrame(
+        {
+            "symbol": ["920571.BJ", "920572.BJ", "920573.BJ", "920574.BJ", "600001.SH"],
+            "source": ["bse"] * 4 + ["tdx_protocol"],
+            "asset_type": ["stock"] * 5,
+            "list_date": [None, None, held, None, None],
+            "delist_date": [None] * 5,
+        }
+    )
+    calls = []
+
+    def calendar(config, day):
+        calls.append(day)
+        if day == listed:
+            return dict.fromkeys(frame["symbol"], day)
+        return {"920572.BJ": day, "920574.BJ": listed}
+
+    monkeypatch.setattr(bse, "fetch_listing_calendar", calendar)
+    result = bse.fill_recent_listing_dates(config, frame, date(2026, 9, 15))
+    assert result["list_date"].to_list() == [listed, None, held, None, None]
+    assert len(calls) == 5 and calls[0] == date(2026, 9, 14)
+    config.sources["cninfo"] = False
+    assert bse.fill_recent_listing_dates(config, frame, date(2026, 9, 15)).equals(frame)
+    assert len(calls) == 5

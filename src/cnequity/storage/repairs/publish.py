@@ -274,6 +274,7 @@ def publish_staged(
     batch: str = "repair-0",
     partition_col: str | None = "trade_date",
     symbols: frozenset[str] = frozenset(),
+    input_revisions: dict[str, str | None] | None = None,
 ) -> dict | None:
     """Merge *rows* into *dataset* by primary key and publish one gated revision.
 
@@ -309,6 +310,10 @@ def publish_staged(
         # Scans of the repair's plan may hold the catalog open in this process.
         catalog_read.close(config)
         with LakeWrite(config, run_id) as write:
+            if input_revisions:
+                for name, revision_id in input_revisions.items():
+                    write.expect(name, revision_id)
+                metadata = {**metadata, "input_revisions": input_revisions}
             checkout = write.checkout_staged(dataset, [staged])
             compact_dataset(
                 staging,
