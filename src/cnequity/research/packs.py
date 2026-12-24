@@ -121,6 +121,23 @@ def next_command_for_dataset(dataset: str) -> str | None:
     return None
 
 
+def build_command(dataset: str, config) -> str:
+    """The command that fills *dataset* when *config*'s lake holds none of it.
+
+    A demo or sample lake is never grown by `cne init` or a pack's daily run
+    (both refuse it, or would build a whole market); only the direct command
+    fills the one dataset that is missing.
+    """
+    from cnequity.domain.datasets import DERIVE_COMMAND_DATASETS
+
+    direct = (
+        f"cne derive {dataset}" if dataset in DERIVE_COMMAND_DATASETS else f"cne backfill {dataset}"
+    )
+    if getattr(config, "lake_profile", None) in {"demo", "sample"}:
+        return direct
+    return next_command_for_dataset(dataset) or direct
+
+
 def groups_for(names: Sequence[str]) -> list[str]:
     ordered: list[str] = []
     for pack_id in normalize_packs(names):

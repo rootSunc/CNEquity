@@ -124,10 +124,14 @@ def _partition_predicate(column: str, column_type: str, granularity: str, value:
     return None
 
 
+def _published_pointer(config, dataset: str):
+    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
+    return store.current_pointer(dataset)
+
+
 def catalog_is_current(config, catalog: Catalog, dataset: str) -> bool:
     """True when the catalog table holds exactly the lake's current revision of *dataset*."""
-    store = RevisionStore(config.meta_root, config.curated_root, config.derived_root, create=False)
-    pointer = store.current_pointer(dataset)
+    pointer = _published_pointer(config, dataset)
     return pointer is not None and current_revision_id(catalog, dataset) == str(
         pointer.get("revision_id", "")
     )
@@ -138,6 +142,10 @@ def catalog_is_current(config, catalog: Catalog, dataset: str) -> bool:
 
 class ExportRefused(RuntimeError):
     """The dataset cannot be exported as asked; nothing was written."""
+
+
+class NothingPublished(ExportRefused):
+    """The lake has no published revision of the dataset: there is nothing to export yet."""
 
 
 def export_dataset(
@@ -165,6 +173,8 @@ def export_dataset(
         catalog.transaction(),
     ):
         if not catalog_is_current(config, catalog, dataset):
+            if _published_pointer(config, dataset) is None:
+                raise NothingPublished(f"this lake has no published {dataset}")
             raise ExportRefused(
                 f"the lake catalog does not hold the published revision of {dataset}; "
                 "run cne upgrade --apply first"

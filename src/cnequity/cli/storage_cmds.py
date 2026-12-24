@@ -8,7 +8,13 @@ from pathlib import Path
 import click
 
 from cnequity.cli._root import LocalizedGroup, cli
-from cnequity.cli._shared import _cfg, attach_log_file, config_option
+from cnequity.cli._shared import (
+    _cfg,
+    attach_log_file,
+    config_is_implicit,
+    config_option,
+    shell_path,
+)
 from cnequity.config.retention import revision_keep
 from cnequity.i18n import N_, _
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore
@@ -307,7 +313,8 @@ def export_cmd(config_path: str, datasets: tuple[str, ...], out: str, start, end
     """Export published datasets from the lake catalog to plain Parquet for tools that read files directly."""
     from pathlib import Path
 
-    from cnequity.storage.catalog_bridge import ExportRefused, export_dataset
+    from cnequity.research.packs import build_command
+    from cnequity.storage.catalog_bridge import ExportRefused, NothingPublished, export_dataset
 
     config = _cfg(config_path)
     attach_log_file(config, "storage-export")
@@ -323,6 +330,15 @@ def export_cmd(config_path: str, datasets: tuple[str, ...], out: str, start, end
                     end=end.date() if end else None,
                 )
             )
+        except NothingPublished as exc:
+            _emit({"exported": exported})
+            name = dataset.lower()
+            named = "" if config_is_implicit() else f" --config {shell_path(config_path)}"
+            raise click.ClickException(
+                _("This lake has no {dataset} data yet. Fetch it first: {command}").format(
+                    dataset=name, command=build_command(name, config) + named
+                )
+            ) from exc
         except ExportRefused as exc:
             _emit({"exported": exported})
             raise click.ClickException(str(exc)) from exc

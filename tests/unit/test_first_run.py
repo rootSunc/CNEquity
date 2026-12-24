@@ -46,6 +46,16 @@ def test_reads_open_the_sample_lake_and_say_so(sample):
     assert "Using the sample lake" not in result.stdout
 
 
+def test_exporting_an_absent_dataset_says_how_to_fetch_it(sample):
+    config = "configs/cnequity.sample.toml"
+    argv = ["storage", "export", "trading_status", "--config", config, "--out", "out"]
+    result = CliRunner().invoke(cli, argv)
+    assert result.exit_code == 1
+    assert "This lake has no trading_status data yet" in result.output
+    assert f"cne backfill trading_status --config {config}" in result.output
+    assert "cne upgrade" not in result.output
+
+
 def test_doctor_checks_the_trial_lake(sample):
     result = CliRunner().invoke(cli, ["doctor"])
     assert "Using the sample lake (configs/cnequity.sample.toml)" in result.stderr

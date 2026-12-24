@@ -6882,6 +6882,11 @@ msgstr ""
 "如果这不是你的湖：`data.root` 是相对路径，会相对客户端拉起这个进程时的工作目录解析。请把 `--config` 和 `[data].root` 都写成绝对路径。\n"
 "如果这确实是你的湖、而且它真的是空的：`cne init` 会建一个，`cne init --profile demo` 三十秒内做出一个 5 只票的样例，而 `--live` 不需要湖也能直接从源头提供标的查找和未复权日线。"
 
+#: cnequity/cli/storage_cmds.py
+#, python-brace-format
+msgid "This lake has no {dataset} data yet. Fetch it first: {command}"
+msgstr "湖里还没有 {dataset} 的数据。先获取它：{command}"
+
 #: cnequity/diagnostics/report.py
 #, python-format
 msgid "This lake has not finished the %s upgrade"

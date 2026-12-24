@@ -21,7 +21,6 @@ from cnequity.domain.canonical import (
 from cnequity.domain.core_registry import core_spec
 from cnequity.domain.datasets import (
     DATASETS,
-    DERIVE_COMMAND_DATASETS,
     curated_dataset_names,
     derived_dataset_names,
     pit_dataset_names,
@@ -213,16 +212,9 @@ def _missing_dataset_message(dataset: str, root, config) -> str:
     on a lake that has bars but no factors yet, where the missing dataset is
     one the reader asked for rather than one the caller named.
     """
-    from cnequity.research.packs import next_command_for_dataset
+    from cnequity.research.packs import build_command
 
-    direct = (
-        f"cne derive {dataset}" if dataset in DERIVE_COMMAND_DATASETS else f"cne backfill {dataset}"
-    )
-    # A demo or sample lake is never grown by `cne init` or a pack's daily
-    # run (both refuse it, or would build a whole market); only the direct
-    # command fills the one dataset that is missing.
-    demo = getattr(config, "lake_profile", None) in {"demo", "sample"}
-    remedy = direct if demo else (next_command_for_dataset(dataset) or direct)
+    remedy = build_command(dataset, config)
     # The lake reads no folder: naming one sends the reader looking at a
     # directory that does not decide anything.
     del root

@@ -377,6 +377,17 @@ def test_export_writes_plain_parquet_a_hive_reader_cannot_misread(cfg, tmp_path)
     assert ranged["rows"] == 1
 
 
+def test_export_tells_a_lagging_catalog_from_an_absent_dataset(cfg, tmp_path, monkeypatch):
+    from cnequity.storage import catalog_bridge
+
+    with pytest.raises(catalog_bridge.NothingPublished):
+        catalog_bridge.export_dataset(cfg, "fund_flow", tmp_path / "absent")
+    monkeypatch.setattr(catalog_bridge, "current_revision_id", lambda *args: "older")
+    with pytest.raises(catalog_bridge.ExportRefused, match="cne upgrade --apply") as lagging:
+        catalog_bridge.export_dataset(cfg, "daily_bars", tmp_path / "lagging")
+    assert not isinstance(lagging.value, catalog_bridge.NothingPublished)
+
+
 def test_the_first_publish_of_a_dataset_keyed_by_a_period_label_checks_its_rows(tmp_path):
     """A table not created yet takes the partition column's type from the schema."""
     from tests.catalog_seed import publish_rows
