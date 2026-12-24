@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import plistlib
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -158,6 +159,7 @@ def test_each_commit_is_pinned_once_in_its_own_folder_and_old_pins_are_pruned(
     monkeypatch.setattr(install, "_git", fake_git)
     monkeypatch.setattr(install, "_run", lambda arguments, env=None: f"{tools}\n")
     monkeypatch.setattr(install, "_install", fake_install)
+    monkeypatch.setattr(install, "_running_commands", lambda: "")
     frozen = 1_700_000_000_000_000_000
 
     def frozen_touch(self, mode=0o666, exist_ok=True):
@@ -182,6 +184,57 @@ def test_each_commit_is_pinned_once_in_its_own_folder_and_old_pins_are_pruned(
         install.pin("market", "market")
     assert sorted(entry.name for entry in pins.iterdir()) == ["c" * 12, "d" * 12]
     assert not tools.exists()  # nothing under uv's own tool folder
+
+
+def _three_pins(folder: Path) -> list[Path]:
+    pins = [folder / letter for letter in ("a", "b", "c")]
+    for age, entry in enumerate(pins):
+        entry.mkdir(parents=True)
+        os.utime(entry, (1_700_000_000 + age,) * 2)
+    return pins
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows itself refuses the rename")
+def test_a_pin_a_process_runs_from_is_kept_until_it_ends(tmp_path):
+    # 2026-12-23: a third pin deleted the folder a long sweep was importing from.
+    oldest, _, newest = _three_pins(tmp_path / "pins")
+    python = oldest / "python"
+    python.symlink_to(sys.executable)
+    os.utime(oldest, (1_700_000_000,) * 2)  # adding the link made it look new
+    running = subprocess.Popen(
+        [str(python), "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+    )
+    try:
+        install._prune(oldest.parent, keep=newest)
+        assert python.is_symlink()
+    finally:
+        running.communicate(b"\n", timeout=30)
+    install._prune(oldest.parent, keep=newest)
+    assert not oldest.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not list processes here")
+def test_no_pin_is_removed_when_processes_cannot_be_listed(tmp_path, monkeypatch):
+    pins = _three_pins(tmp_path / "pins")
+    monkeypatch.setattr(install, "_running_commands", lambda: None)
+    install._prune(tmp_path / "pins", keep=pins[-1])
+    assert all(entry.exists() for entry in pins)
+
+
+def test_windows_keeps_a_pin_it_cannot_rename(tmp_path, monkeypatch):
+    oldest, _, newest = _three_pins(tmp_path / "pins")
+    monkeypatch.setattr(install.sys, "platform", "win32")
+    rename = Path.rename
+
+    def refused(self, target):
+        raise PermissionError(self)
+
+    monkeypatch.setattr(Path, "rename", refused)
+    install._prune(oldest.parent, keep=newest)
+    assert oldest.exists()
+    monkeypatch.setattr(Path, "rename", rename)
+    install._prune(oldest.parent, keep=newest)
+    assert not oldest.exists()
 
 
 def test_a_pin_installs_with_its_command_links_inside_its_folder(tmp_path, monkeypatch):

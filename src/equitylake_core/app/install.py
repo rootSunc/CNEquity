@@ -14,7 +14,8 @@ not, do not reach scheduled runs until the market pins again.
 Each commit gets its own folder (``<uv tool dir>/../tool-pins/<package>/<commit>``) and
 is never rebuilt in place: a run started from the previous pin keeps importing
 its own files while a new pin is made (reinstalling one folder broke imports in
-a running process). The newest :data:`KEEP` pins of a package stay.
+a running process). The newest :data:`KEEP` pins of a package stay, and so does
+any older one a process still runs from.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ __all__ = [
 ]
 
 
-#: Pins of a package kept on disk: the new one and the one a running job may still use.
+#: Pins of a package always kept on disk: the new one and the one before it.
 KEEP = 2
 
 
@@ -223,15 +224,46 @@ def _mark_used(folder: Path, pins: Path) -> None:
 
 
 def _prune(pins: Path, *, keep: Path) -> None:
-    """Remove all but the newest :data:`KEEP` pins in *pins*; never *keep*."""
+    """Remove all but the newest :data:`KEEP` pins in *pins*; never *keep* or one in use."""
     found = sorted(
         (entry for entry in pins.iterdir() if entry.is_dir()),
         key=lambda entry: entry.stat().st_mtime_ns,
         reverse=True,
     )
-    for entry in found[KEEP:]:
-        if entry != keep:
+    old = [entry for entry in found[KEEP:] if entry != keep]
+    if not old:
+        return
+    if sys.platform == "win32":
+        for entry in old:
+            # Windows refuses to rename a folder with a running program in it.
+            aside = entry.with_name(f"{entry.name}.old")
+            try:
+                entry.rename(aside)
+            except OSError:
+                continue
+            shutil.rmtree(aside, ignore_errors=True)
+        return
+    commands = _running_commands()
+    if commands is None:
+        return
+    for entry in old:
+        if not any(f"{path}{os.sep}" in commands for path in {entry, entry.resolve()}):
             shutil.rmtree(entry, ignore_errors=True)
+
+
+def _running_commands() -> str | None:
+    """Every process's command line, or None when they cannot be listed."""
+    try:
+        done = subprocess.run(
+            ["ps", "-e", "-ww", "-o", "args="],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def installed_from(executable: str, package: str) -> str | None:
