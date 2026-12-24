@@ -5,10 +5,11 @@
 #
 # Run it after the commits are re-dated. Re-dating changes SHAs, not files, so
 # the evidence is a green dev or main run of the same tree, normally the last
-# scripts/dev/ci_snapshot.sh push. If the engine version in this tree is not
-# on PyPI yet, it is published first (tag core-vX.Y.Z), because main must
-# never pin an unpublished engine (#80). A cnequity release is a separate
-# vX.Y.Z tag pushed afterwards.
+# scripts/dev/ci_snapshot.sh push. cnequity's floor engine must be on PyPI
+# before main moves (#80): when the floor is this tree's engine and is not
+# published yet, it is published first with tag core-vX.Y.Z. A newer engine
+# above a published floor can wait for the next release. A cnequity release is
+# a separate vX.Y.Z tag pushed afterwards.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -26,14 +27,18 @@ echo "land_main: looking for CI evidence of HEAD's tree" >&2
 "$py" scripts/dev/ci_evidence.py --commit HEAD \
   || die "push a snapshot (scripts/dev/ci_snapshot.sh) of these files and wait for it to pass"
 
-version=$("$py" - <<'PY'
-import tomllib
-with open("src/equitylake_core/pyproject.toml", "rb") as fh:
-    print(tomllib.load(fh)["project"]["version"])
+read -r version floor < <("$py" - <<'PY'
+import importlib.util
+spec = importlib.util.spec_from_file_location("ccr", "scripts/dev/check_core_release.py")
+ccr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ccr)
+version, required = ccr.tree_versions()
+print(version, required[0] if required else "")
 PY
 )
+[ -n "$floor" ] || die "pyproject.toml does not require equitylake-core>=FLOOR,<NEXT"
 on_pypi() {
-  "$py" - "$version" <<'PY'
+  "$py" - "$1" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("ccr", "scripts/dev/check_core_release.py")
 mod = importlib.util.module_from_spec(spec)
@@ -42,7 +47,9 @@ sys.exit(0 if mod.version_on_pypi(sys.argv[1]) else 1)
 PY
 }
 
-if ! on_pypi; then
+if ! on_pypi "$floor"; then
+  [ "$floor" = "$version" ] \
+    || die "floor equitylake-core $floor is neither on PyPI nor this tree's engine ($version)"
   tag="core-v$version"
   echo "land_main: equitylake-core $version is not on PyPI; publishing it with $tag" >&2
   if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -60,10 +67,13 @@ if ! on_pypi; then
   [ -n "$run" ] || die "no Release run started for $tag"
   gh run watch "$run" --exit-status >/dev/null || die "Release run $run for $tag failed"
   for _ in $(seq 1 30); do
-    on_pypi && break
+    on_pypi "$version" && break
     sleep 20
   done
-  on_pypi || die "equitylake-core $version is still not visible on PyPI"
+  on_pypi "$version" || die "equitylake-core $version is still not visible on PyPI"
+elif ! on_pypi "$version"; then
+  echo "land_main: equitylake-core $version is not on PyPI yet; the floor $floor is," \
+    "so main can move. The next release tag publishes it." >&2
 fi
 
 git push origin HEAD:refs/heads/main

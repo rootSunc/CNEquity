@@ -135,9 +135,9 @@ def main() -> int:
         text=True,
     )
     if published.returncode != 0:
-        detail = (published.stderr or published.stdout).strip() or "pinned engine is not on PyPI"
+        detail = (published.stderr or published.stdout).strip() or "floor engine is not on PyPI"
         todo.append(
-            "publish the pinned equitylake-core first "
+            "publish the floor equitylake-core first "
             f"(push tag core-v… without updating main): {detail}"
         )
     if todo:

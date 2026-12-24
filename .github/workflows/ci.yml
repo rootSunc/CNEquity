@@ -260,6 +260,59 @@ jobs:
           printf '[pytest]\nmarkers =\n    real_backoff: real retry backoffs\n' > core-tests/pytest.ini
           "$RUNNER_TEMP/venv/bin/python" -m pytest -q core-tests
 
+  # cnequity requires `equitylake-core>=FLOOR,<NEXT`, and pip may give a user the
+  # floor. While the tree's engine is newer than the floor, cnequity's tests run
+  # once more on the floor wheel from PyPI. A failure means cnequity needs the
+  # newer engine: raise the floor (and publish it before main moves).
+  test-core-floor:
+    name: tests (engine floor)
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && (github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","linux"]'), inputs.only))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Compare the floor with the tree's engine
+        id: floor
+        run: |
+          set -euo pipefail
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("ccr", "scripts/dev/check_core_release.py")
+          ccr = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(ccr)
+          version, (floor, _ceiling) = ccr.tree_versions()
+          print(f"floor={floor}")
+          print(f"same={'true' if floor == version else 'false'}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: Install the floor engine from PyPI
+        if: steps.floor.outputs.same == 'false'
+        env:
+          FLOOR: ${{ steps.floor.outputs.floor }}
+        run: |
+          set -euo pipefail
+          uv sync
+          uv pip install --reinstall "equitylake-core==$FLOOR"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python - <<'PY'
+          import os, equitylake_core
+          from importlib.metadata import version
+          assert version("equitylake-core") == os.environ["FLOOR"], version("equitylake-core")
+          assert "site-packages" in equitylake_core.__file__, equitylake_core.__file__
+          PY
+
+      - name: Test cnequity on the floor engine
+        if: steps.floor.outputs.same == 'false'
+        run: pytest tests/unit -q -n auto --durations=10
+
   # pyproject declares `httpx>=0.25`. httpx 0.28 changed `params` from merging
   # into a URL's query to replacing it, so the floor is tested, not assumed:
   # every test that names httpx or em_auth, not the whole suite again.

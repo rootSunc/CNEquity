@@ -57,9 +57,11 @@ classifiers = [
 # in config with no package behind it, degrading silently on a scheduled run.
 dependencies = [
   # The lake engine, its own distribution built from src/equitylake_core (a
-  # workspace member, see [tool.uv.workspace]). Pinned exactly: the two move
-  # together. The pinned version must already be on PyPI; publish core-vX.Y.Z first.
-  "equitylake-core==0.3.4",
+  # workspace member, see [tool.uv.workspace]). The floor is the oldest engine
+  # cnequity is tested on (CI job `tests (engine floor)`) and must be on PyPI;
+  # the ceiling is the engine's next breaking line. A core patch release reaches
+  # users without a cnequity release. scripts/dev/check_core_release.py checks both.
+  "equitylake-core>=0.3.4,<0.4",
   "click>=8.1",
   "duckdb>=2.0",
   # The 0.25 floor existed only so mootdx (httpx>=0.25,<0.26) could co-resolve.
@@ -281,8 +283,8 @@ reportMissingModuleSource = false
 
 # The lake engine lives here as a workspace member: `uv sync` installs it
 # editable from src/equitylake_core, while the `cnequity` wheel names it as an
-# ordinary dependency (`equitylake-core==…`) resolved from PyPI. That version
-# must already be published; CI fails the pin otherwise.
+# ordinary dependency (`equitylake-core>=…,<…`) resolved from PyPI. The floor
+# must already be published; CI and pre-push fail it otherwise.
 [tool.uv.workspace]
 members = ["src/equitylake_core"]
 

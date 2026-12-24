@@ -2,9 +2,10 @@
 #
 # CNEquity's pyproject makes this directory a uv workspace member, so a change
 # to the core and to CNEquity is one commit, while each ships as its own wheel.
-# `cnequity` depends on `equitylake-core==<this version>`: bump both together
-# whenever a release carries a change under src/equitylake_core. Publish this
-# version with a core-vX.Y.Z tag before the pin lands on a public branch.
+# `cnequity` depends on `equitylake-core>=FLOOR,<NEXT`: bump this version whenever
+# a change under src/equitylake_core is published, raise cnequity's floor only
+# when it needs the newer engine, and publish the floor (tag core-vX.Y.Z) before
+# it lands on main. A minor bump while 0.x moves cnequity's ceiling too.
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"

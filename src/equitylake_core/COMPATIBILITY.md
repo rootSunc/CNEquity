@@ -1,8 +1,10 @@
 # EquityLake Core compatibility
 
-A market package pins one exact `equitylake-core` version. A new core on PyPI
-does not change an already published market package. The next market release
-moves its pin only after that market has been checked on the new core.
+A market package requires a range of `equitylake-core`: `>=FLOOR,<NEXT`. FLOOR
+is the oldest core the market is tested on; NEXT is the core's next breaking
+line (the next minor while the core is 0.x). A core patch or feature release
+inside the range reaches installed markets with `pip install -U`, so it must
+keep everything below. A market raises FLOOR only when it needs the newer core.
 
 ## Verified pairs
 
@@ -16,8 +18,9 @@ written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`
 matched 0.3.3. `load` and `scan` also accept `sort`, which defaults to the
 dataset order.
 
-CNEquity 0.30.0 stays on 0.3.3. Installing CNEquity and USEquity in one
-environment requires both packages to pin the same core version.
+CNEquity 0.30.0 stays on its exact 0.3.3 pin; releases after it require
+`>=0.3.4,<0.4`. Two market packages install together when their core ranges
+overlap.
 
 ## What a core change must keep
 
@@ -36,6 +39,8 @@ environment requires both packages to pin the same core version.
 2. Build the candidate wheel and run `scripts/dev/check_core_consumers.py`
    against CNEquity. Run USEquity's `scripts/check_core_wheel.sh` on the same
    wheel.
-3. Publish the core with tag `core-vX.Y.Z`. Do not move a public branch pin
-   before that version is on PyPI.
-4. Release each market package that adopts the new core.
+3. Publish the core with tag `core-vX.Y.Z`, or let a CNEquity release tag
+   publish it first from the same commit. A floor must be on PyPI before it
+   reaches main; `scripts/dev/land_main.sh` publishes it when it is not.
+4. A market raises its floor only when it needs the new core; CNEquity's
+   `tests (engine floor)` CI job fails when the floor is too old.

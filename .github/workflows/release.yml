@@ -205,9 +205,10 @@ jobs:
           python -m build src/equitylake_core --outdir dist
 
       - name: Check the engine's version
-        # cnequity pins equitylake-core exactly. The pin must already be on
-        # PyPI (publish core-vX.Y.Z first) and that version must be the same
-        # code, or the release would ship a pin to different files.
+        # cnequity requires equitylake-core>=FLOOR,<NEXT. The built engine must
+        # fit the range, FLOOR must already be on PyPI, and a version already
+        # on PyPI must be the same code. A newer engine not yet on PyPI is
+        # published by the publish job, from this same commit, before cnequity.
         run: python scripts/dev/check_core_release.py dist --require-published
 
       - name: Validate distributions and install them as a new user
