@@ -1,4 +1,8 @@
-# Pull requests, main, and release/vX.Y.Z validation branches.
+# Pull requests, main, and the CI-only dev branch.
+#
+# dev is where code is tested before it reaches main: a push there is a tree
+# snapshot (scripts/dev/ci_snapshot.sh) or the re-dated commits about to land on
+# main. main only fast-forwards to a tree dev already passed.
 #
 # Test jobs install from uv.lock, so a dependency release cannot turn main red
 # between two identical commits; the weekly workflow runs on the newest
@@ -12,12 +16,14 @@
 # only have to install: a missing native wheel fails there. Windows and macOS
 # each run the unit suite once on 3.12, split across shards.
 #
-# A push to main whose commit already passed on its release/vX.Y.Z branch is
-# not run again (the `gate` job). A manual run can pick one platform, for a
-# fix that only that platform reported; the release still needs a full green
-# run of the same commit. Several checks are skipped unless the runner is that operating
-# system: Windows file locks and Task Scheduler XML,
-# macOS plist lint, clonefile and the open-file-limit fallback.
+# A push to dev or main whose source tree already passed a push run on either
+# branch is not run again (the `gate` job, scripts/dev/ci_evidence.py): commits
+# are re-dated before main, so the SHA changes while the tree does not. A
+# manual run can pick one platform, for a fix that only that platform
+# reported; it never counts as evidence for a release. Several checks are
+# skipped unless the runner is that operating system: Windows file locks and
+# Task Scheduler XML, macOS plist lint, clonefile and the open-file-limit
+# fallback.
 #
 # The wheel, the generated docs and the dataset contract are checked on every
 # run because a green test suite does not catch those. Publishing, the docs
@@ -29,7 +35,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'release/v*']
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -52,31 +58,33 @@ env:
   UV_FROZEN: "1"
 
 jobs:
-  # A fast-forward of main to a release branch's tip pushes a commit CI has
-  # already passed; release.yml accepts that run, so this one would repeat it.
+  # Re-dated commits keep the tree a dev snapshot already passed; running the
+  # whole matrix again would repeat that run.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          sparse-checkout: scripts/dev/ci_evidence.py
+          sparse-checkout-cone-mode: false
+
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
         run: |
           set -euo pipefail
           run=true
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            passed=$(gh api --method GET \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f event=push -f head_sha="$GITHUB_SHA" -F per_page=20 \
-              --jq '[.workflow_runs[]
-                     | select(.head_branch | startswith("release/v"))
-                     | select(.conclusion == "success")] | length')
-            if [ "$passed" -ge 1 ]; then
-              echo "$GITHUB_SHA already passed CI on a release branch; skipping"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$TREE" ]; then
+            if url=$(python3 scripts/dev/ci_evidence.py --tree "$TREE"); then
+              echo "tree $TREE already passed CI: $url; skipping"
               run=false
             fi
           fi
@@ -120,7 +128,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          # dev is force-pushed, so its previous tip may be gone: check
+          # everything it carries beyond main instead.
+          if [ "$GITHUB_REF" = refs/heads/dev ]; then
+            BASE=$(git merge-base origin/main "$GITHUB_SHA")
+          elif [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             BASE="$GITHUB_SHA~1"
           fi
           python scripts/dev/commit_msg.py --range "$BASE..$GITHUB_SHA"
@@ -153,10 +165,16 @@ jobs:
           uv build --sdist --wheel src/equitylake_core --out-dir dist
           python scripts/dev/check_public_package.py dist/*.whl dist/*.tar.gz
 
-      - name: Pinned engine is already on PyPI
-        # pip install of a clone resolves equitylake-core from the index.
-        # The pin must name a published version whose files match this tree.
-        run: python scripts/dev/check_core_release.py dist --require-published
+      - name: Pinned engine is consistent (and on PyPI outside dev)
+        # pip install of a clone resolves equitylake-core from the index, so on
+        # main and pull requests the pin must name a published version whose
+        # files match this tree. dev may carry an engine bump not yet published.
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/dev ]; then
+            python scripts/dev/check_core_release.py dist
+          else
+            python scripts/dev/check_core_release.py dist --require-published
+          fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

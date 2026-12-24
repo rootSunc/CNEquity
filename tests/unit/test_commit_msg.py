@@ -43,4 +43,4 @@ def test_ai_tool_names_are_refused_in_branches_and_identities():
     assert identity_errors(branch="claude/fix-bars")
     assert identity_errors(branch="codex-audit")
     assert identity_errors(people=("Claude <noreply@anthropic.com>",))
-    assert identity_errors(branch="release/v0.27.0", people=("rootSunc <a@b.c>",)) == []
+    assert identity_errors(branch="dev", people=("rootSunc <a@b.c>",)) == []

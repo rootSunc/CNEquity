@@ -1,7 +1,8 @@
 # Publish a tag that is already on main.
 #
-# A cnequity tag (vX.Y.Z) requires successful CI for the same commit, on main
-# or on the release/vX.Y.Z branch it was validated on. This workflow checks
+# Either tag requires a successful CI push run, on dev or main, for the same
+# source tree (scripts/dev/ci_evidence.py): commits are re-dated before main,
+# so the tagged SHA is usually not the one CI ran on. This workflow checks
 # what a green checkout does not: the tag matches the package version, the
 # dataset contract is the one being shipped, a clean install of the built
 # wheel can open the offline sample, and that install has no known vulnerable
@@ -9,11 +10,8 @@
 # vMAJOR.MINOR.PATCH tag.
 #
 # A core tag (core-vX.Y.Z) publishes equitylake-core on its own, before
-# cnequity's pin moves to that version on a public branch. Push only the tag:
-# the commit may sit ahead of origin/main, but it must fast-forward main.
-# The core job cannot wait for the CI check that the pin is already on PyPI:
-# that check is what this publish unblocks. It builds the engine, runs its
-# tests, and refuses a tag that does not match the engine version.
+# cnequity's pin moves to that version on main. Push only the tag: the commit
+# may sit ahead of origin/main, but it must fast-forward main.
 
 name: Release
 
@@ -37,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +71,11 @@ jobs:
             echo "core release tag must point to origin/main or a commit that fast-forwards it" >&2
             exit 1
           }
+
+      - name: Verify CI passed for this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/dev/ci_evidence.py --commit "$GITHUB_SHA"
 
       - name: Build the engine
         run: |
@@ -185,25 +189,14 @@ jobs:
             exit 1
           }
 
-      - name: Verify CI passed for this commit
-        # The commit is already known to be on main (previous step). Its
-        # green run may come from the release/vX.Y.Z branch it was validated
-        # on, so main does not have to wait for a second identical run.
+      - name: Verify CI passed for this tree
+        # The commit is already known to be on main (previous step). CI ran on
+        # the same files under another SHA: a dev snapshot or the commits
+        # before they were re-dated.
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          passed=$(gh api --method GET \
-            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f event=push -f head_sha="$GITHUB_SHA" -F per_page=20 \
-            --jq '[.workflow_runs[]
-                   | select(.head_branch == "main" or (.head_branch | startswith("release/v")))
-                   | select(.conclusion == "success")] | length')
-          if [[ "$passed" -lt 1 ]]; then
-            echo "CI on main or a release/v* branch must pass for $GITHUB_SHA before publishing" >&2
-            exit 1
-          fi
+        run: python scripts/dev/ci_evidence.py --commit "$GITHUB_SHA"
 
       - name: Validate the dataset contract
         run: |
