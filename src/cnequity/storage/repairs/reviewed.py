@@ -20,6 +20,7 @@ from cnequity.datasets.daily_bars.fund_quotes import report_no_print_symbols
 from cnequity.domain.trading_status import DERIVED_BAR_GAP_SOURCE
 from cnequity.meta_layout import lake_dir
 from cnequity.quality.planned_coverage import ledger, record_cell_answers
+from cnequity.quality.session_evidence import BAR_KINDS, HALT_KINDS
 from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.fund_no_print import approved_no_print_keys
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -45,6 +46,8 @@ REVIEW_KINDS = (
     "stock_zero_sse",
     "restated_volume",
     "legacy_zero",
+    *BAR_KINDS,
+    *HALT_KINDS,
 )
 
 
@@ -249,6 +252,7 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
         from cnequity.storage.repairs.reviewed_empty import reviewed_empty
         from cnequity.storage.repairs.reviewed_factors import reviewed_factors
         from cnequity.storage.repairs.reviewed_fund import reviewed_closing_prints
+        from cnequity.storage.repairs.reviewed_sessions import reviewed_sessions
         from cnequity.storage.repairs.reviewed_stock_zero import reviewed_stock_zero
         from cnequity.storage.repairs.reviewed_volume import reviewed_volume
 
@@ -268,6 +272,7 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
             "fund_closing": reviewed_closing_prints,
             "fund_factors": reviewed_factors,
             **dict.fromkeys(LOT_KINDS, reviewed_volume),
+            **dict.fromkeys(BAR_KINDS + HALT_KINDS, reviewed_sessions),
         }[kind]
         report = operation(config, batch, digest, apply)
         if apply:

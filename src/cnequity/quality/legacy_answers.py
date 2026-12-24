@@ -25,7 +25,7 @@ KINDS = ("restated_volume", "legacy_zero")
 FIELDS = ("open", "high", "low", "close", "volume", "amount")
 
 
-def _capture(packet, url, day):
+def reviewed_capture(packet, url, day):
     raw = base64.b64decode(packet["payload"], validate=True)
     captured = datetime.fromisoformat(packet["captured_at"])
     if (
@@ -39,10 +39,9 @@ def _capture(packet, url, day):
     return raw
 
 
-def _print_for(batch, day):
-    symbol = batch["symbol"]
+def reviewed_dayk(packet, symbol, day):
     root = URL_ROOT if symbol.endswith(".SH") else SZ_URL_ROOT
-    raw = _capture(batch["dayk"], full_url(root + symbol[:6], PARAMS), day)
+    raw = reviewed_capture(packet, full_url(root + symbol[:6], PARAMS), day)
     response = json.loads(raw, parse_float=Decimal)
     lines = response["kline"]
     if (
@@ -72,7 +71,7 @@ def verified_print(batch):
     obs = reviewed_observation(packet, to_baostock_symbol(symbol), day)
     prices = [Decimal(obs[key]) for key in FIELDS]
     o, h, low, c, v, a = prices
-    printed = _print_for(batch, day)
+    printed = reviewed_dayk(batch["dayk"], symbol, day)
     st = obs["isST"] == "1"
     if (
         not printed
