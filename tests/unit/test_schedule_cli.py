@@ -270,6 +270,7 @@ def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, 
         "lot_history",
         "lot_inclusive",
         "lot_block",
+        "stock_zero_sse",
         "plan",
     ]
     assert "review changed" in result.output and "reviewed_bse" in result.output

@@ -42,6 +42,7 @@ REVIEW_KINDS = (
     "fund_closing",
     "fund_factors",
     *LOT_KINDS,
+    "stock_zero_sse",
 )
 
 
@@ -82,6 +83,14 @@ def held_bar_keys(config: Config) -> set[tuple[str, str]]:
             continue
         if json.loads(proof.read_bytes()).get("approval_sha256") == digest:
             held.discard((symbol, str(day)))
+    if held and any((repairs / "reviewed").glob("stock_zero_sse-*.json")):
+        from cnequity.storage.repairs.reviewed_stock_zero import reviewed_zero_keys
+
+        dates = [date.fromisoformat(d) for _, d in held]
+        released = reviewed_zero_keys(
+            config, min(dates), max(dates), hold_sha256=hashlib.sha256(raw).hexdigest()
+        )
+        held.difference_update((s, str(d)) for s, d in released)
     return held
 
 
@@ -246,6 +255,7 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
             "terminal_missing": _suspensions,
             "stock_zero": reviewed_stock_zero,
             "stock_zero_notice": reviewed_stock_zero,
+            "stock_zero_sse": reviewed_stock_zero,
             "bse": reviewed_bse,
             "stock_volume": reviewed_volume,
             "renamed_volume": reviewed_volume,

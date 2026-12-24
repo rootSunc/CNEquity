@@ -7,7 +7,7 @@ import hashlib
 import io
 import json
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import polars as pl
@@ -19,7 +19,7 @@ from cnequity.query.parquet_scan import scan_dataset
 from equitylake_core import coverage
 from equitylake_core.lock import lake_mutation_lock
 
-KINDS = ("stock_zero", "stock_zero_notice")
+KINDS = ("stock_zero", "stock_zero_notice", "stock_zero_sse")
 _PRICES = ("open", "high", "low", "close")
 
 
@@ -62,7 +62,41 @@ def _notice(proof: dict, rows: list[dict]) -> None:
         raise ValueError("Disclosure does not confirm the reviewed suspension interval")
 
 
-def _check_print(item, day, *, notice):
+def _check_sse(item, day, price, obs):
+    """Require an explicit, flat exchange print for this exact held Shanghai session."""
+    from cnequity.datasets.daily_bars.exchange_history import PARAMS, URL_ROOT, parse_sse_dayk
+    from cnequity.sources.exchange import full_url
+
+    symbol, state, proof = item["symbol"], item["prior_status"], item["dayk"]
+    captured = datetime.fromisoformat(proof["captured_at"])
+    raw = base64.b64decode(proof["payload"], validate=True)
+    if (
+        not symbol.endswith(".SH")
+        or proof["url"] != full_url(URL_ROOT + symbol[:6], PARAMS)
+        or captured.tzinfo is None
+        or captured.date() <= day
+        or captured > datetime.now(UTC)
+        or hashlib.sha256(raw).hexdigest() != proof["sha256"]
+        or not state
+        or state["symbol"] != symbol
+        or state["trade_date"] != str(day)
+        or state["source"] != "baostock"
+        or state["status"] != "normal"
+        or state["is_trading"] is not True
+        or state["risk_warning"] is not (obs["isST"] == "1")
+    ):
+        raise ValueError("Invalid Shanghai stock evidence or trading state")
+    # The trade parser checks identity, completeness and duplicate dates, then
+    # discards zero prints. Read the actual row, never infer a zero from absence.
+    parse_sse_dayk(raw, symbol, trade_dates={day})
+    rows = json.loads(raw, parse_float=Decimal)["kline"]
+    stamp = int(day.strftime("%Y%m%d"))
+    [row] = [r for r in rows if r[0] == stamp]
+    if row[1:] != [price] * 4 + [0, 0]:
+        raise ValueError("Shanghai stock feeds disagree")
+
+
+def _check_print(item, day, *, kind):
     from cnequity.sources.ths import unwrap_jsonp
 
     symbol = item["symbol"]
@@ -73,7 +107,7 @@ def _check_print(item, day, *, notice):
         not is_baostock_stock(symbol)
         or bar["symbol"] != symbol
         or bar["trade_date"] != str(day)
-        or bar["source"] != ("baostock" if notice else "ths")
+        or bar["source"] != ("ths" if kind == "stock_zero" else "baostock")
         or not price.is_finite()
         or price <= 0
         or any(Decimal(str(bar[k])) != price or Decimal(obs[k]) != price for k in _PRICES)
@@ -82,7 +116,9 @@ def _check_print(item, day, *, notice):
         or obs["isST"] not in ("0", "1")
     ):
         raise ValueError(f"Unverified stock zero for {symbol} on {day}")
-    if not notice:
+    if kind == "stock_zero_sse":
+        _check_sse(item, day, price, obs)
+    elif kind == "stock_zero":
         raw = item["ths"]
         if not raw.startswith(f"quotebridge_v6_line_hs_{symbol[:6]}_00_{day.year}("):
             raise ValueError("Unexpected unadjusted stock response")
@@ -135,16 +171,33 @@ def _check_current(config, rows):
 
 def _validate(batch):
     rows = batch["rows"]
-    notice = batch["kind"] == "stock_zero_notice"
-    if notice:
+    kind = batch["kind"]
+    if kind not in KINDS or (kind == "stock_zero_sse" and len(rows) != 1):
+        raise ValueError("Invalid stock review scope")
+    if kind == "stock_zero_notice":
         _notice(batch["notice"], rows)
     for item in rows:
-        _check_print(item, date.fromisoformat(item["trade_date"]), notice=notice)
+        _check_print(item, date.fromisoformat(item["trade_date"]), kind=kind)
 
 
 def _evidence_hash(batch):
     encoded = json.dumps(batch, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _check_hold(config, batch):
+    from cnequity.storage.repairs.reviewed import approval_directory
+
+    [item] = batch["rows"]
+    key = {k: item[k] for k in ("symbol", "trade_date")}
+    raw = (approval_directory(config) / "daily-bars-hold.json").read_bytes()
+    hold = json.loads(raw)
+    if (
+        hashlib.sha256(raw).hexdigest() != batch["hold_sha256"]
+        or hold["data_root"] != batch["data_root"]
+        or hold["rows"].count(key) != 1
+    ):
+        raise ValueError("Shanghai stock hold changed after review")
 
 
 def reviewed_stock_zero(config, batch, digest, apply):
@@ -155,6 +208,8 @@ def reviewed_stock_zero(config, batch, digest, apply):
     keys = [(item["trade_date"], item["symbol"]) for item in rows]
     run = f"repair:{batch['kind']}:{digest}"
     with lake_mutation_lock(lake_dir(config.meta_root)):
+        if batch["kind"] == "stock_zero_sse":
+            _check_hold(config, batch)
         _check_current(config, rows)
         with ledger(config) as catalog:
             attempts = coverage.attempted(catalog, "daily_bars")
@@ -177,7 +232,9 @@ def reviewed_stock_zero(config, batch, digest, apply):
         return {"applied": apply, "rows": len(keys), "evidence_sha256": _evidence_hash(batch)}
 
 
-def reviewed_zero_keys(config, start: date, end: date) -> set[tuple[str, date]]:
+def reviewed_zero_keys(
+    config, start: date, end: date, *, hold_sha256: str | None = None
+) -> set[tuple[str, date]]:
     """An empty answer alone is insufficient for the independent bar audit."""
     from cnequity.quality.planned_coverage import ledger
 
@@ -197,7 +254,7 @@ def reviewed_zero_keys(config, start: date, end: date) -> set[tuple[str, date]]:
         if run.count(":") != 2:
             continue
         _, kind, digest = run.split(":")
-        if kind not in KINDS:
+        if kind not in KINDS or (hold_sha256 is not None and kind != "stock_zero_sse"):
             continue
         path = directory / f"{kind}-{digest}.json"
         if path not in files:
@@ -208,6 +265,7 @@ def reviewed_zero_keys(config, start: date, end: date) -> set[tuple[str, date]]:
             if (
                 record["approval_sha256"] != digest
                 or batch["kind"] != kind
+                or (hold_sha256 is not None and batch.get("hold_sha256") != hold_sha256)
                 or batch["data_root"] != str(config.data_root.resolve())
                 or record["result"]["evidence_sha256"] != _evidence_hash(batch)
             ):
