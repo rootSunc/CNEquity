@@ -18,7 +18,7 @@ def _style(text: str, color: str) -> str:
     return click.style(text, fg=color)
 
 
-def render_text(report: Report) -> list[str]:
+def render_text(report: Report, *, online: bool = False) -> list[str]:
     lines: list[str] = [_("Environment")]
     width = max(len(k) for k in report.environment)
     for key, value in report.environment.items():
@@ -75,6 +75,8 @@ def render_text(report: Report) -> list[str]:
             "use `cne status --datasets`."
         )
     )
+    if not online:
+        lines.append(_("To also check for a newer version and the network: `cne doctor --online`."))
     return lines
 
 

@@ -46,6 +46,12 @@ def test_reads_open_the_sample_lake_and_say_so(sample):
     assert "Using the sample lake" not in result.stdout
 
 
+def test_doctor_checks_the_trial_lake(sample):
+    result = CliRunner().invoke(cli, ["doctor"])
+    assert "Using the sample lake (configs/cnequity.sample.toml)" in result.stderr
+    assert "No config loaded" not in result.output
+
+
 def test_a_real_config_always_wins_over_a_trial_one(sample, tmp_path):
     user = tmp_path / "xdg" / "cnequity" / "config.toml"
     user.parent.mkdir(parents=True)

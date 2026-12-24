@@ -2,7 +2,7 @@
 
 Look up causes and fixes by symptom: find the scope of the failure with the commands below, then look for the symptom in the matching section's table.
 
-`cne status` first says how far the core data reaches, what the latest update missed, and what to do, then shows the latest run; `cne status --run <run id>` shows its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake state. Findings are written to `meta/quality/findings/<run id>.json`.
+`cne status` first says how far the core data reaches, what the latest update missed, and what to do, then shows the latest run; `cne status --run <run id>` shows its stages, `cne status --datasets` each dataset's coverage and freshness, and `cne doctor` checks the installation, configuration, and lake directory offline; `--online` also looks for a newer version and checks that the main sources return data. Many known problems are fixed by upgrading, so run `cne doctor --online` first when a build fails. Findings are written to `meta/quality/findings/<run id>.json`.
 
 !!! warning "Do not delete files to clear an error"
 
@@ -83,6 +83,6 @@ Look up causes and fixes by symptom: find the scope of the failure with the comm
 
 ## Next steps {#next}
 
-If you cannot locate the problem, open an Issue with the `cne doctor` output, the command, the run id, and redacted logs. Do not post credentials or personal data paths in an Issue.
+If you cannot locate the problem, open an Issue with the `cne doctor --online` output, the command, the run id, and redacted logs. Do not post credentials or personal data paths in an Issue.
 
 For routine operations see [Daily updates](runbook.md); for each command's network and write effects see [network and write effects](../operations/cli-surface.md).

@@ -428,10 +428,40 @@ msgstr "    未探测：{sources}"
 msgid "    {count} more errors are on datasets outside the core and do not fail the check; `cne audit` lists them"
 msgstr "    另有 {count} 条 error 在核心之外的数据集上，不计入验收；`cne audit` 会列出它们"
 
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  - and {count} more"
+msgstr "  - 另有 {count} 项"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  1. Look for a newer version: {doctor}"
+msgstr "  1. 看有没有新版本：{doctor}"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  2. After upgrading, re-run `{resume}`; it resumes where it stopped."
+msgstr "  2. 升级后重跑 `{resume}`，会从中断处继续。"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  3. Still failing? Report it with the log below: {url}"
+msgstr "  3. 仍然失败时，附上下面的日志反馈：{url}"
+
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
 msgid "  Affected symbols:   {value:,}"
 msgstr "  受影响标的：      {value:,}"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  Check the lake directory: {doctor}"
+msgstr "  检查湖目录：{doctor}"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  Check your version and the data sources: {doctor}"
+msgstr "  检查版本和数据源：{doctor}"
 
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
@@ -489,6 +519,11 @@ msgstr "  完整结果（JSON）：{result_path}"
 #, python-brace-format
 msgid "  History {universe_label} {start}..{end}: {research_state}"
 msgstr "  历史 {universe_label} {start}..{end}：{research_state}"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  If the same part fails again, look for a newer version: {doctor}"
+msgstr "  同一部分再次失败时，看有没有新版本：{doctor}"
 
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
@@ -579,10 +614,6 @@ msgstr "  sample 湖：source=mock 是这个离线 profile 的预期证据，不
 msgid "  Sample lake: the data is synthetic, so no quality audit applies"
 msgstr "  sample 湖：数据是合成的，不做质量审计"
 
-#: cnequity/cli/init_summary.py
-msgid "  See which data source is unreachable: cne sources probe"
-msgstr "  看哪个数据源不通：cne sources probe"
-
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
 msgid "  Skipped:            {value:,}"
@@ -610,13 +641,22 @@ msgstr "  还差："
 msgid "  Still waiting for the TDX hosts to answer…"
 msgstr "  仍在等通达信行情主机应答…"
 
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  The lake's disk refused a write. Check its free space and permissions, then re-run `{resume}` to resume where it stopped."
+msgstr "  湖所在的磁盘拒绝写入。检查剩余空间和权限，再重跑 `{resume}`，会从中断处继续。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "  The timer has not checked in for over 20 minutes; is the machine asleep or the user logged out?"
 msgstr "  定时任务已超过 20 分钟没有检查；机器是否休眠或用户已登出？"
 
 #: cnequity/cli/init_summary.py
-msgid "  These parts did not finish this time, mostly because a data source was temporarily unavailable:"
-msgstr "  以下部分这次没有完成，多为数据源暂时不可用："
+msgid "  These parts did not finish this time:"
+msgstr "  这次没有完成的部分："
+
+#: cnequity/cli/init_summary.py
+msgid "  This looks like a fault in cnequity rather than your network, so re-running alone will probably fail again."
+msgstr "  这更像是 cnequity 自身的错误，不是你的网络问题，只重跑很可能还会失败。"
 
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
@@ -637,6 +677,10 @@ msgstr "  全湖审计（刚刚）：{value} error"
 #, python-brace-format
 msgid "  Whole-lake audit snapshot ({value}, {age} days ago): {value2} error; add --full to re-run now"
 msgstr "  全湖审计快照（{value}，{age} 天前）：{value2} error；加 --full 立即重跑"
+
+#: cnequity/cli/init_summary.py
+msgid "  Why it stopped:"
+msgstr "  停下的原因："
 
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
@@ -870,6 +914,24 @@ msgstr "%d 字节索引页"
 msgid "%d-byte spreadsheet"
 msgstr "%d 字节表格"
 
+#: cnequity/diagnostics/online.py
+#, python-format
+msgid ""
+"%s\n"
+"Only the steps that use this source are affected; the lake still builds."
+msgstr ""
+"%s\n"
+"只影响用到这个来源的步骤，仍然可以建湖。"
+
+#: cnequity/diagnostics/online.py
+#, python-format
+msgid ""
+"%s\n"
+"The security list and daily bars come from here; a lake cannot be built now."
+msgstr ""
+"%s\n"
+"证券列表和日线都从这里取，现在无法建湖。"
+
 #: cnequity/progress.py
 #, python-format
 msgid "%s %d/%d %s · %s elapsed%s"
@@ -949,6 +1011,11 @@ msgstr "%s：已中断"
 #, python-format
 msgid "%s: latest %d daily bars"
 msgstr "%s 最近 %d 根日线"
+
+#: cnequity/diagnostics/online.py
+#, python-format
+msgid "%s: no answer yet"
+msgstr "%s：还没有响应"
 
 #: cnequity/steps/bars/worker_pool.py
 #, python-format
@@ -1378,6 +1445,11 @@ msgstr "密钥只能在本机（localhost 或 127.0.0.1）填写。"
 msgid "A loopback address listens on both 127.0.0.1 and localhost. A non-loopback address requires --token."
 msgstr "回环地址会同时监听 127.0.0.1 和 localhost。非回环地址必须配 --token。"
 
+#: cnequity/diagnostics/online.py
+#, python-format
+msgid "A newer version is out: %s (installed: %s)"
+msgstr "有新版本：%s（已安装：%s）"
+
 #: cnequity/cli/realtime_cmds.py
 msgid "A quote recorder is already running"
 msgstr "已有一个行情录制在运行"
@@ -1528,6 +1600,10 @@ msgstr "全市场标的。quick 是近 3 年，full 从各数据集的历史起�
 #: cnequity/cli/consume_cmds.py
 msgid "Allow starting fetches from the dashboard on non-loopback addresses too. By default remote clients can only browse and run storage cleanup; the token is in the URL and the LAN is plaintext."
 msgstr "非回环地址上也可以从面板发起取数。默认远程只能浏览和做存储清理；令牌在网址里，局域网又是明文。"
+
+#: cnequity/cli/setup_cmds.py
+msgid "Also ask PyPI for a newer version and check that the main data sources answer."
+msgstr "另外向 PyPI 查询有没有新版本，并检查主要数据源能否取到数据。"
 
 #: cnequity/ops/settings.py
 msgid "Also fetch daily bars for ETFs that are recently replayable and qualify per the exchange directory. Off by default."
@@ -2030,22 +2106,36 @@ msgid ""
 "Check the environment, optional dependencies and config for things that would quietly break.\n"
 "\n"
 "\n"
-"Needs no config (it runs right after installing) and no network. It exits non-zero only when data would really be lost;\n"
+"Needs no config (it runs right after installing), and no network unless you add --online, which also looks for a newer\n"
+"version and checks the main data sources. It exits non-zero only when data would really be lost or a lake cannot be built;\n"
 "the typical case is a source enabled in the config whose package is not installed, which no other command mentions."
 msgstr ""
 "体检环境、可选依赖和配置，找出会悄悄坏掉的地方。\n"
 "\n"
 "\n"
-"不需要配置（刚装完就能跑），也不需要网络。只有确实会丢数据时才非零退出 ——\n"
-"最典型的是配置里启用了某个源、但它背后的包没装，这件事别的命令都不会说。"
+"不需要配置（刚装完就能跑）；除非加 --online，也不需要网络。--online 会另外查新版本和主要数据源。\n"
+"只有确实会丢数据或无法建湖时才非零退出 —— 最典型的是配置里启用了某个源、\n"
+"但它背后的包没装，这件事别的命令都不会说。"
 
 #: cnequity/cli/_root.py
 msgid "Check the lake"
 msgstr "检查数据湖"
 
+#: cnequity/diagnostics/online.py
+msgid "Check the network or proxy (TCP port 7709 must be open; networks outside mainland China usually cannot reach TDX). To try cnequity offline: cne init --profile sample"
+msgstr "检查网络或代理（需要放行 TCP 7709 端口；境外网络通常连不上通达信）。想先离线试用：cne init --profile sample"
+
+#: cnequity/diagnostics/online.py
+msgid "Check the network or proxy. To try cnequity offline: cne init --profile sample"
+msgstr "检查网络或代理。想先离线试用：cne init --profile sample"
+
 #: cnequity/ops/scheduler.py
 msgid "Checked once a minute. The daily update and catch-up each try once per trading day; the catch-up only handles snapshots and waits for the daily update to have run. Backups try once per calendar day once their time comes, and event streams run at their own frequency, weekends and holidays included. When a task is busy it waits and the next check decides again. It keeps working after the web page or serve is closed. Windows and macOS need the current user logged in; Linux needs the cron service running. Nothing runs during sleep, and it decides again after waking; the daily update and catch-up go no later than 09:15 on the next trading day, backups only make up the same day, and event streams do not accumulate missed runs. Only tasks created from the web are managed here; check existing scripts and other system tasks first to avoid double scheduling."
 msgstr "每分钟检查一次。日更与补抓每个交易日各尝试一次；补抓只处理快照，并等待日更已执行。备份每个自然日到点后尝试一次，事件流按独立频率运行，含周末和节假日。任务占用时等待，下次检查再判断。关闭网页或 serve 后继续生效。Windows 和 macOS 需要当前用户已登录；Linux 需要 cron 服务运行。休眠期间不执行，恢复后再判断；日更与补抓最迟到下个交易日 09:15，备份只补当天，事件流不累积补跑。这里只管理 Web 创建的任务，已有的脚本和其他系统任务请先核对，避免重复调度。"
+
+#: cnequity/cli/setup_cmds.py
+msgid "Checking the version and the data sources (up to 30 seconds)…"
+msgstr "正在检查版本和数据源（最多 30 秒）…"
 
 #: cnequity/quality/audit.py
 #, python-format
@@ -2242,6 +2332,10 @@ msgstr "核心数据：已更新到 {through}"
 #: cnequity/domain/datasets.py
 msgid "Corporate events"
 msgstr "公司事件"
+
+#: cnequity/diagnostics/online.py
+msgid "Could not ask PyPI for the latest version"
+msgstr "没能从 PyPI 查到最新版本"
 
 #: cnequity/diagnostics/source_health.py
 msgid "Could not connect, or timed out."
@@ -4073,6 +4167,10 @@ msgstr "与 sina 日线不是同一台主机，但共用同一个按账号计的
 msgid "Not usable: %s"
 msgstr "不可用：%s"
 
+#: cnequity/diagnostics/online.py
+msgid "Not your network: TDX accepted the connection but sent no data. Upgrade cnequity, or report it at https://github.com/rootSunc/CNEquity/issues"
+msgstr "不是你的网络问题：通达信接受了连接，但没有返回数据。请升级 cnequity，或到 https://github.com/rootSunc/CNEquity/issues 反馈"
+
 #: cnequity/cli/run_cmds.py
 #, python-brace-format
 msgid "Note: the config has {value} fewer schedule steps than this version ({value2}); they will not run this time. Run `cne config upgrade` to add them."
@@ -5885,6 +5983,10 @@ msgstr "已跳过"
 msgid "Skipping job %s: %s is not a trading day"
 msgstr "跳过任务 %s：%s 不是交易日"
 
+#: cnequity/diagnostics/online.py
+msgid "Slow, but no sign that it is unreachable. Try again in a moment."
+msgstr "响应较慢，但没有迹象表明连不上。稍后再试。"
+
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
 msgid "Snapshot backup after {at}"
@@ -6537,6 +6639,10 @@ msgstr "页面确认凭据已失效，请刷新页面。"
 msgid "The preview has expired; preview again."
 msgstr "预览已失效，请重新预览。"
 
+#: cnequity/diagnostics/online.py
+msgid "The problem you are looking at may already be fixed there."
+msgstr "你遇到的问题可能已在新版本中修复。"
+
 #: cnequity/ops/records.py
 msgid "The process is gone. If it was force-stopped, go by the state of the linked run."
 msgstr "进程已经不在。若是强制结束，以关联 run 的状态为准。"
@@ -6808,6 +6914,10 @@ msgstr "这个湖由 {built} 建立；升级到 cnequity {version} 需要 {count
 msgid "This lake's web schedule is bound to another config; manage it with the original config."
 msgstr "这个数据湖的 Web 调度绑定了另一份配置，请使用原配置管理。"
 
+#: cnequity/diagnostics/online.py
+msgid "This machine has no network connection: PyPI and every data source failed"
+msgstr "本机没有网络连接：PyPI 和所有数据源都连不上"
+
 #: cnequity/cli/consume_cmds.py
 msgid "This machine has no usable loopback address, so the dashboard did not start."
 msgstr "这台机器没有可用的回环地址，面板没有启动。"
@@ -6847,6 +6957,10 @@ msgstr "当前用户无法使用系统调度器（{backend}）。"
 #, python-brace-format
 msgid "Tip: `{replacement}` does the same; `{typed}` stays for now."
 msgstr "提示：`{replacement}` 做同样的事；`{typed}` 暂时保留。"
+
+#: cnequity/diagnostics/render.py
+msgid "To also check for a newer version and the network: `cne doctor --online`."
+msgstr "要同时检查新版本和网络：`cne doctor --online`。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "To do: nothing"
@@ -7575,6 +7689,15 @@ msgstr "收盘集合竞价"
 #: cnequity/diagnostics/report.py
 msgid "cne init --config <config path>"
 msgstr "cne init --config <配置路径>"
+
+#: cnequity/diagnostics/report.py
+msgid "cne init --profile demo  (one-minute trial), or cne init  (the full lake)"
+msgstr "cne init --profile demo（一分钟试用），或 cne init（完整的湖）"
+
+#: cnequity/diagnostics/online.py
+#, python-format
+msgid "cnequity is up to date (%s)"
+msgstr "cnequity 已是最新版本（%s）"
 
 #: cnequity/cli/schedule_cmds.py
 msgid "cnequity maintenance"

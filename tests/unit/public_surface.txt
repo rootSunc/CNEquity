@@ -95,6 +95,7 @@ cne derive <name>
 cne doctor
 cne doctor --config
 cne doctor --json
+cne doctor --online
 cne import
 cne import minute-bars
 cne import minute-bars --apply

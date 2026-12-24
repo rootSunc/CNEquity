@@ -502,7 +502,7 @@ def build_report(config=None, config_path: Path | None = None) -> Report:
                 severity=Severity.WARN,
                 title=N_("No config loaded — only the environment was checked"),
                 detail=N_("Without a config, data.root cannot be checked."),
-                fix="cne config create",
+                fix=N_("cne init --profile demo  (one-minute trial), or cne init  (the full lake)"),
             )
         )
     else:

@@ -1040,12 +1040,18 @@ def _config_upgrade(path: Path, *, dry_run: bool) -> None:
 
 @cli.command(short_help=N_("Check the environment, dependencies and config."))
 @config_option
+@click.option(
+    "--online",
+    is_flag=True,
+    help=N_("Also ask PyPI for a newer version and check that the main data sources answer."),
+)
 @click.option("--json", "as_json", is_flag=True, help=N_("Output machine-readable JSON."))
-def doctor(config_path: str, as_json: bool):
+def doctor(config_path: str, online: bool, as_json: bool):
     """Check the environment, optional dependencies and config for things that would quietly break.
 
     \b
-    Needs no config (it runs right after installing) and no network. It exits non-zero only when data would really be lost;
+    Needs no config (it runs right after installing), and no network unless you add --online, which also looks for a newer
+    version and checks the main data sources. It exits non-zero only when data would really be lost or a lake cannot be built;
     the typical case is a source enabled in the config whose package is not installed, which no other command mentions.
 
     """
@@ -1076,10 +1082,16 @@ def doctor(config_path: str, as_json: bool):
             Finding(Severity.ERROR, config_problem, fix="cne config validate --config <path>")
         )
 
+    if online:
+        from cnequity.diagnostics.online import online_findings
+
+        click.echo(_("Checking the version and the data sources (up to 30 seconds)…"), err=True)
+        report.findings.extend(online_findings(cfg, report.environment["cnequity"]))
+
     if as_json:
         emit_json(to_dict(report), indent=2, default=str)
     else:
-        for line in render_text(report):
+        for line in render_text(report, online=online):
             click.echo(line)
 
     if not report.ok:

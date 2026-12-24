@@ -187,7 +187,7 @@ def test_an_unusable_build_says_how_to_resume(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "✗ 建湖还没完成" in result.output
     assert "日线（daily_bars）" in result.output
-    assert "cne sources probe" in result.output
+    assert "cne doctor --online --config" in result.output
     assert "cne serve" not in result.output
 
 

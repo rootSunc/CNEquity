@@ -49,6 +49,50 @@ def _label(step: str) -> str:
     return _("{name} ({step})").format(name=_(name), step=step) if name else step
 
 
+#: Reasons a re-run alone does not fix: the program or its config, not a source.
+_FAULTS = frozenset(
+    {"execution_error", "computation_failure", "invariant_violation", "configuration_error"}
+)
+_CAUSE_CHARS = 200
+ISSUES_URL = "https://github.com/rootSunc/CNEquity/issues"
+
+
+def _why(cause: dict) -> str:
+    text = str(cause.get("message") or "").strip()
+    first = text.splitlines()[0] if text else str(cause.get("reason") or "")
+    return first if len(first) <= _CAUSE_CHARS else first[: _CAUSE_CHARS - 1] + "…"
+
+
+def _what_to_do(causes: list[dict], *, resume: str, config_arg: str) -> list[str]:
+    """The next step for the kind of failure this was; a source outage is only one of them."""
+    reasons = {str(cause.get("reason")) for cause in causes}
+    doctor = f"cne doctor --online{config_arg}"
+    if reasons & _FAULTS:
+        return [
+            _(
+                "  This looks like a fault in cnequity rather than your network, so re-running alone will probably fail again."
+            ),
+            _("  1. Look for a newer version: {doctor}").format(doctor=doctor),
+            _("  2. After upgrading, re-run `{resume}`; it resumes where it stopped.").format(
+                resume=resume
+            ),
+            _("  3. Still failing? Report it with the log below: {url}").format(url=ISSUES_URL),
+        ]
+    if "storage_failure" in reasons:
+        return [
+            _(
+                "  The lake's disk refused a write. Check its free space and permissions, then re-run `{resume}` to resume where it stopped."
+            ).format(resume=resume),
+            _("  Check the lake directory: {doctor}").format(doctor=f"cne doctor{config_arg}"),
+        ]
+    return [
+        _(
+            "  Once the network or data source is back, re-run `{resume}` to resume where it stopped."
+        ).format(resume=resume),
+        _("  Check your version and the data sources: {doctor}").format(doctor=doctor),
+    ]
+
+
 def render_init_summary(
     result: dict,
     *,
@@ -61,6 +105,8 @@ def render_init_summary(
     status = str(result.get("status", "failed"))
     run_id = result.get("run_id", "?")
     owed = [str(step) for step in result.get("owed_steps") or []]
+    causes = [row for row in result.get("causes") or [] if isinstance(row, dict)]
+    why = {str(row.get("dataset")): _why(row) for row in causes}
     usable = status != "failed" or bool(result.get("lake_usable"))
     resume = f"cne init{config_arg}"
 
@@ -75,17 +121,21 @@ def render_init_summary(
                 run_id=run_id
             )
         )
-        lines.append(
-            _(
-                "  These parts did not finish this time, mostly because a data source was temporarily unavailable:"
-            )
+        lines.append(_("  These parts did not finish this time:"))
+        lines.extend(
+            f"  - {_label(step)}" + (f": {why[step]}" if why.get(step) else "") for step in owed
         )
-        lines.extend(f"  - {_label(step)}" for step in owed)
         lines.append(
             _(
                 "  Re-run `{resume}` later to fill in only these; finished parts are not redone."
             ).format(resume=resume)
         )
+        if any(str(row.get("reason")) in _FAULTS for row in causes):
+            lines.append(
+                _("  If the same part fails again, look for a newer version: {doctor}").format(
+                    doctor=f"cne doctor --online{config_arg}"
+                )
+            )
     else:
         lines.append(
             _(
@@ -94,12 +144,14 @@ def render_init_summary(
         )
         if owed:
             lines.append(_("  Still missing: ") + _(", ").join(_label(step) for step in owed))
-        lines.append(
-            _(
-                "  Once the network or data source is back, re-run `{resume}` to resume where it stopped."
-            ).format(resume=resume)
-        )
-        lines.append(_("  See which data source is unreachable: cne sources probe") + config_arg)
+        if causes:
+            lines.append(_("  Why it stopped:"))
+            lines.extend(
+                f"  - {_label(str(row.get('dataset')))}: {_why(row)}" for row in causes[:5]
+            )
+            if len(causes) > 5:
+                lines.append(_("  - and {count} more").format(count=len(causes) - 5))
+        lines.extend(_what_to_do(causes, resume=resume, config_arg=config_arg))
     if log_path is not None:
         lines.append(_("  Log: {log_path}").format(log_path=log_path))
     if result_path is not None:

@@ -6,6 +6,6 @@ body:
     id: what
     attributes:
       label: 发生了什么
-      description: 怎么方便怎么写。能附上运行的命令、报错和 `cne --version` 最好；本机路径、代理和 token 记得打码。
+      description: 怎么方便怎么写。能附上运行的命令、报错和 `cne doctor --online` 的输出最好（很多问题升级后就能解决，它会告诉你有没有新版本）；本机路径、代理和 token 记得打码。
     validations:
       required: true

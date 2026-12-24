@@ -2,7 +2,7 @@
 
 按症状查原因和处理：先用下面的命令确定失败范围，再到对应小节的表格里找现象。
 
-`cne status` 先说核心数据到哪天、最近更新缺了什么、需要做什么，再列最近一次运行；`cne status --run <运行 ID>` 看各阶段，`cne status --datasets` 看各数据集的覆盖与新鲜度，`cne doctor` 检查安装、配置和湖的状态。检查结果写在 `meta/quality/findings/<运行 ID>.json`。
+`cne status` 先说核心数据到哪天、最近更新缺了什么、需要做什么，再列最近一次运行；`cne status --run <运行 ID>` 看各阶段，`cne status --datasets` 看各数据集的覆盖与新鲜度，`cne doctor` 离线检查安装、配置和湖目录，加 `--online` 再查有没有新版本、主要数据源能否取到数据。很多已知问题升级后就能解决，建湖失败时先运行 `cne doctor --online`。检查结果写在 `meta/quality/findings/<运行 ID>.json`。
 
 !!! warning "不要删文件消除报错"
 
@@ -83,6 +83,6 @@
 
 ## 下一步 {#next}
 
-问题无法定位时，附上 `cne doctor` 输出、命令、运行 ID 和脱敏后的日志提交 Issue。不要在 Issue 里贴凭证或个人数据路径。
+问题无法定位时，附上 `cne doctor --online` 输出、命令、运行 ID 和脱敏后的日志提交 Issue。不要在 Issue 里贴凭证或个人数据路径。
 
 日常操作见[日常更新](runbook.md)，命令的联网与写入见[联网与写入清单](../operations/cli-surface.md)。

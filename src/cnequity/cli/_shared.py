@@ -94,7 +94,7 @@ def _implicit_config(ctx: click.Context, param: click.Parameter, value: str | No
 # Top-level commands that only look at a lake. Right after `cne init --profile
 # demo` the demo lake is the only one there is, so these open it without
 # --config. Commands that fetch or write still ask for the config by name.
-TRIAL_READERS = frozenset({"query", "status", "check", "serve"})
+TRIAL_READERS = frozenset({"query", "status", "check", "serve", "doctor"})
 
 
 def trial_config_fallback() -> str | None:
