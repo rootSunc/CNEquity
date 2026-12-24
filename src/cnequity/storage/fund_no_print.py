@@ -72,7 +72,7 @@ def _report_keys(config, start, end) -> set:
             # publisher reports again (~2.5 s for 232). The answer moves only
             # if the proof or its archived bytes do; a payload outside the
             # lake's meta tree is always re-read.
-            stamp = _proof_stamp(config.meta_root, path, record)
+            stamp = proof_stamp(config.meta_root, path, record)
             entry = cache.get(path.name)
             if stamp is not None and entry is not None and entry.get("stamp") == stamp:
                 served = set(entry["served"])
@@ -203,7 +203,7 @@ def quiet_fund_keys(config, *, start=None, end=None, read_context=None) -> set:
     return set(keys.iter_rows())
 
 
-def _proof_stamp(meta_root, proof_path, record) -> list | None:
+def proof_stamp(meta_root, proof_path, record) -> list | None:
     """Identity of a proof and the archived bytes it names, or None if unknowable."""
     from pathlib import Path
 
@@ -224,7 +224,9 @@ def _proof_stamp(meta_root, proof_path, record) -> list | None:
     return [
         proof_info.st_size,
         proof_info.st_mtime_ns,
+        proof_info.st_ctime_ns,
         str(record.get("payload_sha256", "")),
         payload_info.st_size,
         payload_info.st_mtime_ns,
+        payload_info.st_ctime_ns,
     ]

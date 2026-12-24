@@ -14,6 +14,7 @@ already say about that, and :func:`record_seeds` writes it there once.
 from __future__ import annotations
 
 import atexit
+import json
 import shutil
 import tempfile
 from bisect import bisect_left, bisect_right
@@ -39,7 +40,7 @@ from cnequity.orchestrator.run_table import RUNS
 from cnequity.query.calendar import list_trading_dates
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.storage.catalog_bridge import lake_root
-from cnequity.storage.fund_no_print import approved_no_print_keys, quiet_fund_keys
+from cnequity.storage.fund_no_print import approved_no_print_keys, proof_stamp, quiet_fund_keys
 from cnequity.storage.instrument_catalog import (
     listed_fund_symbols,
     load_curated_instruments,
@@ -243,15 +244,22 @@ def declared(config, end: date) -> dict[str, Declared]:
 _PLANNED: dict[tuple, object] = {}
 
 
-def _excuse_stamp(config) -> str:
-    """Proof files that excuse a daily-bar cell without publishing a revision."""
+def _excuse_stamp(config, scope: Scope | None = None) -> str:
+    """Track both the index and its archived report, even without a new revision."""
     folder = Path(config.meta_root) / "repairs" / "fund_no_print"
     if not folder.is_dir():
         return ""
     parts = []
     for path in sorted(folder.glob("*.json")):
-        stat = path.stat()
-        parts.append(f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}")
+        try:
+            day = date.fromisoformat(path.stem[:10])
+            if scope is not None and not scope.start <= day <= scope.end:
+                continue
+            record = json.loads(path.read_bytes())["archive"]
+            stamp = proof_stamp(config.meta_root, path, record)
+        except (OSError, ValueError, KeyError, TypeError):
+            stamp = None
+        parts.append(f"{path.name}:{stamp}")
     return "|".join(parts)
 
 
@@ -266,7 +274,7 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
         scope.end,
         None if wanted is None else tuple(wanted),
         str(getattr(config, "data_root", "")),
-        _excuse_stamp(config),
+        _excuse_stamp(config, scope),
     )
     hit = _PLANNED.get(key)
     if hit is not None:

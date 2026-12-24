@@ -173,7 +173,13 @@ def _fund_approval(cfg, *, fail=""):
         cfg,
         "instruments",
         pl.DataFrame(
-            {"symbol": [SYMBOL], "asset_type": ["lof"], "list_date": [day], "delist_date": [None]},
+            {
+                "symbol": [SYMBOL],
+                "name": ["Listed fund"],
+                "asset_type": ["lof"],
+                "list_date": [day],
+                "delist_date": [None],
+            },
             schema_overrides={"delist_date": pl.Date},
         ),
     )
@@ -250,6 +256,25 @@ def test_held_fund_releases_after_proof_and_ledger_only(lake, monkeypatch):
         revision_store(lake).latest(name) is None
         for name in ("daily_bars", "trading_status", "adj_factors")
     )
+
+
+def test_cached_plan_reopens_fund_gap_when_only_archived_bytes_disappear(lake, monkeypatch):
+    from cnequity.quality import planned_coverage as planner
+
+    day = DAYS[0]
+    lake.ingest_listed_funds = True
+    monkeypatch.setattr(planner, "list_trading_dates", lambda *_: [day])
+    _fund_approval(lake)
+    run_reviewed(lake, date(2024, 2, 3), kind="fund_zero", apply=True)
+    proof = lake.meta_root / "repairs" / "fund_no_print" / f"{day}-{SYMBOL}.json"
+    payload = lake.meta_root / json.loads(proof.read_bytes())["archive"]["payload_path"]
+    assert planner.owed_cells(lake, "daily_bars", day, day) == []
+    offline = payload.rename(payload.with_suffix(".offline"))
+    assert held_bar_keys(lake) == {(SYMBOL, str(day))}
+    assert planner.owed_cells(lake, "daily_bars", day, day) == [(SYMBOL, day)]
+    offline.rename(payload)
+    assert not held_bar_keys(lake)
+    assert planner.owed_cells(lake, "daily_bars", day, day) == []
 
 
 @pytest.mark.parametrize("reason", ["hold", "date", "traded", "digest", "prior", "bar"])
