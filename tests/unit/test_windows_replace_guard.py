@@ -30,6 +30,9 @@ PACKAGES = ("cnequity", "equitylake_core")
 ALLOWED_DIRECT_REPLACES = {
     # The retry helpers themselves.
     "equitylake_core/files.py": 1,
+    # Moves an old install aside to a new name; a refusal means a program still
+    # runs from it, so it must be reported at once, not retried.
+    "equitylake_core/app/install.py": 1,
 }
 
 
