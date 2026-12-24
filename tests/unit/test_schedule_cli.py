@@ -235,60 +235,6 @@ def _maintain(config, *extra):
     return CliRunner().invoke(cli, ["run", "maintain", "--config", str(config.config_path), *extra])
 
 
-def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, monkeypatch):
-    seen = []
-
-    def review(cfg, today, *, kind, apply):
-        assert apply
-        seen.append(kind)
-        if kind == "coverage":
-            raise ValueError("review changed")
-        if kind == "fund_closing":
-            raise ValueError("closing evidence changed")
-        return {"applied": True, "rows": 1}
-
-    def outstanding(cfg):
-        seen.append("plan")
-        return []
-
-    monkeypatch.setattr("cnequity.storage.repairs.reviewed.run_reviewed", review)
-    monkeypatch.setattr("cnequity.cli.schedule_cmds._owed_datasets", outstanding)
-    result = _maintain(maintain_env[0])
-    assert result.exit_code == 0, result.output
-    assert seen == [
-        "coverage",
-        "suspensions",
-        "terminal_missing",
-        "stock_zero",
-        "stock_zero_notice",
-        "bse",
-        "stock_volume",
-        "renamed_volume",
-        "fund_zero",
-        "fund_closing",
-        "fund_factors",
-        "lot_history",
-        "lot_inclusive",
-        "lot_block",
-        "stock_zero_sse",
-        "restated_volume",
-        "legacy_zero",
-        "listing_bars",
-        "interrupted_bars",
-        "snapshot_halts",
-        "warning_halts",
-        "issuer_halts",
-        "inferred_halts",
-        "historical_prints",
-        "duplicated_print",
-        "previous_closes",
-        "plan",
-    ]
-    assert "review changed" in result.output and "reviewed_bse" in result.output
-    assert "closing evidence changed" in result.output
-    assert "reviewed_fund_factors: 1 rows published" in result.output
-
-
 def test_maintain_runs_every_check_and_backs_up(maintain_env, monkeypatch):
     config, calls, _ = maintain_env
     monkeypatch.setattr(

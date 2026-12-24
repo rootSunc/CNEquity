@@ -659,21 +659,8 @@ def settle_owed_derivations(cfg) -> list[dict]:
                 err=True,
             )
             result: dict = {"status": "success"}
-            terminal = {}
             if debt.kind == "daily_bars":
-                from cnequity.steps.reference import DERIVE_TAIL_DAYS
-                from cnequity.storage.repairs.terminal_suspensions import (
-                    repair_terminal_suspensions,
-                )
-
-                terminal = _follow_lineage(
-                    result,
-                    lambda d=debt: repair_terminal_suspensions(
-                        cfg, d, _suspension_windows(d.spans, DERIVE_TAIL_DAYS), apply=True
-                    ),
-                )
-                completed = _bar_derives(cfg, result, debt.symbols, debt.spans)
-                debt.settled = completed and "error" not in terminal
+                debt.settled = _bar_derives(cfg, result, debt.symbols, debt.spans)
             else:
                 summary = _follow_lineage(result, lambda d=debt: _action_derives(cfg, d.symbols))
                 result["adj_factors_sync"] = summary
@@ -685,7 +672,6 @@ def settle_owed_derivations(cfg) -> list[dict]:
                     "kind": debt.kind,
                     "symbols": len(debt.symbols),
                     "owed_since": debt.created_at,
-                    **({"terminal_suspensions": terminal} if terminal else {}),
                     "settled": debt.settled,
                     "status": result.get("status"),
                     "adj_factors_sync": result["adj_factors_sync"],
@@ -1123,7 +1109,6 @@ def _repair_passes(
 
     from cnequity.orchestrator.manifest import Manifest
     from cnequity.steps.bars.bar_scope import _last_final_session
-    from cnequity.storage.repairs.reviewed import held_bar_keys
 
     planned = owed_rows is None
     owed = _planned_owed_rows(cfg, dataset, since) if planned else owed_rows
@@ -1132,8 +1117,6 @@ def _repair_passes(
     if not owed:
         return {"dataset": dataset, "status": "success", "outstanding": 0, "note": "nothing owed"}
 
-    held = held_bar_keys(cfg) if dataset == "daily_bars" else set()
-    on_hold = 0
     # A key for a session that has not closed yet would make its whole monthly
     # pass fail the finality guard, and every other key in that month with it:
     # one 2026-09-18 key held back 242 owed sessions at 03:36 Shanghai. It stays
@@ -1146,9 +1129,6 @@ def _repair_passes(
     for row in owed:
         symbol, day = row.get("symbol"), row.get("trade_date")
         if not symbol or not day:
-            continue
-        if (symbol, day) in held:
-            on_hold += 1
             continue
         if final and day > final:
             deferred += 1
@@ -1171,10 +1151,7 @@ def _repair_passes(
             "dataset": dataset,
             "status": "success",
             "outstanding": len(owed),
-            "note": "awaiting review"
-            if on_hold
-            else "every owed key is for a session that is not final yet",
-            **({"held_for_review": on_hold, "coverage_status": "partial"} if on_hold else {}),
+            "note": "every owed key is for a session that is not final yet",
         }
 
     click.echo(
@@ -1286,7 +1263,6 @@ def _repair_passes(
         if lineage_degraded
         else "success",
         "passes": passes,
-        **({"held_for_review": on_hold} if on_hold else {}),
         "failed_passes": failures,
         "followups": followups,
         "outstanding": settled,

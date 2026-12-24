@@ -155,37 +155,3 @@ def query_history(
                 if start_date <= row[0] <= end_date:
                     rows.append([row[index] for index in indices])
     return _RowsResult(rows, wanted)
-
-
-def reviewed_observation(item: dict, code: str, day: date) -> dict:
-    """Bind one dated observation to the approved, unadjusted annual response."""
-    rows = item["rows"]
-    digest = hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
-    captured = datetime.fromisoformat(item["captured_at"])
-    if (
-        item["version"] != _CACHE_VERSION
-        or captured.tzinfo is None
-        or captured.date() < day
-        or captured > datetime.now(timezone.utc)
-        or digest != item["sha256"]
-        or not _valid_rows(rows, code, day.year)
-    ):
-        raise ValueError(f"Invalid Baostock capture for {code} on {day}")
-    matches = [row for row in rows if row[0] == day.isoformat()]
-    if len(matches) != 1:
-        raise ValueError(f"Expected one Baostock observation for {code} on {day}")
-    return dict(zip(_COLUMNS, matches[0], strict=True))
-
-
-def reviewed_suspension(item: dict, code: str, day: date) -> dict:
-    """Missing volume is permissible only alongside an explicit halt."""
-    from decimal import Decimal
-
-    record = reviewed_observation(item, code, day)
-    if (
-        record["tradestatus"] != "0"
-        or record["isST"] not in ("0", "1")
-        or any(v != "" and Decimal(v) != 0 for v in (record["volume"], record["amount"]))
-    ):
-        raise ValueError(f"Contradictory Baostock observation for {code} on {day}")
-    return record

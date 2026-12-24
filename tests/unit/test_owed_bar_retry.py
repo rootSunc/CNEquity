@@ -324,34 +324,3 @@ def test_a_failed_pass_does_not_limit_the_next_explicit_backfill(tmp_path, monke
             owed_rows=[{"symbol": "000001.SZ", "trade_date": RECENT.isoformat()}],
         )
     assert "owed_bar_keys" not in capture_backfill_scope(cfg)
-
-
-def test_review_hold_leaves_a_visible_debt_even_in_a_shared_window(tmp_path, monkeypatch):
-    import json
-
-    from cnequity.storage.repairs import reviewed
-
-    cfg = _lake(tmp_path)
-    monkeypatch.setattr(reviewed, "approval_directory", lambda c: tmp_path)
-    held = {"symbol": "000001.SZ", "trade_date": OLD.isoformat()}
-    other = {"symbol": "000002.SZ", "trade_date": OLD.isoformat()}
-    (tmp_path / "daily-bars-hold.json").write_text(
-        json.dumps({"data_root": str(cfg.data_root.resolve()), "rows": [held]})
-    )
-    plans = iter([[held, other], [held], [held]])
-    monkeypatch.setattr(backfill_cmds, "_planned_owed_rows", lambda *args: next(plans))
-    monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *args: None)
-    monkeypatch.setattr("cnequity.steps.bars.bar_scope._last_final_session", lambda: DAY)
-    calls = []
-
-    def once(c, ds):
-        calls.append(backfill_of(c).owed_bar_keys)
-        return {"status": "success"}
-
-    monkeypatch.setattr(backfill_cmds, "_backfill_once", once)
-    out = backfill_cmds._repair_passes(cfg, "daily_bars", 1)
-    assert out["outstanding"] == {"before": 2, "filled": 1, "still_owed": 1}
-    assert out["held_for_review"] == 1 and out["coverage_status"] == "partial"
-    again = backfill_cmds._repair_passes(cfg, "daily_bars", 1)
-    assert again["held_for_review"] == again["outstanding"] == 1
-    assert calls == [(("000002.SZ", OLD.isoformat()),)]
