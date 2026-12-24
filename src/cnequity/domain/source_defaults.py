@@ -13,6 +13,7 @@ from __future__ import annotations
 DEFAULT_SOURCE_INTERVALS: dict[str, float] = {
     "eastmoney": 0.5,
     "eastmoney_dc": 1.0,
+    "eastmoney_nid": 1.0,
     "ths": 1.0,
     "ths_pages": 3.0,
     "ths_bonus": 3.0,
@@ -42,6 +43,7 @@ DEFAULT_SOURCE_INTERVALS: dict[str, float] = {
 DEFAULT_SOURCE_CONCURRENCY: dict[str, int] = {
     "eastmoney": 4,
     "eastmoney_dc": 2,
+    "eastmoney_nid": 1,
     "ths": 1,
     "cninfo": 2,
     "pboc": 2,

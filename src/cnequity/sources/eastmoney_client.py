@@ -74,6 +74,10 @@ _CHROME_UA = (
 
 
 NID_URL = "https://anonflow2.eastmoney.com/backend/api/webreport"
+#: The handshake's own lane. The cookie is optional, so a refusal by anonflow2
+#: rests only the handshake: on the shared "eastmoney" lane its 403 opened the
+#: cooldown and the data request behind it was never sent (hot_rank, 2026-12-22).
+_NID_SOURCE = "eastmoney_nid"
 
 
 def fetch_nid(client: httpx.Client | None = None, *, config: Config | None = None) -> str:
@@ -98,9 +102,9 @@ def fetch_nid(client: httpx.Client | None = None, *, config: Config | None = Non
     if own:
         client = httpx.Client(timeout=10.0)
     try:
-        with source_request(config, "eastmoney"):
+        with source_request(config, _NID_SOURCE):
             resp = client.post(url, json=payload)
-            record_http_response(config, "eastmoney", resp, expected_json=True)
+            record_http_response(config, _NID_SOURCE, resp, expected_json=True)
         for cookie in resp.cookies.jar:
             if cookie.name == "nid":
                 return cookie.value or ""

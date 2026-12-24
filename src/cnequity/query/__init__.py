@@ -9,6 +9,12 @@ from cnequity.domain.universe_profiles import (
     scope_hash,
     show_universe_profile,
 )
+from cnequity.query.breadth import (
+    MARKET_BREADTH_METRICS,
+    compute_market_breadth,
+    market_breadth_from_frames,
+    market_breadth_symbols,
+)
 from cnequity.query.market import (
     register_adjustment,
     register_read_scope,
@@ -42,6 +48,10 @@ register_read_scope(ExchangeReadScope())
 register_unpublished_rows("daily_bars", read_daily_bar_preview)
 
 __all__ = [
+    "MARKET_BREADTH_METRICS",
+    "compute_market_breadth",
+    "market_breadth_from_frames",
+    "market_breadth_symbols",
     "DatasetState",
     "dataset_schema",
     "dataset_state",

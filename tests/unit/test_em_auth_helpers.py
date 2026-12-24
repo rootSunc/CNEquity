@@ -228,3 +228,71 @@ def test_eastmoney_client_context_manager_closes_on_exit(monkeypatch):
     with client as ctx:
         assert ctx is client
     assert closed["v"] is True
+
+
+class _Hosts:
+    """anonflow2 and the data hosts, each answering with its own status."""
+
+    def __init__(self, monkeypatch, *, nid: int, data: int = 200):
+        self.sent: list[str] = []
+        self.status = {"nid": nid, "data": data}
+        original = httpx.Client.__init__
+
+        def init(client, *args, **kwargs):
+            kwargs.pop("proxy", None)
+            kwargs["transport"] = httpx.MockTransport(self._answer)
+            original(client, *args, **kwargs)
+
+        monkeypatch.setattr(httpx.Client, "__init__", init)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        kind = "nid" if request.url.host == "anonflow2.eastmoney.com" else "data"
+        self.sent.append(kind)
+        return httpx.Response(
+            self.status[kind],
+            json={"data": [{"sc": "SZ000795", "rk": 1, "rc": 0, "hisRc": 3}]},
+        )
+
+
+@pytest.fixture
+def lake_config(tmp_path):
+    from cnequity.config import Config
+
+    _reset_state()
+    yield Config(data_root=tmp_path / "data")
+    _reset_state()
+
+
+@pytest.mark.parametrize("refusal", [403, 429])
+def test_a_refused_nid_handshake_does_not_stop_the_data_request(monkeypatch, lake_config, refusal):
+    from datetime import date
+
+    from cnequity.datasets.hot_rank.eastmoney import fetch_hot_rank
+
+    hosts = _Hosts(monkeypatch, nid=refusal)
+    frame = fetch_hot_rank(date(2026, 12, 23), config=lake_config)
+
+    assert frame["symbol"].to_list() == ["000795.SZ"]
+    assert hosts.sent == ["nid", "data"]
+
+
+def test_a_refused_nid_handshake_rests_for_other_processes(monkeypatch, lake_config):
+    hosts = _Hosts(monkeypatch, nid=403)
+    with EastMoneyClient(config=lake_config) as client:
+        client.get("https://emappdata.eastmoney.com/a")
+        _reset_state()  # as another process: nothing remembered in memory
+        client.get("https://emappdata.eastmoney.com/b")
+
+    assert hosts.sent == ["nid", "data", "data"]
+
+
+def test_a_refused_data_request_still_opens_the_shared_cooldown(monkeypatch, lake_config):
+    from equitylake_core.http_policy import SourceCoolingDown
+
+    hosts = _Hosts(monkeypatch, nid=403, data=403)
+    with EastMoneyClient(config=lake_config) as client:
+        assert client.get("https://emappdata.eastmoney.com/a").status_code == 403
+        with pytest.raises(SourceCoolingDown):
+            client.get("https://emappdata.eastmoney.com/b")
+
+    assert hosts.sent == ["nid", "data"]

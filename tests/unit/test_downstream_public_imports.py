@@ -79,6 +79,10 @@ DOWNSTREAM_IMPORTS = {
         "st_evidence_supported_window",
     ),
     "cnequity.query": (
+        "MARKET_BREADTH_METRICS",
+        "compute_market_breadth",
+        "market_breadth_from_frames",
+        "market_breadth_symbols",
         "DatasetState",
         "dataset_attempt",
         "dataset_schema",
