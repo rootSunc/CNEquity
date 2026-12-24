@@ -243,6 +243,8 @@ def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, 
         seen.append(kind)
         if kind == "coverage":
             raise ValueError("review changed")
+        if kind == "fund_closing":
+            raise ValueError("closing evidence changed")
         return {"applied": True, "rows": 1}
 
     def outstanding(cfg):
@@ -260,12 +262,16 @@ def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, 
         "stock_volume",
         "renamed_volume",
         "fund_zero",
+        "fund_closing",
+        "fund_factors",
         "lot_history",
         "lot_inclusive",
         "lot_block",
         "plan",
     ]
     assert "review changed" in result.output and "reviewed_bse" in result.output
+    assert "closing evidence changed" in result.output
+    assert "reviewed_fund_factors: 1 rows published" in result.output
 
 
 def test_maintain_runs_every_check_and_backs_up(maintain_env, monkeypatch):
