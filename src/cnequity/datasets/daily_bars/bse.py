@@ -67,6 +67,7 @@ def fetch_daily_quotes(
     symbols: list[str] | set[str] | None = None,
     client=None,
     config=None,
+    replay: bool = False,
 ) -> pl.DataFrame:
     """Fetch the BSE end-of-day quote snapshot for *trade_date*.
 
@@ -74,9 +75,13 @@ def fetch_daily_quotes(
     *trade_date*, an empty frame is returned; this makes accidental historical
     backfill stamping impossible.  ``symbols`` limits the returned rows after
     the board-wide pagination, while the response remains board-authoritative.
+    With *replay* the board kept for *trade_date* is read and nothing is asked;
+    ``BseBoardNotKept`` when there is none.
     """
     wanted = set(symbols) if symbols is not None else None
-    raw_rows, total = read_board(client=client, config=config, expected_date=trade_date)
+    raw_rows, total = read_board(
+        client=client, config=config, expected_date=trade_date, replay=replay
+    )
     if total and len(raw_rows) != total:
         raise BseMarketDataError(
             f"BSE quotation pagination returned {len(raw_rows)}/{total} advertised rows"

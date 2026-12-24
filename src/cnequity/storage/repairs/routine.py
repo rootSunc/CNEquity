@@ -11,12 +11,14 @@ the same lock and re-check its command once did:
 * ``status_traded``: status keys for sessions a security actually traded;
 * ``fund_volume``: fund bars with zero volume but positive turnover, from
   archived exchange quantities;
+* ``bar_fields``: the amount and previous close recent Beijing bars were
+  published without, from the exchange board kept for the day. Amounts no
+  board states are asked of TDX, and only those;
 * ``misbound_actions``: ex-rights events taken from another security's TDX
   answer, proven by the archived answers (before the gap repair, so that it
   does not read them as the security's own);
 * ``corporate_action_gaps``: ex-rights events both factor sources step on and
-  the lake lacks. Only this one asks a source (Baostock), and only when its
-  offline plan found a gap;
+  the lake lacks. It asks Baostock, and only when its offline plan found a gap;
 * ``session_decisions``: sessions without a bar that kept answers speak about,
   decided by the session rules (last, because a missing bar takes its factor
   only where the lake shows no corporate action). Where one source speaks
@@ -63,6 +65,12 @@ def _fund_volume(config, today: date) -> dict:
     return repair_fund_volume(config, apply=True)
 
 
+def _bar_fields(config, today: date) -> dict:
+    from cnequity.storage.repairs.bar_fields import repair_bar_fields
+
+    return repair_bar_fields(config, today, apply=True)
+
+
 def _misbound_actions(config, today: date) -> dict:
     from cnequity.storage.repairs.misbound_actions import repair_misbound_actions
 
@@ -90,6 +98,7 @@ ROUTINE = (
     ("status_beijing_delisted", _status_beijing_delisted),
     ("status_traded", _status_traded),
     ("fund_volume", _fund_volume),
+    ("bar_fields", _bar_fields),
     ("misbound_actions", _misbound_actions),
     ("corporate_action_gaps", _corporate_action_gaps),
     ("session_decisions", _session_decisions),

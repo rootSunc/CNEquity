@@ -365,6 +365,7 @@ _QUOTE_SCHEMA = {
     "high": pl.Float64,
     "low": pl.Float64,
     "close": pl.Float64,
+    "pre_close": pl.Float64,
     "volume": pl.Int64,
     "amount": pl.Float64,
 }
@@ -419,7 +420,7 @@ def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
             quoted = date.fromisoformat(fields[30])
         except ValueError:
             continue
-        open_, last, high, low = (_number(fields[i]) for i in (1, 3, 4, 5))
+        open_, pre_close, last, high, low = (_number(fields[i]) for i in range(1, 6))
         volume, amount = _number(fields[8]), _number(fields[9])
         if quoted != trade_date or not volume or None in (open_, last, high, low):
             continue
@@ -431,6 +432,7 @@ def parse_quote_lines(text: str, trade_date: date) -> list[dict]:
                 "high": high,
                 "low": low,
                 "close": last,
+                "pre_close": pre_close or None,
                 "volume": int(volume),
                 "amount": amount,
             }
@@ -452,7 +454,10 @@ def fetch_daily_bars_sina_quotes(
     ``hq.sinajs.cn/list=sh600519,sz000001,...`` answers 800 codes in one request
     (measured 2026-11-24: 800 asked, 800 answered, about one second). After the
     close each line is that session's final bar: open, high, low, last price (the
-    close), volume in shares and amount in yuan, stamped with the quote's date.
+    close), previous close, volume in shares and amount in yuan, stamped with the
+    quote's date. The previous close is the exchange's: on 2026-12-24 it equalled
+    the published one for all 7,134 SH/SZ/BJ securities compared, six of them on
+    an ex-date.
     It is a different vendor from TDX and from the exchanges, which publish most
     of a session's first-published rows, so it serves as the independent peer the
     ``daily_bars`` revision gate compares against. On 2026-11-24 its values for

@@ -371,9 +371,10 @@ def _supplement_bse_tip_amounts(
     """Fill only BJ tip turnover that passes an official OHLCV cross-check.
 
     Sina is the historical fallback for Beijing bars but does not expose
-    turnover. BSE's quotation endpoint is a current snapshot, so it is not a
-    history source: a row is eligible only when its session is the requested
-    date and every OHLCV field agrees exactly with the Sina row already staged.
+    turnover or the previous close. BSE's quotation endpoint is a current
+    snapshot, so it is not a history source: a row is eligible only when its
+    session is the requested date and every OHLCV field agrees exactly with the
+    Sina row already staged.
     A mismatch keeps the Sina row unchanged and becomes an audit finding.
     """
     from cnequity.domain.market_profile import served
@@ -415,6 +416,12 @@ def _supplement_bse_tip_amounts(
 
     if "source" not in merged.columns:
         merged = with_columns_unless_blank(merged, pl.lit("sina").alias("source"))
+    if "pre_close" not in merged.columns:
+        merged = with_columns_unless_blank(
+            merged, pl.lit(None, dtype=pl.Float64).alias("pre_close")
+        )
+    if "pre_close" not in bse.columns:
+        bse = bse.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
     bse = bse.select(
         "symbol",
         "trade_date",
@@ -424,6 +431,7 @@ def _supplement_bse_tip_amounts(
         pl.col("close").alias("_bse_close"),
         pl.col("volume").alias("_bse_volume"),
         pl.col("amount").alias("_bse_amount"),
+        pl.col("pre_close").alias("_bse_pre_close"),
     )
     joined = merged.join(bse, on=["symbol", "trade_date"], how="left")
     bse_present = pl.col("_bse_amount").is_not_null()
@@ -436,6 +444,10 @@ def _supplement_bse_tip_amounts(
     mismatched = joined.filter(mismatch)
     updated = joined.with_columns(
         pl.when(supplement).then(pl.col("_bse_amount")).otherwise(pl.col("amount")).alias("amount"),
+        pl.when(supplement)
+        .then(pl.coalesce("pre_close", "_bse_pre_close"))
+        .otherwise(pl.col("pre_close"))
+        .alias("pre_close"),
         pl.when(supplement).then(pl.lit("bse")).otherwise(pl.col("source")).alias("source"),
     ).drop(
         "_bse_open",
@@ -444,6 +456,7 @@ def _supplement_bse_tip_amounts(
         "_bse_close",
         "_bse_volume",
         "_bse_amount",
+        "_bse_pre_close",
     )
     findings: list[dict] = []
     if supplemented.height:

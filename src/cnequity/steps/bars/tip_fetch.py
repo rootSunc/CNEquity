@@ -1,4 +1,4 @@
-"""Fetch the newest session from the exchanges, TDX quotes and the BSE."""
+"""Fetch the newest session from the exchanges, TDX and Sina quotes and the BSE."""
 
 from __future__ import annotations
 
@@ -274,7 +274,8 @@ def _fetch_bj_tip_via_bse(
     and it comes from the exchange rather than a third party. BSE publishes a
     *current* snapshot: `fetch_daily_quotes` returns nothing when its session
     is not `trade_date`, so this can never stamp today's prices onto an older
-    session. Anything it does not return stays with the Sina backstop.
+    session. What it does not return is asked of Sina's batch quote next
+    (`_fetch_bj_tip_via_sina_quotes`).
     """
     from cnequity.datasets.daily_bars.bse import fetch_daily_quotes
     from cnequity.domain.schemas import data_version_for, with_provenance
@@ -284,9 +285,9 @@ def _fetch_bj_tip_via_bse(
         return {"rows_read": 0, "rows_written": 0, "covered": set()}
     try:
         quotes = fetch_daily_quotes(trade_date, symbols=set(symbols), config=config)
-    except Exception as exc:  # noqa: BLE001 — Sina still backs this leg
+    except Exception as exc:  # noqa: BLE001 — other sources still back this leg
         logger.warning(
-            "BSE tip snapshot unavailable (%s: %s); Beijing tip falls back to Sina",
+            "BSE tip snapshot unavailable (%s: %s); Beijing tip falls back to Sina quotes",
             type(exc).__name__,
             exc,
         )
@@ -312,4 +313,52 @@ def _fetch_bj_tip_via_bse(
         "rows_written": staged.height,
         "covered": covered,
         "source_outcomes": {"bse": {"status": "success", "requests": 1}},
+    }
+
+
+def _fetch_bj_tip_via_sina_quotes(
+    config: Config, symbols: list[str], trade_date: date, run_id: str
+) -> dict:
+    """Stage Beijing tip bars from Sina's batch quote where the BSE board gave none.
+
+    One request answers the whole board with the amount and the previous close
+    the exchange publishes. Sina's K-line has neither, and asking it for the
+    board when the BSE refused is what left six sessions of 2026-12 without
+    them. A quote describes the last closed session only; for an older one this
+    returns nothing.
+    """
+    from cnequity.datasets.daily_bars.sina import fetch_daily_bars_sina_quotes
+    from cnequity.domain.market_time import last_closed_session
+    from cnequity.domain.schemas import data_version_for, with_provenance
+    from cnequity.storage import StagingWriter
+
+    empty = {"rows_read": 0, "rows_written": 0, "covered": set()}
+    if not symbols or not config.sources.get("sina", True) or last_closed_session() != trade_date:
+        return empty
+    try:
+        quotes = fetch_daily_bars_sina_quotes(trade_date, symbols, config=config)
+    except Exception as exc:  # noqa: BLE001 — the K-line still backs this leg
+        logger.warning(
+            "Sina quote tip unavailable (%s: %s); Beijing tip falls back to Sina's K-line",
+            type(exc).__name__,
+            exc,
+        )
+        return empty
+    # Checked again: a machine asleep during the request can wake in the next session.
+    if quotes.is_empty() or last_closed_session() != trade_date:
+        return empty
+    staged = with_provenance(quotes, source="sina", data_version=data_version_for("daily_bars"))
+    StagingWriter(config.staging_root).write_batch(
+        "daily_bars", run_id, "bj-sina-quote-tip-0000", staged
+    )
+    logger.info(
+        "Sina quote tip staged %d of %d Beijing bar(s) for %s",
+        staged.height,
+        len(symbols),
+        trade_date,
+    )
+    return {
+        "rows_read": staged.height,
+        "rows_written": staged.height,
+        "covered": set(staged["symbol"].to_list()),
     }

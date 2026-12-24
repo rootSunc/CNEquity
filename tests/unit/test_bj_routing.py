@@ -174,7 +174,9 @@ def test_bse_tip_amount_requires_exact_sina_ohlcv(tmp_path, monkeypatch):
         source_intervals={"bse": 0.0},
     )
     day = date(2026, 8, 21)
-    bse = _bars("920000.BJ", [day]).with_columns(pl.lit(1234.5).alias("amount"))
+    bse = _bars("920000.BJ", [day]).with_columns(
+        pl.lit(1234.5).alias("amount"), pl.lit(0.9).alias("pre_close")
+    )
     monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: bse)
 
     result = fetch_bars_via_sina(
@@ -188,6 +190,7 @@ def test_bse_tip_amount_requires_exact_sina_ohlcv(tmp_path, monkeypatch):
 
     staged = _staged(cfg, "run-1")
     assert staged["amount"].item() == 1234.5
+    assert staged["pre_close"].item() == 0.9
     assert staged["source"].item() == "bse"
     assert result["context_updates"]["audit_findings"][0]["check"] == (
         "daily_bars_bse_amount_supplement"
@@ -239,7 +242,8 @@ def test_volume_disagreement_is_traceable_without_changing_the_bar(tmp_path, mon
         "cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: official
     )
     result, [finding] = _supplement_bse_tip_amounts(cfg, original, trade_date=day, symbols=symbols)
-    assert result.drop("source").equals(original)
+    assert result.select(original.columns).equals(original)
+    assert result["pre_close"].null_count() == result.height
     assert finding["rows_mismatched"] == 10
     assert [r["symbol"] for r in finding["sample_keys"]] == sorted(symbols)[:8]
     assert finding["sample_keys"][0] == {
@@ -1066,3 +1070,52 @@ def test_sina_range_skips_only_sessions_outside_verified_listing_life(tmp_path, 
     assert result["failed_symbol_names"] == ["920001.BJ", "920002.BJ", "920004.BJ"]
     assert result["source_outcomes"]["sina"]["failed_symbols"] == 3
     assert _staged(cfg, "new-listing").height == 8
+
+
+QUOTE_DAY = date(2026, 12, 16)
+
+
+def _quote_tip(cfg, monkeypatch, *, closed=QUOTE_DAY, answer=None):
+    from cnequity.steps.bars.tip_fetch import _fetch_bj_tip_via_sina_quotes
+
+    asked = []
+
+    def quotes(day, symbols, **_kwargs):
+        asked.append((day, symbols))
+        if isinstance(answer, Exception):
+            raise answer
+        return _bars("920001.BJ", [day]).with_columns(
+            pl.lit(1234.5).alias("amount"), pl.lit(0.9).alias("pre_close")
+        )
+
+    monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina_quotes", quotes)
+    monkeypatch.setattr("cnequity.domain.market_time.last_closed_session", lambda: closed)
+    return _fetch_bj_tip_via_sina_quotes(cfg, ["920001.BJ", "920002.BJ"], QUOTE_DAY, "run-q"), asked
+
+
+def test_a_refused_board_is_quoted_with_amount_and_previous_close(tmp_path, monkeypatch):
+    cfg = Config(data_root=tmp_path / "data")
+    result, asked = _quote_tip(cfg, monkeypatch)
+
+    assert asked == [(QUOTE_DAY, ["920001.BJ", "920002.BJ"])]
+    assert (result["rows_written"], result["covered"]) == (1, {"920001.BJ"})
+    staged = _staged(cfg, "run-q")
+    assert staged.select("amount", "pre_close", "source").row(0) == (1234.5, 0.9, "sina")
+
+
+@pytest.mark.parametrize("closed", [date(2026, 12, 17), None])
+def test_quotes_never_stand_for_another_session(tmp_path, monkeypatch, closed):
+    result, asked = _quote_tip(Config(data_root=tmp_path / "data"), monkeypatch, closed=closed)
+    assert (asked, result["covered"]) == ([], set())
+
+
+def test_a_quote_outage_leaves_the_tip_to_the_kline(tmp_path, monkeypatch):
+    cfg = Config(data_root=tmp_path / "data")
+    result, _asked = _quote_tip(cfg, monkeypatch, answer=RuntimeError("down"))
+    assert (result["rows_written"], result["covered"]) == (0, set())
+
+
+def test_a_disabled_sina_is_not_quoted(tmp_path, monkeypatch):
+    cfg = Config(data_root=tmp_path / "data", sources={"sina": False})
+    result, asked = _quote_tip(cfg, monkeypatch)
+    assert (asked, result["covered"]) == ([], set())

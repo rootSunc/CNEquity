@@ -431,8 +431,11 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
     fallback_start = start
     if fetch_fallback_symbols:
         # The Beijing board's tip comes from the exchange's own paginated
-        # snapshot; Sina stays the per-symbol backstop for whatever that misses
-        # and for the (short) history window behind it.
+        # snapshot, then Sina's batch quote; both state the amount and the
+        # previous close. Sina's K-line states neither, so it is the last,
+        # per-symbol backstop, for the tip and the (short) history window
+        # behind it; daily maintenance fills the amounts it leaves
+        # (``storage.repairs.bar_fields``).
         # The BSE tip endpoint pages through the whole board (roughly 30
         # requests). A one-name backfill should not incur that sweep.
         bse = (
@@ -440,26 +443,33 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
             if explicit_scope is not None and (scoped_history or len(fetch_fallback_symbols) <= 4)
             else tip_fetch._fetch_bj_tip_via_bse(config, fetch_fallback_symbols, end, run_id)
         )
+        tip_covered = set(bse["covered"])
+        quoted = tip_fetch._fetch_bj_tip_via_sina_quotes(
+            config, [s for s in fetch_fallback_symbols if s not in tip_covered], end, run_id
+        )
+        tip_covered |= quoted["covered"]
         fallback_start = tip_fetch._bj_history_start(config, start, end)
         # The history behind the tip comes from TDX in one call per symbol;
-        # Sina is left the tip BSE missed and the symbols TDX did not answer.
+        # Sina's K-line is left the tips neither snapshot had and the symbols
+        # TDX did not answer.
         bj_history = tip_fetch._fetch_bj_history_via_tdx(
             config, fetch_fallback_symbols, fallback_start, end, run_id, reserve_tip=True
         )
         if fallback_start >= end:
-            # Tip-only window: skip every symbol BSE already covered.
-            sina_scope = [s for s in fetch_fallback_symbols if s not in bse["covered"]]
+            # Tip-only window: skip every symbol whose tip is already staged.
+            sina_scope = [s for s in fetch_fallback_symbols if s not in tip_covered]
         else:
             sina_scope = [
                 symbol
                 for symbol in fetch_fallback_symbols
-                if symbol not in bse["covered"] or symbol not in bj_history["covered"]
+                if symbol not in tip_covered or symbol not in bj_history["covered"]
             ]
         if sina_scope:
             sina_result = sina_bars.fetch_bars_via_sina(
                 config, sina_scope, fallback_start, end, run_id, batch_prefix="sina"
             )
-        if bse["rows_written"] or bj_history["rows_written"]:
+        staged_legs = (bse, quoted, bj_history)
+        if any(leg["rows_written"] for leg in staged_legs):
             sina_result = sina_result or {
                 "rows_read": 0,
                 "rows_written": 0,
@@ -467,8 +477,8 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
                 "failed_symbol_names": [],
                 "empty_symbol_names": [],
             }
-            sina_result["rows_read"] += bse["rows_read"] + bj_history["rows_read"]
-            sina_result["rows_written"] += bse["rows_written"] + bj_history["rows_written"]
+            sina_result["rows_read"] += sum(leg["rows_read"] for leg in staged_legs)
+            sina_result["rows_written"] += sum(leg["rows_written"] for leg in staged_legs)
     out = finish._finish_daily_bars(
         config,
         trade_date,
