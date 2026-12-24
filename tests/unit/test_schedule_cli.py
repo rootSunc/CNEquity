@@ -253,7 +253,15 @@ def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, 
     monkeypatch.setattr("cnequity.cli.schedule_cmds._owed_datasets", outstanding)
     result = _maintain(maintain_env[0])
     assert result.exit_code == 0, result.output
-    assert seen == ["coverage", "suspensions", "bse", "plan"]
+    assert seen == [
+        "coverage",
+        "suspensions",
+        "bse",
+        "stock_volume",
+        "renamed_volume",
+        "fund_zero",
+        "plan",
+    ]
     assert "review changed" in result.output and "reviewed_bse" in result.output
 
 

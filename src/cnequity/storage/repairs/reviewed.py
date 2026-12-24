@@ -28,6 +28,7 @@ from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import lake_mutation_lock
 
 _BARS = "daily_bars"
+REVIEW_KINDS = ("coverage", "suspensions", "bse", "stock_volume", "renamed_volume", "fund_zero")
 
 
 def approval_directory(config: Config) -> Path:
@@ -40,10 +41,34 @@ def held_bar_keys(config: Config) -> set[tuple[str, str]]:
     path = approval_directory(config) / "daily-bars-hold.json"
     if not path.exists():
         return set()
-    hold = json.loads(path.read_bytes())
+    raw = path.read_bytes()
+    hold = json.loads(raw)
     if hold["data_root"] != str(config.data_root.resolve()):
         raise ValueError("Daily-bar hold belongs to another lake")
-    return {(r["symbol"], date.fromisoformat(r["trade_date"]).isoformat()) for r in hold["rows"]}
+    held = {(r["symbol"], date.fromisoformat(r["trade_date"]).isoformat()) for r in hold["rows"]}
+    # Keep the original hold for audit. Only a completed review of this exact
+    # file with a still-valid proof releases its key.
+    repairs = config.meta_root / "repairs"
+    for receipt in (repairs / "reviewed").glob("fund_zero-*.json"):
+        record = json.loads(receipt.read_bytes())
+        batch, digest = record["batch"], record["approval_sha256"]
+        if (
+            receipt.name != f"fund_zero-{digest}.json"
+            or batch.get("hold_sha256") != hashlib.sha256(raw).hexdigest()
+        ):
+            continue
+        [item] = batch["rows"]
+        symbol, day = item["symbol"], date.fromisoformat(item["trade_date"])
+        if (symbol, str(day)) not in held:
+            continue
+        proof = repairs / "fund_no_print" / f"{day}-{symbol}.json"
+        if not proof.is_file() or (symbol, day) not in approved_no_print_keys(
+            config, start=day, end=day
+        ):
+            continue
+        if json.loads(proof.read_bytes()).get("approval_sha256") == digest:
+            held.discard((symbol, str(day)))
+    return held
 
 
 def _check_proof(config, archive, symbol, day, digest):
@@ -111,20 +136,33 @@ def _coverage(config, batch, digest, apply):
             ).iter_rows(named=True)
         }
         keys = [(r["trade_date"], r["symbol"]) for r in rows]
-        if all(
+        complete = all(
             recent.get(k, {}).get("run") == run and recent[k]["outcome"] == "complete" for k in keys
-        ):
+        )
+        if not complete:
+            for key, item in zip(keys, rows, strict=True):
+                old = recent.get(key)
+                if (
+                    old is None
+                    or old["outcome"] != "partial"
+                    or old["run"] != item["prior_run"]
+                    or old["at"].isoformat() != item["prior_at"]
+                ):
+                    raise ValueError(f"Partial answer changed for {key}")
+        if batch["kind"] == "fund_zero":
+            from cnequity.storage.repairs.reviewed_fund import check_fund_report
+
+            check_fund_report(
+                config,
+                batch,
+                digest,
+                approval_directory(config) / "daily-bars-hold.json",
+                apply=apply,
+            )
+        elif not complete:
+            _check_coverage(config, rows)
+        if complete:
             return {"applied": False, "rows": 0}
-        for key, item in zip(keys, rows, strict=True):
-            old = recent.get(key)
-            if (
-                old is None
-                or old["outcome"] != "partial"
-                or old["run"] != item["prior_run"]
-                or old["at"].isoformat() != item["prior_at"]
-            ):
-                raise ValueError(f"Partial answer changed for {key}")
-        _check_coverage(config, rows)
         if apply:
             # Complete only retires the partial answer. Removing the report or
             # bar must make that cell a gap again, so never record it as empty.
@@ -174,8 +212,16 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
         if not keys or len(keys) != len(rows) or any(day >= today for _, day in keys):
             raise ValueError("Expected unique historical sessions")
         from cnequity.storage.repairs.reviewed_bse import reviewed_bse
+        from cnequity.storage.repairs.reviewed_volume import reviewed_volume
 
-        operation = {"coverage": _coverage, "suspensions": _suspensions, "bse": reviewed_bse}[kind]
+        operation = {
+            "coverage": _coverage,
+            "suspensions": _suspensions,
+            "bse": reviewed_bse,
+            "stock_volume": reviewed_volume,
+            "renamed_volume": reviewed_volume,
+            "fund_zero": _coverage,
+        }[kind]
         report = operation(config, batch, digest, apply)
         if apply:
             write_json_atomic(

@@ -277,9 +277,9 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     for line in [*problems, *notes]:
         click.echo(f"  {line}", err=True)
     # Resolve explicitly reviewed keys before asking providers for the remaining gaps.
-    from cnequity.storage.repairs.reviewed import run_reviewed
+    from cnequity.storage.repairs.reviewed import REVIEW_KINDS, run_reviewed
 
-    for kind in ("coverage", "suspensions", "bse"):
+    for kind in REVIEW_KINDS:
         repair = f"reviewed_{kind}"
         try:
             report = run_reviewed(cfg, today, kind=kind, apply=True)
