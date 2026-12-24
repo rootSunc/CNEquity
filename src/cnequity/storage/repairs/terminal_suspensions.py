@@ -183,6 +183,23 @@ def repair_terminal_suspensions(
         or not config.sources.get("baostock", False)
     ):
         raise ValueError("Terminal suspension approval does not match this lake and derivation")
+    return publish_terminal_suspensions(
+        config, batch, windows, hashlib.sha256(raw).hexdigest(), debt=debt.path.name, apply=apply
+    )
+
+
+def publish_terminal_suspensions(
+    config: Config,
+    batch: dict,
+    windows: list[tuple[date, date]],
+    digest: str,
+    *,
+    debt: str | None = None,
+    apply: bool = False,
+) -> dict:
+    """Revalidate a reviewed batch for a debt or a separate maintenance approval."""
+    if not config.sources.get("baostock", False):
+        raise ValueError("Baostock source disabled")
     evidence = _evidence(batch, windows)
     with planned_on(config):
         context = ReadContext.capture(config, _INPUTS, {})
@@ -193,7 +210,7 @@ def repair_terminal_suspensions(
             "added": len(changes) - len(prior),
             "replaced": len(prior),
             "already_confirmed": len(evidence) - len(changes),
-            "approval_sha256": hashlib.sha256(raw).hexdigest(),
+            "approval_sha256": digest,
         }
         if not apply or not changes:
             return report
@@ -209,7 +226,7 @@ def repair_terminal_suspensions(
             input_revisions=dict(context.revisions),
             metadata={
                 "reason": "reviewed_terminal_suspensions",
-                "debt": debt.path.name,
+                "debt": debt,
                 "approval_sha256": report["approval_sha256"],
                 "prior_rows": prior,
                 "evidence": evidence,

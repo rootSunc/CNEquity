@@ -276,6 +276,23 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     problems, notes = _check_daily_groups(cfg)
     for line in [*problems, *notes]:
         click.echo(f"  {line}", err=True)
+    # Resolve explicitly reviewed keys before asking providers for the remaining gaps.
+    from cnequity.storage.repairs.reviewed import run_reviewed
+
+    for kind in ("coverage", "suspensions", "bse"):
+        repair = f"reviewed_{kind}"
+        try:
+            report = run_reviewed(cfg, today, kind=kind, apply=True)
+        except Exception as exc:  # noqa: BLE001 — independent approvals must stay independent
+            line = _("{repair}: failed ({error})").format(repair=repair, error=exc)
+            notes.append(line)
+            click.echo(f"  {line}", err=True)
+        else:
+            if report.get("applied"):
+                line = _("{repair}: {rows} rows published").format(
+                    repair=repair, rows=report["rows"]
+                )
+                click.echo(f"  {line}", err=True)
     # The daily run retries the last 45 days of owed keys; older ones (a key a
     # source could not answer yet, Baostock posts halts about a week late) are
     # asked here.

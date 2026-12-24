@@ -222,6 +222,35 @@ def test_bse_tip_mismatch_keeps_sina_amount_null(tmp_path, monkeypatch):
     assert result["context_updates"]["audit_findings"][0]["check"] == (
         "daily_bars_bse_quote_mismatch"
     )
+    sample = result["context_updates"]["audit_findings"][0]["sample_keys"][0]
+    assert sample["differing_fields"] == ["close"]
+    assert sample["bse_volume_delta"] == 0
+
+
+def test_volume_disagreement_is_traceable_without_changing_the_bar(tmp_path, monkeypatch):
+    from cnequity.steps.bars.amounts import _supplement_bse_tip_amounts
+
+    cfg = Config(data_root=tmp_path / "data", sources={"bse": True})
+    day = date(2026, 8, 21)
+    symbols = [f"92000{i}.BJ" for i in reversed(range(10))]
+    original = pl.concat([_bars(symbol, [day]) for symbol in symbols])
+    official = original.with_columns(pl.lit(110).alias("volume"), pl.lit(110.0).alias("amount"))
+    monkeypatch.setattr(
+        "cnequity.datasets.daily_bars.bse.fetch_daily_quotes", lambda *a, **k: official
+    )
+    result, [finding] = _supplement_bse_tip_amounts(cfg, original, trade_date=day, symbols=symbols)
+    assert result.drop("source").equals(original)
+    assert finding["rows_mismatched"] == 10
+    assert [r["symbol"] for r in finding["sample_keys"]] == sorted(symbols)[:8]
+    assert finding["sample_keys"][0] == {
+        "symbol": "920000.BJ",
+        "trade_date": day.isoformat(),
+        "source": "sina",
+        "differing_fields": ["volume"],
+        "volume": 10,
+        "bse_volume": 110,
+        "bse_volume_delta": 100,
+    }
 
 
 def test_scoped_daily_backfill_rejects_unknown_instrument(tmp_path, monkeypatch):

@@ -427,16 +427,8 @@ def _supplement_bse_tip_amounts(
     )
     joined = merged.join(bse, on=["symbol", "trade_date"], how="left")
     bse_present = pl.col("_bse_amount").is_not_null()
-    exact_match = pl.all_horizontal(
-        pl.col(left) == pl.col(right)
-        for left, right in (
-            ("open", "_bse_open"),
-            ("high", "_bse_high"),
-            ("low", "_bse_low"),
-            ("close", "_bse_close"),
-            ("volume", "_bse_volume"),
-        )
-    )
+    fields = ("open", "high", "low", "close", "volume")
+    exact_match = pl.all_horizontal(pl.col(k) == pl.col(f"_bse_{k}") for k in fields)
     amount_missing = pl.col("amount").is_null()
     supplement = bse_present & exact_match & amount_missing
     mismatch = bse_present & ~exact_match
@@ -470,17 +462,39 @@ def _supplement_bse_tip_amounts(
             }
         )
     if mismatched.height:
+        # A price discrepancy and a difference in the scope of reported
+        # volume need different evidence. Keep the two readings for review.
+        samples = []
+        for row in mismatched.sort("symbol").head(8).iter_rows(named=True):
+            volume = row["volume"]
+            official = row["_bse_volume"]
+            samples.append(
+                {
+                    "symbol": row["symbol"],
+                    "trade_date": row["trade_date"].isoformat(),
+                    "source": row["source"],
+                    "differing_fields": [k for k in fields if row[k] != row[f"_bse_{k}"]],
+                    "volume": volume,
+                    "bse_volume": official,
+                    "bse_volume_delta": (
+                        official - volume if official is not None and volume is not None else None
+                    ),
+                }
+            )
         findings.append(
             {
                 "dataset": "daily_bars",
                 "severity": "warning",
                 "check": "daily_bars_bse_quote_mismatch",
                 "message": (
-                    f"BSE tip quote disagreed with Sina OHLCV for {mismatched.height} row(s) "
-                    f"on {trade_date}; Sina rows were retained"
+                    f"BSE tip quote disagreed with OHLCV for {mismatched.height} row(s) "
+                    f"on {trade_date}. Original rows retained for "
+                    + ", ".join(item["symbol"] for item in samples)
+                    + (" and others" if mismatched.height > len(samples) else "")
                 ),
                 "source": "bse",
                 "rows_mismatched": mismatched.height,
+                "sample_keys": samples,
             }
         )
     return updated, findings
