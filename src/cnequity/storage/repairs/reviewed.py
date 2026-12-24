@@ -36,6 +36,8 @@ REVIEW_KINDS = (
     "stock_volume",
     "renamed_volume",
     "fund_zero",
+    "fund_closing",
+    "fund_factors",
     *LOT_KINDS,
 )
 
@@ -221,6 +223,8 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
         if not keys or len(keys) != len(rows) or any(day >= today for _, day in keys):
             raise ValueError("Expected unique historical sessions")
         from cnequity.storage.repairs.reviewed_bse import reviewed_bse
+        from cnequity.storage.repairs.reviewed_factors import reviewed_factors
+        from cnequity.storage.repairs.reviewed_fund import reviewed_closing_prints
         from cnequity.storage.repairs.reviewed_volume import reviewed_volume
 
         operation = {
@@ -230,6 +234,8 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
             "stock_volume": reviewed_volume,
             "renamed_volume": reviewed_volume,
             "fund_zero": _coverage,
+            "fund_closing": reviewed_closing_prints,
+            "fund_factors": reviewed_factors,
             **dict.fromkeys(LOT_KINDS, reviewed_volume),
         }[kind]
         report = operation(config, batch, digest, apply)

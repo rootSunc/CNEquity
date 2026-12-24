@@ -34,10 +34,27 @@ def test_the_retry_repairs_the_planner_s_keys_and_puts_the_window_back(tmp_path,
     assert seen["since"] == date(2026, 10, 5)
     assert [row["symbol"] for row in seen["rows"]] == ["600000.SH", "600001.SH"]
     assert out["outstanding"] == {"before": 2, "filled": 1, "still_owed": 1}
+    assert out["coverage_status"] == out["publication_status"] == "partial"
+    assert out["usable_result"]
     assert out["status"] == "degraded"
     assert backfill_of(cfg) == before and not backfill_of(cfg).active
     # Nothing is written to meta/state.
     assert not (cfg.meta_root / "state" / "daily_bars.json").exists()
+
+
+def test_retry_receipt_counts_resolved_pairs_even_if_new_gaps_appear(tmp_path, monkeypatch):
+    plans = iter([[("600000.SH", RECENT)], [("600001.SH", RECENT), ("600002.SH", DAY)]])
+    monkeypatch.setattr(planned_coverage, "gap_keys", lambda *args: next(plans))
+    monkeypatch.setattr(
+        backfill_cmds,
+        "_repair_outstanding",
+        lambda *a, **k: dict(
+            status="success", coverage_status="complete", publication_status="unchanged"
+        ),
+    )
+    out = backfill_cmds.retry_recent_owed(_lake(tmp_path), "daily_bars", DAY)
+    assert out["outstanding"] == {"before": 1, "filled": 1, "still_owed": 2}
+    assert out["coverage_status"] == out["publication_status"] == "partial"
 
 
 def test_only_the_recent_keys_are_repaired_and_older_debt_stays_owed(tmp_path, monkeypatch):
@@ -173,6 +190,19 @@ def test_suspension_windows_merge_only_when_they_overlap():
     ]
 
 
+def _suspended(pairs):
+    import polars as pl
+
+    from cnequity.domain.schemas import with_provenance
+
+    frame = pl.DataFrame(pairs, schema=["symbol", "trade_date"], orient="row").with_columns(
+        pl.lit(False).alias("is_trading"),
+        pl.lit("suspended").alias("status"),
+        pl.lit(False).alias("risk_warning"),
+    )
+    return with_provenance(frame, source="baostock", data_version="v1")
+
+
 def test_recovery_keeps_only_the_original_pass_pairs(tmp_path, monkeypatch):
     import polars as pl
 
@@ -232,8 +262,44 @@ def test_recovery_keeps_only_the_original_pass_pairs(tmp_path, monkeypatch):
     assert checked.files == [part] and not extra.exists()
     assert writer.is_sealed(part, "daily_bars", run)
     assert pl.read_parquet(part).select("symbol", "trade_date").rows() == wanted
+    statuses = _suspended(frame.select("symbol", "trade_date").rows())
+    sidecar = writer.write_batch("trading_status", run, "range", statuses)
+    extra = writer.write_batch("trading_status", run, "extra", statuses.slice(1, 1))
+    observed = []
+    monkeypatch.setattr(
+        "cnequity.storage.staged_contracts.enforce_daily_bar_contracts",
+        lambda *args, staged_status, **kw: (
+            observed.extend(staged_status.select("symbol", "trade_date").rows()) or []
+        ),
+    )
+    hooks_for("daily_bars").before_merge(
+        cfg, run, lambda ds: [sidecar] if ds == "trading_status" else [], [part]
+    )
+    assert observed == wanted
+    assert pl.read_parquet(sidecar).height == 4
+    checked = hooks_for("trading_status").before_merge(cfg, run, lambda _: [], [sidecar, extra])
+    assert checked.files == [sidecar] and not extra.exists()
+    assert not extra.with_suffix(".sealed.json").exists()
+    assert writer.is_sealed(sidecar, "trading_status", run)
+    assert pl.read_parquet(sidecar).select("symbol", "trade_date").rows() == wanted
     restore_backfill_scope(cfg, {})
     assert backfill_of(cfg).owed_bar_keys is None
+
+
+def test_status_only_recovery_distinguishes_empty_scope_from_no_scope(tmp_path):
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.steps.compact_hooks import hooks_for
+    from cnequity.storage.parquet import StagingWriter
+
+    cfg = _lake(tmp_path)
+    manifest = Manifest(cfg.manifest_path)
+    frame = _suspended([("600000.SH", RECENT)])
+    for scope in ({}, {"owed_bar_keys": []}):
+        run = manifest.start_run("backfill", {"backfill_scope": scope})
+        path = StagingWriter(cfg.staging_root).write_batch("trading_status", run, "range", frame)
+        checked = hooks_for("trading_status").before_merge(cfg, run, lambda _: [], [path])
+        assert checked.files == ([] if scope else [path])
+        assert path.exists() == (not scope)
 
 
 def test_a_failed_pass_does_not_limit_the_next_explicit_backfill(tmp_path, monkeypatch):

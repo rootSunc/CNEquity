@@ -234,7 +234,7 @@ def _committed(config: Config, dataset: str, **scan) -> pl.DataFrame | None:
 
 
 def _keep_staged_rows(
-    config: Config, run_id: str, path: Path, frame: pl.DataFrame, kept: pl.DataFrame
+    config: Config, run_id: str, dataset: str, path: Path, frame: pl.DataFrame, kept: pl.DataFrame
 ) -> None:
     if kept.height == frame.height:
         return
@@ -248,19 +248,32 @@ def _keep_staged_rows(
         path.with_suffix(".sealed.json").unlink(missing_ok=True)
         write_parquet_atomic(path, kept, compression="zstd")
         if sealed:
-            StagingWriter(config.staging_root).seal_file(path, "daily_bars", run_id)
+            StagingWriter(config.staging_root).seal_file(path, dataset, run_id)
 
 
-def restrict_owed_bars(config: Config, run_id: str, files: list[Path], keys: list) -> list[Path]:
-    """Restrict range responses before validation, arrival tracking and publication."""
-    wanted = pl.DataFrame(
-        keys, schema={"symbol": pl.String, "trade_date": pl.String}, orient="row"
+def owed_bar_scope(config: Config, run_id: str) -> pl.DataFrame | None:
+    """Recovery must use the original retry's pairs, even for an empty selection."""
+    from cnequity.orchestrator.manifest import Manifest
+
+    scope = Manifest(config.manifest_path).get_run_metadata(run_id).get("backfill_scope") or {}
+    if "owed_bar_keys" not in scope:
+        return None
+    return pl.DataFrame(
+        scope["owed_bar_keys"], schema={"symbol": pl.String, "trade_date": pl.String}, orient="row"
     ).with_columns(pl.col("trade_date").str.to_date("%Y-%m-%d"))
+
+
+def restrict_owed_rows(
+    config: Config, run_id: str, dataset: str, files: list[Path], wanted: pl.DataFrame | None
+) -> list[Path]:
+    """Restrict range responses before validation, arrival tracking and publication."""
+    if wanted is None:
+        return files
     selected = []
     for path in files:
         frame = pl.read_parquet(path)
         kept = frame.join(wanted, on=["symbol", "trade_date"], how="semi")
-        _keep_staged_rows(config, run_id, path, frame, kept)
+        _keep_staged_rows(config, run_id, dataset, path, frame, kept)
         if not kept.is_empty():
             selected.append(path)
     return selected
@@ -455,7 +468,7 @@ def _quarantine_limit_breaches(
     write_parquet_atomic(quarantine / "rejected.parquet", breaches, compression="zstd")
     for path, frame in bj_files:
         kept = frame.join(keys, on=["symbol", "trade_date"], how="anti")
-        _keep_staged_rows(config, run_id, path, frame, kept)
+        _keep_staged_rows(config, run_id, "daily_bars", path, frame, kept)
     report = {
         "dataset": "daily_bars",
         "run_id": run_id,

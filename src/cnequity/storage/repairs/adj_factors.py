@@ -223,6 +223,7 @@ def repair_adj_factors(
     end: date | None = None,
     max_symbols: int = 100,
     plan_id: str | None = None,
+    fund_review: tuple[dict, str] | None = None,
     fetch=None,
 ) -> dict:
     """Preview offline; refresh explicitly; recompute and publish under a lock.
@@ -378,6 +379,14 @@ def repair_adj_factors(
             changed_symbols=changed["symbol"].unique().sort().to_list(),
             input_identities=identities,
         )
+        if fund_review is not None:
+            from cnequity.storage.repairs.reviewed_factors import check_rebuild
+
+            batch, digest = fund_review
+            if switched or start or end or refresh_sources or names != [batch["rows"][0]["symbol"]]:
+                raise ValueError("Expected one full offline fund rebuild")
+            check_rebuild(config, context, batch, before, changed, report["events"])
+            report["approval_sha256"] = digest
         serialized = changed.sort(KEYS).write_json()
         plan = {
             "algorithm": ALGORITHM,

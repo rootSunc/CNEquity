@@ -288,3 +288,15 @@ def test_zero_turnover_on_a_traded_bar_is_unknown_not_zero():
     assert rows[0]["amount"] is None
     # A suspension keeps the lake's volume-0 / amount-0 convention.
     assert rows[1]["amount"] == 0
+
+
+def test_fund_placeholders_do_not_fill_gaps_but_sub_lot_trades_do(monkeypatch):
+    first, last = date(2024, 1, 2), date(2024, 1, 3)
+    cached = [
+        {"trade_date": first, "volume": 0, "amount": 0.0},
+        {"trade_date": last, "volume": 20, "amount": 2000.0},
+    ]
+    monkeypatch.setattr("cnequity.datasets.daily_bars.ths.cached_year_rows", lambda *a, **k: cached)
+    for fund in ("160921.SZ", "511930.SH"):
+        assert fetch_stock_bars(fund, first, last) == cached[1:]
+    assert fetch_stock_bars("600519.SH", first, last) == cached

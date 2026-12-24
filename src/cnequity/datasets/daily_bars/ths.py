@@ -32,6 +32,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from cnequity.domain.numeric import finite_int64
+from cnequity.domain.symbols import is_etf_symbol
 from cnequity.sources import ths as transport
 from cnequity.sources.ths import ThsNotFoundError
 from cnequity.sources.ths_year_cache import cached_year_rows
@@ -101,6 +102,7 @@ def fetch_stock_bars(
     skipped; a transport error is not, and propagates.
     """
     code = symbol[:6]
+    fund = is_etf_symbol(code, symbol.partition(".")[2])
     rows: list[dict] = []
     seen: set[date] = set()
     for year in range(start.year, end.year + 1):
@@ -119,6 +121,10 @@ def fetch_stock_bars(
             logger.debug("THS %s %s unavailable: %s", symbol, year, exc)
             continue
         for row in year_rows:
+            # Year caches can include flat fund placeholders. Only a positive
+            # share count proves a trade, including a sub-lot execution.
+            if fund and not (row.get("volume") or 0) > 0:
+                continue
             if row["trade_date"] in seen or not (start <= row["trade_date"] <= end):
                 continue
             seen.add(row["trade_date"])

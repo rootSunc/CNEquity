@@ -1052,6 +1052,18 @@ def retry_recent_owed(cfg, dataset: str, trade_date: date) -> dict:
     return _retry_planned_keys(cfg, dataset, trade_date, since)
 
 
+def _coverage_result(filled: int, remaining: int) -> dict:
+    return {
+        "coverage_status": "partial" if remaining else "complete",
+        "publication_status": "partial"
+        if filled and remaining
+        else "published"
+        if filled
+        else "unchanged",
+        "usable_result": bool(filled or not remaining),
+    }
+
+
 def _retry_planned_keys(cfg, dataset: str, trade_date: date, since: date) -> dict:
     """The daily retry: the planner's owed keys, planned again after the passes."""
     from cnequity.quality import planned_coverage
@@ -1064,16 +1076,17 @@ def _retry_planned_keys(cfg, dataset: str, trade_date: date, since: date) -> dic
     finally:
         object.__setattr__(cfg, "backfill_window", previous)
     left = planned_coverage.gap_keys(cfg, dataset, trade_date) if rows else []
-    filled = len(keys) - len(left)
+    filled = len(set(keys) - set(left))
     status = result.get("status")
     if status != "failed" or filled:
-        status = "degraded" if left else "success"
+        status = "degraded" if left or status == "degraded" else "success"
     return {
         **result,
         "status": status,
         "since": since.isoformat(),
         "planner_keys": len(keys),
         "outstanding": {"before": len(keys), "filled": filled, "still_owed": len(left)},
+        **_coverage_result(filled, len(left)),
     }
 
 
@@ -1279,13 +1292,7 @@ def _repair_passes(
         "outstanding": settled,
         "result_schema_version": 2,
         "execution_status": "failed" if fatal or (failures and not filled) else "completed",
-        "coverage_status": "partial" if settled["still_owed"] else "complete",
-        "publication_status": "partial"
-        if filled and settled["still_owed"]
-        else "published"
-        if filled
-        else "unchanged",
-        "usable_result": bool(filled or not settled["still_owed"]),
+        **_coverage_result(filled, settled["still_owed"]),
     }
 
 
