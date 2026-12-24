@@ -162,6 +162,140 @@ def test_one_conflict_blocks_the_complete_volume_batch(lake, reason):
     assert _bars(lake).equals(before)
 
 
+def _lots(cfg, kind):
+    items = _market(cfg, mapped=False)
+    days = DAYS[:2] if kind != "lot_history" else DAYS[2:]
+    blocks = pl.DataFrame(
+        [
+            dict(
+                symbol=NEW,
+                trade_date=d,
+                price=7.0,
+                volume=0.1,
+                amount=0.7,
+                source="eastmoney",
+                fetched_at=STAMP,
+                data_version="v1",
+            )
+            for d in days
+        ]
+    )
+    publish_rows(cfg, "block_trades", blocks)
+    if kind == "lot_history":
+        return items
+    stored = scan_dataset(cfg, "block_trades").sort("trade_date").collect()
+    for item, block in zip(items, json.loads(stored.write_json()), strict=True):
+        item["block_trade"] = block
+        item["block_report"] = block.copy()
+        item["prints"] = [
+            dict(
+                SECUCODE=NEW,
+                TRADE_DATE=item["trade_date"] + " 00:00:00",
+                CLOSE_PRICE=9.1,
+                DAILY_RANK=rank,
+                DEAL_VOLUME=volume,
+                DEAL_PRICE=7,
+                DEAL_AMT=volume * 7,
+            )
+            for rank, volume in enumerate((600, 400), start=1)
+        ]
+        if kind == "lot_block":
+            item["ths"]["volume"] += 1000
+            item["tdx"]["volume"] += 1000
+        item["ths"]["amount"] = item["tdx"]["amount"] = 98000.0 if kind == "lot_block" else 89000.0
+    return items
+
+
+@pytest.mark.parametrize(
+    ("kind", "source", "shares"),
+    [
+        ("lot_history", "sina", 10099),
+        ("lot_inclusive", "sina", 10099),
+        ("lot_block", "ths", 11099),
+    ],
+)
+def test_reviewed_lots_use_the_reported_total_once(lake, kind, source, shares):
+    rows = _lots(lake, kind)
+    before = _bars(lake)
+    _approve(lake, kind, rows, captured_at=CAPTURED)
+    day = date(2024, 2, 3)
+    assert run_reviewed(lake, day, kind=kind) == {"applied": False, "rows": 2}
+    assert _bars(lake).equals(before)
+    assert run_reviewed(lake, day, kind=kind, apply=True)["rows"] == 2
+    after = _bars(lake)
+    assert before.drop("volume", "source", "fetched_at").equals(
+        after.drop("volume", "source", "fetched_at")
+    )
+    assert after["volume"].to_list() == [shares, shares, 10000]
+    assert after["source"].to_list() == [source, source, "sina"]
+    assert after.tail(1).equals(before.tail(1))
+    latest = revision_store(lake).latest("daily_bars")
+    assert latest.metadata["evidence"] == rows
+    assert (
+        latest.metadata["input_revisions"]["block_trades"]
+        == revision_store(lake).latest("block_trades").revision_id
+    )
+    assert not run_reviewed(lake, day, kind=kind, apply=True)
+
+
+def test_missing_block_can_be_the_only_difference(lake):
+    rows = _lots(lake, "lot_block")
+    rows[0]["sina"]["volume"] = 10000
+    rows[0]["ths"]["volume"] = 11000
+    _approve(lake, "lot_block", rows, captured_at=CAPTURED)
+    assert run_reviewed(lake, date(2024, 2, 3), kind="lot_block", apply=True)["rows"] == 2
+    assert _bars(lake)["volume"].to_list() == [11000, 11099, 10000]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "missing",
+        "duplicate",
+        "trade",
+        "date",
+        "summary",
+        "extra",
+        "amount",
+        "residual",
+        "total",
+        "changed",
+        "shares",
+    ],
+)
+def test_block_conflict_prevents_the_entire_batch(lake, reason):
+    kind = "lot_history" if reason in ("extra", "residual") else "lot_block"
+    rows = _lots(lake, kind)
+    before = _bars(lake)
+    item = rows[-1]
+    if reason == "missing":
+        item["prints"].pop()
+    if reason == "duplicate":
+        item["prints"][1]["DAILY_RANK"] = 1
+    if reason == "trade":
+        item["prints"][1]["DEAL_PRICE"] = 8
+    if reason == "date":
+        item["prints"][0]["TRADE_DATE"] = str(DAYS[-1]) + " 00:00:00"
+    if reason == "summary":
+        item["block_report"]["volume"] = 0.2
+    if reason == "extra":
+        item["prints"] = []
+    if reason == "amount":
+        item["tdx"]["amount"] += 500
+    if reason == "residual":
+        item["tdx"]["amount"] = item["ths"]["amount"] = 102000.0
+    if reason == "total":
+        item["ths"]["volume"] -= 1
+    if reason == "shares":
+        item["tdx"]["volume"] -= 100
+    if reason == "changed":
+        item["block_trade"]["data_version"] = "v2"
+    _approve(lake, kind, rows, captured_at=CAPTURED)
+    with pytest.raises(ValueError):
+        run_reviewed(lake, date(2024, 2, 3), kind=kind, apply=True)
+    assert _bars(lake).equals(before)
+
+
 def _fund_attempt(cfg):
     with ledger(cfg) as c:
         return coverage.attempted(c, "daily_bars").filter(pl.col("entity") == SYMBOL).to_dicts()[0]

@@ -14,16 +14,18 @@ from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.read_context import ReadContext, revision_store
 from cnequity.storage.repairs.publish import publish_staged
+from cnequity.storage.repairs.reviewed_lots import LOT_KINDS, validate_lot_total
 
 _BARS = "daily_bars"
 _KEY = ["symbol", "trade_date"]
 
 
-def _validated_volume(item, captured, renamed):
+def _validated_volume(item, captured, kind):
     prior = item["prior_bar"]
     symbol, day = item["symbol"], item["trade_date"]
     sina, ths, tdx = item["sina"], item["ths"], item["tdx"]
     volume = sina["volume"]
+    renamed = kind == "renamed_volume"
     if (
         not symbol.startswith("920")
         or not symbol.endswith(".BJ")
@@ -31,17 +33,18 @@ def _validated_volume(item, captured, renamed):
         or not symbol[:6].isdigit()
         or type(volume) is not int
         or volume <= 0
-        or volume % 100 == 0
+        # A missing block alone can explain the entire difference.
+        or (kind != "lot_block" and volume % 100 == 0)
         or volume // 100 * 100 != prior["volume"]
         or prior["volume"] <= 0
         or prior["source"] not in ("sina", "tdx_protocol")
         or prior["data_version"] != "v2"
         or captured <= datetime.fromisoformat(prior["fetched_at"])
         or type(ths["volume"]) is not int
-        or ths["volume"] != volume
+        or (kind != "lot_block" and ths["volume"] != volume)
         or type(tdx["volume"]) is not int
         or tdx["volume"] % 100 != 0
-        or abs(tdx["volume"] - volume) >= 100
+        or abs(tdx["volume"] - ths["volume"]) >= 100
         or not ths["amount"] > 0
         or not tdx["amount"] > 0
     ):
@@ -72,7 +75,9 @@ def _validated_volume(item, captured, renamed):
             or not all(row[k] == prior[k] > 0 for k in ("open", "high", "low", "close"))
         ):
             raise ValueError("Daily-bar identity or price mismatch")
-    return volume
+    if kind in LOT_KINDS:
+        validate_lot_total(item, kind)
+    return ths["volume"]
 
 
 def reviewed_volume(config, batch, digest, apply):
@@ -81,8 +86,10 @@ def reviewed_volume(config, batch, digest, apply):
     captured = datetime.fromisoformat(batch["captured_at"])
     if captured.tzinfo is None or captured > datetime.now(UTC):
         raise ValueError("Invalid volume evidence time")
-    renamed = batch["kind"] == "renamed_volume"
-    volumes = [_validated_volume(item, captured, renamed) for item in items]
+    kind = batch["kind"]
+    renamed = kind == "renamed_volume"
+    volumes = [_validated_volume(item, captured, kind) for item in items]
+    source = "ths" if kind == "lot_block" else "sina"
     targets = [(r["symbol"], date.fromisoformat(r["trade_date"])) for r in items]
     previous = (
         [(r["prev_symbol"], d) for r, (_, d) in zip(items, targets, strict=True)] if renamed else []
@@ -91,9 +98,10 @@ def reviewed_volume(config, batch, digest, apply):
     if captured.date() <= max(dates):
         raise ValueError("Expected historical daily bars")
     with planned_on(config):
-        context = ReadContext.capture(
-            config, [_BARS, "instruments", "trading_status", "adj_factors"], {}
-        )
+        inputs = [_BARS, "instruments", "trading_status", "adj_factors"]
+        if kind in LOT_KINDS:
+            inputs.append("block_trades")
+        context = ReadContext.capture(config, inputs, {})
         master = load_curated_instruments(config, read_context=context)
         if master is None:
             raise ValueError("Missing security master")
@@ -118,7 +126,7 @@ def reviewed_volume(config, batch, digest, apply):
                 ):
                     raise ValueError("Unverified legacy code")
 
-        def selected(dataset, pairs):
+        def selected(dataset, pairs, *, optional=False):
             wanted = pl.DataFrame(
                 pairs, orient="row", schema={"symbol": pl.String, "trade_date": pl.Date}
             )
@@ -136,10 +144,19 @@ def reviewed_volume(config, batch, digest, apply):
                 .sort(_KEY)
                 .collect()
             )
-            if rows.height != len(pairs) or rows.select(_KEY).is_duplicated().any():
+            if (not optional and rows.height != len(pairs)) or rows.select(
+                _KEY
+            ).is_duplicated().any():
                 raise ValueError(f"Missing or duplicate {dataset} key")
             return rows
 
+        if kind in LOT_KINDS:
+            if not context.revisions["block_trades"]:
+                raise ValueError("Block trade history unavailable")
+            blocks = selected("block_trades", targets, optional=True)
+            expected_blocks = [r["block_trade"] for r in items if "block_trade" in r]
+            if json.loads(blocks.write_json()) != expected_blocks:
+                raise ValueError("Block trade history changed after review")
         if renamed:
             legacy = selected(_BARS, previous)
             expected = sorted(
@@ -180,7 +197,7 @@ def reviewed_volume(config, batch, digest, apply):
         )
         replacement = original.with_columns(
             pl.Series("volume", volumes, dtype=current.schema["volume"]),
-            pl.lit("sina").alias("source"),
+            pl.lit(source).alias("source"),
             pl.lit(captured, dtype=current.schema["fetched_at"]).alias("fetched_at"),
         )
         if current.equals(replacement):
@@ -202,8 +219,8 @@ def reviewed_volume(config, batch, digest, apply):
                 "prior_rows": prior,
                 "evidence": items,
                 "amount_unchanged": True,
-                "volume_source": "sina",
-                "volume_confirmation": "ths",
+                "volume_source": source,
+                "volume_confirmation": "sina_plus_block_trades" if source == "ths" else "ths",
             },
         )
         if result is None:

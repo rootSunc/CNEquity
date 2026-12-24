@@ -23,12 +23,21 @@ from cnequity.quality.planned_coverage import ledger, record_cell_answers
 from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.fund_no_print import approved_no_print_keys
 from cnequity.storage.raw_archive import RawPayloadArchive
+from cnequity.storage.repairs.reviewed_lots import LOT_KINDS
 from equitylake_core import coverage
 from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import lake_mutation_lock
 
 _BARS = "daily_bars"
-REVIEW_KINDS = ("coverage", "suspensions", "bse", "stock_volume", "renamed_volume", "fund_zero")
+REVIEW_KINDS = (
+    "coverage",
+    "suspensions",
+    "bse",
+    "stock_volume",
+    "renamed_volume",
+    "fund_zero",
+    *LOT_KINDS,
+)
 
 
 def approval_directory(config: Config) -> Path:
@@ -221,6 +230,7 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
             "stock_volume": reviewed_volume,
             "renamed_volume": reviewed_volume,
             "fund_zero": _coverage,
+            **dict.fromkeys(LOT_KINDS, reviewed_volume),
         }[kind]
         report = operation(config, batch, digest, apply)
         if apply:
