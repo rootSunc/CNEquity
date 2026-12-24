@@ -9,7 +9,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.run_scope import backfill_of
 from cnequity.sources.sina import sina_retry
-from cnequity.steps.bars import amounts
+from cnequity.steps.bars import amounts, bar_scope
 from cnequity.steps.bars._base import (
     _SINA_RATE_LIMIT_CIRCUIT_SECONDS,
     _SINA_RATE_LIMIT_STATUS_CODES,
@@ -221,11 +221,21 @@ def fetch_bars_via_sina(
         covered_dates[symbol] = set(bars["trade_date"].to_list())
         frames.append(bars)
 
+    # The batch may start before a new listing. Use the same listing
+    # window as the staged gap check, without scanning the master when
+    # every response already covers the full range.
     expected_dates = set(list_trading_dates(config, start, end))
+    spans = None
     for symbol in requested_symbols:
         if symbol in failed:
             continue
-        if expected_dates - covered_dates.get(symbol, set()):
+        missing = expected_dates - covered_dates.get(symbol, set())
+        if not missing:
+            continue
+        if spans is None:
+            spans = bar_scope._instrument_spans(config)
+        first, last = bar_scope._bar_window(spans.get(symbol, (None, None, None)), start, end)
+        if any(first <= day <= last for day in missing):
             failed.append(symbol)
 
     supplement_findings: list[dict] = []

@@ -1005,3 +1005,35 @@ def test_a_renamed_code_reaches_neither_the_fetch_nor_the_events(tmp_path, monke
 
     assert "430090.BJ" not in targets
     assert set(targets) == {"600001.SH", "830002.BJ"}
+
+
+def test_sina_range_skips_only_sessions_outside_verified_listing_life(tmp_path, monkeypatch):
+    from cnequity.steps.bars import bar_scope
+
+    cfg = Config(data_root=tmp_path / "data", sources={"sina": True})
+    first, listed, last = (date(2026, 7, day) for day in (20, 21, 22))
+    spans = {
+        "920000.BJ": (listed, None, "stock"),
+        "920001.BJ": (listed, None, "stock"),
+        "920002.BJ": (listed, None, "stock"),
+        "920003.BJ": (None, listed, "stock"),
+    }
+    monkeypatch.setattr(bar_scope, "_instrument_spans", lambda config: spans)
+    observations = {
+        "920000.BJ": [listed, last],
+        "920001.BJ": [listed],
+        "920002.BJ": [last],
+        "920003.BJ": [first, listed],
+        "920004.BJ": [listed, last],
+    }
+    result = fetch_bars_via_sina(
+        cfg,
+        list(observations),
+        first,
+        last,
+        "new-listing",
+        fetch=lambda symbol, client: _bars(symbol, observations[symbol]),
+    )
+    assert result["failed_symbol_names"] == ["920001.BJ", "920002.BJ", "920004.BJ"]
+    assert result["source_outcomes"]["sina"]["failed_symbols"] == 3
+    assert _staged(cfg, "new-listing").height == 8
