@@ -7,7 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.bse_codes import listing_series
+from cnequity.domain.security_identifiers import daily_listing_series
 from cnequity.domain.symbols import filter_ingest_universe, is_subscription_placeholder
 from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.query.calendar import list_trading_dates
@@ -40,7 +40,7 @@ def missing_bar_keys(
     if not sessions or instruments.is_empty():
         return pl.DataFrame(schema=KEYS)
     expected = (
-        listing_series(instruments)
+        daily_listing_series(instruments)
         .select("symbol", "list_date", "delist_date")
         .join(pl.DataFrame({"trade_date": sessions}, schema={"trade_date": pl.Date}), how="cross")
         .filter(
@@ -92,14 +92,15 @@ def daily_bar_coverage(config: Config, start: date, end: date) -> dict:
         from cnequity.storage.instrument_catalog import listed_fund_symbols
 
         scope = sorted(set(scope) | set(listed_fund_symbols(instruments, end, start=start)))
-    instruments = listing_series(instruments.filter(pl.col("symbol").is_in(scope)))
+    instruments = daily_listing_series(instruments.filter(pl.col("symbol").is_in(scope)))
     scope = instruments["symbol"].unique().sort().to_list()
     unknown = instruments.filter(pl.col("list_date").is_null())["symbol"].unique().sort().to_list()
     instruments = instruments.select("symbol", "list_date", "delist_date")
     sessions = list_trading_dates(config, start, end)
-    from cnequity.storage.repairs.reviewed_stock_zero import reviewed_zero_keys
+    from cnequity.quality.legacy_answers import legacy_zero_keys
+    from cnequity.quality.reviewed_stock_zero import reviewed_zero_keys
 
-    reviewed = reviewed_zero_keys(config, start, end)
+    reviewed = reviewed_zero_keys(config, start, end) | legacy_zero_keys(config, start, end)
     has_bars = has_dataset(config, "daily_bars")
     summaries: dict[str, dict] = {}
     total = 0

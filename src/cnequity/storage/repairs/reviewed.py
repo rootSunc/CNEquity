@@ -43,6 +43,8 @@ REVIEW_KINDS = (
     "fund_factors",
     *LOT_KINDS,
     "stock_zero_sse",
+    "restated_volume",
+    "legacy_zero",
 )
 
 
@@ -244,6 +246,7 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
         if not keys or len(keys) != len(rows) or any(day >= today for _, day in keys):
             raise ValueError("Expected unique historical sessions")
         from cnequity.storage.repairs.reviewed_bse import reviewed_bse
+        from cnequity.storage.repairs.reviewed_empty import reviewed_empty
         from cnequity.storage.repairs.reviewed_factors import reviewed_factors
         from cnequity.storage.repairs.reviewed_fund import reviewed_closing_prints
         from cnequity.storage.repairs.reviewed_stock_zero import reviewed_stock_zero
@@ -256,6 +259,8 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
             "stock_zero": reviewed_stock_zero,
             "stock_zero_notice": reviewed_stock_zero,
             "stock_zero_sse": reviewed_stock_zero,
+            "restated_volume": reviewed_empty,
+            "legacy_zero": reviewed_empty,
             "bse": reviewed_bse,
             "stock_volume": reviewed_volume,
             "renamed_volume": reviewed_volume,

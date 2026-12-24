@@ -62,6 +62,16 @@ IDENTIFIER_CHANGES: tuple[SecurityIdentifierChange, ...] = (
         source_published_at=datetime.fromisoformat("2019-12-15T16:00:00+00:00"),
         document_sha256="46160431c51df23c30b3be802eb140492255128fb166d103ed735a62f303ab05",
     ),
+    SecurityIdentifierChange(
+        predecessor="600849.SH",
+        successor="601607.SH",
+        effective_date=date(2010, 3, 5),
+        share_ratio=1.0,
+        announcement_id="57644871",
+        announcement_url="https://static.cninfo.com.cn/finalpage/2010-03-03/57644871.PDF",
+        source_published_at=datetime.fromisoformat("2010-03-02T22:35:00+00:00"),
+        document_sha256="02c3aa51877e94c0ce25f16a3dc553fd3fc6d47c5b4124f1211a245186a084fe",
+    ),
 )
 
 # The current vendor label 302132.SZ is also attached to 2016–2024 rows.
@@ -168,3 +178,53 @@ def transitions_on(on_date: date) -> tuple[SecurityIdentifierChange, ...]:
     """Return identifier changes effective on one date."""
 
     return tuple(event for event in IDENTIFIER_CHANGES if event.effective_date == on_date)
+
+
+# Only verified full-history restatements belong here. A dated transfer alone
+# says nothing about whether a feed also carries the earlier bars.
+_RESTATED_BARS = frozenset({("600849.SH", "601607.SH")})
+
+
+def restated_listings(instruments: pl.DataFrame) -> dict[str, str]:
+    """Old listings fully represented by a successor from the same first date."""
+    if not {"symbol", "asset_type", "list_date", "delist_date"} <= set(instruments.columns):
+        return {}
+    represented = {}
+    for event in IDENTIFIER_CHANGES:
+        old, new = event.predecessor, event.successor
+        if (old, new) not in _RESTATED_BARS or event.share_ratio != 1.0:
+            continue
+        pair = instruments.filter(pl.col("symbol").is_in([old, new]))
+        if pair.height != 2 or pair["symbol"].n_unique() != 2:
+            continue
+        rows = {r["symbol"]: r for r in pair.iter_rows(named=True)}
+        prior, current = rows[old], rows[new]
+        if (
+            prior["asset_type"] != "stock"
+            or current["asset_type"] != "stock"
+            or not prior["list_date"]
+            or current["list_date"] != prior["list_date"]
+            or prior["list_date"] >= event.effective_date
+            or prior["delist_date"] != event.effective_date
+            or (current["delist_date"] and current["delist_date"] <= event.effective_date)
+            or current.get("prev_symbol") not in (None, "", old)
+        ):
+            continue
+        if (
+            "prev_symbol" in instruments.columns
+            and instruments.filter(
+                (pl.col("prev_symbol") == old) & (pl.col("symbol") != new)
+            ).height
+        ):
+            continue
+        represented[old] = new
+    return represented
+
+
+def daily_listing_series(instruments: pl.DataFrame) -> pl.DataFrame:
+    """One demand per represented series. The successor itself remains required."""
+    from cnequity.domain.bse_codes import listing_series
+
+    instruments = listing_series(instruments)
+    old = restated_listings(instruments)
+    return instruments.filter(~pl.col("symbol").is_in(list(old))) if old else instruments

@@ -26,13 +26,13 @@ from pathlib import Path
 
 import polars as pl
 
-from cnequity.domain.bse_codes import listing_series
 from cnequity.domain.datasets import (
     DATASETS,
     DatasetSpec,
     history_mode_for,
 )
 from cnequity.domain.market_time import SHANGHAI_TZ
+from cnequity.domain.security_identifiers import daily_listing_series
 from cnequity.domain.symbols import filter_ingest_universe, is_subscription_placeholder
 from cnequity.domain.trading_status import independent_suspension_keys
 from cnequity.meta_layout import LAKE_DIR, lake_dir
@@ -187,7 +187,7 @@ class BarUniverse(Universe):
                 ]
             )
         )
-        instruments = listing_series(instruments)
+        instruments = daily_listing_series(instruments)
         scope = set(
             filter_ingest_universe(instruments["symbol"].to_list(), self._config.ingest_universe)
         )

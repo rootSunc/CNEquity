@@ -132,3 +132,33 @@ def test_historical_vendor_label_collapses_to_native_issuer_only_in_evidenced_wi
             "source": "later_unknown",
         },
     ]
+
+
+def test_shanghai_pharma_uses_the_dated_code_and_a_single_listing():
+    from cnequity.domain.security_identifiers import daily_listing_series
+
+    old, new = "600849.SH", "601607.SH"
+    change = next(e for e in identifier_changes() if e.predecessor == old)
+    assert change.announcement_id == "57644871" and change.share_ratio == 1
+    assert canonical_symbol(new, date(2010, 3, 4)) == old
+    assert canonical_symbol(old, date(2010, 3, 5)) == new
+    assert identifier_aliases(new) == {old, new}
+    listed = date(1994, 3, 24)
+    stocks = pl.DataFrame(
+        dict(
+            symbol=[old, new],
+            list_date=[listed, listed],
+            delist_date=[date(2010, 3, 5), None],
+            asset_type=["stock", "stock"],
+        )
+    )
+    assert daily_listing_series(stocks)["symbol"].to_list() == [new]
+    assert daily_listing_series(stocks.head(1)).height == 1
+    assert daily_listing_series(pl.concat([stocks, stocks.tail(1)])).height == 3
+    for changed in [
+        stocks.with_columns(pl.Series("list_date", [listed, date(2010, 3, 5)])),
+        stocks.with_columns(pl.Series("delist_date", [date(2010, 3, 4), None])),
+        stocks.with_columns(pl.Series("prev_symbol", [None, "600001.SH"])),
+        stocks.with_columns(pl.Series("asset_type", ["stock", "etf"])),
+    ]:
+        assert daily_listing_series(changed).equals(changed)
