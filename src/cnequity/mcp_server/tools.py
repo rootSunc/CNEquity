@@ -437,7 +437,9 @@ def query_bars(
             ) from None
         origin = "live"
         try:
-            df = live.daily_bars(config, symbols=_symbols(symbols), start=start, end=end)
+            df = live.daily_bars(
+                config, symbols=_live_symbols(_symbols(symbols)), start=start, end=end
+            )
         except live.LiveUnavailable as exc:
             raise ToolError(str(exc)) from exc
     now_rows = 0
@@ -475,6 +477,15 @@ def query_bars(
                 "1.0 (adj_is_exact=false). Treat those prices as unadjusted."
             )
     return payload
+
+
+def _live_symbols(symbols: list[str] | None) -> list[str] | None:
+    from cnequity.domain.symbols import lake_symbols
+
+    try:
+        return lake_symbols(symbols) if symbols else symbols
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
 
 
 def _with_now(config: Config, df, symbols: Any, *, adjust: str | None, end: str | None):
@@ -706,25 +717,12 @@ def _guard_sql(sql: str) -> str:
     The connection is opened read-only as well; this catches what read-only does
     not, notably `COPY ... TO`, which writes outside the database file.
     """
-    import duckdb
+    from cnequity.query.views import single_select
 
-    text = str(sql or "").strip()
-    if not text:
-        raise ToolError("sql must be a non-empty query")
     try:
-        statements = duckdb.extract_statements(text)
-    except Exception as exc:  # noqa: BLE001 — a parse failure is the agent's to fix
-        raise ToolError(f"could not parse SQL: {exc}") from exc
-
-    if len(statements) != 1:
-        raise ToolError(f"expected one statement, got {len(statements)}. Send a single SELECT.")
-    kind = statements[0].type
-    if kind != duckdb.StatementType.SELECT:
-        raise ToolError(
-            f"only SELECT is allowed here, got {kind.name}. This tool reads the "
-            "lake; ingestion and maintenance are `cne` commands."
-        )
-    return text
+        return single_select(sql)
+    except ReaderError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def _configure_sql_connection(con: Any, config: Config) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -34,6 +34,7 @@ from cnequity.domain.pit import (
     retain_pit_vintages,
 )
 from cnequity.domain.schemas import DATASET_SCHEMAS, PRIMARY_KEYS, validate_dataframe
+from cnequity.domain.symbols import lake_symbols, spell_symbol
 from cnequity.query.market import (
     LakeRead,
     market_adjustment,
@@ -639,6 +640,20 @@ def pit_scan_window(
     return None, None
 
 
+def _requested_symbols(dataset: str, symbols: str | Sequence[str] | None) -> list[str] | None:
+    """*symbols* as *dataset* spells them; an unrecognised one raises instead of matching nothing."""
+    if not symbols:
+        return None
+    kind = "index" if dataset == "index_bars" else None
+    if DATASETS[dataset].read.foreign_symbols:
+        queries = [symbols] if isinstance(symbols, str) else symbols
+        return [spell_symbol(query, kind=kind) or query for query in queries]
+    try:
+        return lake_symbols(symbols, kind=kind)
+    except ValueError as exc:
+        raise ReaderError(str(exc)) from None
+
+
 def _apply_symbol_filter(df: pl.DataFrame, symbols: list[str] | None) -> pl.DataFrame:
     if not symbols or df.is_empty() or "symbol" not in df.columns:
         return df
@@ -808,7 +823,7 @@ def load(
     profile: UniverseProfileLike | None = None,
     as_of: str | date | None = None,
     items: list[str] | None = None,
-    symbols: list[str] | None = None,
+    symbols: str | Sequence[str] | None = None,
     strict_adj: bool = False,
     strict_universe: bool = False,
     all_vintages: bool = False,
@@ -892,7 +907,10 @@ def load(
         Choose strict explicitly when the research needs evidence the lake
         held on that date, and record the mode in research manifests.
     symbols:
-        Restrict to these symbols when the dataset has a ``symbol`` column.
+        Restrict to these symbols when the dataset has a ``symbol`` column: one
+        or a list. ``600519`` and ``sh600519`` are read as ``600519.SH``; in
+        ``index_bars`` a bare code is an index. Anything else without an exchange
+        suffix raises ``ReaderError``.
     strict_universe:
         If true, a supported ``universe`` raises when instruments, daily
         trading-status coverage, or versioned historical ST evidence is missing
@@ -920,6 +938,7 @@ def load(
         scope = read_scope_rules.resolve(universe, profile, strict_universe)
         if dataset not in CURATED_DATASETS | DERIVED_DATASETS:
             raise ReaderError(f"unknown dataset {dataset!r}")
+        symbols = _requested_symbols(dataset, symbols)
         effective_pit_mode: PitMode = "best_effort" if pit_mode is None else pit_mode
         if effective_pit_mode not in ("strict", "best_effort"):
             raise ReaderError(f"unsupported pit_mode {pit_mode!r}; use 'strict' or 'best_effort'")
@@ -1082,7 +1101,7 @@ def scan(
     *,
     start: str | date | None = None,
     end: str | date | None = None,
-    symbols: list[str] | None = None,
+    symbols: str | Sequence[str] | None = None,
     config: Config | None = None,
     data_root: str | Path | None = None,
     revision: RevisionSelection | None = None,
@@ -1099,6 +1118,7 @@ def scan(
     revision_selection = _merge_revision_selection(revision, revision_map)
     if dataset not in CURATED_DATASETS | DERIVED_DATASETS:
         raise ReaderError(f"unknown dataset {dataset!r}")
+    symbols = _requested_symbols(dataset, symbols)
     pinned = _revision_for_dataset(revision_selection, dataset)
     if not has_dataset(cfg, dataset, revision=pinned):
         raise ReaderError(_missing_dataset_message(dataset, _dataset_root(cfg, dataset), cfg))

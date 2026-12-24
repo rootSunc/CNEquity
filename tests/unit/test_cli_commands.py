@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import click
 import polars as pl
 import pytest
 from click.testing import CliRunner
@@ -2971,3 +2972,64 @@ def test_mcp_describe_lake_carries_the_kept_gate_verdict(cfg_path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"code": 1, "verdict": "failing"}), encoding="utf-8")
     assert describe_lake(cfg)["readiness"] == {"code": 1, "verdict": "failing"}
+
+
+@pytest.mark.parametrize(
+    "sql", ["COPY (SELECT 1) TO '{path}'", "EXPLAIN ANALYZE COPY (SELECT 1) TO '{path}'"]
+)
+def test_query_sql_cannot_write_a_file(cfg_path, tmp_path, sql):
+    target = tmp_path / "victim.csv"
+    target.write_text("keep")
+    result = CliRunner().invoke(
+        cli, ["query", "--config", cfg_path, "--sql", sql.format(path=target.as_posix())]
+    )
+    assert result.exit_code == 1, result.output
+    assert "only SELECT" in result.output
+    assert target.read_text() == "keep"
+
+
+def test_query_out_writes_the_whole_result(cfg_path, tmp_path):
+    sql = "SELECT range AS n FROM range(50)"
+    for name in ("rows.csv", "rows.parquet"):
+        target = tmp_path / name
+        target.write_text("old")
+        result = CliRunner().invoke(
+            cli, ["query", "--config", cfg_path, "--sql", sql, "--out", str(target)]
+        )
+        assert result.exit_code == 0, result.output
+        read = pl.read_csv if name.endswith("csv") else pl.read_parquet
+        assert read(target)["n"].to_list() == list(range(50))
+    assert not list(tmp_path.glob(".rows*"))
+
+
+def test_query_out_refuses_the_lake_and_other_formats(cfg_path, tmp_path):
+    from cnequity.config import load_config
+
+    root = load_config(cfg_path).data_root
+    root.mkdir(parents=True, exist_ok=True)
+    for target in (root / "rows.csv", tmp_path / "rows.xlsx", tmp_path / "missing" / "rows.csv"):
+        result = CliRunner().invoke(
+            cli, ["query", "--config", cfg_path, "--sql", "SELECT 1", "--out", str(target)]
+        )
+        assert result.exit_code == 2, result.output
+        assert not target.exists()
+
+
+def test_a_failed_query_leaves_the_out_file_alone(cfg_path, tmp_path):
+    target = tmp_path / "rows.csv"
+    target.write_text("keep")
+    sql = "SELECT error('boom')"
+    result = CliRunner().invoke(
+        cli, ["query", "--config", cfg_path, "--sql", sql, "--out", str(target)]
+    )
+    assert result.exit_code == 1, result.output
+    assert target.read_text() == "keep"
+    assert not list(tmp_path.glob(".rows*"))
+
+
+def test_symbols_option_reads_bare_codes_and_refuses_names():
+    from cnequity.cli.backfill_cmds import _symbol_tuple
+
+    assert _symbol_tuple("600519,sz000001") == ("600519.SH", "000001.SZ")
+    with pytest.raises(click.BadParameter):
+        _symbol_tuple("贵州茅台")

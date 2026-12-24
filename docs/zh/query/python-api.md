@@ -69,6 +69,8 @@ with read_scope():
     df = lf.filter(pl.col("close") > 0).collect()
 ```
 
+`symbols` 可以是一个代码或一个列表。`600519`、`sh600519` 都按 `600519.SH` 读取；在 `index_bars` 里，六位代码按指数识别。认不出的写法（如股票名称）会报错，不会返回空表。
+
 `scan()` 返回原始的 `polars.LazyFrame`，只做日期分区与代码过滤，不执行复权、股票池或 PIT。参数为 `start`、`end`、`symbols`、`revision`、`revision_map`、`config`、`data_root`。
 
 !!! warning "在 `read_scope()` 里收集延迟查询"

@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import os
 import re
 import socket
 import sys
@@ -27,7 +28,7 @@ from cnequity.config.logging import logging_settings
 from cnequity.i18n import N_, _
 from cnequity.query.on_demand import OnDemandService
 from cnequity.query.reader import ReaderError
-from cnequity.query.views import require_published_sql, views_connection
+from cnequity.query.views import require_published_sql, single_select, views_connection
 from cnequity.run_scope import set_run_flags
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -296,6 +297,43 @@ def serve(
                 pass
 
 
+def _check_query_out(cfg, path: Path) -> None:
+    """Refuse a --out this command cannot write, or must not: a file of the lake's own."""
+    if path.suffix.lower() not in (".csv", ".parquet"):
+        raise click.BadParameter(_("Use a .csv or .parquet file name"), param_hint="--out")
+    target = path.expanduser().resolve()
+    # By identity, not by name: macOS and Windows spell one folder several ways.
+    if cfg.data_root.exists() and any(
+        parent.exists() and parent.samefile(cfg.data_root) for parent in target.parents
+    ):
+        raise click.BadParameter(
+            _("{path} is inside the lake; choose a file outside {data_root}").format(
+                path=path, data_root=cfg.data_root
+            ),
+            param_hint="--out",
+        )
+    if not target.parent.is_dir():
+        raise click.BadParameter(
+            _("The folder {path} does not exist").format(path=target.parent), param_hint="--out"
+        )
+
+
+def _write_query(relation, path: Path) -> None:
+    """Stream *relation* to *path*; a failed query leaves an existing file as it was."""
+    from equitylake_core.files import replace_with_retry
+
+    target = path.expanduser().resolve()
+    partial = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        if target.suffix.lower() == ".csv":
+            relation.write_csv(str(partial), header=True)
+        else:
+            relation.write_parquet(str(partial))
+        replace_with_retry(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 @cli.command()
 @config_option
 @click.option(
@@ -311,12 +349,22 @@ def serve(
     is_flag=True,
     help=N_("Refresh the on-demand cache before fetching (requires both --dataset and --symbol)."),
 )
+@click.option(
+    "--out",
+    "out_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help=N_(
+        "Write the whole --sql result to this .csv or .parquet file, replacing it, instead of printing a preview."
+    ),
+)
 def query(
     config_path: str,
     sql: str,
     dataset: str | None,
     symbol: str | None,
     refresh: bool,
+    out_path: Path | None,
 ):
     """Run DuckDB SQL, or fetch a single dataset on demand."""
     cfg = _cfg(config_path)
@@ -324,6 +372,10 @@ def query(
         raise click.UsageError(_("--dataset and --symbol must be given together"))
     if refresh and dataset is None:
         raise click.UsageError(_("--refresh needs both --dataset and --symbol"))
+    if out_path is not None:
+        if dataset is not None:
+            raise click.UsageError(_("--out only works with --sql"))
+        _check_query_out(cfg, out_path)
     if dataset and symbol:
         svc = OnDemandService(cfg)
         fetch_kwargs = {"refresh": True} if refresh else {}
@@ -345,6 +397,7 @@ def query(
 
     with lake_read(lake_root(cfg)):
         try:
+            sql = single_select(sql)
             require_published_sql(cfg, sql)
         except ReaderError as exc:
             raise click.ClickException(str(exc)) from None
@@ -353,6 +406,10 @@ def query(
             # DuckDB's own message already names the line, the column and the near
             # miss. Keep that text and drop the Python traceback wrapped around it.
             try:
+                if out_path is not None:
+                    _write_query(con.sql(sql), out_path)
+                    click.echo(_("Wrote {path}").format(path=out_path))
+                    return
                 df = pl.from_arrow(con.sql(sql).to_arrow_table())
             except duckdb.Error as exc:
                 raise click.ClickException(str(exc)) from exc

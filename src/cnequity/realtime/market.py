@@ -37,7 +37,7 @@ import polars as pl
 
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
-from cnequity.domain.symbols import PREFIX_WHITELIST
+from cnequity.domain.symbols import spell_symbol
 from cnequity.realtime.search import Hit
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 from equitylake_core.source import FetchError
@@ -47,9 +47,6 @@ logger = logging.getLogger(__name__)
 #: Vendor prefixes on a short name: ex-dividend / ex-rights / both, and a new
 #: listing's first day (N) and following days without limits (C).
 _FLAG = re.compile(r"^(XD|XR|DR|N|C)(?=[^\x00-\x7f])")
-_CODE = re.compile(r"^(?P<code>\d{6})(?:\.(?P<suffix>SH|SZ|BJ|SS))?$", re.IGNORECASE)
-_PREFIXED = re.compile(r"^(?P<prefix>SH|SZ|BJ)(?P<code>\d{6})$", re.IGNORECASE)
-
 #: Boards :meth:`AShareMarket.universe` knows: which listed securities each takes.
 _STOCK = pl.col("asset_type") == "stock"
 BOARDS: dict[str, pl.Expr] = {
@@ -68,21 +65,6 @@ _PAUSE = time(9, 25)
 _MORNING = (time(9, 30), time(11, 30))
 _AFTERNOON = (time(13, 0), time(14, 57))
 _CLOSE = time(15, 0)
-
-
-def infer_symbol(code: str, *, kind: str | None = None) -> str:
-    """The lake symbol of a bare six-digit *code*."""
-    if kind == "index":
-        if code.startswith("399"):
-            return f"{code}.SZ"
-        if code.startswith("899"):
-            return f"{code}.BJ"
-        return f"{code}.SH"
-    if code.startswith(PREFIX_WHITELIST["BJ"]):
-        return f"{code}.BJ"
-    if code.startswith(("6", "5", "900", "11")):
-        return f"{code}.SH"
-    return f"{code}.SZ"
 
 
 def _uncut(name: str | None, flag: str | None, listed: str | None) -> str | None:
@@ -176,15 +158,9 @@ class AShareMarket:
         return [self._resolve_one(query.strip(), kind) for query in queries]
 
     def _resolve_one(self, query: str, kind: str | None) -> str:
-        match = _CODE.match(query)
-        if match:
-            suffix = (match.group("suffix") or "").upper()
-            if suffix:
-                return f"{match.group('code')}.{'SH' if suffix == 'SS' else suffix}"
-            return infer_symbol(match.group("code"), kind=kind)
-        match = _PREFIXED.match(query)
-        if match:
-            return f"{match.group('code')}.{match.group('prefix').upper()}"
+        spelled = spell_symbol(query, kind=kind)
+        if spelled is not None:
+            return spelled
         return self._by_name(query, kind)
 
     def _by_name(self, query: str, kind: str | None) -> str:

@@ -69,6 +69,8 @@ with read_scope():
     df = lf.filter(pl.col("close") > 0).collect()
 ```
 
+`symbols` takes one symbol or a list. `600519` and `sh600519` are read as `600519.SH`; in `index_bars` a six-digit code is an index. A spelling that is not a symbol, such as a company name, raises an error instead of returning an empty table.
+
 `scan()` returns a raw `polars.LazyFrame` with date-partition and symbol filtering only; it applies no adjustment, universe, or PIT. Its parameters are `start`, `end`, `symbols`, `revision`, `revision_map`, `config`, and `data_root`.
 
 !!! warning "Collect lazy queries inside `read_scope()`"

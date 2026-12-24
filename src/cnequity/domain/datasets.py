@@ -287,6 +287,9 @@ class ReadRules:
     # The query date column holds report-period labels (``2024Q1``), so
     # ``start``/``end`` select the quarters they fall in.
     quarter_label_dates: bool = False
+    # ``symbols=`` holds other markets' tickers (``GLYC``), so one without an
+    # exchange suffix is not a mistake.
+    foreign_symbols: bool = False
     # Another dataset whose rows a read of this one includes.
     read_also: ReadAlso | None = None
     # ``as_of=`` on a dataset that is not point-in-time: which rows held then.
@@ -1152,6 +1155,7 @@ _SPECS = [
         support="best_effort",
         # THS gives no price for its bond, ETF, HK, US and board lists.
         value_rules=ValueRules(zero_is_missing=("price",)),
+        read=ReadRules(foreign_symbols=True),
         unit_contract={
             "pct_change": "percent",
             "price": "source_native",

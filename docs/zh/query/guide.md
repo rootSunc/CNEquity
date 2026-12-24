@@ -61,6 +61,14 @@ cne storage export daily_bars --out ./parquet-export
 
 该命令只读已发布数据，将结果写到指定目录。适用于 DuckDB、Polars 或其他直接读 Parquet 的程序。
 
+只要一条查询的结果时，用 `--out` 写成 `.csv` 或 `.parquet`。文件要放在湖目录之外，同名文件会被替换：
+
+```bash
+cne query --sql "SELECT * FROM daily_bars WHERE symbol = '600519.SH'" --out 600519.csv
+```
+
+`--sql` 只接受一条 SELECT，不接受 `COPY`、`SET` 等语句。
+
 ## MCP 接入 {#mcp}
 
 在支持 stdio 的客户端配置下列启动信息。使用湖配置的绝对路径。

@@ -196,7 +196,14 @@ def backfill(
 
 def _symbol_tuple(symbols_str: str | None) -> tuple[str, ...] | None:
     symbols = comma_values(symbols_str, "--symbols")
-    return None if symbols is None else tuple(dict.fromkeys(s.upper() for s in symbols))
+    if symbols is None:
+        return None
+    from cnequity.domain.symbols import lake_symbols
+
+    try:
+        return tuple(lake_symbols(s.upper() for s in symbols))
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--symbols") from None
 
 
 def run_backfill(config_path: str, request: BackfillRequest) -> None:
@@ -248,7 +255,7 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
             result["owed_derivations"] = owed
         emit_json(result, indent=2, default=str)
         if _fetched_nothing(result):
-            _explain_fetched_nothing()
+            _explain_fetched_nothing(result)
             raise SystemExit(1)
         if code := _run_status_exit_code(result["status"], result.get("reason_code")):
             raise SystemExit(code)
@@ -351,7 +358,7 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         result["owed_derivations"] = owed
     emit_json(result, indent=2, default=str)
     if fetched_nothing:
-        _explain_fetched_nothing()
+        _explain_fetched_nothing(result)
         raise SystemExit(1)
     code = _run_status_exit_code(result["status"], result.get("reason_code"))
     if code:
@@ -401,7 +408,21 @@ def _fetched_nothing(result: dict) -> bool:
     )
 
 
-def _explain_fetched_nothing() -> None:
+def _explain_fetched_nothing(result: dict) -> None:
+    errors = [
+        f"{step.get('step')}: {step['error']}"
+        for step in result.get("results") or []
+        if step.get("error")
+    ]
+    if errors and not result.get("fallback"):
+        # No source was tried, so the step's own error is the reason.
+        click.echo(
+            _("✗ This backfill failed before fetching anything: {errors}").format(
+                errors="; ".join(errors)
+            ),
+            err=True,
+        )
+        return
     click.echo(
         _(
             "✗ This backfill fetched nothing usable, so the range stays a gap in the coverage "

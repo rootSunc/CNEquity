@@ -61,6 +61,14 @@ cne storage export daily_bars --out ./parquet-export
 
 The export reads published data and writes files into the specified output directory. Use this for DuckDB, Polars, or other tools that read Parquet directly.
 
+To save the result of one query, use `--out` with a `.csv` or `.parquet` file name. The file must be outside the lake directory, and an existing file of that name is replaced:
+
+```bash
+cne query --sql "SELECT * FROM daily_bars WHERE symbol = '600519.SH'" --out 600519.csv
+```
+
+`--sql` accepts a single SELECT, not `COPY`, `SET` or other statements.
+
 ## Connect MCP {#mcp}
 
 Use the following launch configuration for a stdio-capable client. Supply the absolute path to the lake's config.

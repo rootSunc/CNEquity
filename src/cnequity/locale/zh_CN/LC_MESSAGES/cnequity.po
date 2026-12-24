@@ -1146,6 +1146,10 @@ msgstr "--no-events 只用于不带 --group / --all-groups / --stale-only / --co
 msgid "--no-scope only works with --datasets"
 msgstr "--no-scope 只能配合 --datasets 使用"
 
+#: cnequity/cli/consume_cmds.py
+msgid "--out only works with --sql"
+msgstr "--out 只能和 --sql 一起用"
+
 #: cnequity/orchestrator/backfill_request.py
 msgid "--outstanding takes its scope from the debt ledger; drop --symbols/--start/--end"
 msgstr "--outstanding 的范围取自欠账台账；请去掉 --symbols/--start/--end"
@@ -6290,6 +6294,11 @@ msgstr "首次 `cne init` 会创建它。"
 msgid "The first page has no quote rows"
 msgstr "首分页没有行情行"
 
+#: cnequity/cli/consume_cmds.py
+#, python-brace-format
+msgid "The folder {path} does not exist"
+msgstr "目录 {path} 不存在"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "The gate only looks at {value}: {value2} of them are stale, and {skipped} more belong to groups this machine does not run."
@@ -6885,6 +6894,10 @@ msgstr "用法："
 msgid "Use Streamable HTTP instead, listening on /mcp. For clients that only accept a remote URL (such as ChatGPT), used with a tunnel."
 msgstr "改用 Streamable HTTP，在 /mcp 上监听。给只接远程 URL 的客户端（如 ChatGPT）配合隧道使用。"
 
+#: cnequity/cli/consume_cmds.py
+msgid "Use a .csv or .parquet file name"
+msgstr "文件名要以 .csv 或 .parquet 结尾"
+
 #: cnequity/diagnostics/report.py
 msgid "Use a machine whose CPU supports AVX, or an ARM build of the packages."
 msgstr "换一台 CPU 支持 AVX 的机器，或改用这些包的 ARM 构建。"
@@ -7184,6 +7197,10 @@ msgstr "把有争议的行写到这里。"
 msgid "Write the JSON to this path instead of stdout; '-' means print."
 msgstr "把 JSON 写到这个路径而不是标准输出；'-' 表示打印。"
 
+#: cnequity/cli/consume_cmds.py
+msgid "Write the whole --sql result to this .csv or .parquet file, replacing it, instead of printing a preview."
+msgstr "把 --sql 的完整结果写到这个 .csv 或 .parquet 文件（同名文件会被替换），不再打印预览。"
+
 #: cnequity/ops/settings.py
 msgid "Writes to the current config after backing up the original file. Does not start fetching."
 msgstr "将写入当前配置，并先备份原文件。这次不会启动取数。"
@@ -7211,6 +7228,11 @@ msgstr "已写入 {out}"
 #, python-brace-format
 msgid "Wrote {archive} ({size:,} bytes); {kept} archives kept, {removed} removed."
 msgstr "已写入 {archive}（{size:,} 字节）；保留 {kept} 份，删除 {removed} 份。"
+
+#: cnequity/cli/consume_cmds.py
+#, python-brace-format
+msgid "Wrote {path}"
+msgstr "已写入 {path}"
 
 #: cnequity/diagnostics/source_health.py
 msgid "XLS download; an HTML answer is a risk-control page."
@@ -8195,6 +8217,11 @@ msgstr "{path} 已经继承内置默认值，无需精简。"
 msgid "{path} belongs to a {profile} lake, which has no schedule to compare or upgrade; `cne init` builds a lake with a full config."
 msgstr "{path} 是 {profile} 湖的配置，没有可比较或升级的调度；`cne init` 会建立带完整配置的湖。"
 
+#: cnequity/cli/consume_cmds.py
+#, python-brace-format
+msgid "{path} is inside the lake; choose a file outside {data_root}"
+msgstr "{path} 在湖目录里；请选 {data_root} 以外的文件"
+
 #: cnequity/config/drift.py
 #, python-brace-format
 msgid "{path} matches the packaged example config."
@@ -8324,6 +8351,11 @@ msgstr "✓ 湖可用：新鲜度、覆盖和质量都通过"
 #, python-brace-format
 msgid "✗ The lake build has not finished yet (run {run_id}). Everything already downloaded is saved."
 msgstr "✗ 建湖还没完成（run {run_id}）。已下载的部分都已保存。"
+
+#: cnequity/cli/backfill_cmds.py
+#, python-brace-format
+msgid "✗ This backfill failed before fetching anything: {errors}"
+msgstr "✗ 这次回补在取数之前就失败了：{errors}"
 
 #: cnequity/cli/backfill_cmds.py
 msgid "✗ This backfill fetched nothing usable, so the range stays a gap in the coverage record. `fallback` above gives the reason (sources unavailable, or unable to serve this range) and the sources tried; the log has the reason for each key."

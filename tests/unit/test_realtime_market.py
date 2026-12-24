@@ -9,8 +9,9 @@ import pytest
 
 import cnequity
 from cnequity.domain.market_time import SHANGHAI_TZ
+from cnequity.domain.symbols import infer_symbol
 from cnequity.realtime import api
-from cnequity.realtime.market import AShareMarket, infer_symbol, session_at, strip_flag
+from cnequity.realtime.market import AShareMarket, session_at, strip_flag
 from cnequity.realtime.search import Hit, parse, request
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 from equitylake_core.source import FetchError

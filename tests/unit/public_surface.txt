@@ -157,6 +157,7 @@ cne profile show <name>
 cne query
 cne query --config
 cne query --dataset
+cne query --out
 cne query --refresh
 cne query --sql
 cne query --symbol

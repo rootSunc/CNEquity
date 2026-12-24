@@ -507,6 +507,32 @@ def sql_referenced_datasets(sql: str) -> set[str]:
     return needed
 
 
+def single_select(sql: str) -> str:
+    """*sql* when it is exactly one SELECT, by DuckDB's own parser; :class:`ReaderError` otherwise.
+
+    ``COPY ... TO`` writes files, a lake's published Parquet included, whatever
+    the connection's access mode.
+    """
+    from cnequity.query.reader import ReaderError
+
+    text = str(sql or "").strip()
+    if not text:
+        raise ReaderError("sql must be a non-empty query")
+    try:
+        statements = duckdb.extract_statements(text)
+    except duckdb.Error as exc:
+        raise ReaderError(f"could not parse SQL: {exc}") from exc
+    if len(statements) != 1:
+        raise ReaderError(f"expected one statement, got {len(statements)}. Send a single SELECT.")
+    kind = statements[0].type
+    if kind != duckdb.StatementType.SELECT:
+        raise ReaderError(
+            f"only SELECT is allowed here, got {kind.name}. This reads the "
+            "lake; ingestion and maintenance are `cne` commands."
+        )
+    return text
+
+
 def require_published_sql(config: Config, sql: str) -> None:
     """Refuse user SQL that reads a dataset with no published revision.
 

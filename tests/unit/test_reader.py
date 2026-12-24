@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.query.reader import MissingAdjustmentError, ReaderError, load, resolve_config
+from cnequity.query.reader import MissingAdjustmentError, ReaderError, load, resolve_config, scan
 from cnequity.query.universe import apply_universe_filter
 
 
@@ -924,3 +924,14 @@ def test_list_datasets_reuses_a_catalog_snapshot_and_follows_the_next_publish(tm
     updated = list_datasets(config=cfg).filter(pl.col("dataset") == "daily_bars").to_dicts()[0]
     assert updated["coverage_end"] == date(2024, 6, 19)
     assert updated["revision_id"] != first["revision_id"]
+
+
+@pytest.mark.parametrize("symbols", ["600519.SH", "600519", ["sh600519"], ["600519", "600519.SH"]])
+def test_load_reads_every_spelling_of_a_symbol(lake, symbols):
+    assert load("daily_bars", symbols=symbols, config=lake)["symbol"].to_list() == ["600519.SH"]
+    assert scan("daily_bars", symbols=symbols, config=lake).collect().height == 1
+
+
+def test_load_refuses_a_name_instead_of_returning_no_rows(lake):
+    with pytest.raises(ReaderError, match="not a symbol"):
+        load("daily_bars", symbols=["贵州茅台"], config=lake)

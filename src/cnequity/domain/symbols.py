@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 PREFIX_WHITELIST = {
@@ -135,6 +137,67 @@ def parse_symbol(symbol: str) -> SymbolInfo:
     if exchange not in ("SH", "SZ", "BJ"):
         raise ValueError(f"Unknown exchange: {exchange}")
     return SymbolInfo(symbol=symbol, code=code, exchange=exchange)
+
+
+_CODE = re.compile(r"^(?P<code>\d{6})(?:\.(?P<suffix>SH|SZ|BJ|SS))?$", re.IGNORECASE)
+_PREFIXED = re.compile(r"^(?P<prefix>SH|SZ|BJ)(?P<code>\d{6})$", re.IGNORECASE)
+
+
+def infer_symbol(code: str, *, kind: str | None = None) -> str:
+    """The lake symbol of a bare six-digit *code*: a stock, fund or bond, or an index."""
+    if kind == "index":
+        if code.startswith("399"):
+            return f"{code}.SZ"
+        if code.startswith("899"):
+            return f"{code}.BJ"
+        return f"{code}.SH"
+    if code.startswith(PREFIX_WHITELIST["BJ"]):
+        return f"{code}.BJ"
+    # 117xxx are Shenzhen's exchangeable bonds; the other 11xxxx, 100xxx, 132xxx
+    # and 145xxx convertible and exchangeable bonds are Shanghai's.
+    if code.startswith("117"):
+        return f"{code}.SZ"
+    if code.startswith(("6", "5", "900", "11", "100", "132", "145")):
+        return f"{code}.SH"
+    return f"{code}.SZ"
+
+
+def spell_symbol(query: str, *, kind: str | None = None) -> str | None:
+    """``600519``, ``sh600519``, ``600519.sh`` or ``600519.SS`` as the lake spells it.
+
+    ``None`` when *query* is none of these: a name, or another market's symbol.
+    """
+    query = query.strip()
+    if match := _CODE.match(query):
+        suffix = (match.group("suffix") or "").upper()
+        if suffix:
+            return f"{match.group('code')}.{'SH' if suffix == 'SS' else suffix}"
+        return infer_symbol(match.group("code"), kind=kind)
+    if match := _PREFIXED.match(query):
+        return f"{match.group('code')}.{match.group('prefix').upper()}"
+    return None
+
+
+def lake_symbols(symbols: str | Iterable[str], *, kind: str | None = None) -> list[str]:
+    """*symbols* in the lake's spelling, in order and without repeats.
+
+    Anything with a dot that is not a six-digit code (``CU2501.SHF``) passes
+    unchanged. A string without one names no symbol the lake could hold, so it
+    raises :class:`ValueError` rather than match nothing.
+    """
+    queries = [symbols] if isinstance(symbols, str) else list(symbols)
+    out: list[str] = []
+    for query in queries:
+        spelled = spell_symbol(query, kind=kind)
+        if spelled is None:
+            if "." not in query:
+                raise ValueError(
+                    f"{query!r} is not a symbol; write it as 600519.SH "
+                    "(600519 and sh600519 are accepted too)"
+                )
+            spelled = query
+        out.append(spelled)
+    return list(dict.fromkeys(out))
 
 
 def format_symbol(code: str, exchange: str) -> str:
