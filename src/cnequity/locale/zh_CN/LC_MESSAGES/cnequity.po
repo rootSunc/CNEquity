@@ -462,6 +462,11 @@ msgstr "  可背书窗口：无"
 msgid "  Endorsable window: {start}..{end} (the longest range the evidence supports; a research window inside it passes)"
 msgstr "  可背书窗口：{start}..{end}（证据支持的最长区间；研究窗口落在里面即可放行）"
 
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "  Error: {message}"
+msgstr "  错误：{message}"
+
 #: cnequity/cli/schedule_cmds.py
 #, python-brace-format
 msgid "  Event group {group} every {minutes} minutes"
@@ -594,6 +599,11 @@ msgid "  Snapshot catch-up after {at}"
 msgstr "  {at} 之后补抓快照"
 
 #: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "  Started {started}, finished {finished} (Beijing time)"
+msgstr "  开始 {started}，结束 {finished}（北京时间）"
+
+#: cnequity/cli/quality_cmds.py
 msgid "  Stats are stale or not generated yet; recomputing…"
 msgstr "  统计表过期或尚未生成，正在重算…"
 
@@ -685,6 +695,16 @@ msgstr "  无需处理；已记录"
 #, python-brace-format
 msgid "  would change {count} row(s)"
 msgstr "  将改动 {count} 行"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "  {count} more datasets succeeded."
+msgstr "  另有 {count} 个数据集成功。"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "  {dataset}  {rows:>12,} rows  {status}"
+msgstr "  {dataset}  {rows:>12,} 行  {status}"
 
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
@@ -1133,10 +1153,6 @@ msgstr "--intraday 和 --ticks 不能与 --watch、--depth 或 --sort 一起用"
 #: cnequity/cli/realtime_cmds.py
 msgid "--intraday and --ticks take exactly one symbol"
 msgstr "--intraday 和 --ticks 只接受一个代码"
-
-#: cnequity/cli/quality_cmds.py
-msgid "--json only works with --datasets; without it the run summary is already JSON"
-msgstr "--json 只能和 --datasets 一起用；不加 --datasets 时输出的运行摘要本来就是 JSON"
 
 #: cnequity/cli/run_cmds.py
 msgid "--no-events only applies to a full daily update without --group / --all-groups / --stale-only / --core-only."
@@ -1751,6 +1767,10 @@ msgstr "二进制 TCP 协议，与所有 HTTP 源不共享风控面。海外直�
 msgid "Bind the profile to concrete symbols and include concrete_scope_hash."
 msgstr "把 profile 绑定到具体标的，并附带 concrete_scope_hash。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "Blocked"
+msgstr "被阻断"
+
 #: cnequity/cli/sync_cmds.py
 msgid ""
 "Bring the lake up to date, or fill a window: one command for daily, catch-up and backfill.\n"
@@ -2347,6 +2367,10 @@ msgstr ""
 "目标：{value2}\n"
 "复制所选已发布数据、状态、契约与血缘；不请求数据源。这不是系统镜像，不包含原配置、凭据或完整运行数据库。"
 
+#: cnequity/cli/quality_cmds.py
+msgid "Data freshness: `cne status --datasets`. Everything recorded: `cne status --json`."
+msgstr "数据新鲜度：`cne status --datasets`；完整记录：`cne status --json`。"
+
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
 msgid "Data root: {root}"
@@ -2766,7 +2790,7 @@ msgstr "导出已审核的、与当前公司行为修订版本绑定的持有人
 msgid "Extended"
 msgstr "扩展"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Failed"
 msgstr "失败"
 
@@ -3453,7 +3477,7 @@ msgstr "标的"
 msgid "Instruments (demo symbol scope)"
 msgstr "Instruments（demo 标的范围）"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Interrupted"
 msgstr "已中断"
 
@@ -3976,6 +4000,10 @@ msgstr "没有补成：{datasets}。"
 msgid "Not probed this time (disabled in the config, excluded by --only, or a costly endpoint that must be selected explicitly)."
 msgstr "本次未探测（配置关闭、--only 排除，或高成本端点需要显式选择）。"
 
+#: cnequity/ops/records.py
+msgid "Not started"
+msgstr "未执行"
+
 #: cnequity/diagnostics/source_health.py
 msgid "Not the same host as Sina daily bars, but shares the same per-account 456 quota."
 msgstr "与 sina 日线不是同一台主机，但共用同一个按账号计的 456 配额。"
@@ -4319,7 +4347,7 @@ msgstr "部分"
 msgid "Partitioned by {partition_granularity}: pick a period to get back all its rows."
 msgstr "按 {partition_granularity} 分区：选一个周期取回它整段的行。"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Partly delivered"
 msgstr "部分交付"
 
@@ -4458,6 +4486,10 @@ msgstr "行情"
 #: cnequity/ops/settings.py
 msgid "Primary daily bar source. When off, daily bars are no longer fetched from TDX."
 msgstr "日线主源。关掉后日线不再向通达信取数。"
+
+#: cnequity/cli/quality_cmds.py
+msgid "Print JSON on stdout: the whole run record, or with --datasets the table (freshness in lower case), whose checks then print to stderr. Exit codes are unchanged."
+msgstr "在 stdout 输出 JSON：默认是完整的运行记录；配合 --datasets 时是清单（freshness 为小写），其后的检查改到 stderr。退出码不变。"
 
 #: cnequity/cli/setup_cmds.py
 msgid "Print every setting with its built-in default and explanation."
@@ -5368,7 +5400,7 @@ msgstr "运行 {run_id}（{job_name}）：{status}"
 msgid "Run {value} is still running."
 msgstr "run {value} 还在运行。"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Running"
 msgstr "运行中"
 
@@ -5715,7 +5747,7 @@ msgstr "升级前不备份湖的记录。"
 msgid "Skip the network preflight (TDX, exchanges, EastMoney) of up to 8 seconds before the run starts. Setting CNE_SKIP_PREFLIGHT=1 does the same."
 msgstr "跳过开跑前最多 8 秒的网络预检（通达信、交易所、东财）。也可设环境变量 CNE_SKIP_PREFLIGHT=1。"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Skipped"
 msgstr "已跳过"
 
@@ -5909,7 +5941,7 @@ msgstr "严格校验从这一天开始的研究窗口（需要 --full）。"
 msgid "Submissions are only accepted from the current operations page."
 msgstr "仅允许从当前运维网页提交。"
 
-#: cnequity/ops/records.py
+#: cnequity/cli/quality_cmds.py cnequity/ops/records.py
 msgid "Succeeded"
 msgstr "成功"
 
@@ -7138,10 +7170,6 @@ msgid "With --datasets: print all columns of the dataset inventory, not just fre
 msgstr "配合 --datasets：打印数据集清单的全部列，而不只是新鲜度。"
 
 #: cnequity/cli/quality_cmds.py
-msgid "With --datasets: print the table as JSON on stdout (freshness in lower case); the checks that follow print to stderr. Exit codes are unchanged."
-msgstr "与 --datasets 一起用：把表格以 JSON 输出到 stdout（freshness 为小写）；之后的检查信息输出到 stderr。退出码不变。"
-
-#: cnequity/cli/quality_cmds.py
 msgid "With --datasets: whether to run the cross-sectional symbol check for the latest trading day. It reads the daily_bars tip partition, instruments and trading_status, which costs more than checking watermarks alone; --no-scope returns this command to pure metadata."
 msgstr "配合 --datasets：是否做最新交易日的标的截面校验。它要读 daily_bars 的 tip 分区、instruments 和 trading_status，比单纯看水位贵；--no-scope 让这条命令回到纯元数据。"
 
@@ -8042,6 +8070,11 @@ msgstr "{config_path} 里没有 [[job.daily.waves]]：没有调度组时 `cne ru
 #, python-brace-format
 msgid "{config} has no [job.daily.groups]; a config written by `cne config create` has these schedule groups."
 msgstr "{config} 里没有 [job.daily.groups] —— `cne config create` 生成的配置带有这些调度组。"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "{count} earlier runs are still marked running but stopped long ago; the next `cne sync` closes them, or `cne run clean --reconcile-runs` now."
+msgstr "有 {count} 次更早的运行仍标记为运行中，但早已停止；下一次 `cne sync` 会关闭它们，也可以现在运行 `cne run clean --reconcile-runs`。"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

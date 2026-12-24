@@ -423,7 +423,9 @@ def test_status_latest_run(cfg_path, monkeypatch):
             return 0
 
     monkeypatch.setattr("cnequity.cli.quality_cmds.Manifest", FakeManifest)
-    result = CliRunner().invoke(cli, ["status", "--config", cfg_path])
+    shown = CliRunner().invoke(cli, ["status", "--config", cfg_path])
+    assert "Run r1 (daily): Succeeded" in shown.output
+    result = CliRunner().invoke(cli, ["status", "--json", "--config", cfg_path])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert payload["run_id"] == "r1"
@@ -447,9 +449,15 @@ def test_status_run_degraded_exits_two_and_lists_dataset_stages(tmp_path, cfg_pa
     )
     manifest.finish_run(run_id, "degraded")
 
-    result = CliRunner().invoke(cli, ["status", "--gate", "--run", "latest", "--config", cfg_path])
+    result = CliRunner().invoke(
+        cli, ["status", "--json", "--gate", "--run", "latest", "--config", cfg_path]
+    )
 
     assert result.exit_code == 2, result.output
+    shown = CliRunner().invoke(cli, ["status", "--gate", "--config", cfg_path])
+    assert shown.exit_code == 2
+    [line] = [line for line in shown.output.splitlines() if "adj_factors" in line]
+    assert "Partly delivered" in line and "source_down" in line
     payload = json.loads(result.output)
     assert payload["dataset_status"] == "degraded"
     assert any(
@@ -474,7 +482,9 @@ def test_status_run_core_failure_exits_one(tmp_path, cfg_path):
     )
     manifest.finish_run(run_id, "failed")
 
-    result = CliRunner().invoke(cli, ["status", "--gate", "--run", run_id, "--config", cfg_path])
+    result = CliRunner().invoke(
+        cli, ["status", "--json", "--gate", "--run", run_id, "--config", cfg_path]
+    )
 
     assert result.exit_code == 1, result.output
     payload = json.loads(result.output)
@@ -2195,7 +2205,7 @@ def test_cli_derive_source_limit_finishes_with_fallback(cfg_path, monkeypatch):
     )
     result = CliRunner().invoke(cli, ["derive", "adj_factors", "--config", cfg_path])
     assert result.exit_code != 0, result.output
-    payload = json.loads(result.output[result.output.index("{") :])
+    payload = json.loads(result.stdout[result.stdout.index("{") :])
     assert payload["status"] == "degraded"
     assert payload["coverage_status"] == "partial"
     assert "920001.BJ" in (payload.get("error_message") or result.output)

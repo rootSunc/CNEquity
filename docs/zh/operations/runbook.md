@@ -22,7 +22,7 @@ cne check
 |---|---|
 | `success` 或 `degraded` | 日更、回补和事件流里，这两种运行状态对应退出码 0。`degraded` 表示部分结果可用，仍需检查缺口。日更包含多阶段，整条命令取各阶段中最差的退出码。`cne derive` 的 `degraded` 退出码非 0，运行记录写下失败的证券或比例。不带名字的 `cne derive` 只列出目标，不写湖。 |
 | `skipped` | 结合 `reason_code` 判断，例如 `non_trading_day` 或 `locked`。 |
-| `failed` 或 `blocked` | 查看 `cne status --run <运行 ID>` 和日志，处理阻断原因，再决定是否重试。 |
+| `failed` 或 `blocked` | 查看 `cne status --run <运行 ID>`（加 `--json` 输出完整记录）和日志，处理阻断原因，再决定是否重试。 |
 
 水位新鲜、目标范围覆盖完整和质量合格是三个检查项。用 `cne status --datasets` 看当前湖范围，用 `cne check` 查看验收结果。需要判断某次运行时，检查对应运行与数据集的结果。
 

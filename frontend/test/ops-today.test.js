@@ -152,6 +152,8 @@ test("coverage uses planned gaps for previews and preserves empty and unknown st
 });
 
 test("problem counts treat each job once and separate failures from partial delivery", () => {
+  // A command mistyped at a terminal never started: it is no failure.
+  assert.equal(problemCounts([{ job_id: "typo", state: "refused" }]).bad, 0);
   assert.deepEqual(problemCounts([
     { job_id: "a", state: "failed" },
     { job_id: "a", state: "failed" },

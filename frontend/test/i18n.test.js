@@ -36,3 +36,11 @@ test("with no stored choice the page follows the browser's language", async () =
   assert.equal(browserLang([]), "en");
   assert.equal(browserLang(null), "en");
 });
+
+test("a dataset without data says so, whatever its cadence", async () => {
+  const { datasetStatus } = await import("../src/i18n.js");
+  assert.equal(datasetStatus({ freshness: "n/a", has_data: false }), "none");
+  assert.equal(datasetStatus({ freshness: "empty", has_data: false }), "none");
+  assert.equal(datasetStatus({ freshness: "n/a", has_data: true }), "n/a");
+  assert.equal(datasetStatus({ freshness: "stale", has_data: true }), "stale");
+});

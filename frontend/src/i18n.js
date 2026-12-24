@@ -196,6 +196,7 @@ const STATUS = {
   stale: ["落后", "Stale"],
   empty: ["空", "Empty"],
   "n/a": ["不按日更判定", "Not judged daily"],
+  none: ["暂无数据", "No data yet"],
   retired: ["源已停更", "Source retired"],
   sample: ["样例数据", "Sample data"],
   success: ["成功", "Success"],
@@ -266,6 +267,11 @@ export function grainText(value) {
 
 export function statusText(status) {
   return pair(STATUS, status) || String(status ?? "");
+}
+
+/** A dataset's status word: one the daily gate does not judge says first whether it holds anything. */
+export function datasetStatus(d) {
+  return (d.freshness === "n/a" || d.freshness === "empty") && d.has_data === false ? "none" : d.freshness;
 }
 
 export function modeLabel(label) {

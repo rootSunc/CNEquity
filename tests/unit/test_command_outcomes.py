@@ -432,7 +432,7 @@ def test_status_reports_failed_run_without_failing_the_read(tmp_path):
     config = tmp_path / "cnequity.toml"
     config.write_text(f'[data]\nroot = "{cfg.data_root.as_posix()}"\n')
     runner = CliRunner()
-    result = runner.invoke(cli, ["status", "--run", "latest", "--config", str(config)])
+    result = runner.invoke(cli, ["status", "--json", "--run", "latest", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["status"] == "failed"
     gated = runner.invoke(cli, ["status", "--gate", "--run", "latest", "--config", str(config)])

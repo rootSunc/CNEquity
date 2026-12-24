@@ -22,7 +22,7 @@ Run `cne config path` to see the active config and `cne config validate` to chec
 |---|---|
 | `success` or `degraded` | For the daily update, backfill, and event streams, both run statuses map to exit code 0. A degraded run produced usable partial results. Check the remaining gaps. A daily command takes the worst exit code across its stages. A degraded `cne derive` exits non-zero, and the run record stores the failed symbols or ratio. `cne derive` without a name lists the targets and writes nothing. |
 | `skipped` | Read the `reason_code`, for example `non_trading_day` or `locked`. |
-| `failed` or `blocked` | Inspect `cne status --run <run ID>` and the logs. Address the cause before retrying. |
+| `failed` or `blocked` | Inspect `cne status --run <run ID>` (`--json` prints the full record) and the logs. Address the cause before retrying. |
 
 Freshness, coverage of the requested scope, and data quality are separate checks. Use `cne status --datasets` to inspect local coverage and `cne check` to evaluate readiness. For an individual run, check its result and the affected datasets.
 

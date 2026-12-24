@@ -819,7 +819,7 @@ def verify(
     "as_json",
     is_flag=True,
     help=N_(
-        "With --datasets: print the table as JSON on stdout (freshness in lower case); the checks that follow print to stderr. Exit codes are unchanged."
+        "Print JSON on stdout: the whole run record, or with --datasets the table (freshness in lower case), whose checks then print to stderr. Exit codes are unchanged."
     ),
 )
 def status(
@@ -851,11 +851,6 @@ def status(
         raise click.UsageError(_("--groups only works with --datasets"))
     if not scope and not show_datasets:
         raise click.UsageError(_("--no-scope only works with --datasets"))
-    if as_json and not show_datasets:
-        raise click.UsageError(
-            _("--json only works with --datasets; without it the run summary is already JSON")
-        )
-
     if show_datasets:
         from cnequity.services.readiness import _gate_groups, readiness, record
 
@@ -878,7 +873,7 @@ def status(
     else:
         latest = manifest.latest_run()
     if not latest:
-        click.echo(_("No runs yet."))
+        click.echo("null" if as_json else _("No runs yet."))
         return
     summary = manifest.run_summary(latest["run_id"])
     # Keep the historical summary shape while making `cne status --run latest`
@@ -900,23 +895,116 @@ def status(
             f">={int(cfg.batch_stale_seconds)}s — next cne run reconciles them; "
             "or `cne run clean --reconcile-runs`"
         )
-    if sys.stderr.isatty():
-        # The JSON below is the stable contract for scripts; a person at a
-        # terminal gets the one-line answer first, on stderr so pipes stay clean.
-        click.echo(
-            _("Run {run_id} ({job_name}): {status}").format(
-                run_id=summary.get("run_id"),
-                job_name=summary.get("job_name"),
-                status=summary.get("status"),
-            ),
-            err=True,
-        )
-    click.echo(json.dumps(summary, indent=2, default=str))
+    if as_json:
+        click.echo(json.dumps(summary, indent=2, default=str))
+    else:
+        for line in _run_summary_lines(summary):
+            click.echo(line)
     run_status = str(summary.get("dataset_status") or summary.get("status") or "success")
     if gate and run_status == "degraded":
         raise SystemExit(2)
     if gate and run_status == "failed":
         raise SystemExit(1)
+
+
+_RUN_WORDS = {
+    "success": N_("Succeeded"),
+    "running": N_("Running"),
+    "degraded": N_("Partly delivered"),
+    "warning": N_("Partly delivered"),
+    "failed": N_("Failed"),
+    "blocked": N_("Blocked"),
+    "interrupted": N_("Interrupted"),
+    "skipped": N_("Skipped"),
+}
+#: A dataset has one row per stage; the line shows the worst of them.
+_WORST_FIRST = (
+    "failed",
+    "blocked",
+    "interrupted",
+    "degraded",
+    "warning",
+    "running",
+    "skipped",
+    "success",
+)
+
+
+def _run_word(status) -> str:
+    word = _RUN_WORDS.get(str(status))
+    return _(word) if word else str(status)
+
+
+def _beijing(stamp) -> str:
+    from datetime import datetime, timezone
+
+    from cnequity.domain.market_time import SHANGHAI_TZ
+
+    if not stamp:
+        return "-"
+    at = datetime.fromisoformat(str(stamp))
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
+
+
+#: Above this many datasets, those that succeeded fold into one line.
+_LISTED_DATASETS = 15
+
+
+def _run_summary_lines(summary: dict) -> list[str]:
+    """One run for a person: how it ended, when, and a line per dataset."""
+    run = summary.get("run") or {}
+    lines = [
+        _("Run {run_id} ({job_name}): {status}").format(
+            run_id=summary.get("run_id"),
+            job_name=summary.get("job_name"),
+            status=_run_word(summary.get("status")),
+        )
+    ]
+    if run.get("started_at"):
+        lines.append(
+            _("  Started {started}, finished {finished} (Beijing time)").format(
+                started=_beijing(run["started_at"]),
+                finished=_beijing(run.get("finished_at")),
+            )
+        )
+    if run.get("error_message"):
+        lines.append(_("  Error: {message}").format(message=run["error_message"]))
+
+    datasets: dict[str, list[dict]] = {}
+    for row in summary.get("dataset_results") or []:
+        datasets.setdefault(str(row["dataset"]), []).append(row)
+    if datasets:
+        width = max(map(len, datasets))
+        lines.append("")
+        order = {word: at for at, word in enumerate(_WORST_FIRST)}
+        folded = 0
+        for name, rows in datasets.items():
+            worst = min(rows, key=lambda row: order.get(str(row["status"]), len(order)))
+            if len(datasets) > _LISTED_DATASETS and worst["status"] == "success":
+                folded += 1
+                continue
+            written = max(int(row.get("rows_written") or 0) for row in rows)
+            line = _("  {dataset}  {rows:>12,} rows  {status}").format(
+                dataset=name.ljust(width), rows=written, status=_run_word(worst["status"])
+            )
+            reason = worst.get("error_message") or worst.get("error_code")
+            lines.append(f"{line}  {reason}" if reason and worst["status"] != "success" else line)
+        if folded:
+            lines.append(_("  {count} more datasets succeeded.").format(count=folded))
+    if summary.get("orphaned_running_runs"):
+        lines += [
+            "",
+            _(
+                "{count} earlier runs are still marked running but stopped long ago; the next `cne sync` closes them, or `cne run clean --reconcile-runs` now."
+            ).format(count=summary["orphaned_running_runs"]),
+        ]
+    lines += [
+        "",
+        _("Data freshness: `cne status --datasets`. Everything recorded: `cne status --json`."),
+    ]
+    return lines
 
 
 #: The columns ``status --datasets`` shows; ``--all-columns`` prints them all.

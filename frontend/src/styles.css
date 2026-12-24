@@ -448,10 +448,10 @@ h1 .ds-label { vertical-align: baseline; }
 .failure-line code { margin-right: 0; }
 .failure-summary { margin: 0 0 12px; }
 .cell-time { white-space: nowrap; }
-.cell-tally { min-width: 250px; }
+.cell-tally { min-width: 120px; }
 .table-link { color: var(--fg); font-weight: 600; text-decoration: none; }
 .table-link:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
-.data-table { min-width: 1040px; }
+.data-table { min-width: 860px; }
 table.rows { white-space: nowrap; }
 table.rows th.pk { color: var(--fg); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 24px; }
@@ -507,8 +507,8 @@ table.rows .prov-start { box-shadow: inset 2px 0 0 var(--line); }
 #run-job-logs summary { cursor: pointer; font-weight: 600; }
 #run-job-logs pre { margin-top: 12px; }
 .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
-.controls label, .storage-toolbar label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--text-sm); }
-.controls select, .controls input, .controls button, .storage-toolbar input, .ops-fields input, .ops-fields select, .ops-form input, .ops-form select {
+.controls label, .storage-toolbar label { display: flex; white-space: nowrap; align-items: center; gap: 8px; color: var(--muted); font-size: var(--text-sm); }
+.controls select, .controls input, .controls button:not(.button), .storage-toolbar input, .ops-fields input, .ops-fields select, .ops-form input, .ops-form select {
   min-height: 32px;
   padding: 4px 8px;
   border: 0.5px solid var(--border);

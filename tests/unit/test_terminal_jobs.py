@@ -189,3 +189,32 @@ def test_the_wait_names_the_jobs_ahead(queued):
     ahead = table.submit("command", {"title": "the backfill"}, exclusion="lake-write")
     assert waits(config, "lake-write", [ahead]) == ['It waits behind the queued "the backfill".']
     assert waits(config, "lake-write", []) == []
+
+
+@pytest.mark.parametrize(("tty", "state"), [(True, "refused"), (False, "error")])
+def test_a_mistyped_command_at_a_terminal_is_not_a_failed_job(queued, monkeypatch, tty, state):
+    config = queued
+    monkeypatch.setattr(terminal, "_at_a_terminal", lambda: tty)
+    args = ["backfill", "daily_barz", "--config", str(config.config_path)]
+    assert CliRunner().invoke(cli, args).exit_code == 1
+    [job] = jobs_for(config).list()
+    shown = public_record(config, job)
+    assert shown["state"] == state
+    assert "daily_barz" in shown["outcome"]["message"]
+
+
+def test_a_command_that_started_a_run_and_failed_still_counts(queued, monkeypatch):
+    from cnequity.orchestrator.manifest import Manifest
+
+    config = queued
+    monkeypatch.setattr(terminal, "_at_a_terminal", lambda: True)
+
+    def fail(*_a, **_k):
+        Manifest(config.manifest_path).start_run("backfill")
+        raise click.ClickException("the source is down")
+
+    monkeypatch.setattr("cnequity.cli.backfill_cmds.run_backfill", fail)
+    args = ["backfill", "daily_bars", "--start", "2024-01-02", "--config", str(config.config_path)]
+    assert CliRunner().invoke(cli, args).exit_code == 1
+    [job] = jobs_for(config).list()
+    assert public_record(config, job)["state"] == "error"

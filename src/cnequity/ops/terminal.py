@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shlex
+import sys
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from pathlib import Path
@@ -345,10 +346,40 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
             else:
                 os.environ[key] = value
         outcome = _outcome(error)
+        if outcome is not None and _turned_down(error, config, job.job_id, name):
+            outcome["state"] = "refused"
         if outcome is not None:
             table.report(job.job_id, outcome)
         exc_info = (type(error), error, error.__traceback__) if error else (None, None, None)
         session.__exit__(*exc_info)
+
+
+#: Commands that record a run before they do any work.
+_RECORDS_A_RUN = frozenset(
+    {"init", "sync", "backfill", "derive", "run daily", "run events", "run retry"}
+)
+
+
+def _at_a_terminal() -> bool:
+    return sys.stderr.isatty()
+
+
+def _turned_down(error: BaseException | None, config, job_id: str, name: str) -> bool:
+    """Whether a person at a terminal was told no before anything ran.
+
+    A mistyped dataset is not a job that needs a look: the console counted each
+    one, and hid the failures among them. A timer or a script has nobody
+    reading its terminal, so its refusals still count.
+    """
+    if not isinstance(error, click.ClickException) or not _at_a_terminal():
+        return False
+    if isinstance(error, click.UsageError):
+        return True
+    if name not in _RECORDS_A_RUN:
+        return False
+    from cnequity.orchestrator.manifest import Manifest
+
+    return not Manifest(config.manifest_path).launch_started_a_run(job_id)
 
 
 def _outcome(error: BaseException | None) -> dict[str, Any] | None:

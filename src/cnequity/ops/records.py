@@ -52,6 +52,7 @@ TERMINAL = frozenset(
         "interrupted",
         "complete",
         "lost",
+        "refused",
     }
 )
 LABELS = {
@@ -67,6 +68,8 @@ LABELS = {
     "interrupted": N_("Interrupted"),
     "complete": N_("Complete"),
     "lost": N_("Terminated"),
+    # A command typed at a terminal that turned its own arguments down.
+    "refused": N_("Not started"),
 }
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
 

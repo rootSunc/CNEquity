@@ -18,6 +18,7 @@ import {
   modeLabel,
   onLanguageChange,
   setLang,
+  datasetStatus,
   statusText,
   tierText,
   tr,
@@ -666,7 +667,7 @@ async function renderDatasets(view) {
     ["all", tr("全部", "All")],
     ["fresh", tr("最新", "Fresh")],
     ["stale", tr("落后", "Stale")],
-    ["empty", tr("为空", "Empty")],
+    ["none", statusText("none")],
     ["n/a", statusText("n/a")],
   ];
   if (removed) filters.push(["removed", tr("已移出", "Removed")]);
@@ -676,7 +677,7 @@ async function renderDatasets(view) {
   const rows = (items) =>
     items
       .map(
-        (d) => `<tr class="dataset-row" data-open="${esc(d.dataset)}"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(statusText(d.freshness))}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d, writable)}</td></tr>`,
+        (d) => `<tr class="dataset-row" data-open="${esc(d.dataset)}"><td><span class="dot ${d.freshness === "fresh" ? "fresh" : d.freshness === "stale" ? "stale" : "empty"}"></span>${dsLink(d.dataset)}${removedNote(d)}</td><td>${esc(statusText(datasetStatus(d)))}</td><td>${esc(tierText(d.tier, d.tier_label))}</td><td>${esc(historyText(d.history_mode))}</td><td>${esc(partitionText(d.granularity))}</td><td>${esc(d.watermark || "-")}</td><td class="n">${fmt(d.row_count)}</td><td class="n">${mb(d.bytes)}</td><td>${datasetQuick(d, writable)}</td></tr>`,
       )
       .join("");
   setPage(`<section class="page-heading"><div class="heading-row"><h1>${tr("数据集", "Datasets")}</h1>
@@ -693,7 +694,7 @@ async function renderDatasets(view) {
   const count = document.getElementById("dataset-count");
   const state = { freshness: "all", tier: "all", sort: "name", dir: 1, query: "" };
   const sortValue = (d) => {
-    if (state.sort === "freshness") return statusText(d.freshness);
+    if (state.sort === "freshness") return statusText(datasetStatus(d));
     if (state.sort === "tier") return tierText(d.tier, d.tier_label);
     if (state.sort === "watermark") return d.watermark || "";
     if (state.sort === "rows") return d.row_count || 0;
@@ -703,7 +704,7 @@ async function renderDatasets(view) {
   const render = () => {
     const q = state.query.trim().toLowerCase();
     const filtered = datasets.filter((d) => {
-      if (state.freshness !== "all" && d.freshness !== state.freshness) return false;
+      if (state.freshness !== "all" && datasetStatus(d) !== state.freshness) return false;
       if (state.tier !== "all" && d.tier !== state.tier) return false;
       return [dsSearch(d.dataset), d.tier, tierText(d.tier, d.tier_label), historyText(d.history_mode), d.history_mode, partitionText(d.granularity), d.granularity].some((v) =>
         String(v || "").toLowerCase().includes(q),
@@ -773,7 +774,7 @@ const removedNote = (d) => {
 
 // The pill keeps the fresh/stale/empty tone; retired and sample get their own word.
 const freshnessPill = (d, cls) =>
-  statusPill(cls, d.freshness === "retired" || d.freshness === "sample" ? statusText(d.freshness) : undefined);
+  statusPill(cls, ["retired", "sample", "none"].includes(datasetStatus(d)) ? statusText(datasetStatus(d)) : undefined);
 
 function membersTable(rows) {
   const body = rows.map((d) => {

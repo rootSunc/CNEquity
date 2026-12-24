@@ -1127,6 +1127,15 @@ class Manifest:
             "skipped_locked": skipped_locked,
         }
 
+    def launch_started_a_run(self, launch_id: str) -> bool:
+        """Whether the job *launch_id* got as far as recording a run."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM runs WHERE json_extract(metadata_json, '$.launch.id') = ? LIMIT 1",
+                (launch_id,),
+            ).fetchone()
+        return row is not None
+
     def close_launch_runs(
         self,
         launch_id: str,

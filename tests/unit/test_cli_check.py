@@ -345,7 +345,7 @@ def test_status_datasets_json_is_one_document_on_stdout(lake):
     assert "daily_bars" in rows and "valuation_metrics" in payload["folded"]
     assert all(row["freshness"] == row["freshness"].lower() for row in rows.values())
     without = CliRunner().invoke(cli, ["status", "--json", "--config", lake])
-    assert without.exit_code != 0 and "--datasets" in without.output
+    assert without.exit_code == 0 and json.loads(without.stdout) is None  # no run yet
 
 
 def test_config_subcommands_take_only_their_own_options():
