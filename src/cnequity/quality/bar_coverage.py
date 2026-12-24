@@ -31,7 +31,7 @@ def missing_bar_keys(
     *,
     no_print_keys: set[tuple[str, date]] | None = None,
 ) -> pl.DataFrame:
-    """Find absent keys without suspension or verified fund no-print evidence.
+    """Find absent keys without suspension or verified no-print evidence.
 
     Source-empty negative caches only suppress retries; they do not establish
     that a security did not trade. They deliberately cannot certify coverage.
@@ -97,6 +97,9 @@ def daily_bar_coverage(config: Config, start: date, end: date) -> dict:
     unknown = instruments.filter(pl.col("list_date").is_null())["symbol"].unique().sort().to_list()
     instruments = instruments.select("symbol", "list_date", "delist_date")
     sessions = list_trading_dates(config, start, end)
+    from cnequity.storage.repairs.reviewed_stock_zero import reviewed_zero_keys
+
+    reviewed = reviewed_zero_keys(config, start, end)
     has_bars = has_dataset(config, "daily_bars")
     summaries: dict[str, dict] = {}
     total = 0
@@ -124,7 +127,9 @@ def daily_bar_coverage(config: Config, start: date, end: date) -> dict:
         no_print = approved_no_print_keys(config, start=chunk[0], end=chunk[-1]) | quiet_fund_keys(
             config, start=chunk[0], end=chunk[-1]
         )
-        missing = missing_bar_keys(instruments, bars, status, chunk, no_print_keys=no_print)
+        missing = missing_bar_keys(
+            instruments, bars, status, chunk, no_print_keys=no_print | reviewed
+        )
         total += missing.height
         for symbol, day in missing.iter_rows():
             row = summaries.setdefault(

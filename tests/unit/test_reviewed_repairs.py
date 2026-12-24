@@ -226,3 +226,47 @@ def test_any_conflict_stops_the_whole_bse_review(cfg, comparison, reason):
     with pytest.raises(ValueError):
         run_reviewed(cfg, TODAY, kind="bse", apply=True)
     assert scan_dataset(cfg, "daily_bars").collect()["volume"].item() == 10000
+
+
+def test_terminal_insert_requires_its_own_approval_and_absent_bar_and_status(cfg):
+    _seed(cfg)
+    directory = scan_dataset(cfg, "delisting_evidence").collect()
+    secondary = directory.with_columns(pl.lit("sina").alias("source"))
+    publish_rows(cfg, "delisting_evidence", pl.concat([directory, secondary]))
+    item = {
+        **_item("600001", None),
+        "prior_bar": None,
+        "prior_status": None,
+        "last_traded_date": "2024-01-04",
+    }
+    for conflict, reason in [
+        ({"prior_source": "derived_bar_gap"}, "absent"),
+        ({"prior_bar": {}}, "absent"),
+        ({"prior_status": {}}, "absent"),
+        ({"last_traded_date": "2024-01-03"}, "Last trade"),
+        ({"symbol": "600002.SH", "baostock": _item("600002", None)["baostock"]}, "Daily bar"),
+    ]:
+        path = _approve(cfg, "terminal_missing", [{**item, **conflict}])
+        with pytest.raises(ValueError, match=reason):
+            run_reviewed(cfg, TODAY, kind="terminal_missing", apply=True)
+        path.unlink()
+    path = _approve(cfg, "terminal_missing", [item])
+    assert not run_reviewed(cfg, TODAY, kind="suspensions", apply=True)
+    preview = run_reviewed(cfg, TODAY, kind="terminal_missing")
+    assert not preview["applied"] and preview["added"] == preview["rows"] == 1
+    result = run_reviewed(cfg, TODAY, kind="terminal_missing", apply=True)
+    assert result["rows"] == result["added"] == 1 and not result["replaced"]
+    assert not run_reviewed(cfg, TODAY, kind="terminal_missing", apply=True)
+    (cfg.meta_root / "repairs" / "reviewed" / path.name).unlink()
+    retry = run_reviewed(cfg, TODAY, kind="terminal_missing", apply=True)
+    assert retry["already_confirmed"] == 1 and not retry["rows"]
+
+
+def test_terminal_upgrade_rechecks_reviewed_originals(cfg):
+    _seed(cfg)
+    item = _item("600002", "derived_bar_gap")
+    for key in ["prior_bar", "prior_status"]:
+        path = _approve(cfg, "suspensions", [{**item, key: None}])
+        with pytest.raises(ValueError, match="changed"):
+            run_reviewed(cfg, TODAY, kind="suspensions", apply=True)
+        path.unlink()

@@ -157,14 +157,8 @@ def query_history(
     return _RowsResult(rows, wanted)
 
 
-def reviewed_suspension(item: dict, code: str, day: date) -> dict:
-    """Check a captured, operator-reviewed year without a live cache TTL.
-
-    Require a single dated observation. A missing quantity is permissible
-    only alongside the provider's explicit halt; a print contradicts it.
-    """
-    from decimal import Decimal
-
+def reviewed_observation(item: dict, code: str, day: date) -> dict:
+    """Bind one dated observation to the approved, unadjusted annual response."""
     rows = item["rows"]
     digest = hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
     captured = datetime.fromisoformat(item["captured_at"])
@@ -180,7 +174,14 @@ def reviewed_suspension(item: dict, code: str, day: date) -> dict:
     matches = [row for row in rows if row[0] == day.isoformat()]
     if len(matches) != 1:
         raise ValueError(f"Expected one Baostock observation for {code} on {day}")
-    record = dict(zip(_COLUMNS, matches[0], strict=True))
+    return dict(zip(_COLUMNS, matches[0], strict=True))
+
+
+def reviewed_suspension(item: dict, code: str, day: date) -> dict:
+    """Missing volume is permissible only alongside an explicit halt."""
+    from decimal import Decimal
+
+    record = reviewed_observation(item, code, day)
     if (
         record["tradestatus"] != "0"
         or record["isST"] not in ("0", "1")

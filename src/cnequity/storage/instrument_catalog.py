@@ -187,6 +187,7 @@ def load_curated_trading_status(
 
 
 _STATUS_DISK: dict[str, dict] = {}
+_STATUS_VERSION = 3  # Earlier windows could truncate a continuous halt.
 
 
 def _status_disk(root) -> dict:
@@ -199,7 +200,7 @@ def _status_disk(root) -> dict:
         found = (
             dict(stored["items"])
             if isinstance(stored, dict)
-            and stored.get("version") == 2
+            and stored.get("version") == _STATUS_VERSION
             and isinstance(stored.get("items"), dict)
             else {}
         )
@@ -219,7 +220,7 @@ def _save_status(root, cache_key: tuple, frame) -> None:
 
     payload = _status_disk(root)
     payload[cache_key] = frame
-    snapshot_store.save_any(root, "trading_status", {"version": 2, "items": payload})
+    snapshot_store.save_any(root, "trading_status", {"version": _STATUS_VERSION, "items": payload})
 
 
 def _with_announced_halts(
@@ -242,6 +243,7 @@ def _with_announced_halts(
         ANNOUNCEMENT_SOURCE,
         LOOKBACK_DAYS,
         announced_halt_keys,
+        carry_in_symbols,
     )
     from cnequity.domain.trading_status import trusted_evidence_expr
     from cnequity.query.calendar import list_trading_dates
@@ -253,30 +255,49 @@ def _with_announced_halts(
         return status
     if not has_dataset(config, "announcement_index", context=read_context):
         return status
-    try:
-        notices = scan_dataset(
-            config,
-            "announcement_index",
-            context=read_context,
-            partition_col="announce_date",
-            start=start - timedelta(days=LOOKBACK_DAYS),
-            end=end + timedelta(days=LOOKBACK_DAYS),
-            symbols=symbols,
-        ).collect()
-        if notices.is_empty() or not {"symbol", "announce_date", "title"}.issubset(notices.columns):
-            return status
-        # A span closes at a notice, so no session past the latest one is read.
-        # Asking further ran past the holiday table for any window ending
-        # within LOOKBACK_DAYS of it (#75).
-        last_notice = cast(date, notices["announce_date"].max())
-        sessions = list_trading_dates(
-            config,
-            start - timedelta(days=LOOKBACK_DAYS),
-            min(end + timedelta(days=LOOKBACK_DAYS), last_notice),
+
+    def read_notices(lo, hi, names):
+        return (
+            scan_dataset(
+                config,
+                "announcement_index",
+                context=read_context,
+                partition_col="announce_date",
+                start=lo,
+                end=hi,
+                symbols=names,
+            )
+            .select("symbol", "announce_date", "title")
+            .collect()
         )
+
+    try:
+        step = timedelta(days=LOOKBACK_DAYS)
+        lower = start - step
+        notices = read_notices(lower, end + step, symbols)
+        if notices.is_empty():
+            return status
+        # A span closes at a notice. Asking past it can run beyond the
+        # holiday table for windows near the end of the calendar (#75).
+        last_notice = cast(date, notices["announce_date"].max())
+        sessions = list_trading_dates(config, lower, last_notice)
     except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
         logger.warning("announcement_index scan failed; announced halts unavailable: %s", exc)
         return status
+    # A missing older partition cannot invalidate a complete local chain.
+    while pending := carry_in_symbols(notices, sessions, start):
+        upper = lower - timedelta(days=1)
+        lower -= step
+        try:
+            earlier = read_notices(lower, upper, pending)
+            if earlier.is_empty():
+                break
+            prior = list_trading_dates(config, lower, upper)
+            notices = pl.concat([earlier, notices])
+            sessions = prior + sessions
+        except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError) as exc:
+            logger.warning("Cannot extend announcement history to %s: %s", lower, exc)
+            break
     keys = {(s, d) for s, d in announced_halt_keys(notices, sessions) if start <= d <= end}
     if not keys:
         return status

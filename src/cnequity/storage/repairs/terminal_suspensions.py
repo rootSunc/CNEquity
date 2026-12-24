@@ -135,7 +135,16 @@ def _plan(config, context, evidence):
             )
         ):
             raise ValueError(f"Unverified last listed session for {symbol} on {day}")
+        if "last_traded_date" in item:
+            last = date.fromisoformat(item["last_traded_date"])
+            reported = directory.filter(pl.col("source") == "sina")["last_traded_date"]
+            if last >= day or reported.to_list() != [last]:
+                raise ValueError(f"Last trade changed for {symbol} on {day}")
         printed = bars.filter(key)
+        if "prior_bar" in item:
+            expected_bar = [] if item["prior_bar"] is None else [item["prior_bar"]]
+            if json.loads(printed.write_json()) != expected_bar:
+                raise ValueError(f"Daily bar changed since review for {symbol} on {day}")
         if printed.height > 1 or (
             printed.height
             and (printed["volume"].item() != 0 or printed["amount"].item() not in (0, None))
@@ -152,6 +161,10 @@ def _plan(config, context, evidence):
             if item["prior_source"]
             else []
         )
+        if "prior_status" in item:
+            expected_rows = [] if item["prior_status"] is None else [item["prior_status"]]
+            if json.loads(previous.write_json()) != expected_rows:
+                raise ValueError(f"Historical status changed for {symbol} on {day}")
         if state != expected:
             raise ValueError(f"Status changed since review for {symbol} on {day}")
         prior.extend(json.loads(previous.write_json()))

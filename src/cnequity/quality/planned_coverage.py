@@ -301,8 +301,8 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
 
 
 _PLANNED_DISK: dict[str, dict] = {}
-# Older plans counted the retired and current BSE codes as two listings.
-_PLAN_VERSION = 2
+# Invalidate plans that truncated long suspensions at the window boundary.
+_PLAN_VERSION = 3
 
 
 def _planned_disk(root) -> dict:

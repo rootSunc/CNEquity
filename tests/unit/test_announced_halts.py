@@ -221,3 +221,80 @@ def test_a_window_near_the_holiday_table_end_does_not_ask_past_it(tmp_path):
     assert announced["symbol"].unique().to_list() == ["601059.SH"]
     assert announced["trade_date"].min() > opened
     assert announced["trade_date"].max() < end
+
+
+def test_long_halt_is_independent_of_the_window_and_preserves_a_traded_day(tmp_path):
+    from datetime import timedelta
+
+    cfg = Config(data_root=tmp_path)
+    opened = date(2025, 6, 3)
+    dates = [opened + timedelta(weeks=i) for i in range(26)]
+    for i, day in enumerate(dates):
+        title = "股票停牌公告" if i == 0 else "继续停牌公告"
+        if day == dates[-1]:
+            title = "复牌公告"
+        _write(
+            cfg,
+            "announcement_index",
+            "announce_date",
+            day,
+            [
+                {"symbol": sym, "announce_date": day, "title": title}
+                for sym in ("601059.SH", "601198.SH", "600000.SH")
+                if not (sym == "601198.SH" and 4 <= i <= 8) and not (sym == "600000.SH" and i == 0)
+            ],
+            {"symbol": pl.Utf8, "announce_date": pl.Date, "title": pl.Utf8},
+        )
+    traded = dates[-2]
+    _write(
+        cfg,
+        "trading_status",
+        "trade_date",
+        traded,
+        [
+            {
+                "symbol": "601059.SH",
+                "trade_date": traded,
+                "is_trading": True,
+                "status": "normal",
+                "source": "baostock",
+                "fetched_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            }
+        ],
+        STATUS_SCHEMA,
+    )
+
+    def read(start, end, **kwargs):
+        rows = load_curated_trading_status(cfg, start=start, end=end, **kwargs)
+        return set(rows.select("symbol", "trade_date", "source").iter_rows())
+
+    start, end = dates[-3], dates[-1]
+    full = read(opened, end)
+    part = read(start, end)
+    assert part == {row for row in full if row[1] >= start}
+    assert {s for s, _, _ in part} == {"601059.SH"}
+    assert ("601059.SH", start, "announcement") in part
+    assert ("601059.SH", traded, "baostock") in part
+    assert not any(d == end for _, d, _ in part)
+    assert read(start, end, symbols=["601059.SH"]) == part
+    assert read(start, end, include_announced=False) == {("601059.SH", traded, "baostock")}
+
+
+def test_only_unbroken_progress_chains_need_earlier_notices():
+    from cnequity.domain.announced_halts import carry_in_symbols
+
+    notices = _notices(
+        ("600001.SH", SESSIONS[2], "继续停牌公告"),
+        ("600001.SH", SESSIONS[12], "继续停牌公告"),
+        ("600001.SH", SESSIONS[22], "复牌公告"),
+        ("600002.SH", SESSIONS[1], "继续停牌公告"),
+        ("600002.SH", SESSIONS[12], "继续停牌公告"),
+        ("600002.SH", SESSIONS[22], "复牌公告"),
+        ("600003.SH", SESSIONS[2], "继续停牌公告"),
+        ("600003.SH", SESSIONS[12], "复牌公告"),
+        ("600003.SH", SESSIONS[22], "继续停牌公告"),
+        ("600004.SH", SESSIONS[2], "股票停牌公告"),
+        ("600004.SH", SESSIONS[12], "继续停牌公告"),
+        ("600004.SH", SESSIONS[22], "复牌公告"),
+    )
+    assert carry_in_symbols(notices, SESSIONS, SESSIONS[20]) == ["600001.SH"]

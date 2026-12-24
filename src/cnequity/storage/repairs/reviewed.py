@@ -32,6 +32,9 @@ _BARS = "daily_bars"
 REVIEW_KINDS = (
     "coverage",
     "suspensions",
+    "terminal_missing",
+    "stock_zero",
+    "stock_zero_notice",
     "bse",
     "stock_volume",
     "renamed_volume",
@@ -192,13 +195,22 @@ def _suspensions(config, batch, digest, apply):
     from cnequity.storage.repairs.terminal_suspensions import publish_terminal_suspensions
 
     windows = []
+    insert = batch["kind"] == "terminal_missing"
     for row in batch["rows"]:
-        if row["prior_source"] != DERIVED_BAR_GAP_SOURCE:
+        if insert:
+            if (
+                row["prior_source"] is not None
+                or row["prior_bar"] is not None
+                or row["prior_status"] is not None
+                or not row["last_traded_date"]
+            ):
+                raise ValueError("Expected an absent terminal bar and status")
+        elif row["prior_source"] != DERIVED_BAR_GAP_SOURCE:
             raise ValueError("Maintenance only upgrades an existing inferred suspension")
         day = date.fromisoformat(row["trade_date"])
         windows.append((day, day))
     report = publish_terminal_suspensions(config, batch, windows, digest, apply=apply)
-    return {**report, "rows": report["replaced"]}
+    return {**report, "rows": report["added"] + report["replaced"]}
 
 
 def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False) -> dict:
@@ -225,11 +237,15 @@ def run_reviewed(config: Config, today: date, *, kind: str, apply: bool = False)
         from cnequity.storage.repairs.reviewed_bse import reviewed_bse
         from cnequity.storage.repairs.reviewed_factors import reviewed_factors
         from cnequity.storage.repairs.reviewed_fund import reviewed_closing_prints
+        from cnequity.storage.repairs.reviewed_stock_zero import reviewed_stock_zero
         from cnequity.storage.repairs.reviewed_volume import reviewed_volume
 
         operation = {
             "coverage": _coverage,
             "suspensions": _suspensions,
+            "terminal_missing": _suspensions,
+            "stock_zero": reviewed_stock_zero,
+            "stock_zero_notice": reviewed_stock_zero,
             "bse": reviewed_bse,
             "stock_volume": reviewed_volume,
             "renamed_volume": reviewed_volume,

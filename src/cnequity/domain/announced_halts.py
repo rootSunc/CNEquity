@@ -29,7 +29,7 @@ import polars as pl
 ANNOUNCEMENT_SOURCE = "announcement"
 #: Longest gap between notices of one halt; progress notices are weekly.
 CONFIRM_WITHIN_SESSIONS = 10
-#: How far before a window to read notices, so a span that opened earlier is seen.
+#: Notice scan increment. A chain can cross any number of these windows.
 LOOKBACK_DAYS = 60
 
 _EXCLUDED = re.compile(
@@ -54,6 +54,65 @@ def classify_title(title: str | None) -> str | None:
     return None
 
 
+def _ordered_notices(announcements: pl.DataFrame) -> pl.DataFrame:
+    title = pl.col("title")
+    kind = (
+        pl.when(title.is_null() | (title == "") | title.str.contains(_EXCLUDED.pattern))
+        .then(None)
+        .when(title.str.contains("复牌", literal=True))
+        .then(pl.lit("resume"))
+        .when(title.str.contains(_CONTINUE.pattern))
+        .then(pl.lit("continue"))
+        .when(title.str.contains(_OPEN.pattern))
+        .then(pl.lit("open"))
+        .otherwise(None)
+        .alias("kind")
+    )
+    return (
+        announcements.select("symbol", "announce_date", "title")
+        .with_columns(kind)
+        .drop_nulls(["symbol", "announce_date", "kind"])
+        .unique(["symbol", "announce_date", "kind"])
+        # Notices of one day about a halt already under way come before a new
+        # one: a resumption closes the old span and a progress notice extends
+        # it before an opening notice starts the next. Without a fixed order
+        # within a day the spans changed from one read to the next.
+        .with_columns(_rank=pl.col("kind").replace_strict(_SAME_DAY_ORDER, return_dtype=pl.Int8))
+        .sort("symbol", "announce_date", "_rank")
+    )
+
+
+def carry_in_symbols(notices: pl.DataFrame, sessions: list[date], start: date) -> list[str]:
+    """Which notice chains could still depend on an opening before this scan?
+
+    Assume an opening just before the first scanned session. An earlier
+    opening can reach the requested window only if each progress notice is
+    close enough, with no intervening restart or resumption. This assumption
+    selects symbols to read, never actual evidence for a suspension.
+    """
+    first = bisect.bisect_left(sessions, start)
+    if first == len(sessions):
+        return []
+    # Only the first confirmation past the left edge can matter.
+    limit = first + CONFIRM_WITHIN_SESSIONS
+    if limit < len(sessions):
+        notices = notices.filter(pl.col("announce_date") <= sessions[limit])
+    candidates = []
+    for (symbol,), group in _ordered_notices(notices).group_by("symbol", maintain_order=True):
+        last = 0
+        for day, kind in group.select("announce_date", "kind").iter_rows():
+            index = bisect.bisect_left(sessions, day)
+            if kind == "open" or index - last > CONFIRM_WITHIN_SESSIONS:
+                break
+            if index > first:
+                candidates.append(symbol)
+                break
+            if kind == "resume":
+                break
+            last = index
+    return candidates
+
+
 #: Halt keys already classified for one notice table and session list.
 _HALT_KEYS: dict[tuple, set[tuple[str, date]]] = {}
 
@@ -73,31 +132,7 @@ def announced_halt_keys(announcements: pl.DataFrame, sessions: list[date]) -> se
         hit = _HALT_KEYS.get(cache_key)
         if hit is not None:
             return set(hit)
-    title = pl.col("title")
-    kind = (
-        pl.when(title.is_null() | (title == "") | title.str.contains(_EXCLUDED.pattern))
-        .then(None)
-        .when(title.str.contains("复牌", literal=True))
-        .then(pl.lit("resume"))
-        .when(title.str.contains(_CONTINUE.pattern))
-        .then(pl.lit("continue"))
-        .when(title.str.contains(_OPEN.pattern))
-        .then(pl.lit("open"))
-        .otherwise(None)
-        .alias("kind")
-    )
-    notices = (
-        announcements.select("symbol", "announce_date", "title")
-        .with_columns(kind)
-        .drop_nulls(["symbol", "announce_date", "kind"])
-        .unique(["symbol", "announce_date", "kind"])
-        # Notices of one day about a halt already under way come before a new
-        # one: a resumption closes the old span and a progress notice extends
-        # it before an opening notice starts the next. Without a fixed order
-        # within a day the spans changed from one read to the next.
-        .with_columns(_rank=pl.col("kind").replace_strict(_SAME_DAY_ORDER, return_dtype=pl.Int8))
-        .sort("symbol", "announce_date", "_rank")
-    )
+    notices = _ordered_notices(announcements)
     keys: set[tuple[str, date]] = set()
     for (symbol,), group in notices.group_by("symbol", maintain_order=True):
         opened: int | None = None
