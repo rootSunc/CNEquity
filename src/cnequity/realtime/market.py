@@ -35,6 +35,7 @@ from pathlib import Path
 
 import polars as pl
 
+from cnequity.config.trial import is_trial_lake
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
 from cnequity.domain.symbols import spell_symbol
@@ -121,6 +122,27 @@ def session_at(now: datetime) -> Session:
 def user_cache_dir() -> Path:
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(base) / "cnequity" / "realtime"
+
+
+def _listing_path(cache_dir: Path, day: date) -> Path:
+    return cache_dir / f"instruments-{day.isoformat()}.parquet"
+
+
+def store_listing(frame: pl.DataFrame, day: date, cache_dir: Path | None = None) -> pl.DataFrame:
+    """Keep *frame* as *day*'s market listing and drop the older ones; returns what was kept."""
+    for column in ("list_date", "delist_date"):
+        if column not in frame.columns:
+            frame = frame.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
+    frame = frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
+    path = _listing_path(cache_dir or user_cache_dir(), day)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    frame.write_parquet(tmp)
+    tmp.replace(path)
+    for old in path.parent.glob("instruments-*.parquet"):
+        if old != path:
+            old.unlink(missing_ok=True)
+    return frame
 
 
 class AShareMarket:
@@ -219,6 +241,13 @@ class AShareMarket:
             self._directory = (today, frame)
         return frame
 
+    def _market_listing(self) -> pl.DataFrame | None:
+        """Every listed security. A demo or sample lake lists the few symbols it
+        holds, so its board is the exchanges' listing, as with no lake."""
+        if not is_trial_lake(self.config):
+            return self.directory(fetch=True)
+        return self._cached_listing(self._clock().date(), fetch=True)
+
     def _lake_listing(self) -> pl.DataFrame | None:
         frame = self._read("instruments")
         if frame is None or not frame.height:
@@ -226,7 +255,7 @@ class AShareMarket:
         return frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
 
     def _cached_listing(self, today: date, *, fetch: bool) -> pl.DataFrame | None:
-        path = self._cache_dir / f"instruments-{today.isoformat()}.parquet"
+        path = _listing_path(self._cache_dir, today)
         if path.is_file():
             try:
                 return pl.read_parquet(path)
@@ -234,25 +263,13 @@ class AShareMarket:
                 path.unlink(missing_ok=True)
         if not fetch or self._listing is None:
             return None
-        frame = self._listing()
-        for column in ("list_date", "delist_date"):
-            if column not in frame.columns:
-                frame = frame.with_columns(pl.lit(None, dtype=pl.Date).alias(column))
-        frame = frame.select("symbol", "name", "asset_type", "list_date", "delist_date")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        frame.write_parquet(tmp)
-        tmp.replace(path)
-        for old in path.parent.glob("instruments-*.parquet"):
-            if old != path:
-                old.unlink(missing_ok=True)
-        return frame
+        return store_listing(self._listing(), today, self._cache_dir)
 
     def universe(self, board: str | None = None) -> list[str]:
         key = board or "all"
         if key not in BOARDS:
             raise ValueError(f"unknown board {board!r}; known: {', '.join(BOARDS)}")
-        listing = self.directory(fetch=True)
+        listing = self._market_listing()
         if listing is None:
             raise RealtimeUnavailable(f"no listing to take the {key!r} board from: build a lake")
         today = self._clock().date()
@@ -379,12 +396,15 @@ def _with_short_names(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.with_columns(short_name=pl.Series(names, dtype=pl.Utf8))
 
 
-def live_listing(config) -> pl.DataFrame:
-    """Today's listing from the vendors, for a user with no lake: TDX (SH, SZ) and the BSE board."""
+def live_listing(config, *, main: pl.DataFrame | None = None) -> pl.DataFrame:
+    """Today's listing from the vendors, for a user with no lake: TDX (SH, SZ) and the BSE board.
+
+    *main* is the TDX part when the caller already fetched it.
+    """
     from cnequity.datasets.instruments.bse import fetch_bse_instruments
     from cnequity.datasets.instruments.tdx import fetch_instruments
 
-    frames = [fetch_instruments(config=config)]
+    frames = [fetch_instruments(config=config) if main is None else main]
     try:
         frames.append(fetch_bse_instruments(shanghai_now().date(), config=config))
     except Exception as exc:  # noqa: BLE001 — Beijing is optional here

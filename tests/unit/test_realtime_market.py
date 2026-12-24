@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -261,3 +262,11 @@ def test_the_top_level_names_are_the_realtime_functions():
 def test_shared_clients_are_kept_per_lake(tmp_path):
     assert api._key(None) == (None,) and api._key(False) == (False,)
     assert api._key(str(tmp_path / "a.toml")) == api._key(tmp_path / "a.toml")
+
+
+def test_a_demo_lake_does_not_stand_in_for_the_market(tmp_path):
+    five = LISTING.filter(pl.col("symbol") == "600519.SH")
+    m = market(lake={"instruments": five}, listing=lambda: LISTING, tmp_path=tmp_path)
+    m.config = SimpleNamespace(lake_profile="demo")
+    assert m.universe("main") == ["000001.SZ", "600519.SH"]
+    assert m.resolve(["贵州茅台"]) == ["600519.SH"]

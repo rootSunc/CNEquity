@@ -485,7 +485,7 @@ export async function renderRealtime(ctx) {
     const meta = document.getElementById("rt-board-meta");
     if (!out) return;
     if (!quiet) {
-      out.innerHTML = `<p class="muted">${tr("正在读取排行…全市场第一次大约需要几秒。", "Loading ranking… the whole market takes a few seconds the first time.")}</p>`;
+      out.innerHTML = `<p class="muted">${tr("正在读取排行…当天第一次可能要先取全市场证券表，大约一分钟。", "Loading ranking… the first time each day it may have to fetch the full listing, about a minute.")}</p>`;
     }
     const params = new URLSearchParams({
       board: state.board,

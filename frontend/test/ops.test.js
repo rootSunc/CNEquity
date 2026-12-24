@@ -438,6 +438,13 @@ test("a closed session does not offer run today, and a pending one names that da
   await renderOps(ctx);
   assert.match(daily(), /data-op="daily.full"/);
   assert.match(daily(), />现在跑今天</);
+  // A demo lake: no run button, no "due" status, and the reason in words.
+  home.occupancy.schedule.daily_off = true;
+  Object.assign(home.operations[0], { available: false, unavailable_reason: "演示湖不做日更" });
+  await renderOps(ctx);
+  assert.doesNotMatch(daily(), /data-op="daily\.(full|stale)"/);
+  assert.match(daily(), /演示湖不做日更/);
+  assert.match(card(), /不日更/);
 });
 
 test("recent jobs stay in the main column and disappear when there are none", async (t) => {

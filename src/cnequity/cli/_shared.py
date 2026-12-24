@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shlex
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -167,6 +169,19 @@ def comma_option(*param_decls: str, **attrs):
     default = attrs.pop("default", None)
     attrs["default"] = (default,) if default is not None else None
     return click.option(*param_decls, multiple=True, callback=_join_repeats, **attrs)
+
+
+def shell_path(path: Path | str) -> str:
+    """*path* as one argument of a command printed for the reader to paste."""
+    text = str(path)
+    if sys.platform != "win32":
+        return shlex.quote(text)
+    return f'"{text}"' if " " in text else text
+
+
+def python_path(path: Path | str) -> str:
+    """*path* as the inside of a double-quoted Python string printed to be pasted."""
+    return Path(path).as_posix().replace("\\", "\\\\").replace('"', '\\"')
 
 
 def comma_values(value: str | None, flag: str) -> list[str] | None:

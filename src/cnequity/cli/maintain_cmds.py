@@ -216,6 +216,8 @@ def _list_derive_targets() -> None:
 def _exit_if_derive_degraded(outcome: dict) -> None:
     """A degraded derive is a failed command: the run record and the exit code agree."""
     if outcome.get("status") == "degraded":
+        if outcome.get("error_message"):
+            click.echo(outcome["error_message"], err=True)
         raise SystemExit(1)
 
 
@@ -230,6 +232,19 @@ def _require_minute_input(cfg, dataset: str) -> None:
                 "{dataset}: the lake has no minute_bars or minute_bars_5m; enable [minute_bars] and backfill minute bars first"
             ).format(dataset=dataset)
         )
+
+
+def _partial_inputs_message(dataset: str, inputs: dict) -> str | None:
+    """Which inputs made a published derive partial, and the command that fills each."""
+    partial = [name for name, row in inputs.items() if row.get("coverage_status") == "partial"]
+    if not partial:
+        return None
+    return _(
+        "{dataset} was published, but its inputs are incomplete: {inputs}. Fill them, then derive again."
+    ).format(
+        dataset=dataset,
+        inputs=", ".join(f"{name} (`cne backfill {name}`)" for name in partial),
+    )
 
 
 @contextmanager
@@ -294,6 +309,8 @@ def _published_derive(cfg, dataset: str):
             if revision:
                 if revision["coverage_status"] == "partial":
                     outcome["status"] = "degraded"
+                    if not outcome.get("error_message"):
+                        outcome["error_message"] = _partial_inputs_message(dataset, inputs)
             if outcome["status"] in {"degraded", "warning"} and not outcome.get("error_message"):
                 outcome["error_message"] = _("{dataset} derive finished {status}").format(
                     dataset=dataset, status=outcome["status"]
@@ -457,7 +474,6 @@ def derive(
                 )
         click.echo(_("Derived {name}: {rows} rows").format(name=name, rows=result.rows))
         if result.failed:
-            click.echo(outcome["error_message"], err=True)
             emit_json(outcome, indent=2, default=str, ensure_ascii=False)
         _exit_if_derive_degraded(outcome)
     elif name == "adj_factor_source":

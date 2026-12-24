@@ -94,7 +94,7 @@ msgid ""
 "Config written to: {config_out}\n"
 "\n"
 "Next steps:\n"
-"  cne query --config {config_out} --sql \"\n"
+"  cne query --config {config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    WHERE symbol = '{sample_symbol}'\n"
@@ -104,7 +104,7 @@ msgid ""
 "\n"
 "Python:\n"
 "  from cnequity.query import load\n"
-"  bars = load(\"daily_bars\", symbols=[\"{sample_symbol}\"], data_root=\"{data_root}\")\n"
+"  bars = load(\"daily_bars\", symbols=[\"{sample_symbol}\"], data_root=\"{data_root_py}\")\n"
 "{value}{value2}\n"
 "A whole-market init (hours to days) is a different thing: run `cne init` directly.\n"
 "Do not run production against this demo's data_root.\n"
@@ -114,7 +114,7 @@ msgstr ""
 "配置写到：     {config_out}\n"
 "\n"
 "下一步：\n"
-"  cne query --config {config_out} --sql \"\n"
+"  cne query --config {config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    WHERE symbol = '{sample_symbol}'\n"
@@ -124,7 +124,7 @@ msgstr ""
 "\n"
 "Python：\n"
 "  from cnequity.query import load\n"
-"  bars = load(\"daily_bars\", symbols=[\"{sample_symbol}\"], data_root=\"{data_root}\")\n"
+"  bars = load(\"daily_bars\", symbols=[\"{sample_symbol}\"], data_root=\"{data_root_py}\")\n"
 "{value}{value2}\n"
 "全市场初始化（数小时到数天）是另一回事：直接运行 `cne init`。\n"
 "不要把这个 demo 的 data_root 拿去跑生产。\n"
@@ -192,7 +192,7 @@ msgid ""
 "Every row has source={MOCK_SOURCE}; never use it for research or production.\n"
 "\n"
 "Next steps:\n"
-"  cne query --config {config_out} --sql \"\n"
+"  cne query --config {config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    ORDER BY trade_date DESC\n"
@@ -208,7 +208,7 @@ msgstr ""
 "所有行的 source={MOCK_SOURCE}；绝不可用于研究或生产。\n"
 "\n"
 "下一步：\n"
-"  cne query --config {config_out} --sql \"\n"
+"  cne query --config {config_arg} --sql \"\n"
 "    SELECT symbol, trade_date, close, volume, source\n"
 "    FROM daily_bars\n"
 "    ORDER BY trade_date DESC\n"
@@ -1225,7 +1225,8 @@ msgid "--start is after --end"
 msgstr "--start 晚于 --end"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/maintain_cmds.py
-#: cnequity/cli/quality_cmds.py cnequity/orchestrator/backfill_request.py
+#: cnequity/cli/quality_cmds.py cnequity/cli/sync_cmds.py
+#: cnequity/orchestrator/backfill_request.py
 msgid "--start must be on or before --end"
 msgstr "--start 必须早于或等于 --end"
 
@@ -6574,6 +6575,10 @@ msgstr "这个目录里已经有数据湖，生成配置后会接管它，不会
 msgid "This full audit is no longer due."
 msgstr "本次全湖审计已完成或尚未到期。"
 
+#: cnequity/ops/catalog.py
+msgid "This is a demo or sample lake: a few symbols, with no daily update. Run `cne init` to build a lake that stays up to date."
+msgstr "这是演示湖或样例湖，只有几只股票，不做日更。要建能每天更新的湖，运行 `cne init`。"
+
 #: cnequity/diagnostics/report.py
 msgid "This lake has been written from more than one machine or VM in the same period"
 msgstr "同一时段内有多台机器或虚拟机写过这个湖"
@@ -8072,6 +8077,11 @@ msgstr "{dataset} 待补交易日：{owed}（例：{value}）"
 #, python-brace-format
 msgid "{dataset} sources are {sources}"
 msgstr "{dataset} 的来源只能是 {sources}"
+
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "{dataset} was published, but its inputs are incomplete: {inputs}. Fill them, then derive again."
+msgstr "{dataset} 已发布，但输入不完整：{inputs}。补齐后再重算一次。"
 
 #: cnequity/serve/lake.py
 #, python-brace-format

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from cnequity.cli._shared import python_path, shell_path
 from cnequity.cli.demo import MCP_GUIDE_URL
 from cnequity.i18n import N_, _
 
@@ -120,10 +121,10 @@ def render_init_summary(
             "",
             _("Python:"),
             "  from cnequity.query import load",
-            f'  bars = load("daily_bars", symbols=["600519.SH"], data_root="{data_root}")',
+            f'  bars = load("daily_bars", symbols=["600519.SH"], data_root="{python_path(data_root)}")',
             "",
             _("Connect an AI (read-only MCP, Claude Code as the example):"),
-            f"  claude mcp add cnequity -- cne mcp --config {config_abs}",
+            f"  claude mcp add cnequity -- cne mcp --config {shell_path(config_abs)}",
             _("Other clients: {MCP_GUIDE_URL}").format(MCP_GUIDE_URL=MCP_GUIDE_URL),
         ]
     return lines

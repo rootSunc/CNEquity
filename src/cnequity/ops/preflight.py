@@ -329,15 +329,18 @@ def lake_empty(config) -> bool:
 def schedule_view(config) -> dict:
     if config is None:
         return {}
+    from cnequity.config.trial import refuses_daily_update
     from cnequity.query.calendar import is_trading_day
 
     now = datetime.now(timezone.utc)
+    daily_off = refuses_daily_update(config)
     local = shanghai_now(now)
     today = shanghai_today(now)
     run_at = parse_run_at(config.daily_run_at)
     due = due_session(now, run_at, config=config)
-    pending = pending_session(config, "daily", now)
+    pending = None if daily_off else pending_session(config, "daily", now)
     return {
+        "daily_off": daily_off,
         "daily_run_at": config.daily_run_at,
         "stale_run_at": config.stale_run_at,
         "daily_due": due.isoformat() if due else None,

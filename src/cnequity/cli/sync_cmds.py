@@ -293,10 +293,14 @@ def _fill_scope(config_path: str, datasets: list[str], options: dict) -> None:
 
     names = tuple(_require_known_dataset(name) for name in datasets)
     symbols = _symbol_tuple(options["symbols_str"])
+    start = parse_date_option(options["start_str"], "--start")
+    end = parse_date_option(options["end_str"], "--end") or shanghai_today()
+    if start > end:
+        raise click.ClickException(_("--start must be on or before --end"))
     request = ScopeRequest(
         names,
-        parse_date_option(options["start_str"], "--start"),
-        parse_date_option(options["end_str"], "--end") or shanghai_today(),
+        start,
+        end,
         options["redo"],
         symbols,
     )

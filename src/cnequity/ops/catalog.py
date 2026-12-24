@@ -15,6 +15,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from cnequity.config.trial import refuses_daily_update
 from cnequity.domain.datasets import RESAMPLED_MINUTE_DATASETS
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, _, use_language
@@ -669,6 +670,10 @@ def _choice_list(param: Param, config) -> list[str]:
     return list(param.choices)
 
 
+#: What the daily update refuses on a demo or sample lake (``cne sync``).
+_DAILY_OPS = frozenset({"daily.full", "daily.group", "daily.stale"})
+
+
 def unavailable_reason(
     spec: OpSpec,
     config,
@@ -687,6 +692,10 @@ def unavailable_reason(
         values = choices_for(source, config) if load_choices is None else load_choices(source)
         return values == []
 
+    if spec.id in _DAILY_OPS and refuses_daily_update(config):
+        return _(
+            "This is a demo or sample lake: a few symbols, with no daily update. Run `cne init` to build a lake that stays up to date."
+        )
     if spec.needs and no_choices(spec.needs):
         return _(spec.needs_reason) if spec.needs_reason else _("The config has no such entry.")
     for param in spec.params:

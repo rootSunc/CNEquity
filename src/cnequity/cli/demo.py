@@ -24,6 +24,8 @@ from cnequity.cli._shared import (
     DEMO_CONFIG,
     SAMPLE_CONFIG,
     _run_status_exit_code,
+    python_path,
+    shell_path,
     star_hint_once,
 )
 from cnequity.config import Config, WaveConfig
@@ -243,6 +245,19 @@ def _holds_sample_lake(data_root: Path) -> bool:
     return False
 
 
+def _keep_market_listing(cfg: Config, listing: pl.DataFrame) -> None:
+    """Save the listing just fetched for today's market ranking, which needs every symbol.
+
+    Fetching it again took the Quotes page about a minute. A failure costs only that.
+    """
+    from cnequity.realtime.market import live_listing, store_listing
+
+    try:
+        store_listing(live_listing(cfg, main=listing), shanghai_today())
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        logger.info("the market listing was not kept: %s", exc)
+
+
 def _write_demo_instruments(cfg: Config, symbols: list[str]) -> list[str]:
     from cnequity.datasets.instruments.tdx import fetch_instruments
     from cnequity.domain.schemas import normalize_with_source
@@ -258,6 +273,7 @@ def _write_demo_instruments(cfg: Config, symbols: list[str]) -> list[str]:
         allow_mock=False,
         config=cfg,
     )
+    _keep_market_listing(cfg, raw)
     raw = normalize_with_source(raw, "tdx_protocol")
     wanted = set(symbols)
     kept = raw.filter(pl.col("symbol").is_in(list(wanted)))
@@ -481,7 +497,7 @@ def _intraday_hint(summary: dict | None, cfg: Config, symbol: str) -> str:
     if summary is None:
         return ""
     return f"""
-  minutes = load("minute_bars", symbols=["{symbol}"], data_root="{cfg.data_root}")
+  minutes = load("minute_bars", symbols=["{symbol}"], data_root="{python_path(cfg.data_root)}")
 
 Intraday capture is opt-in in a real lake — see `[minute_bars]` in the config.
 The source keeps ~95 trading days of 1m and ~491 of 5m (minute_bars_5m), so
@@ -569,7 +585,7 @@ def _ai_hint(config_out: Path) -> str:
     """
     return _(
         "\nConnect an AI (read-only MCP, Claude Code as the example):\n  claude mcp add cnequity -- cne mcp --config {value}\nChatGPT, Codex, Cursor, VS Code and others: {MCP_GUIDE_URL}\n"
-    ).format(value=config_out.resolve(), MCP_GUIDE_URL=MCP_GUIDE_URL)
+    ).format(value=shell_path(config_out.resolve()), MCP_GUIDE_URL=MCP_GUIDE_URL)
 
 
 def _rebuild_demo_stats(cfg: Config) -> None:
@@ -729,10 +745,11 @@ def run_sample_demo(
         click.echo(sample.select("symbol", "trade_date", "close", "volume", "source"))
     click.echo(
         _(
-            '\nOffline sample ready: {data_root}\nConfig written to:    {config_out}\nEvery row has source={MOCK_SOURCE}; never use it for research or production.\n\nNext steps:\n  cne query --config {config_out} --sql "\n    SELECT symbol, trade_date, close, volume, source\n    FROM daily_bars\n    ORDER BY trade_date DESC\n    LIMIT 10\n  "\n\nWith network access, run `cne init --profile demo` to fetch real TDX data.\n{value}'
+            '\nOffline sample ready: {data_root}\nConfig written to:    {config_out}\nEvery row has source={MOCK_SOURCE}; never use it for research or production.\n\nNext steps:\n  cne query --config {config_arg} --sql "\n    SELECT symbol, trade_date, close, volume, source\n    FROM daily_bars\n    ORDER BY trade_date DESC\n    LIMIT 10\n  "\n\nWith network access, run `cne init --profile demo` to fetch real TDX data.\n{value}'
         ).format(
             data_root=cfg.data_root,
             config_out=config_out,
+            config_arg=shell_path(config_out),
             MOCK_SOURCE=MOCK_SOURCE,
             value=_ai_hint(config_out),
         )
@@ -955,10 +972,12 @@ def run_demo(
     _rebuild_demo_stats(cfg)
     click.echo(
         _(
-            '\nDemo lake ready: {data_root}\nConfig written to: {config_out}\n\nNext steps:\n  cne query --config {config_out} --sql "\n    SELECT symbol, trade_date, close, volume, source\n    FROM daily_bars\n    WHERE symbol = \'{sample_symbol}\'\n    ORDER BY trade_date DESC\n    LIMIT 10\n  "\n\nPython:\n  from cnequity.query import load\n  bars = load("daily_bars", symbols=["{sample_symbol}"], data_root="{data_root}")\n{value}{value2}\nA whole-market init (hours to days) is a different thing: run `cne init` directly.\nDo not run production against this demo\'s data_root.\n'
+            '\nDemo lake ready: {data_root}\nConfig written to: {config_out}\n\nNext steps:\n  cne query --config {config_arg} --sql "\n    SELECT symbol, trade_date, close, volume, source\n    FROM daily_bars\n    WHERE symbol = \'{sample_symbol}\'\n    ORDER BY trade_date DESC\n    LIMIT 10\n  "\n\nPython:\n  from cnequity.query import load\n  bars = load("daily_bars", symbols=["{sample_symbol}"], data_root="{data_root_py}")\n{value}{value2}\nA whole-market init (hours to days) is a different thing: run `cne init` directly.\nDo not run production against this demo\'s data_root.\n'
         ).format(
             data_root=cfg.data_root,
             config_out=config_out,
+            config_arg=shell_path(config_out),
+            data_root_py=python_path(cfg.data_root),
             sample_symbol=sample_symbol,
             value=_intraday_hint(intraday_summary, cfg, sample_symbol),
             value2=_ai_hint(config_out),

@@ -28,6 +28,7 @@ from cnequity.cli._shared import (
     parse_date_option,
 )
 from cnequity.config import WaveConfig
+from cnequity.config.trial import refuses_daily_update
 from cnequity.domain.market_time import is_session_final, shanghai_today
 from cnequity.i18n import N_, _
 from cnequity.orchestrator.engine import JobEngine
@@ -1067,11 +1068,7 @@ def run_daily(
     attach_log_file(cfg, "run-daily")
     engine = JobEngine(cfg)
     td = parse_date_option(trade_date_str, "--trade-date")
-    if (
-        getattr(cfg, "lake_profile", None) in {"demo", "sample"}
-        and not (getattr(cfg, "daily_waves", None) or [])
-        and not getattr(cfg, "schedule_groups", None)
-    ):
+    if refuses_daily_update(cfg):
         # Every mode is refused, --stale-only included: judged against the
         # whole registry it fetched market-wide snapshots into a 2-symbol lake.
         raise click.ClickException(

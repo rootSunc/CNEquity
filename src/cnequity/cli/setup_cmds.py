@@ -30,6 +30,7 @@ from cnequity.cli._shared import (
     ingest_scope_label,
     parse_date_option,
     resolve_config_path,
+    shell_path,
     star_hint_once,
 )
 from cnequity.config import validate_config, write_user_config
@@ -457,7 +458,7 @@ def init(
         ""
         if click.get_current_context().get_parameter_source("config_path")
         is click.core.ParameterSource.DEFAULT
-        else f" --config {config_path}"
+        else f" --config {shell_path(config_path)}"
     )
     _init_preflight(cfg, skip=no_preflight, config_arg=config_arg)
 

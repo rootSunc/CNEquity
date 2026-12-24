@@ -309,7 +309,7 @@ export function runLauncherModel(home) {
     item("backfill.run", tr("回填", "Backfill")),
     item("derive.run", tr("重算派生", "Recompute")),
   );
-  const closedNote = schedule.today_is_session === false && !schedule.daily_pending
+  const closedNote = !schedule.daily_off && schedule.today_is_session === false && !schedule.daily_pending
     ? tr(
         "今天不是交易日，所以没有“跑今天”。要重跑某一个交易日，打开「一个调度组」并填写日期。",
         "Today is not a trading session, so there is no run-today action. To rerun one session, open One group and enter the date.",
@@ -357,6 +357,7 @@ function initBlock(home, escapeHtml) {
 }
 
 function dailyPrimaryAction(home, schedule, escapeHtml) {
+  if (schedule.daily_off) return "";
   if (schedule.today_is_session !== false) {
     return opButton(home, "daily.full", tr("现在跑今天", "Run today now"), "button button-primary");
   }
@@ -388,10 +389,13 @@ function intentBlock(home, escapeHtml) {
   const actions = [
     dailyPrimaryAction(home, schedule, escapeHtml),
     opButton(home, "backfill.run", tr("补一段历史", "Fill a history range"), "button button-ghost"),
-    opButton(home, "daily.stale", tr("补抓落后", "Catch up stale data"), "button button-ghost"),
+    schedule.daily_off ? "" : opButton(home, "daily.stale", tr("补抓落后", "Catch up stale data"), "button button-ghost"),
     moreMenu(home),
   ].filter(Boolean).join("");
-  const closedToday = schedule.today_is_session === false && !schedule.daily_pending
+  const dailyOff = schedule.daily_off
+    ? `<p class="ops-hint">${escapeHtml(pick(home.operations.find((item) => item.id === "daily.full"), "unavailable_reason") || "")}</p>`
+    : "";
+  const closedToday = !schedule.daily_off && schedule.today_is_session === false && !schedule.daily_pending
     ? `<p class="ops-hint">${tr("今天不是交易日，所以没有“现在跑今天”。要重跑某一个交易日，打开「更多 → 一个调度组」并填写日期。", "Today is not a trading session, so there is no run-today action. To rerun one session, open More → One schedule group and enter the date.")}</p>`
     : "";
   const pending = home.occupancy.incomplete_init;
@@ -399,7 +403,7 @@ function intentBlock(home, escapeHtml) {
   return `<section class="surface-panel report-panel ops-workflow ops-intents${initLeads ? "" : " ops-card-primary"}" id="ops-daily" data-workflow="daily">
     <div class="panel-header"><h2>${tr("要做什么", "What to run")}</h2></div>
     ${actions ? `<div class="ops-actions">${actions}</div>` : ""}
-    ${closedToday}
+    ${dailyOff}${closedToday}
   </section>`;
 }
 
@@ -577,6 +581,7 @@ function bindDrawer() {
 }
 
 function sessionGlance(schedule) {
+  if (schedule.daily_off) return { title: tr("不日更", "No daily update"), detail: tr("演示湖或样例湖", "Demo or sample lake") };
   const at = schedule.daily_run_at ? tr(`北京时间 ${schedule.daily_run_at}`, `${schedule.daily_run_at} Beijing time`) : "";
   const closed = schedule.today_is_session === false;
   const closedText = tr("今日休市", "Market closed today");
