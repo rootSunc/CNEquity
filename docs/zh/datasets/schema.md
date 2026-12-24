@@ -14,7 +14,7 @@
 | 分层 | 数据集 |
 |---|---|
 | **L0 基础参考** | [`instruments`](#instruments) · [`name_history`](#name_history) · [`convertible_bonds`](#convertible_bonds) · [`convertible_bond_coupons`](#convertible_bond_coupons) · [`executives`](#executives) · [`etf_profiles`](#etf_profiles) · [`trading_calendar`](#trading_calendar) · [`trading_status`](#trading_status) |
-| **L1 行情** | [`convertible_bond_bars`](#convertible_bond_bars) · [`limit_prices`](#limit_prices) · [`daily_bars`](#daily_bars) · [`index_bars`](#index_bars) · [`minute_bars`](#minute_bars) · [`minute_bars_5m`](#minute_bars) · [`trade_ticks`](#trade_ticks) · [`quote_snapshots`](#quote_snapshots) · [`adj_factors`](#adj_factors) · [`minute_bars_15m`](#minute_bars_15m) · [`minute_bars_30m`](#minute_bars_15m) · [`minute_bars_60m`](#minute_bars_15m) · [`delisting_events`](#delisting_events) · [`delisting_evidence`](#delisting_evidence) |
+| **L1 行情** | [`convertible_bond_bars`](#convertible_bond_bars) · [`limit_prices`](#limit_prices) · [`daily_bars`](#daily_bars) · [`index_bars`](#index_bars) · [`minute_bars`](#minute_bars) · [`minute_bars_5m`](#minute_bars) · [`trade_ticks`](#trade_ticks) · [`quote_snapshots`](#quote_snapshots) · [`adj_factors`](#adj_factors) · [`minute_bars_15m`](#minute_bars_15m) · [`minute_bars_30m`](#minute_bars_15m) · [`minute_bars_60m`](#minute_bars_15m) · [`delisting_events`](#delisting_events) · [`delisting_evidence`](#delisting_evidence) · [`cell_decisions`](#cell_decisions) |
 | **L2 公司事件** | [`holder_trades`](#holder_trades) · [`share_repurchases`](#share_repurchases) · [`earnings_forecasts`](#earnings_forecasts) · [`investor_visits`](#investor_visits) · [`convertible_bond_calls`](#convertible_bond_calls) · [`convertible_bond_conversions`](#convertible_bond_conversions) · [`corporate_actions`](#corporate_actions) · [`announcement_index`](#announcement_index) · [`earnings_disclosure_schedule`](#earnings_disclosure_schedule) |
 | **L3 基本面** | [`business_segments`](#business_segments) · [`executive_compensation`](#executive_compensation) · [`financial_statement_items`](#financial_statement_items) · [`share_structure`](#share_structure) · [`shareholder_counts`](#shareholder_counts) · [`top_holders`](#top_holders) · [`valuation_metrics`](#valuation_metrics) · [`analyst_consensus`](#analyst_consensus) · [`broker_forecasts`](#broker_forecasts) |
 | **L4 资金面** | [`fund_flow_tushare`](#fund_flow_tushare) · [`chip_distribution`](#chip_distribution) · [`northbound_top10`](#northbound_top10) · [`limit_events`](#limit_events) · [`hot_money_traders`](#hot_money_traders) · [`hot_money_trades`](#hot_money_trades) · [`limit_ladder`](#limit_ladder) · [`kpl_limit_ups`](#kpl_limit_ups) · [`fund_flow_ths_tushare`](#fund_flow_ths_tushare) · [`fund_flow`](#fund_flow) · [`margin_trading`](#margin_trading) · [`northbound_holdings`](#northbound_holdings) · [`northbound_flows`](#northbound_flows) · [`dragon_tiger`](#dragon_tiger) · [`block_trades`](#block_trades) · [`institutional_holdings`](#institutional_holdings) · [`fund_flow_ths`](#fund_flow_ths) |
@@ -1786,6 +1786,30 @@ Tushare `stk_rewards` 高管薪酬与持股；需在 `[sources.tushare]` 配置�
 | list_date | date | `baostock` 行：上市日期 |
 | delist_date | date | `baostock` 行：正式退市日期 |
 | source | string | `sina`（退市目录探测）或 `baostock`（证券基本资料） |
+| data_version | string |  |
+| fetched_at | timestamp |  |
+
+#### cell_decisions
+
+按规则订正日线和交易状态时留下的记录：几个来源各说了什么、规则得出什么结论、那一行改之前和改之后的样子。它和被改的行在同一次提交里发布，所以每处订正都查得到依据，也能整批撤销。没有被订正规则看过的交易日没有记录；一个交易日可以有多条，以 `decided_at` 最晚的为准（`disputed` 不改变之前的结论）。
+
+`verdict` 的取值：`settled`（证据一致，行已改）、`agrees`（证据与已有的行一致）、`disputed`（证据说不通，什么都没改，原因在 `reason`）、`reverted`（之前的订正已撤销，同一版规则不会再改它）。
+
+| 列 | 类型 | 说明 |
+|--------|------|-------|
+| dataset | string | 说的是哪张表的行：`daily_bars` 或 `trading_status` |
+| symbol | string |  |
+| trade_date | date |  |
+| decided_at | timestamp | 作出结论的时间 |
+| verdict | string | `settled`、`agrees`、`disputed` 或 `reverted` |
+| state | string | 当天的状态：`traded`（有成交）、`no_print`（开市但没有成交，不欠日线）、`halted`（停牌）；没有结论时为空 |
+| reason | string | 没有结论的原因 |
+| rule | string | 哪条规则：`print`（成交量价）或 `session`（当天状态） |
+| rule_version | int64 | 规则版本；撤销按规则和版本进行 |
+| before | string | 改之前的整行（JSON），原来没有这一行时为空 |
+| after | string | 改之后的整行（JSON） |
+| evidence | string | 规则用到的全部来源读数（JSON） |
+| source | string |  |
 | data_version | string |  |
 | fetched_at | timestamp |  |
 

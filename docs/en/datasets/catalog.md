@@ -59,6 +59,7 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | minute_bars_60m | optional | derived | by_date | — | — |
 | delisting_events | core | derived | by_date | — | — |
 | delisting_evidence | core | derived | by_date | — | — |
+| cell_decisions | extended | derived | by_date | — | — |
 
 ## L2 Corporate events
 

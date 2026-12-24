@@ -95,8 +95,13 @@ def test_an_unknown_dataset_is_refused(tmp_path):
 
 
 def test_only_datasets_no_step_writes_lack_a_producer():
-    """These come from their own commands (delisting evidence) or a retired source."""
+    """These come from their own commands (delisting evidence, corrections) or a retired source."""
     from cnequity.domain.datasets import DATASETS
 
     missing = sorted(name for name in DATASETS if scope_mod.producer(name) is None)
-    assert missing == ["delisting_events", "delisting_evidence", "northbound_flows"]
+    assert missing == [
+        "cell_decisions",
+        "delisting_events",
+        "delisting_evidence",
+        "northbound_flows",
+    ]

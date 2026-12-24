@@ -19,6 +19,7 @@ from cnequity.orchestrator.registry import (
 EXTERNALLY_PRODUCED = {
     "delisting_events": "steps/delisted.py, from the delisted maintenance commands",
     "delisting_evidence": "steps/delisted.py, whenever the delisting catalogue changes",
+    "cell_decisions": "storage/repairs/cell_decisions.py, with the rows a correction rule changed",
 }
 
 # Steps whose receipts use the physical dataset name.

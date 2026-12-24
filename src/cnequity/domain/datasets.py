@@ -2836,6 +2836,24 @@ _SPECS = [
         watermark=False,
         required=False,
     ),
+    # Why a stored bar or status was corrected, or left alone for want of
+    # agreement (CELL_DECISIONS_SCHEMA). Written only by storage.repairs.cell_decisions,
+    # with the correction; a session nobody questioned has no row here.
+    DatasetSpec(
+        "cell_decisions",
+        # Written when something is decided, so no session is owed a row.
+        coverage=LATEST_ONLY,
+        support="extended",
+        value_rules=ValueRules(non_null=("verdict", "rule", "rule_version", "evidence")),
+        sources=Sources(primary_source="derived"),
+        tier="L1",
+        layer="derived",
+        partition_col="trade_date",
+        partition_granularity="year",
+        watermark=False,
+        required=False,
+        empty_severity="info",
+    ),
 ]
 if _unsupported := [
     spec.name for spec in _SPECS if spec.support not in SUPPORT_LEVELS

@@ -172,7 +172,7 @@ hide:
 <div class="cne-head" markdown>
 <span class="cne-kicker">数据</span>
 
-## 87 个数据集，按研究用途分层 {#coverage}
+## 88 个数据集，按研究用途分层 {#coverage}
 
 分钟线、分笔、期货期权和尽力而为数据集默认关闭，需要时在配置中打开。点层次跳到[数据集目录](datasets/catalog.md)对应位置。
 </div>

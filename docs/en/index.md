@@ -172,7 +172,7 @@ Every row carries `source`, `data_version`, and `fetched_at`. Each publication i
 <div class="cne-head" markdown>
 <span class="cne-kicker">Data</span>
 
-## 87 datasets, tiered by research use {#coverage}
+## 88 datasets, tiered by research use {#coverage}
 
 Minutes, trade snapshots, futures and options, and best-effort datasets are off by default; turn them on in the config. Click a tier to jump to it in the [dataset catalog](datasets/catalog.md).
 </div>

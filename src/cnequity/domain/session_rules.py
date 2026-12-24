@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Generic, Literal, TypeVar
 
@@ -34,11 +34,14 @@ __all__ = [
     "Profile",
     "resolve_print",
     "resolve_session",
+    "RULE_VERSIONS",
     "Session",
 ]
 
 Prices = tuple[Decimal, Decimal, Decimal, Decimal]
 _YUAN = Decimal(1)
+#: Raised when a rule can answer the same readings differently.
+RULE_VERSIONS = {"print": 1, "session": 1}
 T = TypeVar("T")
 
 
@@ -48,6 +51,8 @@ class Profile:
 
     #: Who the reading comes from. Two endpoints of one origin are one witness.
     origin: str
+    #: The lake's ``source`` label for its rows.
+    label: str
     #: Shares the volume is rounded to, either way.
     unit: int = 1
     #: Whether a Beijing volume counts the day's block trades. Shanghai and
@@ -59,17 +64,17 @@ class Profile:
 
 #: Keyed by endpoint, not by the lake's ``source``: that label covers several.
 PROFILES: dict[str, Profile] = {
-    "exchange_dayk": Profile("exchange"),
-    "bse_board": Profile("exchange"),
+    "exchange_dayk": Profile("exchange", "exchange"),
+    "bse_board": Profile("exchange", "bse"),
     # SZSE's historical quote report: whole lots, and trades outside the
     # auction are in it. Evidence of prices only.
-    "szse_report": Profile("exchange", unit=100, volume=False),
-    "baostock": Profile("baostock"),
-    "ths": Profile("ths"),
-    "ths_official": Profile("ths"),
-    "sina": Profile("sina", beijing_blocks="unknown"),
-    "tencent": Profile("tencent", unit=100),
-    "tdx": Profile("tdx", unit=100),
+    "szse_report": Profile("exchange", "exchange", unit=100, volume=False),
+    "baostock": Profile("baostock", "baostock"),
+    "ths": Profile("ths", "ths"),
+    "ths_official": Profile("ths", "ths_official"),
+    "sina": Profile("sina", "sina", beijing_blocks="unknown"),
+    "tencent": Profile("tencent", "tencent", unit=100),
+    "tdx": Profile("tdx", "tdx_protocol", unit=100),
 }
 
 
@@ -89,6 +94,9 @@ class Observation:
     amount: Decimal | None = None
     trading: bool | None = None
     risk_warning: bool | None = None
+    #: The archived answer it was parsed from, and when that was fetched.
+    ref: str | None = None
+    fetched_at: datetime | None = None
 
     @property
     def profile(self) -> Profile:

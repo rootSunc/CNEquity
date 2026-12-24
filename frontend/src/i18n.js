@@ -88,6 +88,7 @@ const DATASETS = {
   adj_factors: ["复权因子", "Adjustment factors"],
   delisting_events: ["退市事件", "Delisting events"],
   delisting_evidence: ["退市证据", "Delisting evidence"],
+  cell_decisions: ["订正记录", "Correction log"],
   corporate_actions: ["公司行为", "Corporate actions"],
   announcement_index: ["公告索引", "Announcements"],
   earnings_disclosure_schedule: ["预约披露", "Earnings schedule"],

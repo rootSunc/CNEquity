@@ -1482,6 +1482,30 @@ DELISTING_EVIDENCE_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
+#: What the correction rules (``domain.session_rules``) concluded about one
+#: security's session, committed together with the row they changed. A log:
+#: the latest ``decided_at`` of a (dataset, symbol, trade_date) is in force.
+#: ``before`` and ``after`` are whole rows of ``dataset`` as JSON (null: no
+#: row), which is what undoing a decision restores; ``evidence`` is every
+#: reading the rule was given.
+CELL_DECISIONS_SCHEMA = {
+    "dataset": pl.Utf8,
+    "symbol": pl.Utf8,
+    "trade_date": pl.Date,
+    "decided_at": FETCHED_AT_DTYPE,
+    "verdict": pl.Utf8,  # settled | agrees | disputed | reverted
+    "state": pl.Utf8,  # traded | no_print | halted; null when disputed
+    "reason": pl.Utf8,
+    "rule": pl.Utf8,
+    "rule_version": pl.Int64,
+    "before": pl.Utf8,
+    "after": pl.Utf8,
+    "evidence": pl.Utf8,
+    "source": pl.Utf8,
+    "data_version": pl.Utf8,
+    "fetched_at": FETCHED_AT_DTYPE,
+}
+
 DATASET_SCHEMAS = {
     "instruments": INSTRUMENTS_SCHEMA,
     "etf_profiles": ETF_PROFILES_SCHEMA,
@@ -1568,6 +1592,7 @@ DATASET_SCHEMAS = {
     "market_holidays": MARKET_HOLIDAYS_SCHEMA,
     "delisting_events": DELISTING_EVENTS_SCHEMA,
     "delisting_evidence": DELISTING_EVIDENCE_SCHEMA,
+    "cell_decisions": CELL_DECISIONS_SCHEMA,
 }
 
 PRIMARY_KEYS = {
@@ -1690,6 +1715,7 @@ PRIMARY_KEYS = {
     "market_holidays": ["holiday_id"],
     "delisting_events": ["symbol"],
     "delisting_evidence": ["symbol", "source"],
+    "cell_decisions": ["dataset", "symbol", "trade_date", "decided_at"],
 }
 
 

@@ -109,7 +109,7 @@ TEXT = {
     "zh": {
         "hero_label": "CNEquity：开源 A股本地数据湖，cne sync 每天把沪深京行情、财报、公告、资金面、期货期权数据增量写入本地 Parquet，用 Python、SQL、MCP 查询",
         "hero_title": "CNEquity 概览",
-        "hero_desc": "免注册、免 Token 的公开数据源经 cne sync 只补缺口、校验后原子发布到本地数据湖（87 个数据集，按 L0–L9 分层的 Parquet），"
+        "hero_desc": "免注册、免 Token 的公开数据源经 cne sync 只补缺口、校验后原子发布到本地数据湖（88 个数据集，按 L0–L9 分层的 Parquet），"
         "再通过 Python load()、SQL、AI MCP 和浏览器控制台 cne serve 查询。",
         "sources": "公开数据源",
         "sources_sub": "免注册 · 免 Token",
@@ -131,7 +131,7 @@ TEXT = {
         ],
         "badges": ("断了能接着跑", "写一半不留坏数据"),
         "lake": "本地数据湖",
-        "lake_sub": "87 个数据集 · Parquet · 可复现",
+        "lake_sub": "88 个数据集 · Parquet · 可复现",
         "today": "今天 ▲",
         "lake_foot": "每天续上一格，缺哪补哪",
         "query": "直接查询",
@@ -197,7 +197,7 @@ TEXT = {
         "announcements, fund flows, futures and options to local Parquet every day, queried from Python, SQL and MCP",
         "hero_title": "CNEquity overview",
         "hero_desc": "Free public sources, no sign-up or token, flow through cne sync, which fetches only the gaps, validates and publishes "
-        "atomically into a local data lake (87 datasets, Parquet in layers L0–L9), queried with Python load(), SQL, AI over MCP "
+        "atomically into a local data lake (88 datasets, Parquet in layers L0–L9), queried with Python load(), SQL, AI over MCP "
         "and the cne serve dashboard.",
         "sources": "Public sources",
         "sources_sub": "No sign-up · no token",
@@ -219,7 +219,7 @@ TEXT = {
         ],
         "badges": ("Resumes after breaks", "No half-written data"),
         "lake": "Local data lake",
-        "lake_sub": "87 datasets · Parquet · versioned",
+        "lake_sub": "88 datasets · Parquet · versioned",
         "today": "today ▲",
         "lake_foot": "One more column a day, gaps refilled",
         "query": "Query with",
