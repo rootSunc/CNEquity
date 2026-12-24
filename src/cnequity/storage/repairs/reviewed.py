@@ -35,6 +35,17 @@ def approval_directory(config: Config) -> Path:
     return user_config_path().parent / "approvals" / "maintenance" / lake
 
 
+def held_bar_keys(config: Config) -> set[tuple[str, str]]:
+    """Keep deferred reviews out of ordinary gap retries without answering the ledger."""
+    path = approval_directory(config) / "daily-bars-hold.json"
+    if not path.exists():
+        return set()
+    hold = json.loads(path.read_bytes())
+    if hold["data_root"] != str(config.data_root.resolve()):
+        raise ValueError("Daily-bar hold belongs to another lake")
+    return {(r["symbol"], date.fromisoformat(r["trade_date"]).isoformat()) for r in hold["rows"]}
+
+
 def _check_proof(config, archive, symbol, day, digest):
     if not symbol.endswith(".SH") or len(symbol) != 9 or not symbol[:6].isdigit():
         raise ValueError("Expected a Shanghai fund")

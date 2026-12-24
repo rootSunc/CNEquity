@@ -44,7 +44,13 @@ from cnequity.orchestrator.backfill_request import (
     window as request_window,
 )
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.run_scope import backfill_of, run_flags_of, set_backfill, set_run_flags
+from cnequity.run_scope import (
+    backfill_of,
+    backfill_override,
+    run_flags_of,
+    set_backfill,
+    set_run_flags,
+)
 
 
 @cli.command()
@@ -1104,6 +1110,7 @@ def _repair_passes(
 
     from cnequity.orchestrator.manifest import Manifest
     from cnequity.steps.bars.bar_scope import _last_final_session
+    from cnequity.storage.repairs.reviewed import held_bar_keys
 
     planned = owed_rows is None
     owed = _planned_owed_rows(cfg, dataset, since) if planned else owed_rows
@@ -1112,6 +1119,8 @@ def _repair_passes(
     if not owed:
         return {"dataset": dataset, "status": "success", "outstanding": 0, "note": "nothing owed"}
 
+    held = held_bar_keys(cfg) if dataset == "daily_bars" else set()
+    on_hold = 0
     # A key for a session that has not closed yet would make its whole monthly
     # pass fail the finality guard, and every other key in that month with it:
     # one 2026-09-18 key held back 242 owed sessions at 03:36 Shanghai. It stays
@@ -1119,10 +1128,14 @@ def _repair_passes(
     final = _last_final_session().isoformat() if dataset == "daily_bars" else None
     buckets: dict[str, set[str]] = defaultdict(set)
     days_in: dict[str, list[str]] = defaultdict(list)
+    bar_keys: dict[str, set[tuple[str, str]]] = defaultdict(set)
     deferred = 0
     for row in owed:
         symbol, day = row.get("symbol"), row.get("trade_date")
         if not symbol or not day:
+            continue
+        if (symbol, day) in held:
+            on_hold += 1
             continue
         if final and day > final:
             deferred += 1
@@ -1131,6 +1144,8 @@ def _repair_passes(
         # old keys spread thinly over many months paid it once per month.
         buckets[day[:4]].add(symbol)
         days_in[day[:4]].append(day)
+        if dataset == "daily_bars":
+            bar_keys[day[:4]].add((symbol, day))
     if deferred:
         click.echo(
             _(
@@ -1143,7 +1158,10 @@ def _repair_passes(
             "dataset": dataset,
             "status": "success",
             "outstanding": len(owed),
-            "note": "every owed key is for a session that is not final yet",
+            "note": "awaiting review"
+            if on_hold
+            else "every owed key is for a session that is not final yet",
+            **({"held_for_review": on_hold, "coverage_status": "partial"} if on_hold else {}),
         }
 
     click.echo(
@@ -1192,7 +1210,11 @@ def _repair_passes(
         )
         window = (backfill_of(cfg).start, backfill_of(cfg).end)
         before = _bar_fingerprint(cfg, window) if dataset == "daily_bars" else None
-        out = _backfill_once(cfg, dataset)
+        # Sources may return the entire range for each symbol. Only the exact
+        # debts in this pass may replace bars, even on a later staging recovery.
+        keys = sorted(bar_keys[year]) if dataset == "daily_bars" else None
+        with backfill_override(cfg, owed_bar_keys=keys):
+            out = _backfill_once(cfg, dataset)
         rows_written += int(out.get("rows_written") or 0)
         if before is not None:
             # Judged by what was published, not by the pass's status: a failed
@@ -1251,6 +1273,7 @@ def _repair_passes(
         if lineage_degraded
         else "success",
         "passes": passes,
+        **({"held_for_review": on_hold} if on_hold else {}),
         "failed_passes": failures,
         "followups": followups,
         "outstanding": settled,

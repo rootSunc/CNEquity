@@ -50,7 +50,13 @@ def _daily_bar_contracts(
 ) -> BeforeMerge:
     # Rules that need the previous close or the corporate actions
     # can only be checked where staged rows meet the committed lake.
-    from cnequity.storage.staged_contracts import enforce_daily_bar_contracts
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.storage.staged_contracts import enforce_daily_bar_contracts, restrict_owed_bars
+
+    # Recovery can be compacting a different run from the caller's current window.
+    scope = Manifest(config.manifest_path).get_run_metadata(run_id).get("backfill_scope") or {}
+    if "owed_bar_keys" in scope:
+        files = restrict_owed_bars(config, run_id, files, scope["owed_bar_keys"])
 
     staged_action_files = staged_files("corporate_actions")
     staged_status_files = staged_files("trading_status")

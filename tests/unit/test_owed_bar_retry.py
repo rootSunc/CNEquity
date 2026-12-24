@@ -171,3 +171,121 @@ def test_suspension_windows_merge_only_when_they_overlap():
         (date(2019, 10, 3), date(2020, 3, 31)),
         (date(2024, 3, 3), date(2024, 7, 15)),
     ]
+
+
+def test_recovery_keeps_only_the_original_pass_pairs(tmp_path, monkeypatch):
+    import polars as pl
+
+    from cnequity.domain.schemas import with_provenance
+    from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore_backfill_scope
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.steps.compact_hooks import hooks_for
+    from cnequity.storage.parquet import StagingWriter
+
+    cfg = _lake(tmp_path)
+    manifest = Manifest(cfg.manifest_path)
+    runs = []
+    first, second = "920001.BJ", "920002.BJ"
+    wanted = [(first, RECENT), (second, DAY)]
+
+    def stage(c, dataset):
+        runs.append(manifest.start_run("backfill", {"backfill_scope": capture_backfill_scope(c)}))
+        return {"status": "success"}
+
+    monkeypatch.setattr(backfill_cmds, "_backfill_once", stage)
+    monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *args: None)
+    monkeypatch.setattr("cnequity.steps.bars.bar_scope._last_final_session", lambda: DAY)
+    backfill_cmds._repair_passes(
+        cfg,
+        "daily_bars",
+        1,
+        owed_rows=[{"symbol": s, "trade_date": d.isoformat()} for s, d in wanted],
+    )
+    assert backfill_of(cfg).owed_bar_keys is None
+    [run] = runs
+    saved = manifest.get_run_metadata(run)["backfill_scope"]
+    restore_backfill_scope(cfg, saved)
+    assert capture_backfill_scope(cfg) == saved
+    # Another backfill triggers recovery with a different outstanding key.
+    set_backfill(cfg, owed_bar_keys=[(first, DAY.isoformat())])
+    frame = with_provenance(
+        pl.DataFrame(
+            {
+                "symbol": [first, first, second, second],
+                "trade_date": [RECENT, DAY, RECENT, DAY],
+                "open": [10.0] * 4,
+                "high": [10.0] * 4,
+                "low": [10.0] * 4,
+                "close": [10.0] * 4,
+                "pre_close": [10.0] * 4,
+                "volume": [100] * 4,
+                "amount": [1000.0] * 4,
+            }
+        ),
+        source="sina",
+        data_version="v2",
+    )
+    writer = StagingWriter(cfg.staging_root)
+    part = writer.write_batch("daily_bars", run, "range", frame)
+    extra = writer.write_batch("daily_bars", run, "extra", frame.slice(1, 1))
+    checked = hooks_for("daily_bars").before_merge(cfg, run, lambda _: [], [part, extra])
+    assert checked.files == [part] and not extra.exists()
+    assert writer.is_sealed(part, "daily_bars", run)
+    assert pl.read_parquet(part).select("symbol", "trade_date").rows() == wanted
+    restore_backfill_scope(cfg, {})
+    assert backfill_of(cfg).owed_bar_keys is None
+
+
+def test_a_failed_pass_does_not_limit_the_next_explicit_backfill(tmp_path, monkeypatch):
+    import pytest
+
+    from cnequity.orchestrator.backfill_scope import capture_backfill_scope
+
+    cfg = _lake(tmp_path)
+
+    def fail(c, dataset):
+        assert capture_backfill_scope(c)["owed_bar_keys"] == [["000001.SZ", RECENT.isoformat()]]
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(backfill_cmds, "_backfill_once", fail)
+    monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *args: None)
+    monkeypatch.setattr("cnequity.steps.bars.bar_scope._last_final_session", lambda: DAY)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        backfill_cmds._repair_passes(
+            cfg,
+            "daily_bars",
+            1,
+            owed_rows=[{"symbol": "000001.SZ", "trade_date": RECENT.isoformat()}],
+        )
+    assert "owed_bar_keys" not in capture_backfill_scope(cfg)
+
+
+def test_review_hold_leaves_a_visible_debt_even_in_a_shared_window(tmp_path, monkeypatch):
+    import json
+
+    from cnequity.storage.repairs import reviewed
+
+    cfg = _lake(tmp_path)
+    monkeypatch.setattr(reviewed, "approval_directory", lambda c: tmp_path)
+    held = {"symbol": "000001.SZ", "trade_date": OLD.isoformat()}
+    other = {"symbol": "000002.SZ", "trade_date": OLD.isoformat()}
+    (tmp_path / "daily-bars-hold.json").write_text(
+        json.dumps({"data_root": str(cfg.data_root.resolve()), "rows": [held]})
+    )
+    plans = iter([[held, other], [held], [held]])
+    monkeypatch.setattr(backfill_cmds, "_planned_owed_rows", lambda *args: next(plans))
+    monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *args: None)
+    monkeypatch.setattr("cnequity.steps.bars.bar_scope._last_final_session", lambda: DAY)
+    calls = []
+
+    def once(c, ds):
+        calls.append(backfill_of(c).owed_bar_keys)
+        return {"status": "success"}
+
+    monkeypatch.setattr(backfill_cmds, "_backfill_once", once)
+    out = backfill_cmds._repair_passes(cfg, "daily_bars", 1)
+    assert out["outstanding"] == {"before": 2, "filled": 1, "still_owed": 1}
+    assert out["held_for_review"] == 1 and out["coverage_status"] == "partial"
+    again = backfill_cmds._repair_passes(cfg, "daily_bars", 1)
+    assert again["held_for_review"] == again["outstanding"] == 1
+    assert calls == [(("000002.SZ", OLD.isoformat()),)]

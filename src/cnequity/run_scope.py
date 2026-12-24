@@ -75,6 +75,8 @@ class BackfillWindow:
     #: What a planner-only backfill asks again: ``gaps`` (only what is owed),
     #: ``empty`` (also days answered empty) or ``all`` (every day in range).
     redo: str = "gaps"
+    #: Exact (symbol, ISO date) pairs an outstanding daily-bar pass may publish.
+    owed_bar_keys: tuple[tuple[str, str], ...] | None = None
 
     def symbol_list(self) -> list[str] | None:
         """``symbols`` as a fresh list, for callers that build on it."""
@@ -91,6 +93,7 @@ LEGACY_BACKFILL_ATTRS: dict[str, str] = {
     "_backfill_workers": "workers",
     "_backfill_refetch": "refetch",
     "_backfill_redo": "redo",
+    "_backfill_owed_bar_keys": "owed_bar_keys",
 }
 
 _DEFAULT_WINDOW = BackfillWindow()
@@ -114,6 +117,8 @@ def _declared(obj: Any, attr: str) -> Any:
 
 
 def _normalise(field_name: str, value: Any) -> Any:
+    if field_name == "owed_bar_keys" and value is not None:
+        return tuple((symbol, day) for symbol, day in value)
     if field_name == "symbols" and value is not None:
         return tuple(value)
     if field_name in {"active", "refetch"}:
