@@ -40,13 +40,33 @@ SSE_DOMESTIC_EQUITY_SUBCLASSES = frozenset({"01", "03", "09", "31"})
 SSE_EXCLUDED_SUBCLASSES = frozenset({"02", "06", "08", "32", "33", "37"})
 SZSE_NON_STOCK_CATEGORIES = frozenset({"债券基金", "货币市场基金", "其它基金", "混合基金", "ABS"})
 # Each entry is an individually verified methodology, not an index-code range.
-# The publisher's PDF is fetched and archived on every observation. A changed
-# document must pass the exact code and A-share universe checks before use.
+# The Chinese document is the one the publisher's own page links; the English
+# one of 399006 and 399330 was withdrawn in 2026-12. A changed document must
+# pass the exact code and A-share universe checks before use.
 CNI_DOMESTIC_INDEX_METHODOLOGIES = {
-    "399006": "https://www.cnindex.com.cn/docs/gz_399006_e.pdf",
-    "399330": "https://www.cnindex.com.cn/docs/gz_399330_e.pdf",
-    "399673": "https://www.cnindex.com.cn/docs/gz_399673_e.pdf",
+    code: tuple(f"https://www.cnindex.com.cn/docs/gz_{code}{name}.pdf" for name in ("", "_e"))
+    for code in ("399006", "399330", "399673")
 }
+# (Chinese, English) wording of each index universe, compared without spaces:
+# where a PDF breaks its lines is not part of the sentence.
+_CNI_UNIVERSES = {
+    "399006": (
+        "在深圳证券交易所创业板上市交易且满足下列条件的所有A股",  # i18n-ignore
+        "All A shares listed on the ChiNext Market of Shenzhen Stock Exchange",
+    ),
+    "399330": (
+        "在深圳证券交易所上市交易且满足下列条件的所有A股",  # i18n-ignore
+        "All A shares listed on Shenzhen Stock Exchange",
+    ),
+    "399673": (
+        "选样空间创业板指数样本股",  # i18n-ignore
+        "Index Universe Constituents of the ChiNext Index",
+    ),
+}
+
+
+class MethodologyMismatch(ValueError):
+    """A readable methodology that does not establish an A-share universe."""
 
 
 def _get_official_response(
@@ -64,43 +84,56 @@ def _get_official_response(
     return exchange.full_url(url, params), body
 
 
+def _pdf_text(payload: bytes) -> str:
+    """The document's text on one line; ``ValueError`` when it is not a whole PDF."""
+    from pypdf.errors import PyPdfError
+
+    if not payload.startswith(b"%PDF-"):
+        raise ValueError("unrecognized official index methodology: not a PDF")
+    try:
+        pages = PdfReader(io.BytesIO(payload)).pages
+        text = " ".join(" ".join(page.extract_text() or "" for page in pages).split())
+    except PyPdfError as exc:
+        raise ValueError(f"unreadable index methodology: {exc}") from exc
+    if not text:
+        raise ValueError("index methodology has no text")
+    return text
+
+
 def parse_cni_domestic_index_methodology(
     payload: bytes, index_code: str, url: str, *, index_evidence: dict | None = None
 ) -> dict:
-    """Accept only a code-matched official methodology with an A-share universe."""
-    if not payload.startswith(b"%PDF-") or index_code not in CNI_DOMESTIC_INDEX_METHODOLOGIES:
+    """Accept only a code-matched official methodology with an A-share universe.
+
+    :class:`MethodologyMismatch` when the document says something else; a plain
+    ``ValueError`` when there is no readable document.
+    """
+    if index_code not in CNI_DOMESTIC_INDEX_METHODOLOGIES:
         raise ValueError("unrecognized official index methodology")
-    if url != CNI_DOMESTIC_INDEX_METHODOLOGIES[index_code]:
+    if url not in CNI_DOMESTIC_INDEX_METHODOLOGIES[index_code]:
         raise ValueError("index methodology URL does not match its code")
-    reader = PdfReader(io.BytesIO(payload))
-    content = " ".join(page.extract_text() or "" for page in reader.pages)
-    normalized = " ".join(content.split())
-    if not re.search(rf"Index Code:\s*{re.escape(index_code)}(?!\d)", normalized):
-        raise ValueError(f"index methodology does not identify {index_code}")
-    direct_scope = {
-        "399006": r"All A shares listed on the ChiNext Market of Shenzhen Stock Exchange",
-        "399330": r"All A shares listed on Shenzhen Stock Exchange",
-    }
+    text = _pdf_text(payload)
+    label = r"(?:Index Code|指数代码)\s*[:：]\s*"  # i18n-ignore
+    if not re.search(rf"{label}{index_code}(?!\d)", text):
+        raise MethodologyMismatch(f"index methodology does not identify {index_code}")
+    spaceless = "".join(text.split()).lower()
+    if not any(
+        "".join(wording.split()).lower() in spaceless for wording in _CNI_UNIVERSES[index_code]
+    ):
+        raise MethodologyMismatch(
+            f"index methodology of {index_code} does not establish its A-share universe"
+        )
     parent = None
-    if index_code in direct_scope:
-        if not re.search(direct_scope[index_code], normalized, flags=re.IGNORECASE):
-            raise ValueError("index methodology does not establish domestic A-share scope")
-    elif index_code == "399673":
-        if not re.search(
-            r"Index Universe\s+Constituents of the ChiNext Index", normalized, flags=re.IGNORECASE
-        ):
-            raise ValueError("index methodology does not identify ChiNext Index constituents")
+    if index_code == "399673":
         parent = (index_evidence or {}).get("399006")
         if (
             not parent
             or parent.get("index_code") != "399006"
             or parent.get("asset_scope") != "domestic_a_shares"
-            or parent.get("source_url") != CNI_DOMESTIC_INDEX_METHODOLOGIES["399006"]
+            or parent.get("source_url") not in CNI_DOMESTIC_INDEX_METHODOLOGIES["399006"]
             or not re.fullmatch(r"[0-9a-f]{64}", parent.get("payload_sha256", ""))
         ):
-            raise ValueError("ChiNext 50 requires the archived 399006 A-share methodology")
-    else:
-        raise ValueError(f"index methodology has no reviewed scope rule: {index_code}")
+            raise MethodologyMismatch("ChiNext 50 requires the archived 399006 A-share methodology")
     evidence = {
         "index_code": index_code,
         "asset_scope": "domestic_a_shares",
@@ -111,6 +144,70 @@ def parse_cni_domestic_index_methodology(
         evidence["parent_index_code"] = "399006"
         evidence["parent_payload_sha256"] = parent["payload_sha256"]
     return evidence
+
+
+def _archived_methodology(config: Config, index_code: str, index_evidence: dict) -> dict | None:
+    """The newest archived methodology that still passes the checks, dated by its capture."""
+    from cnequity.storage.raw_archive import RawPayloadArchive
+
+    archive = RawPayloadArchive(config.meta_root, datasets=["etf_profiles"])
+    urls = CNI_DOMESTIC_INDEX_METHODOLOGIES[index_code]
+    kept = [
+        (record["captured_at"], record["url"], path)
+        for path, record in archive.sidecars("etf_profiles", "exchange")
+        if record.get("url") in urls
+    ]
+    for captured_at, url, path in sorted(kept, reverse=True):
+        try:
+            evidence = parse_cni_domestic_index_methodology(
+                archive.read(archive.record(path)), index_code, url, index_evidence=index_evidence
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning("archived %s methodology %s is unusable: %s", index_code, path, exc)
+            continue
+        return {**evidence, "archived_on": captured_at[:10]}
+    return None
+
+
+def _index_methodology(
+    config: Config, client: httpx.Client, index_code: str, index_evidence: dict
+) -> tuple[dict | None, tuple[str, bytes] | None, str]:
+    """(evidence, the wire answer behind it, what went wrong) for one tracked index.
+
+    A document that cannot be had now is replaced by the archived one; a
+    document that no longer says what it said is not.
+    """
+    from equitylake_core.source import FetchError
+
+    problems = []
+    for url in CNI_DOMESTIC_INDEX_METHODOLOGIES[index_code]:
+        try:
+            sent, content = _get_official_response(config, client, url)
+            evidence = parse_cni_domestic_index_methodology(
+                content, index_code, url, index_evidence=index_evidence
+            )
+        except MethodologyMismatch as exc:
+            return None, None, str(exc)
+        except (FetchError, ValueError) as exc:
+            problems.append(f"{url}: {exc}")
+        else:
+            return evidence, (sent, content), ""
+    return _archived_methodology(config, index_code, index_evidence), None, "; ".join(problems)
+
+
+def _methodology_finding(index_code: str, evidence: dict | None, problem: str) -> dict:
+    outcome = (
+        f"the document archived on {evidence['archived_on']} was used"
+        if evidence
+        else "ETFs tracking it are left unverified in this snapshot"
+    )
+    return {
+        "dataset": "etf_profiles",
+        "severity": "info" if evidence else "warning",
+        "check": "index_methodology_unavailable",
+        "message": f"etf_profiles: no current methodology for index {index_code} ({problem}); {outcome}",
+        "index_code": index_code,
+    }
 
 
 def _code(value: object) -> str:
@@ -266,7 +363,7 @@ def parse_szse_profiles(
             and evidence is not None
             and evidence.get("index_code") == index_code
             and evidence.get("asset_scope") == "domestic_a_shares"
-            and evidence.get("source_url") == CNI_DOMESTIC_INDEX_METHODOLOGIES.get(index_code)
+            and evidence.get("source_url") in CNI_DOMESTIC_INDEX_METHODOLOGIES.get(index_code, ())
             and re.fullmatch(r"[0-9a-f]{64}", evidence.get("payload_sha256", ""))
             and (
                 index_code != "399673"
@@ -297,6 +394,11 @@ def parse_szse_profiles(
                         f"szse_official_index_methodology:{index_code}:"
                         f"sha256={evidence['payload_sha256']}:url={evidence['source_url']}"
                         + (
+                            f":archived={evidence['archived_on']}"
+                            if "archived_on" in evidence
+                            else ""
+                        )
+                        + (
                             f":parent=399006:parent_sha256={evidence['parent_payload_sha256']}"
                             if index_code == "399673"
                             else ""
@@ -314,8 +416,12 @@ def parse_szse_profiles(
 
 def fetch_exchange_etf_profiles(
     config: Config, observed: date, *, client: httpx.Client | None = None
-) -> tuple[pl.DataFrame, list[tuple[str, bytes, dict[str, str], str]]]:
-    """Fetch the three directories and matched methodologies for one atomic archive."""
+) -> tuple[pl.DataFrame, list[tuple[str, bytes, dict[str, str], str]], list[dict]]:
+    """(rows, wire answers for one atomic archive, findings) of today's directories.
+
+    The three directories are required. An index methodology only decides which
+    Shenzhen ETFs are ``eligible``, so one that is missing is a finding.
+    """
     own_client = client is None
     client = client or httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"})
     sse_params = {
@@ -352,22 +458,28 @@ def fetch_exchange_etf_profiles(
         if "399673" in tracked_codes:
             tracked_codes.add("399006")  # required parent scope, even without a 399006 ETF
         index_evidence = {}
-        for index_code, url in CNI_DOMESTIC_INDEX_METHODOLOGIES.items():
+        findings = []
+        for index_code in CNI_DOMESTIC_INDEX_METHODOLOGIES:
             if index_code not in tracked_codes:
                 continue
-            sent, content = _get_official_response(config, client, url)
-            evidence = parse_cni_domestic_index_methodology(
-                content, index_code, url, index_evidence=index_evidence
+            evidence, answer, problem = _index_methodology(
+                config, client, index_code, index_evidence
             )
-            index_evidence[index_code] = evidence
-            wire.append((sent, content, {"index_code": index_code}, "pdf"))
+            if evidence is not None:
+                index_evidence[index_code] = evidence
+            if answer is not None:
+                wire.append((*answer, {"index_code": index_code}, "pdf"))
+            else:
+                finding = _methodology_finding(index_code, evidence, problem)
+                logger.warning("%s", finding["message"])
+                findings.append(finding)
         rows = parse_sse_profiles(wire[0][1], observed) + parse_szse_profiles(
             wire[1][1], observed, fund_classes=classes, index_evidence=index_evidence
         )
         frame = frame_from_rows(rows, "etf_profiles")
         if frame["symbol"].n_unique() != frame.height:
             raise ValueError("exchange ETF directories contain duplicate symbols")
-        return frame, wire
+        return frame, wire, findings
     finally:
         if own_client:
             client.close()

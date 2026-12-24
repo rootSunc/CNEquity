@@ -7,6 +7,7 @@ from datetime import date
 
 import httpx
 import pandas as pd
+import polars as pl
 import pytest
 
 from cnequity.config import Config
@@ -219,7 +220,7 @@ def test_index_methodology_is_code_matched_and_only_promotes_domestic_stock(tmp_
             self.pages = [Page()]
 
     monkeypatch.setattr("cnequity.datasets.etf_profiles.exchange.PdfReader", Reader)
-    url = CNI_DOMESTIC_INDEX_METHODOLOGIES["399006"]
+    url = CNI_DOMESTIC_INDEX_METHODOLOGIES["399006"][0]
     evidence = parse_cni_domestic_index_methodology(b"%PDF-example", "399006", url)
     assert evidence["asset_scope"] == "domestic_a_shares"
     with pytest.raises(ValueError, match="URL"):
@@ -282,7 +283,7 @@ def test_new_index_evidence_requires_direct_a_shares_or_archived_parent(monkeypa
 
     def parse(code, **kwargs):
         return parse_cni_domestic_index_methodology(
-            f"%PDF-{code}".encode(), code, CNI_DOMESTIC_INDEX_METHODOLOGIES[code], **kwargs
+            f"%PDF-{code}".encode(), code, CNI_DOMESTIC_INDEX_METHODOLOGIES[code][0], **kwargs
         )
 
     parent = parse("399006")
@@ -352,22 +353,39 @@ def test_step_archives_all_three_wire_sources_before_staging(tmp_path, monkeypat
         ]
     )
 
+    finding = {"dataset": "etf_profiles", "severity": "info", "check": "x", "message": "y"}
+
     def fake_fetch(_config, day):
         assert day == observed
         rows = parse_sse_profiles(sse, day) + parse_szse_profiles(
             szse, day, fund_classes=parse_szse_fund_classes(funds)
         )
-        return frame_from_rows(rows, "etf_profiles"), [
-            ("https://query.sse.com.cn/commonSoaQuery.do", sse, {"sqlId": "FUND_LIST"}, "json"),
-            ("https://www.szse.cn/api/report/ShowReport", szse, {"CATALOGID": "fund_etf"}, "xlsx"),
-            ("https://www.szse.cn/api/report/ShowReport", funds, {"CATALOGID": "1000_lf"}, "xlsx"),
-        ]
+        return (
+            frame_from_rows(rows, "etf_profiles"),
+            [
+                ("https://query.sse.com.cn/commonSoaQuery.do", sse, {"sqlId": "FUND_LIST"}, "json"),
+                (
+                    "https://www.szse.cn/api/report/ShowReport",
+                    szse,
+                    {"CATALOGID": "fund_etf"},
+                    "xlsx",
+                ),
+                (
+                    "https://www.szse.cn/api/report/ShowReport",
+                    funds,
+                    {"CATALOGID": "1000_lf"},
+                    "xlsx",
+                ),
+            ],
+            [finding],
+        )
 
     monkeypatch.setattr("cnequity.steps.etf_profiles.shanghai_today", lambda: observed)
     monkeypatch.setattr("cnequity.steps.etf_profiles.fetch_exchange_etf_profiles", fake_fetch)
     result = step_etf_profiles(cfg, observed, "etf-test-run", {})
 
     assert result["rows_written"] == 2
+    assert result["context_updates"]["audit_findings"] == [finding]
     assert len(list((cfg.meta_root / "raw" / "etf_profiles").rglob("*.json"))) >= 3
     assert list(cfg.staging_root.rglob("*.parquet"))
 
@@ -381,3 +399,132 @@ def test_step_refuses_to_publish_without_raw_archive(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="requires raw archive"):
         step_etf_profiles(cfg, date(2026, 9, 27), "etf-test-run", {})
     assert not list(cfg.staging_root.rglob("*.parquet"))
+
+
+CHINEXT_ZH = (
+    "一、代码与名称 指数代码：399006 指数名称：创业板全收益指数 指数代码：399606 三、选样空间 "
+    "在深圳证券交易所创业板上市交易且满足下列条件的所有 A股： 1. 非 ST"
+)
+CHINEXT_50_EN = (
+    "Index Code: 399673 2. Base Date 3. Index Universe Constituents of the ChiNext Index"
+)
+CHINEXT_50_ZH = "指数代码：399673 二、基日 三、选样空间 创业板指数样本股。"
+
+
+@pytest.fixture
+def publisher(tmp_path, monkeypatch):
+    """The exchanges' directories, and an index publisher whose documents a test sets."""
+    from types import SimpleNamespace
+
+    from pypdf.errors import PdfStreamError
+
+    cfg = Config(data_root=tmp_path / "lake")
+    documents = {}
+    asked = []
+    codes = {"159915": "399006 创业板指", "159949": "399673 创业板50"}
+    etfs = _szse_workbook(
+        [{"证券代码": c, "证券简称": c, "拟合指数": index} for c, index in codes.items()]
+    )
+    funds = _szse_workbook(
+        [
+            {"基金代码": c, "基金类别": "ETF", "投资类别": "股票基金", "上市日期": "2011-12-09"}
+            for c in codes
+        ]
+    )
+    sse = _sse_payload(
+        [
+            {
+                "fundCode": "510050",
+                "fundType": "00",
+                "subClass": "01",
+                "secNameFull": "上证50ETF",
+                "INDEX_CODE": "000016",
+                "INDEX_NAME": "上证50",
+            }
+        ]
+    )
+
+    def handle(request):
+        url = str(request.url)
+        if "sse.com.cn" in url:
+            return httpx.Response(200, content=sse)
+        if "szse.cn" in url:
+            return httpx.Response(200, content=funds if "1000_lf" in url else etfs)
+        asked.append(url.rsplit("gz_", 1)[1])
+        text = documents.get(asked[-1])
+        if text is None:
+            return httpx.Response(404, content=b"<html>")
+        return httpx.Response(200, content=b"%PDF-" + text.encode())
+
+    class Reader:
+        def __init__(self, stream):
+            text = stream.getvalue().removeprefix(b"%PDF-").decode()
+            if text == "cut short":
+                raise PdfStreamError("Stream has ended unexpectedly")
+            self.pages = [SimpleNamespace(extract_text=lambda: text)]
+
+    real_client = httpx.Client
+    monkeypatch.setattr("cnequity.datasets.etf_profiles.exchange.PdfReader", Reader)
+    monkeypatch.setattr(
+        "cnequity.datasets.etf_profiles.exchange.httpx.Client",
+        lambda **_kw: real_client(transport=httpx.MockTransport(handle)),
+    )
+    monkeypatch.setattr("equitylake_core.rate_limit.source_request", lambda *_: nullcontext())
+    monkeypatch.setattr("equitylake_core.http_policy.record_http_response", lambda *_: None)
+
+    def run(day):
+        monkeypatch.setattr("cnequity.steps.etf_profiles.shanghai_today", lambda: day)
+        asked.clear()
+        result = step_etf_profiles(cfg, day, f"run-{day}", {})
+        files = list(cfg.staging_root.rglob(f"*run-{day}*/**/*.parquet"))
+        rows = pl.concat([pl.read_parquet(path) for path in files]).to_dicts()
+        findings = result.get("context_updates", {}).get("audit_findings", [])
+        return {row["symbol"]: row for row in rows}, findings
+
+    return SimpleNamespace(documents=documents, asked=asked, run=run)
+
+
+def test_chinese_methodologies_come_first_and_the_english_ones_stand_in(publisher):
+    publisher.documents.update({"399006.pdf": CHINEXT_ZH, "399673_e.pdf": CHINEXT_50_EN})
+    rows, findings = publisher.run(date(2026, 12, 24))
+    assert publisher.asked == ["399006.pdf", "399673.pdf", "399673_e.pdf"]
+    assert {row["eligibility_status"] for row in rows.values()} == {"eligible"}
+    assert findings == []
+
+
+def test_a_withdrawn_methodology_is_replaced_by_its_archived_copy(publisher):
+    publisher.documents.update({"399006.pdf": CHINEXT_ZH, "399673.pdf": CHINEXT_50_ZH})
+    before, _ = publisher.run(date(2026, 12, 22))
+    publisher.documents.clear()
+    publisher.documents["399673.pdf"] = "cut short"
+    after, findings = publisher.run(date(2026, 12, 23))
+    assert {row["eligibility_status"] for row in after.values()} == {"eligible"}
+    # The same document, and the row says it was not seen again that day.
+    basis = after["159915.SZ"]["classification_basis"]
+    assert basis.startswith(before["159915.SZ"]["classification_basis"] + ":archived=")
+    assert [(f["index_code"], f["severity"]) for f in findings] == [
+        ("399006", "info"),
+        ("399673", "info"),
+    ]
+
+
+def test_without_any_methodology_the_directories_are_still_published(publisher):
+    rows, findings = publisher.run(date(2026, 12, 24))
+    assert {symbol: row["eligibility_status"] for symbol, row in rows.items()} == {
+        "510050.SH": "eligible",
+        "159915.SZ": "unverified",
+        "159949.SZ": "unverified",
+    }
+    assert [f["severity"] for f in findings] == ["warning", "warning"]
+    assert "HTTP 404" in findings[0]["message"]
+
+
+def test_a_methodology_that_changed_its_universe_is_not_replaced(publisher):
+    publisher.documents.update({"399006.pdf": CHINEXT_ZH, "399673.pdf": CHINEXT_50_ZH})
+    publisher.run(date(2026, 12, 22))
+    publisher.documents["399006.pdf"] = "指数代码：399006 选样空间 沪深港三地股票"
+    rows, findings = publisher.run(date(2026, 12, 23))
+    # ChiNext 50 is drawn from ChiNext, so it falls with it.
+    assert rows["159915.SZ"]["eligibility_status"] == "unverified"
+    assert rows["159949.SZ"]["eligibility_status"] == "unverified"
+    assert [f["severity"] for f in findings] == ["warning", "warning"]

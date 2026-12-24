@@ -30,7 +30,7 @@ def step_etf_profiles(config: Config, trade_date: date, run_id: str, context: di
             "etf_profiles requires raw archive for exchange directories and index methodologies"
         )
     observed = shanghai_today()
-    frame, wire = fetch_exchange_etf_profiles(config, observed)
+    frame, wire, findings = fetch_exchange_etf_profiles(config, observed)
     scope = f"exchange-etf-directories:{observed.isoformat()}"
     nonce = begin_capture(config, "etf_profiles", run_id, source="exchange", request_scope=scope)
     archive = RawPayloadArchive(
@@ -68,7 +68,7 @@ def step_etf_profiles(config: Config, trade_date: date, run_id: str, context: di
         request_scope=scope,
         records=records,
     )
-    return write_fetched(
+    result = write_fetched(
         config,
         run_id,
         "etf_profiles",
@@ -77,3 +77,6 @@ def step_etf_profiles(config: Config, trade_date: date, run_id: str, context: di
         raw_archive_evidence=evidence,
         snapshot_date=observed,
     )
+    if findings:
+        result.setdefault("context_updates", {})["audit_findings"] = findings
+    return result
