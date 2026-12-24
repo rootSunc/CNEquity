@@ -11,6 +11,9 @@ the same lock and re-check its command once did:
 * ``status_traded``: status keys for sessions a security actually traded;
 * ``fund_volume``: fund bars with zero volume but positive turnover, from
   archived exchange quantities;
+* ``misbound_actions``: ex-rights events taken from another security's TDX
+  answer, proven by the archived answers (before the gap repair, so that it
+  does not read them as the security's own);
 * ``corporate_action_gaps``: ex-rights events both factor sources step on and
   the lake lacks. Only this one asks a source (Baostock), and only when its
   offline plan found a gap.
@@ -56,6 +59,12 @@ def _fund_volume(config, today: date) -> dict:
     return repair_fund_volume(config, apply=True)
 
 
+def _misbound_actions(config, today: date) -> dict:
+    from cnequity.storage.repairs.misbound_actions import repair_misbound_actions
+
+    return repair_misbound_actions(config, apply=True)
+
+
 def _corporate_action_gaps(config, today: date) -> dict:
     from cnequity.storage.repairs.corporate_action_gaps import repair_corporate_action_gaps
 
@@ -71,6 +80,7 @@ ROUTINE = (
     ("status_beijing_delisted", _status_beijing_delisted),
     ("status_traded", _status_traded),
     ("fund_volume", _fund_volume),
+    ("misbound_actions", _misbound_actions),
     ("corporate_action_gaps", _corporate_action_gaps),
 )
 
@@ -89,12 +99,15 @@ def run_routine_repairs(config, today: date) -> list[dict]:
             outcomes.append({"repair": name, "error": f"{type(exc).__name__}: {exc}"})
             continue
         rows = report.get("rows", report.get("missing", 0))
-        outcomes.append(
-            {
-                "repair": name,
-                "applied": bool(report.get("applied")),
-                "rows": rows if isinstance(rows, int) else len(rows),
-                "revision": report.get("revision"),
-            }
-        )
+        outcome = {
+            "repair": name,
+            "applied": bool(report.get("applied")),
+            "rows": rows if isinstance(rows, int) else len(rows),
+            "revision": report.get("revision"),
+        }
+        if report.get("removed"):
+            outcome["removed"] = True  # its rows were taken out, not written
+        if report.get("held"):  # suspect rows whose evidence is incomplete
+            outcome["held"] = len(report["held"])
+        outcomes.append(outcome)
     return outcomes

@@ -9,7 +9,7 @@ from cnequity.sources import tdx
 
 def xdxr_body(market: int, code: str, records: list[dict]) -> bytes:
     """The body of an xdxr answer holding *records* (dividend and unit-split rows)."""
-    out = bytearray(9) + struct.pack("<H", len(records))
+    out = bytearray(struct.pack("<HB6sH", 1, market, code.encode(), len(records)))
     for record in records:
         out += struct.pack("<B6s", market, code.encode()) + b"\x00"
         stamp = record["year"] * 10000 + record["month"] * 100 + record["day"]

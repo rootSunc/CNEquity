@@ -1984,7 +1984,7 @@ msgid ""
 "\n"
 "Checks daily group results, retries outstanding keys, applies the repairs the lake\n"
 "itself proves are needed (listing dates, traded status keys, fund volumes,\n"
-"corporate action gaps), runs the audit and freshness\n"
+"misattributed and missing corporate actions), runs the audit and freshness\n"
 "gate, probes sources, and checks run evidence. If a catalog exists, maintenance\n"
 "merges small files of settled partitions, then applies retention and can delete\n"
 "expired snapshots and files. It also writes\n"
@@ -1998,7 +1998,7 @@ msgstr ""
 "检查日更、执行湖目录保留策略并备份元数据。\n"
 "\n"
 "\n"
-"检查分组结果、重试覆盖欠账、应用湖本身就能证明需要的修复（上市日期、有成交的状态键、基金成交量、公司行为缺口）、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
+"检查分组结果、重试覆盖欠账、应用湖本身就能证明需要的修复（上市日期、有成交的状态键、基金成交量、错记或缺失的公司行为）、运行审计与新鲜度门禁，并探测来源和检查运行证据。\n"
 "有湖目录时，维护会先合并已稳定分区的小文件，再应用保留策略，可能清理到期快照与文件。\n"
 "维护也会写入和轮换元数据备份、把每个已结束的原文采集日备份一次、把早于 [raw_archive].pack_after_days 的原始归档日期打包、删除超过 7 天且无人持有的锁文件、预览常规清理；磁盘可用空间低于 [storage.free_space].warn_gb 时维护判为失败。\n"
 "全湖审计每周独立调度。用 --full-audit-only 仅执行已到期的全湖审计。"
@@ -8446,6 +8446,16 @@ msgstr "{repair}：无需修复"
 #, python-brace-format
 msgid "{repair}: {rows} rows published"
 msgstr "{repair}：已发布 {rows} 行"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{repair}: {rows} suspect rows kept, evidence incomplete (see the log)"
+msgstr "{repair}：{rows} 行可疑但证据不足，保留原样（详见日志）"
+
+#: cnequity/cli/schedule_cmds.py
+#, python-brace-format
+msgid "{repair}: {rows} wrong rows removed"
+msgstr "{repair}：已删除 {rows} 条错误记录"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

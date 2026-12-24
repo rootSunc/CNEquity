@@ -16,6 +16,7 @@ import logging
 import math
 import struct
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -272,7 +273,10 @@ def records(request: Request, frame: bytes) -> list[dict]:
 
     body = tdx.body_of(request, frame)
     try:
-        return list(GetXdXrInfo(None).parseResponse(body) or [])
+        parser = GetXdXrInfo(None)
+        params = dict(request.params)
+        parser.setParams(int(params["market"]), params["symbol"])
+        return list(parser.parseResponse(body) or [])
     except (struct.error, IndexError, ValueError) as exc:
         raise FetchError(request, f"unreadable xdxr body: {exc}") from None
 
@@ -306,6 +310,29 @@ def _archive(config, dataset: str, run_id: str | None, request_scope: str | None
     return PayloadArchive(kept, dataset, source=tdx.SOURCE, run_id=run_id, request_scope=scope)
 
 
+def _checked_policy(session: tdx.Session):
+    """Reject a shifted stream before the fetcher archives a successful response."""
+    from cnequity.sources.tdx_protocol._wire.parser.std.get_xdxr_info import check_identity
+
+    policy = session.policy()
+    transport = policy.transport
+    assert transport is not None
+
+    def checked(url, headers, timeout, body):
+        response = transport(url, headers, timeout, body)
+        if response.status == 200:
+            market, code = struct.unpack("<B6s", body[-7:])
+            request = request_for(f"{code.decode('ascii')}.{_EXCHANGES[market]}")
+            try:
+                check_identity(tdx.body_of(request, response.body), body[-7:])
+            except (FetchError, ValueError) as exc:
+                session.replace_server()
+                raise OSError(f"{request.key}: {exc}") from exc
+        return response
+
+    return replace(policy, transport=checked)
+
+
 def ask(
     symbols: Sequence[str],
     *,
@@ -330,7 +357,7 @@ def ask(
     archive = _archive(config, dataset, run_id, request_scope)
     own = session is None
     session = session or tdx.Session(config, rate_limit=rate_limit)
-    fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive)
+    fetcher = Fetcher({tdx.SOURCE: _checked_policy(session)}, archive=archive)
     try:
         for index, symbol in enumerate(symbols, start=1):
             if should_stop is not None and should_stop():

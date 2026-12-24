@@ -23,6 +23,19 @@ XDXR_CATEGORY_MAPPING = {
 }
 
 
+def check_identity(body: bytes, identity: bytes) -> None:
+    """XD/XR echoes the requested market and six-byte code even for zero events."""
+    if len(body) < 11 or body[:2] != b"\x01\x00":
+        raise ValueError("invalid single-security xdxr header")
+    if len(identity) != 7 or body[2:9] != identity:
+        raise ValueError(f"xdxr identity mismatch: requested {identity!r}, returned {body[2:9]!r}")
+    count = struct.unpack_from("<H", body, 9)[0]
+    if len(body) != 11 + 29 * count:
+        raise ValueError("invalid xdxr record count or size")
+    if any(body[i:i+7] != identity for i in range(11, len(body), 29)):
+        raise ValueError("xdxr record identity mismatch")
+
+
 class GetXdXrInfo(BaseParser):
     def setParams(self, market, code):
         """
@@ -46,8 +59,7 @@ class GetXdXrInfo(BaseParser):
         """
         pos = 0
 
-        if len(body_buf) < 11:
-            return []
+        check_identity(body_buf, bytes(self.send_pkg[-7:]))
 
         pos += 9  # skip 9
         (num,) = struct.unpack("<H", body_buf[pos : pos + 2])

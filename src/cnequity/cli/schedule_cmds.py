@@ -249,7 +249,7 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
     \b
     Checks daily group results, retries outstanding keys, applies the repairs the lake
     itself proves are needed (listing dates, traded status keys, fund volumes,
-    corporate action gaps), runs the audit and freshness
+    misattributed and missing corporate actions), runs the audit and freshness
     gate, probes sources, and checks run evidence. If a catalog exists, maintenance
     merges small files of settled partitions, then applies retention and can delete
     expired snapshots and files. It also writes
@@ -328,6 +328,10 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
                 repair=outcome["repair"], error=outcome["error"]
             )
             notes.append(line)
+        elif outcome["applied"] and outcome.get("removed"):
+            line = _("{repair}: {rows} wrong rows removed").format(
+                repair=outcome["repair"], rows=outcome["rows"]
+            )
         elif outcome["applied"]:
             line = _("{repair}: {rows} rows published").format(
                 repair=outcome["repair"], rows=outcome["rows"]
@@ -335,6 +339,11 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
         else:
             line = _("{repair}: nothing to repair").format(repair=outcome["repair"])
         click.echo(f"  {line}", err=True)
+        if outcome.get("held"):
+            line = _(
+                "{repair}: {rows} suspect rows kept, evidence incomplete (see the log)"
+            ).format(repair=outcome["repair"], rows=outcome["held"])
+            click.echo(f"  {line}", err=True)
     for label, args, gating in (audit, *_CHECKS):
         argv = list(args)
         if args[0] == "status" and gate_groups:
