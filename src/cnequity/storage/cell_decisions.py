@@ -90,6 +90,20 @@ def latest_decisions(
     return last_of_each(decision_log(config, read_context, start=start, end=end))
 
 
+def decided_rows(
+    config: Config, dataset: str, *, start: date | None = None, end: date | None = None
+) -> pl.DataFrame:
+    """The rows of *dataset* a decision in force stands behind, as it left them."""
+    found = in_force_of_each(decision_log(config, None, start=start, end=end)).filter(
+        (pl.col("dataset") == dataset)
+        & pl.col("verdict").is_in(["settled", "agrees"])
+        & pl.col("after").is_not_null()
+    )
+    return pl.DataFrame(
+        [decode_row(dataset, text) for text in found["after"]], schema=DATASET_SCHEMAS[dataset]
+    )
+
+
 def decided_no_print_keys(
     config: Config, *, start: date | None = None, end: date | None = None
 ) -> set[Key]:

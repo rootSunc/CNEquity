@@ -532,6 +532,7 @@ def decide_cells(config: Config, cases: Iterable[Case], *, limit: int, apply: bo
         rows = sum(len(found) for found in changes.values())
         report.update(
             rows=rows,
+            changed=sorted({key for found in changes.values() for key in found}),
             by_dataset={name: len(found) for name, found in changes.items() if found},
             verdicts=dict(verdicts),
             disputed=dict(reasons),

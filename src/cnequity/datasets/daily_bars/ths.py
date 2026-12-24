@@ -27,8 +27,10 @@ path, which reports 手 and converts. See :mod:`cnequity.domain.units`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from cnequity.domain.numeric import finite_int64
@@ -87,6 +89,24 @@ def _parse_stock_kline(payload: dict[str, Any], symbol: str) -> list[dict]:
         except ValueError:
             continue
     return rows
+
+
+def kept_year(config: Config, symbol: str, year: int) -> tuple[list[dict], datetime] | None:
+    """The last year file kept for *symbol*, parsed, and when it was fetched."""
+    path = config.meta_root / "source_cache" / "ths_year" / f"stock-{symbol[:6]}-{year}.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        captured = datetime.fromisoformat(saved["captured_at"])
+        text = saved["text"]
+        if (
+            captured.tzinfo is None
+            or saved["url"] != _STOCK_KLINE_URL.format(code=symbol[:6], part=year)
+            or hashlib.sha256(text.encode("utf-8")).hexdigest() != saved["sha256"]
+        ):
+            return None
+        return _parse_stock_kline(_unwrap_jsonp(text), symbol), captured
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
+        return None
 
 
 def fetch_stock_bars(

@@ -1800,6 +1800,8 @@ Tushare `stk_rewards` executive pay and holdings. Needs your own Tushare token i
 
 The log of corrections made by rule to daily bars and trading statuses, and of missing bars added with their adjustment factor: what each source said, what the rule concluded, and the row before and after. It is published in the same commit as the rows it explains, so every correction can be traced to its evidence and a batch can be undone. A session no rule looked at has no entry. A session may have several; the latest `decided_at` counts, and a `disputed` entry leaves the earlier conclusion standing.
 
+`cne run maintain` judges, once a day, the sessions that have no bar but that a cached source answer speaks about. A row that was corrected or confirmed is not replaced by what a single source returns later, until its decision is undone.
+
 `verdict` is `settled` (the evidence agrees and the row was changed), `agrees` (the evidence supports the row as stored), `disputed` (no answer explains the evidence, nothing was changed, see `reason`) or `reverted` (an earlier correction was undone; the same rule version will not make it again).
 
 | Column | Type | Description |

@@ -37,4 +37,6 @@ def test_staged_row_hooks_are_safe_per_partition():
             "valuation_metrics",
             "index_constituents",
             "corporate_actions",
+            # Row by row, on the primary key.
+            "daily_bars",
         }, f"review {dataset}'s hook for partition locality, then list it here"

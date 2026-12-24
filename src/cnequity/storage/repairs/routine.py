@@ -16,7 +16,11 @@ the same lock and re-check its command once did:
   does not read them as the security's own);
 * ``corporate_action_gaps``: ex-rights events both factor sources step on and
   the lake lacks. Only this one asks a source (Baostock), and only when its
-  offline plan found a gap.
+  offline plan found a gap;
+* ``session_decisions``: sessions without a bar that kept answers speak about,
+  decided by the session rules (last, because a missing bar takes its factor
+  only where the lake shows no corporate action). Where one source speaks
+  alone it asks THS, a few year files a run.
 
 None of them invents a value: what its evidence cannot prove stays a gap.
 """
@@ -75,6 +79,12 @@ def _corporate_action_gaps(config, today: date) -> dict:
     return repair_corporate_action_gaps(config, apply=True)
 
 
+def _session_decisions(config, today: date) -> dict:
+    from cnequity.storage.repairs.session_decisions import repair_session_decisions
+
+    return repair_session_decisions(config, today)
+
+
 ROUTINE = (
     ("stock_listing_dates", _listing_dates),
     ("status_beijing_delisted", _status_beijing_delisted),
@@ -82,6 +92,7 @@ ROUTINE = (
     ("fund_volume", _fund_volume),
     ("misbound_actions", _misbound_actions),
     ("corporate_action_gaps", _corporate_action_gaps),
+    ("session_decisions", _session_decisions),
 )
 
 

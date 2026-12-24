@@ -43,20 +43,56 @@ def _valid_rows(rows, code: str, year: int) -> bool:
     )
 
 
-def _fresh(path, year: int, code: str):
+def _year_path(config, code: str, year: int):
+    return (
+        config.meta_root
+        / "source_cache"
+        / "baostock"
+        / f"{code.replace('.', '-')}-{year}-daily-unadjusted.json"
+    )
+
+
+def _kept(path, year: int, code: str):
+    """An intact kept answer and when it was fetched, whatever its age."""
     if not path.exists():
         return None
     try:
         item = json.loads(path.read_text(encoding="utf-8"))
-        age = datetime.now(timezone.utc) - datetime.fromisoformat(item["captured_at"])
-        ttl = 86400 if year >= date.today().year - 1 else 30 * 86400
-        if item["version"] != _CACHE_VERSION or not 0 <= age.total_seconds() < ttl:
-            return None
+        captured = datetime.fromisoformat(item["captured_at"])
         rows = item["rows"]
         digest = hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
-        return rows if digest == item["sha256"] and _valid_rows(rows, code, year) else None
+        if (
+            item["version"] != _CACHE_VERSION
+            or captured.tzinfo is None
+            or digest != item["sha256"]
+            or not _valid_rows(rows, code, year)
+        ):
+            return None
+        return rows, captured
     except (OSError, ValueError, TypeError, KeyError):
         return None
+
+
+def kept_year(config, code: str, year: int) -> tuple[list[dict[str, str]], datetime] | None:
+    """The last answer kept for ``sh.600000``'s *year*, by column, and when it was fetched.
+
+    It may be too old to answer for a day it lacks; what it says stays said.
+    """
+    found = _kept(_year_path(config, code, year), year, code)
+    if found is None:
+        return None
+    rows, captured = found
+    return [dict(zip(_COLUMNS, row, strict=True)) for row in rows], captured
+
+
+def _fresh(path, year: int, code: str):
+    found = _kept(path, year, code)
+    if found is None:
+        return None
+    rows, captured = found
+    age = datetime.now(timezone.utc) - captured
+    ttl = 86400 if year >= date.today().year - 1 else 30 * 86400
+    return rows if 0 <= age.total_seconds() < ttl else None
 
 
 def query_history(
@@ -94,12 +130,7 @@ def query_history(
     start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
     rows: list[list[str]] = []
     for year in range(start.year, end.year + 1):
-        path = (
-            config.meta_root
-            / "source_cache"
-            / "baostock"
-            / (f"{code.replace('.', '-')}-{year}-daily-unadjusted.json")
-        )
+        path = _year_path(config, code, year)
         # Every caller holds the Baostock session already, so this lock is inside it.
         with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.CACHE):
             year_rows = _fresh(path, year, code)

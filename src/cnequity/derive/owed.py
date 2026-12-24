@@ -36,8 +36,9 @@ logger = logging.getLogger(__name__)
 OWED_DIR = Path("derivations") / "owed"
 
 #: What changed upstream: bars realign factors and re-derive suspensions over
-#: their changed months; actions refresh factors.
-KINDS = ("daily_bars", "corporate_actions")
+#: their changed months; actions refresh factors; a session decided by
+#: rule refreshes the tables computed from bars on that day (spans of one day).
+KINDS = ("daily_bars", "corporate_actions", "market_breadth", "industry_index")
 
 
 @dataclass

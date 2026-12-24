@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 
 from cnequity.domain.action_evidence import clear_invalid_payment_evidence
 from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.storage.cell_decisions import decided_rows
 from cnequity.storage.parquet import StagedRows
 
 logger = logging.getLogger(__name__)
@@ -101,6 +103,33 @@ def _guard_staged_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame
     return kept
 
 
+def _keep_decided(dataset: str) -> Callable[[Path, pl.DataFrame], pl.DataFrame]:
+    """Put the decided row in place of a fetched one.
+
+    A fetch is one source's word; the decision weighed several, so a later
+    fetch does not take it back. Only an undo, or a new decision, does.
+    """
+
+    def clean(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame:
+        if rows.is_empty():
+            return rows
+        key = ["symbol", "trade_date"]
+        days = rows.select(first=pl.col("trade_date").min(), last=pl.col("trade_date").max())
+        first, last = days.row(0)
+        decided = decided_rows(_lake(curated_root), dataset, start=first, end=last)
+        decided = decided.join(rows.select(key).unique(), on=key, how="semi")
+        if decided.is_empty():
+            return rows
+        logger.info("%s: %d fetched row(s) kept as decided", dataset, decided.height)
+        return pl.concat([rows.join(decided, on=key, how="anti"), decided], how="diagonal_relaxed")
+
+    return clean
+
+
+def _clean_status(curated_root: Path, rows: pl.DataFrame) -> pl.DataFrame:
+    return _keep_decided("trading_status")(curated_root, _guard_staged_status(curated_root, rows))
+
+
 def _clear_invalid_payments(curated_root: Path, frame: pl.DataFrame) -> pl.DataFrame:
     # A payment before the ex-date is a source typo, not a fact, so a new row
     # never stores one.  Only staged rows are cleaned: rewriting the committed
@@ -112,7 +141,8 @@ def _clear_invalid_payments(curated_root: Path, frame: pl.DataFrame) -> pl.DataF
 #: This market's cleaning of a run's staged rows (see ``StagedRows``).
 STAGED_ROWS: dict[str, StagedRows] = {
     # The guard reloads ``instruments`` on every call: applied once per run.
-    "trading_status": StagedRows(_guard_staged_status, whole_run=True),
+    "trading_status": StagedRows(_clean_status, whole_run=True),
+    "daily_bars": StagedRows(_keep_decided("daily_bars")),
     "corporate_actions": StagedRows(_clear_invalid_payments),
 }
 

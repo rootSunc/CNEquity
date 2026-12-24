@@ -661,6 +661,15 @@ def settle_owed_derivations(cfg) -> list[dict]:
             result: dict = {"status": "success"}
             if debt.kind == "daily_bars":
                 debt.settled = _bar_derives(cfg, result, debt.symbols, debt.spans)
+            elif debt.kind != "corporate_actions":
+                from cnequity.storage.repairs.session_decisions import refresh
+
+                summary = _follow_lineage(
+                    result,
+                    lambda d=debt: {"refreshed": refresh(cfg, d.kind, [s[0] for s in d.spans])},
+                )
+                result["adj_factors_sync"] = summary
+                debt.settled = "error" not in summary
             else:
                 summary = _follow_lineage(result, lambda d=debt: _action_derives(cfg, d.symbols))
                 result["adj_factors_sync"] = summary
