@@ -252,7 +252,8 @@ def test_mixed_session_never_proves_absence(tmp_path, other_day):
 
 
 def test_newly_seen_beijing_listing_uses_only_unambiguous_confirmed_dates(tmp_path, monkeypatch):
-    from cnequity.datasets.instruments import bse
+    from cnequity.datasets.instruments import cninfo_listings
+    from cnequity.steps.reference import _fill_recent_beijing_listing_dates
 
     config = _config(tmp_path)
     config.sources["cninfo"] = True
@@ -275,10 +276,10 @@ def test_newly_seen_beijing_listing_uses_only_unambiguous_confirmed_dates(tmp_pa
             return dict.fromkeys(frame["symbol"], day)
         return {"920572.BJ": day, "920574.BJ": listed}
 
-    monkeypatch.setattr(bse, "fetch_listing_calendar", calendar)
-    result = bse.fill_recent_listing_dates(config, frame, date(2026, 9, 15))
+    monkeypatch.setattr(cninfo_listings, "fetch_listing_calendar", calendar)
+    result = _fill_recent_beijing_listing_dates(config, frame, date(2026, 9, 15))
     assert result["list_date"].to_list() == [listed, None, held, None, None]
     assert len(calls) == 5 and calls[0] == date(2026, 9, 14)
     config.sources["cninfo"] = False
-    assert bse.fill_recent_listing_dates(config, frame, date(2026, 9, 15)).equals(frame)
+    assert _fill_recent_beijing_listing_dates(config, frame, date(2026, 9, 15)).equals(frame)
     assert len(calls) == 5
