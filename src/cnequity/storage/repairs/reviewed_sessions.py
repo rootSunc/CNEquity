@@ -13,7 +13,9 @@ import polars as pl
 from cnequity.domain.announced_halts import announced_halt_keys
 from cnequity.domain.contracts import data_contract_fingerprint, dataset_contract
 from cnequity.domain.datasets import granularity_for_dataset
-from cnequity.quality.legacy_answers import proof_digest
+from cnequity.domain.trading_status import DERIVED_BAR_GAP_SOURCE
+from cnequity.quality.historical_prints import HISTORY_KINDS, StockHistory
+from cnequity.quality.legacy_answers import FIELDS, proof_digest
 from cnequity.quality.planned_coverage import ledger
 from cnequity.quality.publication import evaluate_publication
 from cnequity.quality.session_evidence import (
@@ -31,6 +33,7 @@ from equitylake_core import coverage
 
 _BARS, _FACTORS, _STATUS = "daily_bars", "adj_factors", "trading_status"
 _KEYS = ["symbol", "trade_date"]
+_REPLACE_BARS = ("duplicated_print", "previous_closes")
 _INPUTS = (_BARS, _FACTORS, _STATUS, "instruments", "trading_calendar", "announcement_index")
 
 
@@ -106,15 +109,131 @@ def _answers(catalog, rows, run):
     return states
 
 
+def _history_window(kind, symbol, proof, items, bars, factors, actions, sessions):
+    days = sorted(date.fromisoformat(r["trade_date"]) for r in items)
+    first, last = days[0], days[-1]
+    if first not in sessions or last not in sessions or sessions.index(first) == 0:
+        raise ValueError("Missing previous trading session")
+    start = sessions[sessions.index(first) - 1]
+    if kind == "historical_prints":
+        anchors = proof["anchors"]
+        dates = [date.fromisoformat(r["bar"]["trade_date"]) for r in anchors]
+        if dates != sorted(set(dates)) or not dates[0] < first <= last < dates[-1]:
+            raise ValueError("Missing factor brackets")
+        for d, anchor in zip(dates, anchors, strict=True):
+            key = (symbol, str(d))
+            bar = bars.get(key)
+            factor = factors.get(key)
+            # A separate previous-close review may change those two fields.
+            if (
+                not bar
+                or not factor
+                or d not in sessions
+                or not bar["volume"] > 0
+                or {k: bar[k] for k in ("symbol", "trade_date", "close", "volume", "source")}
+                != anchor["bar"]
+                or factor != anchor["factor"]
+                or factor["factor"] != 1
+                or factor["adjust_type"] != "hfq"
+            ):
+                raise ValueError("Historical factor bracket changed")
+        start, last = dates[0], dates[-1]
+    if any(s == symbol and start <= d <= last for s, d in actions):
+        raise ValueError("Corporate action inside the reviewed history")
+    history = StockHistory(symbol, proof, start, last)
+    history.verify_unit_factor(start, last)
+    if kind == "duplicated_print":
+        duplicate = proof["duplicate"]
+        d = duplicate["trade_date"]
+        if (
+            len(items) != 1
+            or d >= str(first)
+            or bars.get((symbol, d)) != duplicate
+            or any(duplicate[k] != items[0]["prior_bar"][k] for k in FIELDS)
+        ):
+            raise ValueError("Original print no longer duplicates the earlier session")
+    return history
+
+
+def _historical_row(kind, history, item, day, previous, stored, output, states):
+    bar, factor, status = stored
+    prior = item["prior_status"]
+    symbol = item["symbol"]
+    row = history.bar(kind, item, day, previous)
+    if kind == "historical_prints":
+        if (
+            item["prior_bar"] is not None
+            or item["prior_factor"] is not None
+            or prior["status"] != "suspended"
+            or prior["is_trading"] is not False
+            or prior["risk_warning"] is not False
+            or prior["source"] != DERIVED_BAR_GAP_SOURCE
+            or prior["data_version"] != "v1"
+        ):
+            raise ValueError("Expected only a missing print and inferred halt")
+        output[_FACTORS].append(
+            dict(
+                symbol=symbol,
+                trade_date=day,
+                adjust_type="hfq",
+                factor=1.0,
+                source="sina",
+                data_version="v1",
+                fetched_at=datetime.fromisoformat(history.proof["hfq"]["captured_at"]),
+            )
+        )
+        output[_STATUS].append(
+            dict(
+                symbol=symbol,
+                trade_date=day,
+                is_trading=True,
+                status="normal",
+                risk_warning=False,
+                source="baostock",
+                data_version="v1",
+                fetched_at=history.stamp,
+            )
+        )
+        states.add(
+            "original" if bar is None and factor is None and status == prior else "published"
+        )
+    else:
+        original = item["prior_bar"]
+        if (
+            status != prior
+            or prior["status"] != "normal"
+            or prior["is_trading"] is not True
+            or prior["risk_warning"] is True
+            or not factor
+            or factor != item["prior_factor"]
+            or factor["factor"] != 1
+            or factor["adjust_type"] != "hfq"
+            or original["symbol"] != symbol
+            or original["trade_date"] != str(day)
+            or original["source"] != "tushare"
+            or original["data_version"] != "v2"
+        ):
+            raise ValueError("Original status, print or factor changed")
+        states.add("original" if bar == original else "published")
+    output[_BARS].append(row)
+
+
 def _plan(config, batch, context, run):
     kind, proofs = batch["kind"], batch["proofs"]
-    prints = kind in BAR_KINDS
+    prints = kind in BAR_KINDS or kind == "historical_prints"
+    historical = kind in HISTORY_KINDS
     grouped = defaultdict(list)
     for r in batch["rows"]:
         grouped[r["symbol"]].append(r)
     if grouped.keys() != proofs.keys():
         raise ValueError("Evidence and reviewed securities differ")
     days = [date.fromisoformat(r["trade_date"]) for r in batch["rows"]]
+    if historical:
+        for proof in proofs.values():
+            if kind == "historical_prints":
+                days.extend(date.fromisoformat(r["bar"]["trade_date"]) for r in proof["anchors"])
+            elif kind == "duplicated_print":
+                days.append(date.fromisoformat(proof["duplicate"]["trade_date"]))
     lo, hi = min(days) - timedelta(days=16), max(days) + timedelta(days=16)
 
     def scan(name, **kwargs):
@@ -144,7 +263,7 @@ def _plan(config, batch, context, run):
     output = defaultdict(list)
     actions = []
     halts = set()
-    if prints:
+    if prints or historical:
         actions = (
             scan("corporate_actions", partition_col="ex_date", start=lo, end=hi)
             .select("symbol", "ex_date")
@@ -152,6 +271,7 @@ def _plan(config, batch, context, run):
             .rows()
         )
         halts = announced_halt_keys(notices, sessions)
+    if prints:
         with ledger(config) as catalog:
             states.update(_answers(catalog, batch["rows"], run))
     for symbol, items in grouped.items():
@@ -159,9 +279,12 @@ def _plan(config, batch, context, run):
         master = instruments.get((symbol,))
         if not master or master != proof["master"] or master["asset_type"] != "stock":
             raise ValueError("Stock identity changed")
-        if prints:
+        history = None
+        if historical:
+            history = _history_window(kind, symbol, proof, items, bars, factors, actions, sessions)
+        elif prints:
             _check_window(kind, symbol, items, proof, sessions, bars, factors, actions)
-        elif kind != "snapshot_halts":
+        elif kind in ("issuer_halts", "warning_halts"):
             notice = proof["index"]
             found = notices.filter(
                 pl.col("symbol") == symbol, pl.col("announcement_id") == notice["announcement_id"]
@@ -184,7 +307,20 @@ def _plan(config, batch, context, run):
             ):
                 raise ValueError("Not a listed session for this security")
             bar, factor, status = bars.get(key), factors.get(key), statuses.get(key)
-            if prints:
+            if history is not None:
+                if (symbol, day) in halts:
+                    raise ValueError("Announced halt conflicts with historical print")
+                _historical_row(
+                    kind,
+                    history,
+                    item,
+                    day,
+                    sessions[sessions.index(day) - 1],
+                    (bar, factor, status),
+                    output,
+                    states,
+                )
+            elif prints:
                 if (
                     prior != status
                     or prior["status"] != "normal"
@@ -236,7 +372,7 @@ def _plan(config, batch, context, run):
     return frames
 
 
-def _stage(checkout, name, frame):
+def _stage(checkout, name, frame, *, replacing):
     labels = _partition_values(frame, "trade_date", granularity_for_dataset(name))
     for (value,), group in (
         frame.with_columns(labels.alias("_label")).partition_by("_label", as_dict=True).items()
@@ -246,11 +382,11 @@ def _stage(checkout, name, frame):
         group = group.drop("_label")
         if not current.is_empty():
             rest = current.join(group.select(_KEYS), on=_KEYS, how="anti")
-            if current.height - rest.height != (group.height if name == _STATUS else 0):
+            if current.height - rest.height != (group.height if replacing else 0):
                 raise ValueError("Unexpected rows in reviewed partition")
             group = pl.concat([rest, group.select(current.columns)])
-        elif name == _STATUS:
-            raise ValueError("Missing status partition")
+        elif replacing:
+            raise ValueError("Missing partition for replacement")
         checkout.rewrite(label, group)
 
 
@@ -265,7 +401,12 @@ def _publish(config, frames, batch, digest, inputs, run):
         for name, revision in inputs.items():
             write.expect(name, revision)
         for name, frame in frames.items():
-            _stage(write.checkout(name), name, frame)
+            _stage(
+                write.checkout(name),
+                name,
+                frame,
+                replacing=name == _STATUS or (name == _BARS and batch["kind"] in _REPLACE_BARS),
+            )
         files = {
             name: [p for paths in write.checkout(name).changed().values() for p in paths]
             for name in frames
@@ -324,12 +465,13 @@ def _publish(config, frames, batch, digest, inputs, run):
                 ),
             )
 
-        if _BARS in frames:
+        inserting = _BARS in frames and batch["kind"] not in _REPLACE_BARS
+        if inserting:
             write.check("reviewed answers", check_answers)
         revisions = write.publish(
             publications,
             message=f"Reviewed {batch['kind']}",
-            record=record if _BARS in frames else None,
+            record=record if inserting else None,
         )
         return dict(
             revisions={k: r.revision_id for k, r in revisions.items()},
@@ -345,7 +487,9 @@ def reviewed_sessions(config, batch, digest, apply):
     ):
         raise ValueError("Changed or held session review")
     run = f"repair:{batch['kind']}:{digest}"
-    inputs = (*_INPUTS, "corporate_actions") if batch["kind"] in BAR_KINDS else _INPUTS
+    inputs = (
+        (*_INPUTS, "corporate_actions") if batch["kind"] in BAR_KINDS + HISTORY_KINDS else _INPUTS
+    )
     with planned_on(config):
         context = ReadContext.capture(config, inputs, {})
         frames = _plan(config, batch, context, run)

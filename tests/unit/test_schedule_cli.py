@@ -278,6 +278,10 @@ def test_reviewed_batches_are_independent_and_precede_gap_retries(maintain_env, 
         "snapshot_halts",
         "warning_halts",
         "issuer_halts",
+        "inferred_halts",
+        "historical_prints",
+        "duplicated_print",
+        "previous_closes",
         "plan",
     ]
     assert "review changed" in result.output and "reviewed_bse" in result.output

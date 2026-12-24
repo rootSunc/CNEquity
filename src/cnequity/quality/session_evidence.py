@@ -12,10 +12,11 @@ from cnequity.datasets.adj_factors.sina import to_sina_symbol
 from cnequity.datasets.daily_bars.baostock_history import reviewed_observation, reviewed_suspension
 from cnequity.datasets.daily_bars.sina import _KLINE_URL
 from cnequity.domain.symbols import is_baostock_stock, to_baostock_symbol
+from cnequity.domain.trading_status import DERIVED_BAR_GAP_SOURCE
 from cnequity.quality.legacy_answers import FIELDS, reviewed_capture, reviewed_dayk
 
 BAR_KINDS = ("listing_bars", "interrupted_bars")
-HALT_KINDS = ("snapshot_halts", "warning_halts", "issuer_halts")
+HALT_KINDS = ("snapshot_halts", "warning_halts", "issuer_halts", "inferred_halts")
 
 
 def _sina_bar(packet, symbol, day):
@@ -158,16 +159,20 @@ def _check_notice(kind, symbol, day, proof):
 
 
 def confirmed_halt(kind, symbol, day, proof, previous):
+    inferred = kind == "inferred_halts"
+    expected_trading = not inferred
+    sources = (DERIVED_BAR_GAP_SOURCE,) if inferred else ("eastmoney", "tdx_protocol")
     if (
         kind not in HALT_KINDS
-        or previous["is_trading"] is not True
-        or previous["status"] != "normal"
-        or previous["source"] not in ("eastmoney", "tdx_protocol")
+        or previous["is_trading"] is not expected_trading
+        or previous["status"] != ("suspended" if inferred else "normal")
+        or previous["source"] not in sources
         or type(previous["risk_warning"]) is not bool
+        or previous.get("data_version", "v1") != "v1"
     ):
-        raise ValueError("Expected a normal original board snapshot")
+        raise ValueError("Unexpected original trading status")
     risk = previous["risk_warning"]
-    if kind != "snapshot_halts":
+    if kind in ("warning_halts", "issuer_halts"):
         _check_notice(kind, symbol, day, proof)
     if kind == "issuer_halts":
         if risk:
@@ -182,7 +187,7 @@ def confirmed_halt(kind, symbol, day, proof, previous):
         obs = reviewed_suspension(proof["bao"], to_baostock_symbol(symbol), day)
         flagged = obs["isST"] == "1"
         if (kind == "warning_halts" and (risk or not flagged)) or (
-            kind == "snapshot_halts" and risk != flagged
+            kind in ("snapshot_halts", "inferred_halts") and risk != flagged
         ):
             raise ValueError("Risk designation conflicts with the approved action")
         line = reviewed_dayk(proof["dayk"], symbol, day)
