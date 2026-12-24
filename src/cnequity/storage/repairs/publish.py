@@ -22,6 +22,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.storage.locator import layer_root
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.files import replace_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +259,7 @@ def _write_removed(path: Path, removed: list[pl.DataFrame]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".parquet.partial")
     rows.write_parquet(partial)
-    partial.replace(path)
+    replace_with_retry(partial, path)
     return rows.height
 
 

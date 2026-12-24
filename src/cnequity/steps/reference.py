@@ -76,6 +76,7 @@ from cnequity.steps.common import (
 )
 from cnequity.steps.http_common import write_fetched
 from cnequity.storage.state import StateStore
+from equitylake_core.files import replace_with_retry
 from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
@@ -768,7 +769,7 @@ def _refresh_szse_calendar(config: Config, start: date, end: date) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         staging = path.with_suffix(".json.tmp")
         staging.write_bytes(payload)
-        staging.replace(path)
+        replace_with_retry(staging, path)
 
 
 @register_step("trading_calendar", group="core")

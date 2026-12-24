@@ -40,6 +40,7 @@ from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
 from cnequity.domain.symbols import spell_symbol
 from cnequity.realtime.search import Hit
+from equitylake_core.files import replace_with_retry
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 from equitylake_core.source import FetchError
 
@@ -138,7 +139,7 @@ def store_listing(frame: pl.DataFrame, day: date, cache_dir: Path | None = None)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     frame.write_parquet(tmp)
-    tmp.replace(path)
+    replace_with_retry(tmp, path)
     for old in path.parent.glob("instruments-*.parquet"):
         if old != path:
             old.unlink(missing_ok=True)

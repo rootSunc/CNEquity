@@ -29,6 +29,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.domain.schemas import QUOTE_SNAPSHOTS_SCHEMA, data_version_for
+from equitylake_core.files import replace_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +121,7 @@ def _write_chunk(root: Path, rows: pl.DataFrame) -> Path:
     path = folder / f"{stamp}-{os.getpid()}.parquet"
     partial = path.with_suffix(".tmp")
     rows.write_parquet(partial)
-    partial.replace(path)
+    replace_with_retry(partial, path)
     return path
 
 

@@ -21,6 +21,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from equitylake_core.files import replace_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def _cached_package(config: Config, period: str, index: dict[str, str]) -> bytes
 def _write_atomic(path: Path, content: bytes) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(content)
-    tmp.replace(path)
+    replace_with_retry(tmp, path)
 
 
 def _lake_rows(config: Config, periods: list[str]) -> pl.DataFrame:

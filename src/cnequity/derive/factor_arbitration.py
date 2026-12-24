@@ -29,7 +29,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.symbols import is_baostock_stock
 from cnequity.query.parquet_scan import scan_dataset
-from equitylake_core.files import write_json_atomic
+from equitylake_core.files import replace_with_retry, write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +153,7 @@ def _cache_batch(config: Config, frame: pl.DataFrame, answered: list[str], end: 
     stem = f"{_CACHE_METHOD}-{fetched.strftime('%Y%m%dT%H%M%S%fZ')}"
     tmp = folder / f"{stem}.parquet.tmp"
     frame.write_parquet(tmp)
-    tmp.replace(folder / f"{stem}.parquet")
+    replace_with_retry(tmp, folder / f"{stem}.parquet")
     # The sidecar lands last, so a batch counts only once its rows are on disk.
     write_json_atomic(
         folder / f"{stem}.json",

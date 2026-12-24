@@ -30,7 +30,7 @@ from equitylake_core.catalog import (
     backup_sqlite,
     quote_literal,
 )
-from equitylake_core.files import write_json_atomic
+from equitylake_core.files import replace_with_retry, write_json_atomic
 from equitylake_core.holds import HoldStore, snapshot_object
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock, lake_read
@@ -156,7 +156,7 @@ def freeze(
             "files": files,
         }
         write_json_atomic(staging / MANIFEST, payload, indent=2, ensure_ascii=False, default=str)
-        staging.rename(destination)
+        replace_with_retry(staging, destination)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.meta_layout import LAKE_RECORD, LEGACY_STATE, STORAGE_RECORD
-from equitylake_core.files import write_json_atomic
+from equitylake_core.files import replace_with_retry, write_json_atomic
 from equitylake_core.records import LakeMigrationRequired
 from equitylake_core.upgrade import FORMAT, note_migration, read_record, write_record
 
@@ -129,7 +129,7 @@ def lake_file(meta_root: Path) -> Path:
     path, legacy = Path(meta_root) / LAKE_FILE, Path(meta_root) / LEGACY_LAKE_FILE
     if not path.exists() and legacy.exists():
         try:
-            legacy.replace(path)
+            replace_with_retry(legacy, path)
         except FileNotFoundError:
             pass  # another process moved it first
         except OSError:
