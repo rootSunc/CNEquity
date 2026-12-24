@@ -36,6 +36,7 @@ import polars as pl
 
 from cnequity.config.loader import rate_limit_root_override
 from cnequity.run_scope import run_flags_of
+from cnequity.sources.network import resending
 from equitylake_core.http_policy import (
     record_cache_reuse,
     record_http_response,
@@ -318,7 +319,7 @@ def _send(client, method, url, *, config, source, host, data, json_body, params)
         return Response(200, bytes(resp.content))
 
     fetcher = Fetcher(
-        {pacing: Policy(pacing, attempts=_NETWORK_ATTEMPTS, transport=transport)},
+        {pacing: Policy(pacing, attempts=_NETWORK_ATTEMPTS, transport=resending(transport))},
         sleep=lambda _seconds: time.sleep(_RETRY_PAUSE_SECONDS),
     )
     try:

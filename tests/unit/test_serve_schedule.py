@@ -321,6 +321,61 @@ def test_idle_tick_reports_the_versions_that_ran(scheduler, monkeypatch):
     assert scheduler.home()["last_tick"]["code"] == versions
 
 
+def test_an_offline_check_leaves_network_jobs_due_and_still_backs_up(
+    scheduler, monkeypatch, tmp_path
+):
+    config = scheduler.config
+    config.events_groups["wire"] = ["flash_news_wire"]
+    session = date(2026, 9, 30)
+    atomic_write(
+        state_dir(config) / "settings.json",
+        {
+            "config_path": str(scheduler.path),
+            "daily": True,
+            "stale": True,
+            "backup": True,
+            "backup_run_at": "21:00",
+            "backup_datasets": ["daily_bars"],
+            "backup_root": str(tmp_path / "backups"),
+            "events": True,
+            "events_group": "wire",
+        },
+    )
+    monkeypatch.setattr("cnequity.ops.scheduled.pending_session", lambda *_args: session)
+    monkeypatch.setattr("cnequity.ops.scheduled.pending_full_audit", lambda *_args: None)
+    monkeypatch.setattr("cnequity.ops.scheduled.events_due", lambda *_args: True)
+    backups: list[date | None] = [None]
+    monkeypatch.setattr("cnequity.ops.scheduled.backup_session", lambda *_args: backups[0])
+    lookups = []
+    monkeypatch.setattr("cnequity.sources.network.offline", lambda: lookups.append(1) or True)
+    monkeypatch.setattr(
+        "cnequity.ops.scheduled.OpsService.preview",
+        lambda *_args: {"preview_id": "p", "launch_token": "t", "acknowledgements": []},
+    )
+    started = []
+    monkeypatch.setattr(
+        "cnequity.ops.scheduled.OpsService.start",
+        lambda self, *_args, scheduled, **_kwargs: (
+            started.append(scheduled["job"]) or {"job_id": "job"}
+        ),
+    )
+
+    report = tick(config)
+    assert (report["status"], report["jobs"], started) == ("offline", [], [])
+    assert len(lookups) == 1
+    assert not marker_path(config.meta_root, "daily", session).exists()
+
+    backups[0] = session
+    assert tick(config)["status"] == "started"
+    assert started == ["backup"]
+
+    backups[0] = None
+    started.clear()
+    monkeypatch.setattr("cnequity.sources.network.offline", lambda: False)
+    tick(config)
+    assert started == ["daily", "maintain", "stale", "events"]
+
+
 def test_real_timer_child_logs_and_marks_once_without_web(scheduler, monkeypatch):
     # Freeze the exchange window in both parent and a real subprocess. No
     # production clock override or native scheduler installation is needed.

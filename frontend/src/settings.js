@@ -333,7 +333,11 @@ function sourceState(spec, sources, esc, writable = false) {
     word = tr("关闭", "Off");
   } else if (spec.id === "eastmoney" && breakers.length) {
     tone = "bad";
-    word = tr(`今日熔断：${breakers.join("、")}`, `Tripped today: ${breakers.join(", ")}`);
+    const resting = breakers.map((name) => {
+      const until = checkedAt(sources.breakers_until?.[name]);
+      return until ? tr(`${name}（${until} 试探恢复）`, `${name} (tested again at ${until})`) : name;
+    });
+    word = tr(`熔断中：${resting.join("、")}`, `Tripped: ${resting.join(", ")}`);
   }
   const facts = [];
   if (spec.id === "eastmoney") {

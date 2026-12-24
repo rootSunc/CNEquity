@@ -117,8 +117,10 @@ timeout_sec = 30
 # proxy = "http://127.0.0.1:7890"
 # datacenter-web: it serves most EastMoney datasets, including valuation.
 # Breaker after datacenter_breaker_strikes refusals in a row
-# (403/429/5xx, refused/reset/dropped connection; a slow-report timeout is not
-# a refusal), or at once when "busy" survives every backoff.
+# (403/429/5xx, refused/reset/dropped connection; a slow-report timeout or this
+# machine being offline is not a refusal), or at once when "busy" survives every
+# backoff. It rests the source for 5, 15, then 60 minutes (an hour, then the day,
+# for 403/429/"busy"), and one request tests it before the others follow.
 datacenter_breaker = true
 datacenter_breaker_strikes = 3
 # 0 = count requests per day (meta/rate_limits/eastmoney_guard.json) without a cap;

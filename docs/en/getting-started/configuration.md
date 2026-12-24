@@ -75,6 +75,10 @@ Each `[sources.<name>]` section controls one source or request channel. `enabled
 
 `[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts). `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically (daily bars compare against Sina batch quotes, about 8 requests for the market). `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
 
+The EastMoney datacenter breaker trips after 3 refused or dropped requests in a row (`datacenter_breaker_strikes`) and is shared by every process. Server errors and dropped connections rest the source for 5, 15, then 60 minutes; an explicit refusal (403, 429, or "system busy" through every retry) rests it for an hour, and a second one until the next day. When the rest ends, one request tests the source, and an answer reopens it. Failures caused by this machine being offline or asleep do not count.
+
+While this machine is offline, a command that writes the lake waits for the network and then continues, for up to 30 minutes (`CNE_OFFLINE_WAIT_SECONDS`), not counting time asleep. The daily-bar worker processes on Linux do not wait; their failed batches are retried as usual. The timer that `cne schedule` installs starts no job that needs the network while offline, and starts it once the machine is back online.
+
 !!! tip "Several lakes on one network egress"
 
     When several lakes or processes share one network egress, give them the same `CNE_RATE_LIMIT_ROOT` so they share pacing, cooldown, and budget ledgers.
@@ -153,6 +157,7 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 |---|---|
 | `CNE_CONFIG` | Config path, lower precedence than `--config` |
 | `CNE_LOG_DIR` | Command log directory, default `{data.root}/logs`. Log files are named `cne-<command>-<UTC time>-<pid>.log` |
+| `CNE_OFFLINE_WAIT_SECONDS` | How many seconds a command that writes the lake waits while this machine is offline, default 1800; 0 never waits, and requests fail at once |
 | `CNE_RATE_LIMIT_ROOT` | Directory of the shared pacing, cooldown, and budget ledgers |
 | `CNE_SOURCE_VANTAGE` | Override `[source_health].vantage` for one run |
 | `EQUITYLAKE_EXTENSION_DIR`, `EQUITYLAKE_EXTENSION_MIRROR` | A local directory or mirror for the DuckDB extensions the catalog needs, when the official extension site is unreachable |

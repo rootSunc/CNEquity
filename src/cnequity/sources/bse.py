@@ -37,6 +37,7 @@ from typing import Any
 
 from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.sources import exchange_boards
+from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
 
 logger = logging.getLogger(__name__)
@@ -175,7 +176,7 @@ def policy(config, client) -> Policy:
             record_http_response(config, SOURCE, reply, expected_json=body is not None)
         return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content))
 
-    return Policy(SOURCE, attempts=1, timeout=20.0, transport=transport)
+    return Policy(SOURCE, attempts=1, timeout=20.0, transport=resending(transport))
 
 
 def _distinct_securities(rows: list[dict[str, Any]]) -> bool:

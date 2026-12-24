@@ -54,6 +54,16 @@ def is_session_final(as_of: date, now: datetime | None = None) -> bool:
     return as_of != local_now.date() or local_now.time() >= A_SHARE_FINAL_AT
 
 
+def live_feed_ends(session: date) -> datetime:
+    """When live (undated) market data stops describing *session*: the next one's 09:15 open."""
+    day = session + timedelta(days=1)
+    for _ in range(40):
+        if exchange_may_open(day):
+            break
+        day += timedelta(days=1)
+    return datetime.combine(day, A_SHARE_OPEN_AUCTION_AT, tzinfo=SHANGHAI_TZ)
+
+
 def last_closed_session(now: datetime | None = None) -> date | None:
     """The session live (undated) market data describes at *now*, or None while open.
 

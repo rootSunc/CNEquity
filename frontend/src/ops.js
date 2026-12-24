@@ -604,11 +604,11 @@ function sourceGlance(sources) {
   if (count) {
     return {
       title: tr("已熔断", "Tripped"),
-      detail: tr(`${count} 个源今日已熔断。`, count === 1 ? "1 source tripped today." : `${count} sources tripped today.`),
+      detail: tr(`${count} 个源暂停请求，到时自动试探恢复。`, `${count} ${count === 1 ? "source is" : "sources are"} resting; each is tested again when its rest ends.`),
       alert: true,
     };
   }
-  return { title: tr("今日无熔断", "No breakers tripped today"), detail: tr("所有源可用。", "Every source is available."), alert: false };
+  return { title: tr("无熔断", "No breaker tripped"), detail: tr("所有源可用。", "Every source is available."), alert: false };
 }
 
 function statusCard(id, label, title, detail, tone = "ok") {

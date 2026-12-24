@@ -59,6 +59,9 @@ def _arm_subprocess_network_guard() -> None:
     # Commands run in-process without taking a turn in the lake's job queue;
     # the tests of that queue switch it back on.
     os.environ["CNE_RUN_DIRECT"] = "1"
+    # A command must not look the network up, or wait for one, under test;
+    # `test_network_outage.py` switches the wait back on.
+    os.environ["CNE_OFFLINE_WAIT_SECONDS"] = "0"
 
 
 _arm_subprocess_network_guard()
@@ -189,6 +192,10 @@ def _no_outbound_network(request, monkeypatch):
         return
 
     import socket
+
+    # Whether the developer's machine is online must not decide a test.
+    monkeypatch.setattr("cnequity.sources.network.offline", lambda: False)
+    monkeypatch.setattr("cnequity.sources.network._has_route", lambda: True)
 
     connect = socket.socket.connect
     connect_ex = socket.socket.connect_ex

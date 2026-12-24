@@ -115,7 +115,8 @@ def _fetch_tip_via_tdx_quotes(
             "TDX quote tip unavailable (%s: %s); per-symbol sweep", type(exc).__name__, exc
         )
         return empty
-    if not rows:
+    # Checked again: a machine asleep during the sweep can wake in the next session.
+    if not rows or last_closed_session() != trade_date:
         return empty
     frame = pl.DataFrame(
         list(rows.values()),

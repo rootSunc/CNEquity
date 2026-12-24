@@ -13,6 +13,7 @@ from collections.abc import Mapping
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core.source import Policy, Response
 
 #: The core policy name of CNINFO requests, and its pacing lane.
@@ -49,4 +50,4 @@ def policy(config, client: httpx.Client | None = None) -> Policy:
             if own:
                 http.close()
 
-    return Policy(SOURCE, attempts=ATTEMPTS, timeout=30.0, transport=transport)
+    return Policy(SOURCE, attempts=ATTEMPTS, timeout=30.0, transport=resending(transport))

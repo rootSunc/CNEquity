@@ -13,6 +13,7 @@ from collections.abc import Mapping
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core.source import Policy, Response
 
 #: The core policy name and pacing lane of Tencent requests.
@@ -42,4 +43,4 @@ def policy(config, client: httpx.Client | None = None) -> Policy:
             if own:
                 http.close()
 
-    return Policy(SOURCE, attempts=1, transport=transport, timeout=TIMEOUT_SECONDS)
+    return Policy(SOURCE, attempts=1, transport=resending(transport), timeout=TIMEOUT_SECONDS)

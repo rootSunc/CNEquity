@@ -408,8 +408,9 @@ class Config:
     # Full offline candidate audit; independent of post-publication run status.
     publication_gate: str = "off"
     # datacenter-web: breaker trips after this many refusals in a row (403/429/
-    # 5xx, a refused/reset/dropped connection; not a slow-report timeout), or at
-    # once on "busy" through every backoff. It serves most EastMoney datasets.
+    # 5xx, a refused/reset/dropped connection; not a slow-report timeout, nor
+    # this machine being offline), or at once on "busy" through every backoff.
+    # It serves most EastMoney datasets.
     eastmoney_datacenter_breaker: bool = True
     eastmoney_datacenter_breaker_strikes: int = 3
     # Requests per local day; 0 counts them (meta/rate_limits/eastmoney_guard.json)

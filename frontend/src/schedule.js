@@ -97,6 +97,7 @@ export async function renderSchedule(ctx, home, alive) {
     idle: tr("已检查，当前无到期任务", "Checked; nothing due"),
     started: tr("已启动任务", "Started jobs"),
     waiting: tr("等待占用结束", "Waiting for the lake to free up"),
+    offline: tr("本机离线，联网后再启动任务", "This machine is offline; jobs start once it is back online"),
     error: tr("调度出错", "Scheduler error"),
     busy: tr("另一检查正在运行", "Another check is running"),
   };

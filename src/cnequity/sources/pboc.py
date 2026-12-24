@@ -31,6 +31,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
 
+from cnequity.sources.network import resending
 from equitylake_core.source import FetchError, Policy, Request, Response
 
 #: The core policy name and pacing lane of PBOC requests.
@@ -248,4 +249,4 @@ def policy(config) -> Policy:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
         return Response(reply.status_code, bytes(reply.content))
 
-    return Policy(SOURCE, attempts=1, transport=transport)
+    return Policy(SOURCE, attempts=1, transport=resending(transport))

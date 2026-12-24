@@ -14,6 +14,7 @@ from collections.abc import Mapping
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core.source import Policy, Response
 
 #: The core policy name of exchange requests, and their pacing lane.
@@ -49,7 +50,7 @@ def policy(
             record_http_response(config, source, reply)
         return Response(int(reply.status_code), bytes(reply.content))
 
-    return Policy(source, attempts=ATTEMPTS, timeout=60.0, transport=transport)
+    return Policy(source, attempts=ATTEMPTS, timeout=60.0, transport=resending(transport))
 
 
 def full_url(url: str, params: Mapping[str, str] | None = None) -> str:
@@ -127,7 +128,7 @@ def impersonated_get(
 
     target = full_url(url, params)
     fetcher = Fetcher(
-        {source: Policy(source, attempts=attempts, timeout=timeout, transport=transport)}
+        {source: Policy(source, attempts=attempts, timeout=timeout, transport=resending(transport))}
     )
     return fetcher.fetch(Request(source, target, target))
 

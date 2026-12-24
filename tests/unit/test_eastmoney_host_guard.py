@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 import httpx
 import polars as pl
@@ -54,6 +54,166 @@ def test_breaker_can_be_turned_off(tmp_path, monkeypatch):
         client.get(_DATACENTER)
     assert len(sent) == 4
     client.close()
+
+
+class _Clock:
+    """The guard's clock, at 10:00 local time on 2026-12-22 until moved."""
+
+    def __init__(self, monkeypatch):
+        self.now = datetime(2026, 12, 22, 10, 0).timestamp()
+        monkeypatch.setattr(host_guard, "_now", lambda: self.now)
+        monkeypatch.setattr(
+            host_guard, "_today", lambda: datetime.fromtimestamp(self.now).astimezone().date()
+        )
+
+    def minutes(self, count: float) -> None:
+        self.now += count * 60
+
+    def at(self, *when: int) -> None:
+        self.now = datetime(*when).timestamp()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    return _Clock(monkeypatch)
+
+
+def _refuses(sent, client) -> bool:
+    """Whether the guard turned the next request away without sending it."""
+    before = len(sent)
+    with pytest.raises(host_guard.DatacenterBreakerOpenError):
+        client.get(_DATACENTER)
+    return len(sent) == before
+
+
+def _answering(status):
+    return lambda url: httpx.Response(status[0], request=httpx.Request("GET", url), json={})
+
+
+def _breaker(cfg):
+    return host_guard.status(cfg)["datacenter"]["breaker"]
+
+
+def test_an_unstable_host_rests_longer_after_each_failed_test(tmp_path, clock):
+    status = [502]
+    cfg = _cfg(tmp_path)
+    client, sent = _client(cfg, _answering(status))
+    for _ in range(3):
+        client.get(_DATACENTER)
+    for rest in (5, 15, 60, 60):
+        clock.minutes(rest - 0.1)
+        assert _refuses(sent, client)
+        clock.minutes(0.1)
+        client.get(_DATACENTER)  # the test, refused again
+        assert _refuses(sent, client)
+    assert len(sent) == 3 + 4
+
+    clock.minutes(60)
+    status[0] = 200
+    client.get(_DATACENTER)
+    assert _breaker(cfg) is None
+    client.get(_DATACENTER)
+    client.close()
+
+
+def test_a_refused_ip_is_asked_once_an_hour_later_then_not_until_tomorrow(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    url = _DATACENTER
+    sent = 0
+
+    def ask() -> bool:
+        """One request answered 403, unless the guard turns it away."""
+        nonlocal sent
+        try:
+            host_guard.admit(cfg, url)
+        except host_guard.DatacenterBreakerOpenError:
+            return False
+        sent += 1
+        host_guard.note_outcome(cfg, url, status_code=403)
+        return True
+
+    assert [ask() for _ in range(3)] == [True] * 3
+    asked = 0
+    for _ in range(60):
+        clock.minutes(1)
+        asked += ask()
+    assert asked == 1
+    # Refused again: the rest of the local day, whatever the hour.
+    clock.at(2026, 12, 22, 23, 59)
+    assert not ask()
+    clock.at(2026, 12, 23, 0, 0)
+    assert ask()
+    assert sent == 5
+
+
+def test_only_one_request_tests_the_host_whoever_sends_it(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    for _ in range(3):
+        host_guard.strike(cfg, _DATACENTER, "ReadError")
+    clock.minutes(5)
+    # Looking is not testing: headers are fetched after this check.
+    host_guard.ensure_open(cfg, _DATACENTER)
+    host_guard.admit(cfg, _DATACENTER)
+    with pytest.raises(host_guard.DatacenterBreakerOpenError, match="being tested"):
+        host_guard.admit(cfg, _DATACENTER)
+    # A test that never reports back does not hold the host closed for good.
+    clock.minutes(3)
+    host_guard.admit(cfg, _DATACENTER)
+
+
+def test_a_timed_out_test_rests_again_and_a_lost_one_does_not(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    for _ in range(3):
+        host_guard.strike(cfg, _DATACENTER, "ReadError")
+    clock.minutes(5)
+    host_guard.admit(cfg, _DATACENTER)
+    host_guard.note_outcome(cfg, _DATACENTER, exc=httpx.ReadTimeout("slow"))
+    with pytest.raises(host_guard.DatacenterBreakerOpenError, match="not sent before"):
+        host_guard.admit(cfg, _DATACENTER)
+    clock.minutes(5)
+    host_guard.admit(cfg, _DATACENTER)
+    host_guard.note_outcome(
+        cfg, _DATACENTER, exc=httpx.ReadError("cut while asleep"), lost_here=True
+    )
+    host_guard.admit(cfg, _DATACENTER)  # at once: that one told nothing
+
+
+def test_an_answer_sent_before_the_trip_does_not_close_the_breaker(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    for _ in range(3):
+        host_guard.strike(cfg, _DATACENTER, "ReadError")
+    until = _breaker(cfg)["until"]
+    host_guard.note_outcome(cfg, _DATACENTER, status_code=200)
+    host_guard.note_outcome(cfg, _DATACENTER, status_code=502)
+    assert _breaker(cfg)["until"] == until
+
+
+def test_a_rest_runs_past_midnight_but_strikes_do_not(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    clock.at(2026, 12, 22, 23, 58)
+    for _ in range(3):
+        host_guard.strike(cfg, _DATACENTER, "ReadError")
+    clock.at(2026, 12, 23, 0, 1)
+    with pytest.raises(host_guard.DatacenterBreakerOpenError):
+        host_guard.admit(cfg, _DATACENTER)
+    assert host_guard.status(cfg)["datacenter"]["strikes"] == 0
+    clock.at(2026, 12, 23, 0, 4)
+    host_guard.admit(cfg, _DATACENTER)
+
+
+def test_a_breaker_from_an_older_version_is_tested_minutes_after_it_tripped(tmp_path, clock):
+    cfg = _cfg(tmp_path)
+    for _ in range(3):
+        host_guard.strike(cfg, _DATACENTER, "ConnectError")
+    ledger = cfg.rate_limit_root / "eastmoney_guard.json"
+    state = json.loads(ledger.read_text(encoding="utf-8"))
+    breaker = state["datacenter"]["breaker"]
+    state["datacenter"]["breaker"] = {k: breaker[k] for k in ("at", "reason", "host", "strikes")}
+    ledger.write_text(json.dumps(state), encoding="utf-8")
+    with pytest.raises(host_guard.DatacenterBreakerOpenError):
+        host_guard.admit(cfg, _DATACENTER)
+    clock.minutes(5)
+    host_guard.admit(cfg, _DATACENTER)
 
 
 # ---- budget --------------------------------------------------------------------

@@ -145,6 +145,8 @@ def source_status(config) -> dict:
         return {"breakers": [], "readable": True}
     shown = {
         "breakers": [],
+        # When each of them next lets a request through to test the host.
+        "breakers_until": {},
         "readable": True,
         "requests": {},
         "keys": {
@@ -167,7 +169,7 @@ def source_status(config) -> dict:
         "failures": _failures_today(config),
     }
     try:
-        from cnequity.sources.eastmoney_host_guard import status
+        from cnequity.sources.eastmoney_host_guard import resting_until, status
 
         ledger = status(config)
     except (OSError, ValueError):
@@ -176,8 +178,9 @@ def source_status(config) -> dict:
     for name, section in ledger.items():
         if not isinstance(section, dict):
             continue
-        if section.get("breaker"):
+        if section.get("breaker_state") == "open":
             shown["breakers"].append(name)
+            shown["breakers_until"][name] = resting_until(section).isoformat()
         if "requests" in section:
             shown["requests"][name] = {
                 "requests": int(section.get("requests") or 0),
@@ -238,6 +241,10 @@ def _failures_today(config) -> dict[str, dict]:
     return grouped
 
 
+def _beijing_clock(stamp: str) -> str:
+    return shanghai_now(datetime.fromisoformat(stamp)).strftime("%m-%d %H:%M")
+
+
 def hints(config, spec: OpSpec, params: dict) -> list[str]:
     if config is None:
         return []
@@ -265,8 +272,8 @@ def hints(config, spec: OpSpec, params: dict) -> list[str]:
         for name in sources["breakers"]:
             notes.append(
                 _(
-                    "The {name} circuit breaker already tripped today; related requests will fail until tomorrow."
-                ).format(name=name)
+                    "The {name} circuit breaker is resting after refusals; related requests fail until {time} (Beijing time), when one request tests the source again."
+                ).format(name=name, time=_beijing_clock(sources["breakers_until"][name]))
             )
     if spec.id not in {"init.start", "init.resume", "diag.doctor"}:
         pending = incomplete_init(config)

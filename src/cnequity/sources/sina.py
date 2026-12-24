@@ -21,6 +21,7 @@ from typing import TypeVar
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core import rate_limit
 from equitylake_core.source import Policy, Response
 
@@ -139,7 +140,7 @@ def policy(
             if own:
                 http.close()
 
-    return Policy(SOURCE, attempts=1, transport=transport)
+    return Policy(SOURCE, attempts=1, transport=resending(transport))
 
 
 def bars_policy(
@@ -158,7 +159,7 @@ def bars_policy(
             record_http_response(config, BARS, reply)
         return Response(int(getattr(reply, "status_code", 200)), _body(reply))
 
-    return Policy(BARS, attempts=1, transport=transport)
+    return Policy(BARS, attempts=1, transport=resending(transport))
 
 
 def _body(reply) -> bytes:

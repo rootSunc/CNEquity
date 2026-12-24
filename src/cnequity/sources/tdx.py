@@ -23,6 +23,7 @@ import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
+from cnequity.sources import network
 from equitylake_core.source import FetchError, Policy, Request, Response
 
 #: The core policy name of TDX requests.
@@ -84,6 +85,7 @@ class Session:
 
         if body is None:
             raise ValueError(f"a TDX request carries its packet as the body: {url}")
+        network.before_request()
         try:
             # Connect before taking the lease: a connect can run server
             # discovery, whose probe threads take this same lease. Held here,
@@ -119,7 +121,10 @@ class Session:
     def policy(self, *, concurrency: int = 1) -> Policy:
         """The core policy; *concurrency* threads send at once, each on its own connection."""
         return Policy(
-            SOURCE, attempts=ATTEMPTS, transport=self.transport, concurrency=max(1, concurrency)
+            SOURCE,
+            attempts=ATTEMPTS,
+            transport=network.resending(self.transport),
+            concurrency=max(1, concurrency),
         )
 
     def close(self) -> None:

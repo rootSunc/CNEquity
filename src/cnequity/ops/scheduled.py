@@ -86,6 +86,11 @@ def events_due(config, saved: dict, now: datetime | None = None) -> bool:
     )
 
 
+#: Jobs that start by asking a source. Started offline they would use up the
+#: day's one attempt, or fail an event sweep each time a closed laptop wakes
+#: for a few seconds; left alone, they stay due until the machine is online.
+_NEEDS_NETWORK = frozenset({"daily", "maintain", "stale", "events"})
+
 #: A job switched on by another job's setting: maintenance follows the daily update.
 _SETTING = {"maintain": "daily", FULL_AUDIT_JOB: "daily"}
 
@@ -168,7 +173,12 @@ def _scheduled_active(config) -> set[tuple[str, str | None]]:
 
 
 def _submit(service, operation: str, params: dict, scheduled: dict, report: dict) -> bool:
-    """Queue one timer job; False when its preview is refused (the report says why)."""
+    """Queue one timer job; False when its preview is refused (the report says why).
+
+    A job that needs the network is left for a later check while offline.
+    """
+    if scheduled["job"] in _NEEDS_NETWORK and _offline(report):
+        return True
     preview = service.preview(operation, params)
     if not preview["launch_token"]:
         report.update(status="waiting", message=" ".join(preview["blockers"]))
@@ -186,6 +196,17 @@ def _submit(service, operation: str, params: dict, scheduled: dict, report: dict
     )
     report["status"] = "started"
     return True
+
+
+def _offline(report: dict) -> bool:
+    """Whether the machine is offline, looked up once per check and only when a job is due."""
+    from cnequity.sources.network import offline
+
+    if "offline" not in report:
+        report["offline"] = offline()
+        if report["offline"] and report["status"] == "idle":
+            report["status"] = "offline"
+    return report["offline"]
 
 
 def _start_event_schedules(config, service, now, report, active) -> bool:

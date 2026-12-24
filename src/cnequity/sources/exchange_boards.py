@@ -28,6 +28,7 @@ from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from datetime import date
 
+from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, Policy, Request, Response
 
 logger = logging.getLogger(__name__)
@@ -109,7 +110,9 @@ def policy(config, client_factory: Callable[[], object]) -> Policy:
             record_http_response(config, SOURCE, reply)
         return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content or b""))
 
-    return Policy(SOURCE, attempts=ATTEMPTS, timeout=_TIMEOUT_SECONDS, transport=transport)
+    return Policy(
+        SOURCE, attempts=ATTEMPTS, timeout=_TIMEOUT_SECONDS, transport=resending(transport)
+    )
 
 
 def archive_for(config, source: str = SOURCE):

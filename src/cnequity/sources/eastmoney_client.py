@@ -25,6 +25,7 @@ import random
 import socket
 import threading
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -32,6 +33,7 @@ import httpx
 
 from cnequity.domain.request_meter import count_request
 from cnequity.sources import eastmoney_host_guard as host_guard
+from cnequity.sources import network
 from cnequity.sources.eastmoney_host_guard import (  # noqa: F401 — re-exported
     DatacenterBlockedError,
     DatacenterBreakerOpenError,
@@ -324,7 +326,7 @@ class EastMoneyClient:
 
         A proxy that is not running (Clash gone after a logout) raises a plain
         ``ConnectError``, which the breaker would read as EastMoney refusing
-        this IP and close every host until midnight. The proxy is probed
+        this IP and rest every host. The proxy is probed
         directly so a genuine refusal from EastMoney is never relabelled; a
         failed probe is remembered briefly (see ``_proxy_is_dead``).
         """
@@ -340,9 +342,40 @@ class EastMoneyClient:
         )
 
     def _note_outcome(
-        self, url: str, *, status_code: int | None = None, exc: BaseException | None = None
+        self,
+        url: str,
+        *,
+        status_code: int | None = None,
+        exc: BaseException | None = None,
+        lost_here: bool = False,
     ) -> None:
-        host_guard.note_outcome(self.config, url, status_code=status_code, exc=exc)
+        host_guard.note_outcome(
+            self.config, url, status_code=status_code, exc=exc, lost_here=lost_here
+        )
+
+    def _sent_through_outages(self, url: str, send: Callable[[], httpx.Response]) -> httpx.Response:
+        """*send* once, or again when this machine rather than EastMoney lost the request.
+
+        The breaker hears of every try: one lost here is not a refusal, so an
+        outage never closes a host.
+        """
+        sent = 0
+        while True:
+            gap = network.clock_gap()
+            try:
+                return send()
+            except host_guard.EastMoneyHostBlockedError:
+                raise  # our own refusal: EastMoney was not asked
+            except httpx.HTTPError as exc:
+                sent += 1
+                failure = self._proxy_failure(exc, url)
+                self.last_route_outcome["primary_error"] = type(failure).__name__
+                self._note_outcome(url, exc=failure, lost_here=network.lost_here(exc, gap))
+                if network.send_again(exc, gap, sent):
+                    continue
+                if failure is exc:
+                    raise
+                raise failure from exc
 
     def _throttle(self) -> None:
         if self.config is not None:
@@ -378,7 +411,8 @@ class EastMoneyClient:
         self.last_route_outcome = {
             "primary_route": "proxy" if self._proxied(url) else "direct",
         }
-        try:
+
+        def send() -> httpx.Response:
             with source_request(self.config, _request_source(url)):
                 host_guard.admit(self.config, url)
                 if request_event is not None:
@@ -388,27 +422,9 @@ class EastMoneyClient:
                 record_http_response(
                     self.config, _request_source(url), response, expected_json=True
                 )
-        except (
-            httpx.TimeoutException,
-            httpx.ConnectError,
-            httpx.ProxyError,
-            httpx.RemoteProtocolError,
-        ) as exc:
-            failure = self._proxy_failure(exc, url)
-            self.last_route_outcome["primary_error"] = type(failure).__name__
-            self._note_outcome(url, exc=failure)
-            if failure is exc:
-                raise
-            raise failure from exc
-        except httpx.TransportError as exc:
-            # ReadError / WriteError and friends: the route dropping us.
-            self._note_outcome(url, exc=exc)
-            raise
-        self._note_outcome(url, status_code=response.status_code)
-        if self._proxied(url):
-            _proxy_answered(self._proxy)
-        self.last_route_outcome["status_code"] = response.status_code
-        return response
+                return response
+
+        return self._answered(url, self._sent_through_outages(url, send))
 
     def post(self, url: str, **kwargs) -> httpx.Response:
         host_guard.ensure_open(self.config, url)
@@ -416,22 +432,23 @@ class EastMoneyClient:
             self._throttle()
         headers = kwargs.pop("headers", {})
         headers.update(build_eastmoney_headers(url, self._route(NID_URL), config=self.config))
-        try:
+
+        def send() -> httpx.Response:
             with source_request(self.config, _request_source(url)):
                 host_guard.admit(self.config, url)
                 response = self._route(url).post(url, headers=headers, **kwargs)
                 record_http_response(
                     self.config, _request_source(url), response, expected_json=True
                 )
-        except Exception as exc:
-            failure = self._proxy_failure(exc, url)
-            self._note_outcome(url, exc=failure)
-            if failure is exc:
-                raise
-            raise failure from exc
+                return response
+
+        return self._answered(url, self._sent_through_outages(url, send))
+
+    def _answered(self, url: str, response: httpx.Response) -> httpx.Response:
         self._note_outcome(url, status_code=response.status_code)
         if self._proxied(url):
             _proxy_answered(self._proxy)
+        self.last_route_outcome["status_code"] = response.status_code
         return response
 
     def close(self) -> None:

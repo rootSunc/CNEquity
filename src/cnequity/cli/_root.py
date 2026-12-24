@@ -142,11 +142,16 @@ class CneCommand(core.MarketCommand):
 
     @contextlib.contextmanager
     def scope(self, ctx: click.Context):
-        from cnequity.ops.terminal import turn
+        from cnequity.ops.terminal import command_name, queued, turn
         from cnequity.progress import step_scope
 
+        outages: contextlib.AbstractContextManager = contextlib.nullcontext()
+        if queued(command_name(ctx)):
+            from cnequity.sources.network import wait_out_outages
+
+            outages = wait_out_outages()
         # Its turn in the lake's job queue first: the progress scope is the command's.
-        with turn(ctx), step_scope(ctx.command_path):
+        with turn(ctx), step_scope(ctx.command_path), outages:
             yield
 
     def get_params(self, ctx: click.Context) -> list[click.Parameter]:

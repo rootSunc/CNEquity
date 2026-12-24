@@ -20,7 +20,7 @@ from cnequity.domain.datasets import (
     fetch_semantics,
 )
 from cnequity.domain.frames import with_columns_unless_blank
-from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.market_time import last_closed_session, live_feed_ends, shanghai_today
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_subscription_placeholder
 from cnequity.orchestrator.outcomes import (
@@ -31,6 +31,7 @@ from cnequity.orchestrator.outcomes import (
 )
 from cnequity.orchestrator.source_gaps import source_gap_dates
 from cnequity.run_scope import backfill_of
+from cnequity.sources.network import only_before
 from cnequity.storage import StagingWriter
 from cnequity.storage.instrument_catalog import load_bar_universe as load_bar_universe
 from cnequity.storage.instrument_catalog import load_curated_instruments as load_curated_instruments
@@ -535,6 +536,19 @@ def _validate_trade_date(
         )
 
 
+def _live_feed_until(dataset: str, trade_date: date) -> float | None:
+    """When a sweep of *dataset* must stop asking (epoch seconds), or None for never.
+
+    Only for a snapshot of the session that has just closed: its feed describes
+    the next one once that opens. A sweep that starts mid-session, or reads by
+    date, has no such moment.
+    """
+    spec = DATASETS.get(dataset)
+    if spec is None or spec.fetch_semantics != "snapshot" or spec.session_scope == "calendar":
+        return None
+    return live_feed_ends(trade_date).timestamp() if last_closed_session() == trade_date else None
+
+
 def fetch_incremental_daily(
     config: Config,
     dataset: str,
@@ -635,7 +649,11 @@ def fetch_incremental_daily(
     )
     for d in fetch_dates:
         try:
-            part = recovered_days[d] if recovered_days and d in recovered_days else fetch_fn(d)
+            if recovered_days and d in recovered_days:
+                part = recovered_days[d]
+            else:
+                with only_before(_live_feed_until(dataset, d)):
+                    part = fetch_fn(d)
             if (
                 part.is_empty()
                 and not allow_empty

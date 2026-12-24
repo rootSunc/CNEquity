@@ -14,6 +14,7 @@ from collections.abc import Mapping
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core.source import FetchError, Policy, Request, Response
 
 #: The core policy name and pacing lane of Jin10 requests.
@@ -48,7 +49,7 @@ def policy(config, client: httpx.Client | None = None) -> Policy:
             if own:
                 http.close()
 
-    return Policy(SOURCE, attempts=1, transport=transport)
+    return Policy(SOURCE, attempts=1, transport=resending(transport))
 
 
 def request(path: str, params: Mapping[str, str], *, key: str) -> Request:

@@ -5915,6 +5915,11 @@ msgstr "调度组缺少的 step —— 不带参数的 `cne run daily` 不会跑
 msgid "Still missing: {datasets}"
 msgstr "还缺：{datasets}"
 
+#: cnequity/sources/network.py
+#, python-format
+msgid "Still offline after %s; requests fail until the network is back."
+msgstr "已离线 %s，不再等待；网络恢复前请求会直接失败。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Stop scheduled runs for this lake and unregister its timer. Running jobs finish."
 msgstr "停止这个湖的定时运行并注销系统任务；正在运行的任务会跑完。"
@@ -6398,6 +6403,10 @@ msgstr "度量表没能生成（{exc}）；`cne serve` 会在打开时后台重�
 msgid "The minute-bar source is limited; the data available in the demo lake was kept."
 msgstr "分钟线来源受限；已保留 demo 湖中可用的数据。"
 
+#: cnequity/sources/network.py
+msgid "The network is back; continuing."
+msgstr "网络已恢复，继续执行。"
+
 #: cnequity/diagnostics/report.py
 msgid "The next `cne audit` probes them and caches the result for a week."
 msgstr "下一次 `cne audit` 会探测并缓存结果一周。"
@@ -6551,8 +6560,8 @@ msgstr "写入后的配置和预览不一致。"
 
 #: cnequity/ops/preflight.py
 #, python-brace-format
-msgid "The {name} circuit breaker already tripped today; related requests will fail until tomorrow."
-msgstr "{name} 熔断今天已经触发，相关请求会失败到明天。"
+msgid "The {name} circuit breaker is resting after refusals; related requests fail until {time} (Beijing time), when one request tests the source again."
+msgstr "{name} 连续被拒，已熔断；北京时间 {time} 前相关请求会直接失败，到时先发一个请求试探，成功即恢复。"
 
 #: cnequity/serve/app.py cnequity/serve/ops/routes.py
 msgid "There is no config file to write."
@@ -6692,6 +6701,11 @@ msgstr "这个数据湖的 Web 调度绑定了另一份配置，请使用原配�
 #: cnequity/cli/consume_cmds.py
 msgid "This machine has no usable loopback address, so the dashboard did not start."
 msgstr "这台机器没有可用的回环地址，面板没有启动。"
+
+#: cnequity/sources/network.py
+#, python-format
+msgid "This machine is offline; waiting up to %s for the network. Time asleep does not count, and Ctrl-C stops."
+msgstr "本机离线，最多等待 %s 网络恢复；睡眠时间不计入，按 Ctrl-C 可停止。"
 
 #: cnequity/research/packs.py
 msgid "This pack adds no daily-update requests. Historical ST is a separate one-off backfill."

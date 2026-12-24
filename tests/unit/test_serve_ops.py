@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -1097,6 +1097,27 @@ def test_source_status_counts_requests_keys_and_todays_failures(config, monkeypa
     assert shown["failures"]["unknown"] == {"batches": 1, "datasets": ["news_headlines"]}
     assert "eastmoney" not in shown["failures"]
     assert "datacenter" in shown["requests"]
+
+
+def test_a_tripped_breaker_says_when_it_is_tested_again(config, monkeypatch):
+    from cnequity.ops.preflight import hints, source_status
+    from cnequity.serve.ops.catalog import spec_for
+    from cnequity.sources import eastmoney_host_guard as host_guard
+
+    now = [datetime(2026, 12, 22, 13, 5, tzinfo=timezone.utc).timestamp()]
+    monkeypatch.setattr(host_guard, "_now", lambda: now[0])
+    for _ in range(3):
+        host_guard.strike(config, "https://datacenter-web.eastmoney.com/api", "ReadError")
+    shown = source_status(config)
+    assert shown["breakers"] == ["datacenter"]
+    until = datetime.fromisoformat(shown["breakers_until"]["datacenter"])
+    assert until == datetime(2026, 12, 22, 13, 10, tzinfo=timezone.utc)
+    told = [note for note in hints(config, spec_for("daily.full"), {}) if "breaker" in note]
+    assert len(told) == 1
+    assert "until 12-22 21:10 (Beijing time)" in told[0]
+
+    now[0] += 300  # the rest is over: the next request tests the host
+    assert source_status(config)["breakers"] == []
 
 
 def test_a_key_check_probes_once_and_reports_the_verdict(config, monkeypatch):

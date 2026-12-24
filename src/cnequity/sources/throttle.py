@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from cnequity.config import Config
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY, DEFAULT_SOURCE_INTERVALS
 from cnequity.domain.source_routes import source_family as _source_family
+from cnequity.sources import network
 from equitylake_core.http_policy import check_source_cooldown, source_probe_slot
 from equitylake_core.rate_limit import (
     DEFAULT_LOCK_TIMEOUT_SECONDS,
@@ -207,6 +208,8 @@ class SourceRateLimiters:
                 check_source_cooldown(self.config.rate_limit_root, source)
                 yield
             return
+        # Before taking a slot: a request waiting for the network holds nothing.
+        network.before_request()
         check_source_cooldown(self.config.rate_limit_root, source)
         active.add(family)
         try:

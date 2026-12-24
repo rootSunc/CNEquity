@@ -75,6 +75,10 @@ enabled = false
 
 `[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
 
+东方财富数据中心连续 3 次（`datacenter_breaker_strikes`）拒绝或断开请求后会熔断，各进程共用：服务器错误或断线依次停 5、15、60 分钟，明确拒绝（403、429、反复返回“系统繁忙”）先停一小时，再被拒则停到第二天。到时先放一个请求试探，成功即恢复。本机离线或睡眠造成的失败不计入。
+
+本机离线时，写湖的命令会等网络恢复再继续，最多等 30 分钟（`CNE_OFFLINE_WAIT_SECONDS`），睡眠时间不计入；Linux 上日线的多进程采集不等待，失败的批次照常补采。`cne schedule` 的定时检查在离线时不启动联网任务，联网后再补上。
+
 !!! tip "多个湖共用一个网络出口"
 
     同一网络出口上有多个湖或多个进程时，设同一个 `CNE_RATE_LIMIT_ROOT`，让它们共用限速、冷却和预算账本。
@@ -153,6 +157,7 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 |---|---|
 | `CNE_CONFIG` | 配置路径，优先级低于 `--config` |
 | `CNE_LOG_DIR` | 命令日志目录，默认 `{data.root}/logs`。日志文件名为 `cne-<命令>-<UTC 时间>-<进程号>.log` |
+| `CNE_OFFLINE_WAIT_SECONDS` | 写湖的命令在本机离线时最多等待的秒数，默认 1800；0 表示不等，请求直接失败 |
 | `CNE_RATE_LIMIT_ROOT` | 共享限速、冷却和预算账本的目录 |
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |

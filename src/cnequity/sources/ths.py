@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx
 
+from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
 
 SOURCE = "ths"
@@ -109,7 +110,7 @@ def policy(config, lane: str, *, client: httpx.Client | None = None) -> Policy:
         min_interval=0.0 if config is not None else _BARE_INTERVALS[lane],
         attempts=2 if lane == DATA else 3,
         headers=HEADERS,
-        transport=transport,
+        transport=resending(transport),
     )
 
 
