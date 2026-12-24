@@ -628,6 +628,11 @@ msgstr "  以下部分这次没有完成，多为数据源暂时不可用："
 msgid "  Updated:            {value:,}"
 msgstr "  更新：            {value:,}"
 
+#: cnequity/cli/backfill_cmds.py
+#, python-brace-format
+msgid "  Verified under current codes (no legacy factors written): {value:,}"
+msgstr "  现代码核验通过（未写入旧代码因子）：{value:,}"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "  Whole-lake audit (just now): {value} error"
@@ -729,6 +734,10 @@ msgstr "（%d/%d 只证券失败）"
 #: cnequity/steps/bars/worker_pool.py
 msgid " (batch failed)"
 msgstr "（整批失败）"
+
+#: cnequity/cli/schedule_cmds.py
+msgid " (degraded)"
+msgstr "（已降级）"
 
 #: cnequity/diagnostics/substitutes.py
 msgid " (some endpoints unreachable)"

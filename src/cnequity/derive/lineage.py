@@ -26,6 +26,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.adjustment import STORED_ADJUST_TYPE
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 #: The action terms the factor derivation reads. Payment dates and provenance
@@ -142,6 +143,7 @@ class FactorSync:
     failed: list[str] = field(default_factory=list)
     lagging: list[str] = field(default_factory=list)
     rows: int = 0
+    verified_renames: dict[str, dict] = field(default_factory=dict)
 
     @property
     def synchronized(self) -> bool:
@@ -155,13 +157,116 @@ class FactorSync:
             "skipped": self.skipped,
             "failed": self.failed,
             "lagging": self.lagging,
+            "verified_renames": self.verified_renames,
+            "raw_synchronized": self.synchronized and not self.verified_renames,
             "rows_written": self.rows,
             "synchronized": self.synchronized,
         }
 
 
+def _match_renamed_bars(
+    prior: pl.DataFrame, current: pl.DataFrame, factors: pl.DataFrame
+) -> int | None:
+    """Return the number of lot-rounded volumes, or None unless every date matches."""
+    prices = ("open", "high", "low", "close")
+    required = {"trade_date", "volume", "source", *prices}
+    if not required <= set(prior.columns) or not required <= set(current.columns):
+        return None
+    if not {"trade_date", "factor", "adjust_type"} <= set(factors.columns):
+        return None
+    if prior.is_empty() or any(
+        frame["trade_date"].is_duplicated().any() for frame in (prior, current, factors)
+    ):
+        return None
+    pairs = prior.join(current, on="trade_date", suffix="_current").join(
+        factors.select("trade_date", "factor", "adjust_type"), on="trade_date"
+    )
+    if pairs.height != prior.height:
+        return None
+    old, new = pl.col("volume"), pl.col("volume_current")
+    # Sina's legacy series counts individual shares. Whole-lot feeds truncate
+    # the remainder; do not allow a general tolerance or round in reverse.
+    rounded = (
+        (pl.col("source") == "sina")
+        & pl.col("source_current").is_in(["tdx_protocol", "sina"])
+        & (old // 100 * 100 == new)
+    )
+    valid = (
+        (new > 0)
+        & ((old == new) | rounded)
+        & (pl.col("adjust_type") == STORED_ADJUST_TYPE)
+        & pl.col("factor").is_finite()
+        & (pl.col("factor") > 0)
+    )
+    for column in prices:
+        price = pl.col(column)
+        valid &= price.is_finite() & (price > 0) & (price == pl.col(column + "_current"))
+    if {"pre_close", "pre_close_current"} <= set(pairs.columns):
+        a, b = pl.col("pre_close"), pl.col("pre_close_current")
+        valid &= a.is_null() | b.is_null() | (a == b)
+    if not pairs.select(valid.fill_null(False).all()).item():
+        return None
+    return pairs.filter(old != new).height
+
+
+def _verify_renames(
+    config: Config, candidates: set[str], bars: pl.DataFrame, failed: set[str]
+) -> dict[str, dict]:
+    """Prove redundant bar history without writing factors under an obsolete code."""
+    from cnequity.derive.adj_factors import _source_unavailable_symbols
+    from cnequity.domain.bse_codes import legacy_symbol_map, represented_renames
+    from cnequity.storage.instrument_catalog import load_curated_instruments
+
+    candidates = candidates.intersection(legacy_symbol_map())
+    if not candidates:
+        return {}
+    candidates &= _source_unavailable_symbols(config)
+    if not candidates:
+        return {}
+    master = load_curated_instruments(config)
+    if master is None or "prev_symbol" not in master.columns:
+        return {}
+    names = represented_renames(master)
+    targets = [names[s] for s in sorted(candidates) if s in names and names[s] not in failed]
+    if not targets:
+        return {}
+    current = _load(config, "daily_bars", symbols=targets)
+    factors = _load(config, "adj_factors", symbols=targets)
+    if current.is_empty() or factors.is_empty():
+        return {}
+    verified = {}
+    for row in master.filter(pl.col("symbol").is_in(targets)).iter_rows(named=True):
+        old, new = row["prev_symbol"], row["symbol"]
+        if names.get(old) != new:
+            continue
+        prior = bars.filter(pl.col("symbol") == old)
+        days = prior["trade_date"]
+        retired = master.filter(pl.col("symbol") == old)["delist_date"].item()
+        if days.null_count() or days.min() < row["list_date"] or days.max() >= retired:
+            continue
+        differences = _match_renamed_bars(
+            prior,
+            current.filter(pl.col("symbol") == new),
+            factors.filter(pl.col("symbol") == new),
+        )
+        if differences is not None:
+            verified[old] = {
+                "symbol": new,
+                "sessions": prior.height,
+                "whole_lot_differences": differences,
+                "first": str(days.min()),
+                "last": str(days.max()),
+            }
+    return verified
+
+
 def verify_factor_sync(
-    config: Config, affected: list[str], *, failed: list[str], rows: int
+    config: Config,
+    affected: list[str],
+    *,
+    failed: list[str],
+    rows: int,
+    verify_renames: bool = False,
 ) -> FactorSync:
     """Check each affected symbol has factors through its latest traded bar.
 
@@ -171,7 +276,7 @@ def verify_factor_sync(
     from cnequity.derive.adj_factors import _is_cdr
 
     sync = FactorSync(affected=list(affected), rows=rows)
-    failed_set = {item.rsplit(":", 1)[0] for item in failed} & set(affected)
+    failed_set = {item.rsplit(":", 1)[0] for item in failed}
     bars = _load(config, "daily_bars", symbols=list(affected))
     if not bars.is_empty() and "volume" in bars.columns:
         bars = bars.filter(pl.col("volume") > 0)
@@ -197,4 +302,11 @@ def verify_factor_sync(
             sync.lagging.append(symbol)
         else:
             sync.updated.append(symbol)
+    # A changed action still needs a fresh derivation. Only a bar realignment
+    # can be satisfied by proving that every old bar is already represented.
+    if verify_renames and sync.lagging:
+        sync.verified_renames = _verify_renames(
+            config, set(sync.lagging).difference(last_factor), bars, failed_set
+        )
+        sync.lagging = [s for s in sync.lagging if s not in sync.verified_renames]
     return sync

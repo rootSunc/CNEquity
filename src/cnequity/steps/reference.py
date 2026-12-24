@@ -1651,11 +1651,25 @@ def step_trading_status_derive(
         batch_id=str(context.get("_batch_id") or "derive-0"),
     )
     from cnequity.quality.planned_coverage import unanswered_keys
+    from cnequity.storage.coverage import GAP_SAMPLE_LIMIT
 
-    partial = not unanswered_keys(config, "daily_bars", start, end or trade_date).is_empty()
+    gaps = unanswered_keys(config, "daily_bars", start, end or trade_date)
+    partial = not gaps.is_empty()
     return {
         "rows_read": rows,
         "rows_written": rows,
+        "input_gaps": {
+            "dataset": "daily_bars",
+            "start": start.isoformat() if start else None,
+            "end": (end or trade_date).isoformat(),
+            "missing_keys": gaps.height,
+            "sample_keys": [
+                {"symbol": symbol, "trade_date": day.isoformat()}
+                for symbol, day in gaps.sort("symbol", "trade_date")
+                .head(GAP_SAMPLE_LIMIT)
+                .iter_rows()
+            ],
+        },
         "usable_result": True,
         "coverage_status": "partial" if partial else "unknown",
         "status": "warning" if partial else "success",

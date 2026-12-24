@@ -301,7 +301,10 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
             if item["settled"]
             else _("{kind}: {count:,} symbols still owed (since {since}); retried next time")
         ).format(kind=item["kind"], count=item["symbols"], since=item["owed_since"][:19])
-        if not item["settled"]:
+        if item["settled"] and item.get("status") == "degraded":
+            line += _(" (degraded)")
+            notes.append(line)
+        elif not item["settled"]:
             notes.append(line)
         click.echo(f"  {line}", err=True)
     if not owed:

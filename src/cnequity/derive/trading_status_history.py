@@ -45,6 +45,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.bse_codes import listing_series
 from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.trading_status import (
@@ -133,12 +134,15 @@ def _suspended_pairs(
         return pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
 
     inst_lf = scan_dataset(config, "instruments", hive=False)
-    if "asset_type" not in inst_lf.collect_schema().names():
+    fields = inst_lf.collect_schema().names()
+    if "asset_type" not in fields:
         inst_lf = inst_lf.with_columns(pl.lit(None, dtype=pl.Utf8).alias("asset_type"))
-    inst = dedupe_by_primary_key(
-        inst_lf.select(["symbol", "list_date", "delist_date", "asset_type"]).collect(),
-        "instruments",
-    )
+    columns = ["symbol", "list_date", "delist_date", "asset_type"]
+    if "prev_symbol" in fields:
+        columns.append("prev_symbol")
+    inst = dedupe_by_primary_key(inst_lf.select(columns).collect(), "instruments")
+    # Sparse observations under a retired code cannot bracket a separate halt.
+    inst = listing_series(inst)
     # A fund with no print was not halted: a thin LOF/ETF simply does not
     # trade on some days (409 of 772 exchange-proven no-print fund sessions
     # had been stored as suspended, 2026-12). Fund halts come first-hand only.

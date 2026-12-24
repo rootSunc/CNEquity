@@ -25,6 +25,7 @@ from pathlib import Path
 
 import polars as pl
 
+from cnequity.domain.bse_codes import listing_series
 from cnequity.domain.datasets import (
     DATASETS,
     DatasetSpec,
@@ -185,6 +186,7 @@ class BarUniverse(Universe):
                 ]
             )
         )
+        instruments = listing_series(instruments)
         scope = set(
             filter_ingest_universe(instruments["symbol"].to_list(), self._config.ingest_universe)
         )
@@ -291,6 +293,8 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
 
 
 _PLANNED_DISK: dict[str, dict] = {}
+# Older plans counted the retired and current BSE codes as two listings.
+_PLAN_VERSION = 2
 
 
 def _planned_disk(root) -> dict:
@@ -303,7 +307,7 @@ def _planned_disk(root) -> dict:
         found = (
             dict(stored["items"])
             if isinstance(stored, dict)
-            and stored.get("version") == 1
+            and stored.get("version") == _PLAN_VERSION
             and isinstance(stored.get("items"), dict)
             else {}
         )
@@ -329,7 +333,7 @@ def _save_planned(catalog: Catalog, key: tuple, result) -> None:
     if len(payload) > 64:
         payload.clear()
     payload[key] = result
-    snapshot_store.save_any(catalog.root, "planned", {"version": 1, "items": payload})
+    snapshot_store.save_any(catalog.root, "planned", {"version": _PLAN_VERSION, "items": payload})
 
 
 def last_written(catalog: Catalog) -> dict[str, datetime]:

@@ -148,6 +148,11 @@ def _derive_trading_status(cfg, *, start: date | None, end: date | None) -> dict
     try:
         derived = engine.run_step("trading_status_derive", trade_date, run_id, context)
         summary["rows_staged"] = derived.get("rows_written", 0)
+        if "input_gaps" in derived:
+            summary["input_gaps"] = derived["input_gaps"]
+            engine.manifest.mutate_run_metadata(
+                run_id, lambda meta: meta.update(input_gaps=derived["input_gaps"])
+            )
         summary["compact"] = engine.run_step("compact", trade_date, run_id)
     except Exception as exc:
         engine.manifest.finish_run(run_id, "failed", error_message=str(exc))

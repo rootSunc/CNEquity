@@ -659,6 +659,8 @@ def settle_owed_derivations(cfg) -> list[dict]:
                 summary = _follow_lineage(result, lambda d=debt: _action_derives(cfg, d.symbols))
                 result["adj_factors_sync"] = summary
                 debt.settled = "error" not in summary
+            suspension = result.get("trading_status_derive", {})
+            windows = suspension.get("windows", [suspension] if suspension else [])
             outcomes.append(
                 {
                     "kind": debt.kind,
@@ -666,6 +668,15 @@ def settle_owed_derivations(cfg) -> list[dict]:
                     "owed_since": debt.created_at,
                     "settled": debt.settled,
                     "status": result.get("status"),
+                    "adj_factors_sync": result["adj_factors_sync"],
+                    "suspension_windows": [
+                        {
+                            key: window[key]
+                            for key in ("run_id", "status", "input_gaps", "error")
+                            if key in window
+                        }
+                        for window in windows
+                    ],
                 }
             )
     return outcomes
@@ -716,7 +727,9 @@ def _sync_adj_factors(
         outcome["rows_written"] = derived.rows
         if derived.failed:
             outcome["status"] = "degraded"
-    sync = verify_factor_sync(cfg, affected, failed=derived.failed, rows=derived.rows)
+    sync = verify_factor_sync(
+        cfg, affected, failed=derived.failed, rows=derived.rows, verify_renames=realign
+    )
     reasons = {"no_bars": _("no daily bars"), "cdr": "CDR"}
     skipped = ", ".join(
         f"{reasons[r]} {sum(v == r for v in sync.skipped.values())}"
@@ -725,6 +738,13 @@ def _sync_adj_factors(
     )
     click.echo(_("  Processed:          {value:,}").format(value=len(affected)), err=True)
     click.echo(_("  Updated:            {value:,}").format(value=len(sync.updated)), err=True)
+    if sync.verified_renames:
+        click.echo(
+            _("  Verified under current codes (no legacy factors written): {value:,}").format(
+                value=len(sync.verified_renames)
+            ),
+            err=True,
+        )
     click.echo(
         _("  Skipped:            {value:,}").format(value=len(sync.skipped))
         + (_(" ({skipped})").format(skipped=skipped) if skipped else ""),
@@ -753,7 +773,19 @@ def _sync_adj_factors(
             ),
             err=True,
         )
-    return sync.as_dict()
+    summary = sync.as_dict()
+    # A successful identity check cannot clear a degraded publication. Keep
+    # the proof on the run too: scheduled maintenance has no backfill JSON.
+    summary["status"] = outcome.get("status", "success")
+    if not sync.synchronized and summary["status"] == "success":
+        summary["status"] = "degraded"
+    if sync.verified_renames and outcome.get("run_id"):
+        from cnequity.orchestrator.manifest import Manifest
+
+        Manifest(cfg.manifest_path, config=cfg).mutate_run_metadata(
+            outcome["run_id"], lambda meta: meta.update(adj_factors_sync=summary)
+        )
+    return summary
 
 
 def _derive_suspensions(cfg, start: date, end: date) -> dict:
