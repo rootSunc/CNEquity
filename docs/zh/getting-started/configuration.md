@@ -161,6 +161,9 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 | `CNE_RATE_LIMIT_ROOT` | 共享限速、冷却和预算账本的目录 |
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |
+| `EQUITYLAKE_READ_CACHE` | 设为 `0` 时不使用本机的读缓存，默认使用 |
+
+读缓存保存从湖目录算出的小结果（各数据集的覆盖范围、`cne status` 的结论等），让下一条命令不必重算。它在 `~/.cache/equitylake/read-cache`（设置了 `XDG_CACHE_HOME` 时在该目录下，Windows 在 `%LOCALAPPDATA%` 下），不在湖里；每个湖约几 MB，不随修订数增长。可以随时整个删除，只是下一次读取要重新计算。
 
 ## 已不起作用的设置 {#retired}
 

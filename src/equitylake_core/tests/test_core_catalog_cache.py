@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 
 import pytest
@@ -170,3 +171,45 @@ def test_a_persisted_value_is_reused_where_files_have_no_owner_uid(tmp_path, mon
     catalog_cache.close_shared()
     assert catalog_cache.per_snapshot(root, "rows", count, persist="rows") == 1
     assert len(reads) == 1
+
+
+def _cache_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    return tmp_path / "cache" / "equitylake" / "read-cache"
+
+
+def test_a_value_over_the_limit_is_not_kept_and_leaves_no_older_one(tmp_path, monkeypatch):
+    lakes = _cache_folder(tmp_path, monkeypatch)
+    monkeypatch.setattr(snapshot_store, "_MAX_BYTES", 1000)
+    snapshot_store.save_any(tmp_path, "rows", "small")
+    snapshot_store.save(tmp_path, "stamped", (1,), "small")
+    assert snapshot_store.load_any(tmp_path, "rows") == "small"
+
+    snapshot_store.save_any(tmp_path, "rows", "x" * 5000)
+    snapshot_store.save(tmp_path, "stamped", (2,), "x" * 5000)
+    assert snapshot_store.is_miss(snapshot_store.load_any(tmp_path, "rows"))
+    assert snapshot_store.is_miss(snapshot_store.load(tmp_path, "stamped", (1,)))
+    assert [path.name for path in lakes.rglob("*") if path.is_file()] == [".swept"]
+
+
+def test_files_no_command_wrote_for_two_weeks_are_removed_once_a_day(tmp_path, monkeypatch):
+    lakes = _cache_folder(tmp_path, monkeypatch)
+    gone, kept = tmp_path / "deleted-lake", tmp_path / "lake"
+    snapshot_store.save_any(gone, "rows", 1)
+    snapshot_store.save_any(kept, "old", 1)
+    old = snapshot_store.time.time() - snapshot_store._KEEP_SECONDS - 60
+    for path in lakes.rglob("*.pickle"):
+        os.utime(path, (old, old))
+    foreign = snapshot_store._folder(kept) / "notes.txt"
+    foreign.write_text("not ours")
+    os.utime(foreign, (old, old))
+
+    snapshot_store.save_any(kept, "rows", 2)  # swept earlier today: nothing is removed
+    assert snapshot_store.load_any(gone, "rows") == 1
+
+    os.utime(lakes / ".swept", (old, old))
+    snapshot_store.save_any(kept, "rows", 3)
+    assert not snapshot_store._folder(gone).exists()
+    assert snapshot_store.is_miss(snapshot_store.load_any(kept, "old"))
+    assert snapshot_store.load_any(kept, "rows") == 3
+    assert foreign.exists()

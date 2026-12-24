@@ -161,6 +161,9 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 | `CNE_RATE_LIMIT_ROOT` | Directory of the shared pacing, cooldown, and budget ledgers |
 | `CNE_SOURCE_VANTAGE` | Override `[source_health].vantage` for one run |
 | `EQUITYLAKE_EXTENSION_DIR`, `EQUITYLAKE_EXTENSION_MIRROR` | A local directory or mirror for the DuckDB extensions the catalog needs, when the official extension site is unreachable |
+| `EQUITYLAKE_READ_CACHE` | `0` turns off this machine's read cache; it is on by default |
+
+The read cache keeps small results computed from the lake (each dataset's coverage, the verdict of `cne status`) so the next command does not compute them again. It lives in `~/.cache/equitylake/read-cache` (under `XDG_CACHE_HOME` when that is set, `%LOCALAPPDATA%` on Windows), not in the lake, takes a few MB per lake and does not grow with the number of revisions. It can be deleted at any time; the next read computes the results again.
 
 ## Settings with no effect {#retired}
 

@@ -70,7 +70,7 @@ def today(cfg) -> dict:
     from cnequity.services.debts import debts
     from cnequity.services.readiness import readiness
 
-    verdict = readiness(cfg, scope=False, core_only=True)
+    verdict = readiness(cfg, scope=False, core_only=True, outstanding=False)
     core = verdict.datasets.filter(verdict.datasets["has_data"])
     behind_days = [
         day

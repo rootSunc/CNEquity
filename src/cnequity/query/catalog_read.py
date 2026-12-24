@@ -21,6 +21,7 @@ import polars as pl
 
 from cnequity.config.resources import resources_for
 from cnequity.storage.catalog_bridge import archived_revision, lake_root
+from cnequity.storage.read_cache import MISS, ReadCache
 from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, quote_identifier
 from equitylake_core.catalog_cache import close_shared, reading
 from equitylake_core.records import current_revision_id, keys_unique, revision_snapshot
@@ -96,6 +97,11 @@ _schemas: dict[tuple[Catalog, int, str, str], pl.Schema] = {}
 # (files, column, label SQL) -> partition labels. Data files never change once
 # written, so the same files always hold the same labels.
 _labels: dict[tuple[tuple[str, ...], str, str], list[str]] = {}
+# The same kinds of answers for the next command. File lists are not kept: the
+# catalog lists every dataset's files in under a tenth of a second.
+_SCHEMAS_KEPT = ReadCache("published_schemas")
+_LABELS_KEPT = ReadCache("partition_labels")
+_BOUNDS_KEPT = ReadCache("column_bounds")
 
 
 def _published_table(catalog, dataset: str, revision_id: str) -> PublishedTable | None:
@@ -129,22 +135,7 @@ def published_table(config, dataset: str, revision_id: str) -> PublishedTable | 
             with _lock:
                 if key in _tables:
                     return _tables[key]
-            disk = _load_published_table(config, dataset, revision_id)
-            if disk is not None:
-                resolved = _resolve_revision(catalog, dataset, revision_id)
-                if resolved is not None and _published_stamp_matches(catalog):
-                    with _lock:
-                        _tables[key] = disk
-                    return disk
-                files = None if resolved is None else catalog.data_files(resolved[0], resolved[1])
-                if files is not None and list(disk.files) == list(files):
-                    _save_published_stamp(catalog)
-                    with _lock:
-                        _tables[key] = disk
-                    return disk
             table = _published_table(catalog, dataset, revision_id)
-            if table is not None:
-                _save_published_table(config, dataset, revision_id, table)
             with _lock:
                 if len(_tables) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _tables):
                     _tables.clear()
@@ -168,8 +159,8 @@ def published_files(config, dataset: str, revision_id: str) -> tuple[list[str], 
             with _lock:
                 schema = _schemas.get(key)
             if schema is None:
-                cached = _load_schema(config, dataset, revision_id)
-                if cached is not None and set(cached.names()) == set(table.columns):
+                cached = _SCHEMAS_KEPT.get(catalog.root, dataset, revision_id)
+                if cached is not MISS and set(cached.names()) == set(table.columns):
                     schema = cached
             if schema is None:
                 table_name, snapshot, _ = _resolve_revision(catalog, dataset, revision_id) or (
@@ -181,7 +172,7 @@ def published_files(config, dataset: str, revision_id: str) -> tuple[list[str], 
                     f"SELECT * FROM {ALIAS}.{quote_identifier(table_name)}{_at(snapshot)} LIMIT 0"
                 )
                 schema = relation.pl().schema
-                _save_schema(config, dataset, revision_id, schema)
+                _SCHEMAS_KEPT.put(catalog.root, dataset, revision_id, schema)
             with _lock:
                 if len(_schemas) >= _MEMO_LIMIT or any(k[:2] != key[:2] for k in _schemas):
                     _schemas.clear()
@@ -320,8 +311,10 @@ def catalog_partition_values(
         hit = _labels.get(memo)
     if hit is not None:
         return list(hit)
-    disk = _load_labels(config, memo)
-    if disk is not None:
+    root = lake_root(config)
+    slot = (dataset, column, label)
+    disk = _LABELS_KEPT.get(root, slot, memo[0])
+    if disk is not MISS:
         with _lock:
             _labels[memo] = disk
         return list(disk)
@@ -361,60 +354,8 @@ def catalog_partition_values(
         if len(_labels) >= _MEMO_LIMIT:
             _labels.clear()
         _labels[memo] = labels
-    _save_labels(config, memo, labels)
+    _LABELS_KEPT.put(root, slot, memo[0], labels)
     return list(labels)
-
-
-def _label_cache_key(memo: tuple) -> str:
-    import hashlib
-
-    files, column, label = memo
-    digest = hashlib.sha256()
-    digest.update(column.encode())
-    digest.update(b"\0")
-    digest.update(label.encode())
-    for path in files:
-        digest.update(b"\0")
-        digest.update(path.encode())
-    return digest.hexdigest()
-
-
-_LABEL_DISK: dict[str, dict] = {}
-
-
-def _label_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _LABEL_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "partition_labels")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _LABEL_DISK[key] = found
-    return found
-
-
-def _load_labels(config, memo: tuple) -> list[str] | None:
-    from cnequity.storage.catalog_bridge import lake_root
-
-    found = _label_disk(lake_root(config)).get(_label_cache_key(memo))
-    return list(found) if isinstance(found, list) else None
-
-
-def _save_labels(config, memo: tuple, labels: list[str]) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    root = lake_root(config)
-    payload = _label_disk(root)
-    payload[_label_cache_key(memo)] = list(labels)
-    snapshot_store.save_any(root, "partition_labels", {"version": 1, "items": payload})
 
 
 _ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
@@ -431,8 +372,9 @@ def column_bounds(config, dataset: str, column: str) -> tuple[date, date] | None
     selected, _folder = _selection(config, dataset, None, None)
     if selected is None:
         return None
-    cached = _load_bounds(config, dataset, selected, column)
-    if isinstance(cached, tuple):
+    root = lake_root(config)
+    cached = _BOUNDS_KEPT.get(root, (dataset, column), selected)
+    if cached is not MISS:
         return cached
     found = published_stats(config, dataset, selected, column=column)
     if found is None:
@@ -452,57 +394,8 @@ def column_bounds(config, dataset: str, column: str) -> tuple[date, date] | None
     if not lows:
         return None
     bounds = (min(lows), max(highs))
-    _save_bounds(config, dataset, selected, column, bounds)
+    _BOUNDS_KEPT.put(root, (dataset, column), selected, bounds)
     return bounds
-
-
-_BOUNDS_MISS = object()
-_BOUNDS_DISK: dict[str, dict] = {}
-
-
-def _bounds_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _BOUNDS_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "column_bounds")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _BOUNDS_DISK[key] = found
-    return found
-
-
-def _load_bounds(config, dataset: str, revision_id: str, column: str):
-    from cnequity.storage.catalog_bridge import lake_root
-
-    found = _bounds_disk(lake_root(config)).get((dataset, revision_id, column))
-    if found is None:
-        return _BOUNDS_MISS
-    if (
-        isinstance(found, (list, tuple))
-        and len(found) == 2
-        and all(isinstance(item, str) for item in found)
-    ):
-        return date.fromisoformat(found[0]), date.fromisoformat(found[1])
-    return _BOUNDS_MISS
-
-
-def _save_bounds(
-    config, dataset: str, revision_id: str, column: str, bounds: tuple[date, date]
-) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    root = lake_root(config)
-    payload = _bounds_disk(root)
-    payload[(dataset, revision_id, column)] = (bounds[0].isoformat(), bounds[1].isoformat())
-    snapshot_store.save_any(root, "column_bounds", {"version": 1, "items": payload})
 
 
 def _stat_date(value: str | None) -> date | None:
@@ -576,106 +469,6 @@ def _labels_from_row_groups(
         else:
             unread.append(path)
     return found, unread
-
-
-_TABLE_DISK: dict[str, dict] = {}
-_SCHEMA_DISK: dict[str, dict] = {}
-
-
-def _revision_disk(root, name: str, memo: dict[str, dict]) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = memo.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, name)
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        memo[key] = found
-    return found
-
-
-_PUBLISHED_STAMP: dict[str, tuple] = {}
-
-
-def _published_stamp_matches(catalog) -> bool:
-    from equitylake_core import snapshot_store
-    from equitylake_core.records import catalog_stamp
-
-    stamp = catalog_stamp(catalog.root)
-    key = str(catalog.root)
-    held = _PUBLISHED_STAMP.get(key)
-    if held is not None and held[0] == stamp:
-        return held[1]
-    stored = snapshot_store.load_any(catalog.root, "published_tables")
-    matched = isinstance(stored, dict) and stored.get("stamp") == stamp
-    _PUBLISHED_STAMP[key] = (stamp, matched)
-    return matched
-
-
-def _save_published_stamp(catalog) -> None:
-    from equitylake_core import snapshot_store
-    from equitylake_core.records import catalog_stamp
-
-    payload = _revision_disk(catalog.root, "published_tables", _TABLE_DISK)
-    stamp = catalog_stamp(catalog.root)
-    snapshot_store.save_any(
-        catalog.root,
-        "published_tables",
-        {"version": 1, "stamp": stamp, "items": payload},
-    )
-    _PUBLISHED_STAMP[str(catalog.root)] = (stamp, True)
-
-
-def _load_published_table(config, dataset: str, revision_id: str) -> PublishedTable | None:
-    from cnequity.storage.catalog_bridge import lake_root
-
-    found = _revision_disk(lake_root(config), "published_tables", _TABLE_DISK).get(
-        (dataset, revision_id)
-    )
-    return found if isinstance(found, PublishedTable) else None
-
-
-def _save_published_table(config, dataset: str, revision_id: str, table: PublishedTable) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    root = lake_root(config)
-    payload = _revision_disk(root, "published_tables", _TABLE_DISK)
-    payload[(dataset, revision_id)] = table
-    from equitylake_core.records import catalog_stamp
-
-    stamp = catalog_stamp(root)
-    snapshot_store.save_any(
-        root,
-        "published_tables",
-        {"version": 1, "stamp": stamp, "items": payload},
-    )
-    _PUBLISHED_STAMP[str(root)] = (stamp, True)
-
-
-def _load_schema(config, dataset: str, revision_id: str) -> pl.Schema | None:
-    from cnequity.storage.catalog_bridge import lake_root
-
-    found = _revision_disk(lake_root(config), "published_schemas", _SCHEMA_DISK).get(
-        (dataset, revision_id)
-    )
-    return found if isinstance(found, pl.Schema) else None
-
-
-def _save_schema(config, dataset: str, revision_id: str, schema: pl.Schema) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    root = lake_root(config)
-    payload = _revision_disk(root, "published_schemas", _SCHEMA_DISK)
-    payload[(dataset, revision_id)] = schema
-    snapshot_store.save_any(root, "published_schemas", {"version": 1, "items": payload})
 
 
 def _stat_label(value: str | None, kind: str, granularity: str | None) -> str | None:

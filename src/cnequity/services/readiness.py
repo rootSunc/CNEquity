@@ -22,6 +22,7 @@ from cnequity.domain.market_profile import BSE_FIRST_SESSION
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.quality.gate import is_core
 from cnequity.query.parquet_scan import scan_dataset
+from cnequity.storage.read_cache import MISS, ReadCache
 
 logger = logging.getLogger(__name__)
 
@@ -313,7 +314,8 @@ class Readiness:
     scopes: list[dict] = field(default_factory=list)
     stale_greek_sessions: int = 0
     incomplete_init: dict | None = None
-    outstanding: dict[str, int] = field(default_factory=dict)
+    #: ``None`` when the caller did not ask for the count.
+    outstanding: dict[str, int] | None = None
     stale: list[str] = field(default_factory=list)
     stale_not_core: list[str] = field(default_factory=list)
     stale_by_group: dict[str, list[str]] = field(default_factory=dict)
@@ -400,36 +402,44 @@ def readiness(
     groups: set[str] | None = None,
     scope: bool = True,
     core_only: bool = True,
+    outstanding: bool = True,
 ) -> Readiness:
     """Judge freshness and coverage once, for every caller.
 
     *groups* names the schedule groups this host runs (None: all); *scope*
     adds the tip cross-section, derivative and option greek checks;
     *core_only* (the default) lets only core datasets fail the gate.
+    *outstanding* counts the keys still owed, which plans every dataset; it
+    does not change the verdict.
     """
     from equitylake_core.catalog import pinned_snapshots
 
     with pinned_snapshots():
         stamps = _receipt_stamps(cfg)
-        key = _readiness_key(cfg, groups=groups, scope=scope, core_only=core_only, stamps=stamps)
-        cached = _cached_readiness(cfg, key)
+        slot = (None if groups is None else tuple(sorted(groups)), scope, outstanding)
+        key = _readiness_key(cfg, stamps=stamps)
+        cached = _cached_readiness(cfg, (*slot, core_only), key)
         if cached is not None:
             return cached
         if core_only:
-            full_key = _readiness_key(
-                cfg, groups=groups, scope=scope, core_only=False, stamps=stamps
-            )
-            full = _cached_readiness(cfg, full_key)
+            full = _cached_readiness(cfg, (*slot, False), key)
             if full is not None:
                 verdict = _core_only_verdict(cfg, full, groups=groups)
-                _store_readiness(cfg, key, verdict)
+                _store_readiness(cfg, (*slot, core_only), key, verdict)
                 return verdict
-        verdict = _readiness(cfg, groups=groups, scope=scope, core_only=core_only, stamps=stamps)
-        _store_readiness(cfg, key, verdict)
+        verdict = _readiness(
+            cfg,
+            groups=groups,
+            scope=scope,
+            core_only=core_only,
+            outstanding=outstanding,
+            stamps=stamps,
+        )
+        _store_readiness(cfg, (*slot, core_only), key, verdict)
         return verdict
 
 
-_READINESS_VERSION = 4
+_READINESS_KEPT = ReadCache("readiness", version=5)
 
 
 def _core_only_verdict(cfg, verdict: Readiness, *, groups: set[str] | None) -> Readiness:
@@ -511,7 +521,7 @@ def _receipt_stamps(cfg) -> tuple:
     )
 
 
-def _readiness_key(cfg, *, groups, scope: bool, core_only: bool, stamps: tuple | None = None):
+def _readiness_key(cfg, *, stamps: tuple | None = None) -> tuple | None:
     from cnequity.domain.datasets import DATASETS, is_dataset_enabled
     from cnequity.orchestrator.run_window import current_anchor
     from cnequity.storage.catalog_bridge import lake_root
@@ -530,12 +540,8 @@ def _readiness_key(cfg, *, groups, scope: bool, core_only: bool, stamps: tuple |
         manifest_stamp = (0, 0)
     futures, options, greeks = _receipt_stamps(cfg) if stamps is None else stamps
     return (
-        _READINESS_VERSION,
         ident,
         current_anchor(cfg),
-        None if groups is None else tuple(sorted(groups)),
-        scope,
-        core_only,
         tuple((name, is_dataset_enabled(name, cfg)) for name in sorted(DATASETS)),
         manifest_stamp,
         futures,
@@ -544,64 +550,23 @@ def _readiness_key(cfg, *, groups, scope: bool, core_only: bool, stamps: tuple |
     )
 
 
-def _cached_readiness(cfg, key) -> Readiness | None:
+def _cached_readiness(cfg, slot: tuple, key: tuple | None) -> Readiness | None:
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
 
     if key is None:
         return None
-    stored = snapshot_store.load_any(lake_root(cfg), "readiness")
-    if snapshot_store.is_miss(stored) or not isinstance(stored, dict):
-        return None
-    if stored.get("version") == _READINESS_VERSION and isinstance(stored.get("items"), dict):
-        found = stored["items"].get(key)
-        return found if isinstance(found, Readiness) else None
-    if stored.get("key") == key and isinstance(stored.get("verdict"), Readiness):
-        return stored["verdict"]
-    return None
+    found = _READINESS_KEPT.get(lake_root(cfg), slot, key)
+    return found if isinstance(found, Readiness) else None
 
 
-def _store_readiness(cfg, key, verdict: Readiness) -> None:
+def _store_readiness(cfg, slot: tuple, key: tuple | None, verdict: Readiness) -> None:
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
 
-    if key is None:
-        return
-    root = lake_root(cfg)
-    stored = snapshot_store.load_any(root, "readiness")
-    items = {}
-    if (
-        not snapshot_store.is_miss(stored)
-        and isinstance(stored, dict)
-        and stored.get("version") == _READINESS_VERSION
-        and isinstance(stored.get("items"), dict)
-    ):
-        items = dict(stored["items"])
-    if len(items) > 16:
-        items = {}
-    items[key] = verdict
-    snapshot_store.save_any(root, "readiness", {"version": _READINESS_VERSION, "items": items})
+    if key is not None:
+        _READINESS_KEPT.put(lake_root(cfg), slot, key, verdict)
 
 
-_TIP_DISK: dict[str, dict] = {}
-
-
-def _tip_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _TIP_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "tip_scope")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _TIP_DISK[key] = found
-    return found
+_TIP_KEPT = ReadCache("tip_scope")
 
 
 def _tip_cache_key(cfg, dataset: str, tip) -> tuple | None:
@@ -617,7 +582,6 @@ def _tip_cache_key(cfg, dataset: str, tip) -> tuple | None:
 
 def _cached_tip_scope(cfg, catalog: pl.DataFrame, dataset: str) -> dict | None:
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
 
     rows = catalog.filter(pl.col("dataset") == dataset)
     tip = None
@@ -627,35 +591,30 @@ def _cached_tip_scope(cfg, catalog: pl.DataFrame, dataset: str) -> dict | None:
     key = _tip_cache_key(cfg, dataset, tip)
     root = lake_root(cfg)
     if key is not None:
-        found = _tip_disk(root).get(key)
-        if isinstance(found, dict) or found is None and key in _tip_disk(root):
+        found = _TIP_KEPT.get(root, dataset, key)
+        if found is not MISS:
             return found
     report = _tip_scope(cfg, catalog, dataset)
     if key is not None:
-        payload = _tip_disk(root)
-        payload[key] = report
-        snapshot_store.save_any(root, "tip_scope", {"version": 1, "items": payload})
+        _TIP_KEPT.put(root, dataset, key, report)
     return report
 
 
 def _cached_derivative_tip(cfg, dataset: str, stamps: tuple | None = None) -> dict | None:
     from cnequity.quality.derivative_checks import derivative_tip_scope
     from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
 
     root = lake_root(cfg)
     ident = _lake_ident(root)
     stamps = _receipt_stamps(cfg) if stamps is None else stamps
     key = None if ident is None else (ident, dataset, stamps[0], stamps[1])
     if key is not None:
-        found = _tip_disk(root).get(key)
-        if isinstance(found, dict) or found is None and key in _tip_disk(root):
+        found = _TIP_KEPT.get(root, ("derivative", dataset), key)
+        if found is not MISS:
             return found
     report = derivative_tip_scope(cfg, dataset)
     if key is not None:
-        payload = _tip_disk(root)
-        payload[key] = report
-        snapshot_store.save_any(root, "tip_scope", {"version": 1, "items": payload})
+        _TIP_KEPT.put(root, ("derivative", dataset), key, report)
     return report
 
 
@@ -665,6 +624,7 @@ def _readiness(
     groups: set[str] | None,
     scope: bool,
     core_only: bool,
+    outstanding: bool = True,
     stamps: tuple | None = None,
 ) -> Readiness:
     from cnequity.domain.datasets import is_dataset_enabled
@@ -742,7 +702,7 @@ def _readiness(
         incomplete_init=_as_dict(
             Manifest(cfg.manifest_path).latest_incomplete_init_run(discharged_by_later_runs=True)
         ),
-        outstanding=outstanding_keys(cfg, frame["dataset"].to_list()),
+        outstanding=outstanding_keys(cfg, frame["dataset"].to_list()) if outstanding else None,
         stale=stale,
         stale_not_core=stale_not_core,
         stale_by_group=by_group,

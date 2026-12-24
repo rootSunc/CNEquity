@@ -36,6 +36,7 @@ import polars as pl
 
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.option_pricing import greeks, implied_vol
+from cnequity.storage.read_cache import MISS, ReadCache
 
 FALLBACK_RATE = 0.02
 RATE_INDICATOR = "shibor_3m"
@@ -255,6 +256,7 @@ def _dependency_identity(config) -> dict:
 
 #: Session dependencies keyed by the revisions they were read from.
 _DEPENDENCIES: dict[tuple, dict[date, dict]] = {}
+_DEPENDENCIES_KEPT = ReadCache("greeks_dependencies")
 
 
 def _session_dependencies(config, context) -> dict[date, dict]:
@@ -266,6 +268,7 @@ def _session_dependencies(config, context) -> dict[date, dict]:
     Greeks read only its own contracts' terms and the last rate on or before
     it, so those are what its receipt records.
     """
+    from cnequity.storage.catalog_bridge import lake_root
     from cnequity.storage.published import published
     from cnequity.storage.read_context import revision_store
 
@@ -282,8 +285,8 @@ def _session_dependencies(config, context) -> dict[date, dict]:
         hit = _DEPENDENCIES.get(cache_key)
         if hit is not None:
             return hit
-        stored = _load_dependencies(config, cache_key)
-        if stored is not None:
+        stored = _DEPENDENCIES_KEPT.get(lake_root(config), "sessions", cache_key)
+        if stored is not MISS:
             _DEPENDENCIES[cache_key] = stored
             return stored
 
@@ -330,41 +333,8 @@ def _session_dependencies(config, context) -> dict[date, dict]:
         if len(_DEPENDENCIES) > 8:
             _DEPENDENCIES.clear()
         _DEPENDENCIES[cache_key] = found
-        _save_dependencies(config, cache_key, found)
+        _DEPENDENCIES_KEPT.put(lake_root(config), "sessions", cache_key, found)
     return found
-
-
-def _load_dependencies(config, cache_key: tuple) -> dict[date, dict] | None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    stored = snapshot_store.load_any(lake_root(config), "greeks_dependencies")
-    if (
-        snapshot_store.is_miss(stored)
-        or not isinstance(stored, dict)
-        or stored.get("version") != 1
-        or not isinstance(stored.get("items"), dict)
-    ):
-        return None
-    found = stored["items"].get(cache_key)
-    return found if isinstance(found, dict) else None
-
-
-def _save_dependencies(config, cache_key: tuple, found: dict[date, dict]) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    root = lake_root(config)
-    stored = snapshot_store.load_any(root, "greeks_dependencies")
-    payload = (
-        dict(stored["items"])
-        if isinstance(stored, dict)
-        and stored.get("version") == 1
-        and isinstance(stored.get("items"), dict)
-        else {}
-    )
-    payload[cache_key] = found
-    snapshot_store.save_any(root, "greeks_dependencies", {"version": 1, "items": payload})
 
 
 def _receipt(config, day):

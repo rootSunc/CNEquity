@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 修复：本机的读缓存（`~/.cache/equitylake/read-cache`）不再无限增长。0.30.0 把交易状态和采集计划的整张表按每个修订各存一份，从不删除，几天就能到十几 GB，`cne status` 也因此比不用缓存更慢。现在只存小结果，每项只留最新一份，每个湖约几 MB；旧文件在下一次写缓存时清空，两周没有写入的缓存文件自动删除（需要新版 `equitylake-core`）。`EQUITYLAKE_READ_CACHE=0` 关闭缓存。
+- 改进：`cne status` 不再逐个数据集统计它并不显示的欠账数。
+
 - 改进：`cne init --profile demo` 或 `sample` 之后，`cne query`、`status`、`check`、`serve` 不用再加 `--config`：还没有其他配置时自动打开当前目录下的演示湖或样例湖，并在 stderr 提示。采集和写入命令、MCP 服务与 `load()` 仍要指明配置，`load()` 的报错会给出该填的路径。
 - 新增：`cne mcp --print-config <客户端>` 打印 Claude Code、Codex、Claude Desktop、Cursor、Gemini CLI、Windsurf、VS Code 的接入配置，`cne` 和配置文件的绝对路径已填好；只打印，不改动客户端的配置。
 - 变更：在本机终端里运行 `cne serve` 会自动打开浏览器，`--no-open` 关闭；通过 SSH、在 CI 里或输出被重定向时不打开。

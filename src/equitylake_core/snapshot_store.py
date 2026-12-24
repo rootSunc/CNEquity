@@ -8,6 +8,10 @@ file's identity all match, so a rebuilt or restored catalog at the same path
 reads afresh. Values live under the user cache folder (``XDG_CACHE_HOME``, else
 ``LOCALAPPDATA`` on Windows, else ``~/.cache``), never in the lake: a read must not change the lake's files.
 Set ``EQUITYLAKE_READ_CACHE=0`` to turn it off.
+
+A value over ``_MAX_BYTES`` is not kept: reading it back costs about what
+computing it does. Files not written for ``_KEEP_SECONDS`` are removed, whichever
+lake they belong to, so lakes that were moved or deleted leave nothing behind.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import hashlib
 import os
 import pickle
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +38,27 @@ __all__ = [
 
 _FORMAT = 1
 _MISS = object()
+_MAX_BYTES = 32 * 1024 * 1024
+_KEEP_SECONDS = 14 * 24 * 3600
+_SWEEP_SECONDS = 24 * 3600
+
+
+class _TooLarge(Exception):
+    """A value over ``_MAX_BYTES``."""
+
+
+class _Bounded:
+    """A file to pickle into that refuses more than ``_MAX_BYTES``."""
+
+    def __init__(self, handle):
+        self._handle = handle
+        self._written = 0
+
+    def write(self, data) -> int:
+        self._written += len(data)
+        if self._written > _MAX_BYTES:
+            raise _TooLarge
+        return self._handle.write(data)
 
 
 def _enabled() -> bool:
@@ -65,6 +91,10 @@ def _base() -> Path:
     return Path.home() / ".cache"
 
 
+def _all_lakes() -> Path:
+    return _base() / "equitylake" / "read-cache"
+
+
 def _own(path: Path) -> bool:
     """Whether this user owns *path*: a value is unpickled only from one's own file.
 
@@ -76,9 +106,8 @@ def _own(path: Path) -> bool:
 
 
 def _folder(root: Path) -> Path:
-    base = _base()
     lake = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:20]
-    return base / "equitylake" / "read-cache" / lake
+    return _all_lakes() / lake
 
 
 def _path(root: Path, name: str) -> Path:
@@ -100,23 +129,57 @@ def load(root: Path, name: str, ident: tuple | None) -> Any:
     return value if stored == ident else _MISS
 
 
-def save(root: Path, name: str, ident: tuple | None, value: Any) -> None:
-    """Keep *value* for the next process; a cache folder that cannot be written is skipped."""
-    if ident is None:
-        return
-    folder = _folder(root)
+def _write(root: Path, name: str, content: Any) -> None:
+    folder, target = _folder(root), _path(root, name)
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, temp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
-                pickle.dump((ident, value), handle, protocol=pickle.HIGHEST_PROTOCOL)
-            replace_with_retry(temp, _path(root, name), sync_dir=False)
-        except BaseException:
+                pickle.dump(content, _Bounded(handle), protocol=pickle.HIGHEST_PROTOCOL)
+            replace_with_retry(temp, target, sync_dir=False)
+        except BaseException as exc:
             Path(temp).unlink(missing_ok=True)
+            if isinstance(exc, _TooLarge):
+                # What the file holds is older than the value it cannot take.
+                target.unlink(missing_ok=True)
             raise
+        _sweep()
     except Exception:  # noqa: BLE001 - the cache is an optimisation only
         return
+
+
+def _sweep() -> None:
+    """Remove files no command wrote for two weeks, at most once a day."""
+    lakes = _all_lakes()
+    marker = lakes / ".swept"
+    now = time.time()
+    if marker.exists() and now - marker.stat().st_mtime < _SWEEP_SECONDS:
+        return
+    marker.touch()
+    for lake in os.scandir(lakes):
+        if not lake.is_dir(follow_symlinks=False):
+            continue
+        for item in os.scandir(lake.path):
+            try:
+                if (
+                    item.is_file(follow_symlinks=False)
+                    and item.name.endswith((".pickle", ".tmp"))
+                    and now - item.stat(follow_symlinks=False).st_mtime > _KEEP_SECONDS
+                ):
+                    os.unlink(item.path)
+            except OSError:  # open in another process, or already gone
+                continue
+        try:
+            os.rmdir(lake.path)  # refused while anything is left in it
+        except OSError:
+            continue
+
+
+def save(root: Path, name: str, ident: tuple | None, value: Any) -> None:
+    """Keep *value* for the next process; a cache folder that cannot be written is skipped."""
+    if ident is not None:
+        _write(root, name, (ident, value))
 
 
 def is_miss(value: Any) -> bool:
@@ -139,18 +202,5 @@ def load_any(root: Path, name: str) -> Any:
 
 def save_any(root: Path, name: str, value: Any) -> None:
     """Keep *value* for the next process; a cache folder that cannot be written is skipped."""
-    if not _enabled():
-        return
-    folder = _folder(root)
-    try:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd, temp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
-            replace_with_retry(temp, _path(root, name), sync_dir=False)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
-    except Exception:  # noqa: BLE001 - the cache is an optimisation only
-        return
+    if _enabled():
+        _write(root, name, value)

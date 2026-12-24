@@ -131,13 +131,6 @@ def load_curated_trading_status(
             return None
         if isinstance(hit, pl.DataFrame):
             return hit.clone()
-        stored = _load_status(root, cache_key)
-        if stored is _STATUS_MISS:
-            _STATUS[cache_key] = stored
-            return None
-        if isinstance(stored, pl.DataFrame):
-            _STATUS[cache_key] = stored
-            return stored.clone()
 
     if not has_dataset(config, "trading_status", context=read_context):
         if cache_key is not None:
@@ -177,50 +170,17 @@ def load_curated_trading_status(
     frame = dedupe_by_primary_key(frame, "trading_status")
     if include_announced and start is not None and end is not None:
         frame = _with_announced_halts(config, frame, start, end, symbols, read_context)
-    if cache_key is not None and root is not None:
-        if len(_STATUS) > 64:
+    if cache_key is not None:
+        # In this process only, for the current revision: a window can be
+        # hundreds of megabytes and is read from the lake in about a second.
+        for held in list(_STATUS):
+            if held[0] == cache_key[0] and held[1] != cache_key[1]:
+                _STATUS.pop(held, None)
+        if len(_STATUS) >= 8:
             _STATUS.clear()
         _STATUS[cache_key] = frame
-        _save_status(root, cache_key, frame)
         return frame.clone()
     return frame
-
-
-_STATUS_DISK: dict[str, dict] = {}
-_STATUS_VERSION = 3  # Earlier windows could truncate a continuous halt.
-
-
-def _status_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _STATUS_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "trading_status")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == _STATUS_VERSION
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _STATUS_DISK[key] = found
-    return found
-
-
-def _load_status(root, cache_key: tuple):
-    found = _status_disk(root).get(cache_key)
-    if isinstance(found, str) and found == "miss":
-        return _STATUS_MISS
-    return found if isinstance(found, pl.DataFrame) else None
-
-
-def _save_status(root, cache_key: tuple, frame) -> None:
-    from equitylake_core import snapshot_store
-
-    payload = _status_disk(root)
-    payload[cache_key] = frame
-    snapshot_store.save_any(root, "trading_status", {"version": _STATUS_VERSION, "items": payload})
 
 
 def _with_announced_halts(

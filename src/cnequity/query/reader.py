@@ -46,6 +46,7 @@ from cnequity.query.parquet_scan import (
     scan_dataset,
     scan_published,
 )
+from cnequity.storage.read_cache import MISS, ReadCache
 from cnequity.storage.read_context import ReadContext
 from equitylake_core import adjust as core_adjust
 from equitylake_core.catalog import pinned_snapshots
@@ -274,16 +275,20 @@ def _catalog_coverage_bounds(config: Config, dataset: str) -> tuple[date | None,
     spec = DATASETS[dataset]
     if not has_dataset(config, dataset) or spec.partition_col is None:
         return None, None
-    cached = _load_coverage_bounds(config, dataset)
-    if isinstance(cached, tuple):
-        return cached
+    from cnequity.storage.catalog_bridge import lake_root
+
+    key = _coverage_key(config, dataset)
+    if key is not None:
+        cached = _COVERAGE_KEPT.get(lake_root(config), dataset, key)
+        if cached is not MISS:
+            return cached
     bounds = _compute_coverage_bounds(config, dataset, spec)
-    _save_coverage_bounds(config, dataset, bounds)
+    if key is not None:
+        _COVERAGE_KEPT.put(lake_root(config), dataset, key, bounds)
     return bounds
 
 
-_COVERAGE_MISS = object()
-_COVERAGE_DISK: dict[str, dict] = {}
+_COVERAGE_KEPT = ReadCache("coverage_bounds")
 _COVERAGE_VERSION = 1
 
 
@@ -297,60 +302,6 @@ def _coverage_key(config: Config, dataset: str) -> tuple | None:
     if revision is None:
         return None
     return (str(config.data_root), dataset, revision, _COVERAGE_VERSION)
-
-
-def _coverage_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _COVERAGE_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "coverage_bounds")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _COVERAGE_DISK[key] = found
-    return found
-
-
-def _load_coverage_bounds(config: Config, dataset: str):
-    from cnequity.storage.catalog_bridge import lake_root
-
-    key = _coverage_key(config, dataset)
-    if key is None:
-        return _COVERAGE_MISS
-    found = _coverage_disk(lake_root(config)).get(key)
-    if (
-        isinstance(found, (list, tuple))
-        and len(found) == 2
-        and all(item is None or isinstance(item, str) for item in found)
-    ):
-        start = None if found[0] is None else date.fromisoformat(found[0])
-        end = None if found[1] is None else date.fromisoformat(found[1])
-        return start, end
-    return _COVERAGE_MISS
-
-
-def _save_coverage_bounds(
-    config: Config, dataset: str, bounds: tuple[date | None, date | None]
-) -> None:
-    from cnequity.storage.catalog_bridge import lake_root
-    from equitylake_core import snapshot_store
-
-    key = _coverage_key(config, dataset)
-    if key is None:
-        return
-    root = lake_root(config)
-    payload = _coverage_disk(root)
-    payload[key] = (
-        None if bounds[0] is None else bounds[0].isoformat(),
-        None if bounds[1] is None else bounds[1].isoformat(),
-    )
-    snapshot_store.save_any(root, "coverage_bounds", {"version": 1, "items": payload})
 
 
 def _compute_coverage_bounds(config: Config, dataset: str, spec) -> tuple[date | None, date | None]:

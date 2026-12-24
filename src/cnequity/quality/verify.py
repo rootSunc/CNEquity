@@ -53,6 +53,7 @@ from cnequity.query.parquet_scan import (
     scan_dataset,
 )
 from cnequity.storage.published import catalog_published, published
+from cnequity.storage.read_cache import MISS, ReadCache
 from equitylake_core.catalog import CATALOG_FILE
 
 logger = logging.getLogger(__name__)
@@ -561,8 +562,8 @@ def last_published_day(config, dataset: str) -> date | None:
         cache_key = (str(root), catalog.snapshot(), dataset)
         if cache_key in _PUBLISHED_DAY:
             return _PUBLISHED_DAY[cache_key]
-        stored = _load_published_day(root, cache_key)
-        if stored is not _PUBLISHED_DAY_MISS:
+        stored = _PUBLISHED_DAY_KEPT.get(root, dataset, cache_key)
+        if stored is not MISS:
             _PUBLISHED_DAY[cache_key] = stored
             return stored
         # A capture that found nothing new publishes no revision but is
@@ -574,49 +575,12 @@ def last_published_day(config, dataset: str) -> date | None:
     if len(_PUBLISHED_DAY) > 256:
         _PUBLISHED_DAY.clear()
     _PUBLISHED_DAY[cache_key] = value
-    _save_published_day(root, cache_key, value)
+    _PUBLISHED_DAY_KEPT.put(root, dataset, cache_key, value)
     return value
 
 
-_PUBLISHED_DAY_MISS = object()
 _PUBLISHED_DAY: dict[tuple, date | None] = {}
-_PUBLISHED_DAY_DISK: dict[str, dict] = {}
-
-
-def _published_day_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _PUBLISHED_DAY_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "last_published_day")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _PUBLISHED_DAY_DISK[key] = found
-    return found
-
-
-def _load_published_day(root, cache_key: tuple):
-    stored = _published_day_disk(root)
-    if cache_key not in stored:
-        return _PUBLISHED_DAY_MISS
-    value = stored[cache_key]
-    if value is None:
-        return None
-    return date.fromisoformat(value) if isinstance(value, str) else _PUBLISHED_DAY_MISS
-
-
-def _save_published_day(root, cache_key: tuple, value: date | None) -> None:
-    from equitylake_core import snapshot_store
-
-    payload = _published_day_disk(root)
-    payload[cache_key] = None if value is None else value.isoformat()
-    snapshot_store.save_any(root, "last_published_day", {"version": 1, "items": payload})
+_PUBLISHED_DAY_KEPT = ReadCache("last_published_day")
 
 
 def covered_through(config, dataset: str) -> date | None:
@@ -628,9 +592,10 @@ def covered_through(config, dataset: str) -> date | None:
     key = _covered_key(config, dataset)
     if key is not None and key in _COVERED:
         return _COVERED[key]
-    if key is not None:
-        stored = _load_covered(config, key)
-        if stored is not _COVERED_MISS:
+    root = _covered_store(config) if key is not None else None
+    if root is not None:
+        stored = _COVERED_KEPT.get(root, dataset, key)
+        if stored is not MISS:
             _COVERED[key] = stored
             return stored
     value = _covered_through(config, dataset)
@@ -638,12 +603,12 @@ def covered_through(config, dataset: str) -> date | None:
         if len(_COVERED) >= 512:
             _COVERED.pop(next(iter(_COVERED)))
         _COVERED[key] = value
-        _save_covered(config, key, value)
+        if root is not None:
+            _COVERED_KEPT.put(root, dataset, key, value)
     return value
 
 
-_COVERED_MISS = object()
-_COVERED_DISK: dict[str, dict] = {}
+_COVERED_KEPT = ReadCache("covered_through")
 
 
 def _covered_store(config):
@@ -652,48 +617,6 @@ def _covered_store(config):
 
     root = lake_root(config)
     return root if (root / CATALOG_FILE).is_file() else None
-
-
-def _covered_disk(root) -> dict:
-    from equitylake_core import snapshot_store
-
-    key = str(root)
-    found = _COVERED_DISK.get(key)
-    if found is None:
-        stored = snapshot_store.load_any(root, "covered_through")
-        found = (
-            dict(stored["items"])
-            if isinstance(stored, dict)
-            and stored.get("version") == 1
-            and isinstance(stored.get("items"), dict)
-            else {}
-        )
-        _COVERED_DISK[key] = found
-    return found
-
-
-def _load_covered(config, key: tuple):
-    root = _covered_store(config)
-    if root is None:
-        return _COVERED_MISS
-    stored = _covered_disk(root)
-    if key not in stored:
-        return _COVERED_MISS
-    value = stored[key]
-    if value is None:
-        return None
-    return date.fromisoformat(value) if isinstance(value, str) else _COVERED_MISS
-
-
-def _save_covered(config, key: tuple, value: date | None) -> None:
-    from equitylake_core import snapshot_store
-
-    root = _covered_store(config)
-    if root is None:
-        return
-    payload = _covered_disk(root)
-    payload[key] = None if value is None else value.isoformat()
-    snapshot_store.save_any(root, "covered_through", {"version": 1, "items": payload})
 
 
 #: ``covered_through`` per (lake, dataset, its revision, the calendar's revision):

@@ -16,6 +16,8 @@ from datetime import timedelta
 
 import polars as pl
 
+from cnequity.storage.read_cache import MISS, ReadCache
+
 KINDS = ("fillable", "unverified", "lost", "retired")
 
 
@@ -32,14 +34,23 @@ class Debt:
         return asdict(self)
 
 
+#: The answer for one catalog snapshot. Raise the version when the rules change.
+_KEPT = ReadCache("debts", version=1)
+
+
 def debts(cfg) -> list[Debt]:
     """Every debt of the datasets this lake keeps current, up to the last due session."""
+    from cnequity import __version__
     from cnequity.domain.datasets import DATASETS
+    from cnequity.domain.market_time import shanghai_today
     from cnequity.orchestrator import upkeep
     from cnequity.orchestrator.run_window import current_anchor
-    from cnequity.quality.planned_coverage import SYNC_DAYS, ledger, planned
+    from cnequity.quality.planned_coverage import SYNC_DAYS, ledger, plan_key, planned
     from cnequity.query.parquet_scan import has_dataset
+    from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core import coverage as cov
+    from equitylake_core import snapshot_store
+    from equitylake_core.catalog import CATALOG_FILE
     from equitylake_core.plan import Scope
 
     # Synthetic rows are dated in 2024 and no source can answer for them.
@@ -53,8 +64,26 @@ def debts(cfg) -> list[Debt]:
         if upkeep.kept_current(cfg, name, scheduled=scheduled) and has_dataset(cfg, name)
     ]
     found: list[Debt] = []
+    scope = Scope(anchor - timedelta(days=SYNC_DAYS), anchor)
+    root = lake_root(cfg)
+    stamp = None
     with ledger(cfg) as catalog:
-        plans = planned(cfg, catalog, Scope(anchor - timedelta(days=SYNC_DAYS), anchor), names)
+        # A lake without a catalog is planned against a throwaway empty one.
+        if (root / CATALOG_FILE).is_file():
+            ident = snapshot_store.identity(catalog, catalog.snapshot())
+            if ident is not None:
+                # The day too: an empty answer is asked again until it settles.
+                stamp = (
+                    ident,
+                    plan_key(cfg, catalog, scope, names),
+                    sorted(getattr(cfg, "history_from", {}).items()),
+                    shanghai_today(),
+                    __version__,
+                )
+                kept = _KEPT.get(root, "all", stamp)
+                if kept is not MISS:
+                    return kept
+        plans = planned(cfg, catalog, scope, names)
         attempts = cov.attempted(catalog)
         lost = cov.lost_summary(catalog)
     short = attempts.filter(pl.col("outcome") == "partial")
@@ -80,4 +109,6 @@ def debts(cfg) -> list[Debt]:
         ended = spec.source_retired_date
         if ended is not None and ended <= anchor and has_dataset(cfg, name):
             found.append(Debt(name, "retired", 0, ended.isoformat()))
+    if stamp is not None:
+        _KEPT.put(root, "all", stamp, found)
     return found
