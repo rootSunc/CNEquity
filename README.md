@@ -82,7 +82,7 @@ bars = load("daily_bars", symbols=["600519.SH"], adjust="hfq")
   <img src="docs/assets/readme-pit.light.zh.svg" width="900" alt="A股回测如何避免未来函数与幸存者偏差：CNEquity 财报按披露日 PIT 对齐，调仓日取到已披露的三季报而不是尚未披露的年报；历史股票池保留之后退市的股票">
 </picture>
 
-偏差不小：在 2016–2025 年的三个五年区间里，漏掉退市股会把 A股等权持有收益高估 6–7 个百分点。
+偏差不小：在 2016–2025 年的三个五年区间里，漏掉退市股会把 A股等权持有收益高估 6–7 个百分点。算法和可以直接运行的代码见[研究示例](docs/zh/query/examples.md)。
 
 ## 让 AI 直接查 A股
 

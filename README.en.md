@@ -83,7 +83,7 @@ On the same rebalance date, fetching by disclosure date and fetching by period e
   <img src="docs/assets/readme-pit.light.en.svg" width="900" alt="Avoiding look-ahead and survivorship bias in A-share backtests: CNEquity aligns financial statements to disclosure dates, so a rebalance date gets the published Q3 report rather than the not-yet-published annual report, and historical universes keep stocks that later delisted">
 </picture>
 
-The bias is not small: across three five-year windows in 2016–2025, dropping delisted stocks overstates equal-weight A-share returns by 6–7 percentage points.
+The bias is not small: across three five-year windows in 2016–2025, dropping delisted stocks overstates equal-weight A-share returns by 6–7 percentage points. The method and code you can run are in [Research examples](docs/en/query/examples.md).
 
 ## Ask AI about A-shares
 

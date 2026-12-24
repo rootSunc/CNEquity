@@ -1,7 +1,7 @@
 # Build after the Chinese site so the two output directories can coexist.
 INHERIT: mkdocs.yml
 
-site_description: Open-source China A-share local data lake for quant research and backtesting. No sign-up or token, 86 daily datasets with adjustment, point-in-time financials and delisted stocks built in, queried from Python, SQL, and AI over MCP
+site_description: Open-source China A-share local data lake for quant research and backtesting. No sign-up or token, 88 datasets with adjustment, point-in-time financials and delisted stocks built in, queried from Python, SQL, and AI over MCP
 site_url: https://rootsunc.github.io/CNEquity/en/
 edit_uri: edit/main/docs/en/
 docs_dir: docs/en
@@ -38,6 +38,7 @@ nav:
       - Financial statement items: datasets/financial-items.md
   - Query:
       - Query guide: query/guide.md
+      - Research examples: query/examples.md
       - Python API: query/python-api.md
       - Realtime quotes: query/realtime.md
       - MCP: query/mcp.md

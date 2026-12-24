@@ -135,7 +135,7 @@ hide:
 
 财报按披露日严格 PIT，调仓日只看得到当时已披露的值；版本化历史股票池保留后来退市的股票，漏掉它们会让 2016–2025 年的等权收益高估 6–7 个百分点；复权因子和价格一起落盘，一个参数切换口径。
 
-[查询口径 :material-arrow-right:](query/guide.md#pit)
+[查询口径 :material-arrow-right:](query/guide.md#pit) · [研究示例 :material-arrow-right:](query/examples.md)
 
 </div>
 <div markdown>

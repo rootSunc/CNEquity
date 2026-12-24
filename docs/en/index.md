@@ -135,7 +135,7 @@ A coverage ledger records how far each partition has been fetched, so `cne sync`
 
 Financials are strictly point-in-time by disclosure date, so a rebalance only sees what was published; versioned historical universes keep stocks that delisted later, and dropping them overstates 2016–2025 equal-weight returns by 6–7 percentage points; adjustment factors land with prices, and one argument switches the method.
 
-[Query semantics :material-arrow-right:](query/guide.md#pit)
+[Query semantics :material-arrow-right:](query/guide.md#pit) · [Research examples :material-arrow-right:](query/examples.md)
 
 </div>
 <div markdown>

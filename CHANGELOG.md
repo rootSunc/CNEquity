@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 - 修复：本机的读缓存（`~/.cache/equitylake/read-cache`）不再无限增长。0.30.0 把交易状态和采集计划的整张表按每个修订各存一份，从不删除，几天就能到十几 GB，`cne status` 也因此比不用缓存更慢。现在只存小结果，每项只留最新一份，每个湖约几 MB；旧文件在下一次写缓存时清空，两周没有写入的缓存文件自动删除（需要新版 `equitylake-core`）。`EQUITYLAKE_READ_CACHE=0` 关闭缓存。
+- 新增：文档加入「研究示例」页，四段可直接运行的代码：复权收益率表、退市股对收益的影响、某天能看到哪些年报、按披露日对齐的调仓截面。
 - 改进：`cne status` 不再逐个数据集统计它并不显示的欠账数。
 
 - 改进：`cne init --profile demo` 或 `sample` 之后，`cne query`、`status`、`check`、`serve` 不用再加 `--config`：还没有其他配置时自动打开当前目录下的演示湖或样例湖，并在 stderr 提示。采集和写入命令、MCP 服务与 `load()` 仍要指明配置，`load()` 的报错会给出该填的路径。
