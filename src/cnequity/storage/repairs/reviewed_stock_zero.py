@@ -49,11 +49,11 @@ def _notice(proof: dict, rows: list[dict]) -> None:
     def stamp(day):
         return f"{day.year}年{day.month}月{day.day}日"  # i18n-ignore
 
+    identity = f"{proof['name']}股票代码：{symbol[:6]}"  # i18n-ignore
     history = text(proof["history_page"])
     if (
         not proof["name"]
-        or f"{proof['name']}股票代码：{symbol[:6]}"
-        not in text(proof["identity_page"])  # i18n-ignore
+        or identity not in text(proof["identity_page"])
         or proof["name"] not in history
         or f"{stamp(start)}在深交所停牌交易" not in history  # i18n-ignore
         or f"{stamp(resume)}在深交所恢复挂牌交易" not in history  # i18n-ignore
