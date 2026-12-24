@@ -3,7 +3,7 @@
 :func:`decide_cells` takes what several sources said about some sessions
 (:class:`Case`), asks ``domain.session_rules`` for the one answer that explains
 them, and publishes the corrected ``daily_bars`` and ``trading_status`` rows
-together with a decision for each, in one catalog commit. Readings that no
+(and the ``adj_factors`` row of a bar the lake lacked) together with a decision for each, in one catalog commit. Readings that no
 answer explains change nothing and are kept as ``disputed``.
 
 :func:`undo_decisions` puts back the rows one version of a rule replaced.
@@ -15,7 +15,8 @@ not. What bounds a run is *limit*, the number of rows it may change.
 from __future__ import annotations
 
 import json
-from collections import Counter
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
@@ -32,6 +33,8 @@ from cnequity.domain.session_rules import (
     Observation,
     Print,
     Session,
+    carried_factor,
+    resolve_pre_close,
     resolve_print,
     resolve_session,
 )
@@ -57,8 +60,10 @@ from cnequity.storage.cell_decisions import (
 )
 from cnequity.storage.read_context import ReadContext
 
-_BARS, _STATUS = "daily_bars", "trading_status"
-_INPUTS = (_BARS, _STATUS, "instruments", "trading_calendar", DATASET)
+_BARS, _FACTORS, _STATUS = "daily_bars", "adj_factors", "trading_status"
+#: What a decision may change, in the order an undo reports it.
+_TARGETS = (_BARS, _FACTORS, _STATUS)
+_INPUTS = (*_TARGETS, "corporate_actions", "instruments", "trading_calendar", DATASET)
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ class Case:
                 "prices": o.prices and [str(p) for p in o.prices],
                 "volume": None if o.volume is None else str(o.volume),
                 "amount": None if o.amount is None else str(o.amount),
+                "pre_close": None if o.pre_close is None else str(o.pre_close),
                 "trading": o.trading,
                 "risk_warning": o.risk_warning,
                 "ref": o.ref,
@@ -119,6 +125,7 @@ class Case:
                     r["risk_warning"],
                     r["ref"],
                     None if r["fetched_at"] is None else datetime.fromisoformat(r["fetched_at"]),
+                    number(r["pre_close"]),
                 )
                 for r in kept["readings"]
             ),
@@ -154,6 +161,8 @@ def _stored(
         start=wanted["trade_date"].min(),
         end=wanted["trade_date"].max(),
     ).join(wanted, on=["symbol", "trade_date"], how="semi")
+    if dataset == _FACTORS:
+        rows = rows.filter(pl.col("adjust_type") == "hfq")
     found = {(r["symbol"], r["trade_date"]): r for r in rows.iter_rows(named=True)}
     if len(found) != rows.height:
         raise ValueError(f"{dataset}: duplicate keys")
@@ -161,6 +170,72 @@ def _stored(
 
 
 # --- Deciding ---------------------------------------------------------------
+
+
+class _History:
+    """The stored bars, factors and ex-dates around a security's sessions.
+
+    A bar added for one session is a neighbour of the next, so :meth:`add`
+    keeps the history current while a run goes through the days in order.
+    """
+
+    def __init__(self, bars: Iterable[Row], factors: Iterable[Row], actions: Iterable[date]):
+        self._bars = {r["trade_date"]: r for r in bars}
+        self._factors = {r["trade_date"]: r for r in factors}
+        self._actions = sorted(actions)
+        self._days = sorted(self._bars)
+
+    def add(self, bar: Row) -> None:
+        self._bars[bar["trade_date"]] = bar
+        self._days = sorted(self._bars)
+
+    def acted(self, after: date | None, through: date) -> bool:
+        """Whether an action took effect later than *after* and by *through*."""
+        first = 0 if after is None else bisect_right(self._actions, after)
+        return bisect_right(self._actions, through) > first
+
+    def bar_before(self, day: date) -> Row | None:
+        i = bisect_left(self._days, day)
+        return self._bars[self._days[i - 1]] if i else None
+
+    def bar_after(self, day: date) -> Row | None:
+        i = bisect_right(self._days, day)
+        return self._bars[self._days[i]] if i < len(self._days) else None
+
+    def factors_around(self, day: date) -> tuple[Row | None, Row | None]:
+        days = sorted(self._factors)
+        i, j = bisect_left(days, day), bisect_right(days, day)
+        return (
+            self._factors[days[i - 1]] if i else None,
+            self._factors[days[j]] if j < len(days) else None,
+        )
+
+
+def _histories(config: Config, context: ReadContext, symbols: Iterable[str]) -> dict[str, _History]:
+    names = sorted(set(symbols))
+    if not names:
+        return {}
+
+    def grouped(rows: pl.DataFrame) -> dict[str, list[Row]]:
+        found: dict[str, list[Row]] = defaultdict(list)
+        for row in rows.iter_rows(named=True):
+            found[row["symbol"]].append(row)
+        return found
+
+    bars = grouped(
+        scan_rows(config, _BARS, context, symbols=names).select(
+            "symbol", "trade_date", "close", "pre_close"
+        )
+    )
+    factors = grouped(
+        scan_rows(config, _FACTORS, context, symbols=names).filter(pl.col("adjust_type") == "hfq")
+    )
+    actions = grouped(
+        scan_rows(config, "corporate_actions", context, symbols=names)
+        .select("symbol", "ex_date")
+        .drop_nulls()
+    )
+    return {s: _History(bars[s], factors[s], {r["ex_date"] for r in actions[s]}) for s in names}
 
 
 def _ineligible(key: Key, case: Case, listings: Mapping[str, Row], sessions: set[date]) -> str:
@@ -186,7 +261,50 @@ def _reading(case: Case, endpoint: str) -> Observation:
     return next(o for o in case.readings if o.endpoint == endpoint)
 
 
-def _bar(case: Case, found: Print, stored: Row) -> Row:
+def _pre_close(case: Case, day: date, history: _History | None) -> tuple[float | None, str]:
+    """The confirmed previous close, or why a stated one was not confirmed."""
+    if history is None or not any(o.pre_close for o in case.readings):
+        return None, ""
+    last = history.bar_before(day)
+    found = resolve_pre_close(
+        case.readings,
+        None if last is None else Decimal(str(last["close"])),
+        acted=last is not None and history.acted(last["trade_date"], day),
+    )
+    if found.value is None:
+        return None, f"previous close: {found.reason}"
+    return float(found.value), ""
+
+
+def _new_factor(
+    key: Key, found: Print, history: _History, next_session: date | None
+) -> tuple[Row | None, str]:
+    """The factor row of a session the lake missed, or why it stays unknown."""
+    symbol, day = key
+    before, after = history.factors_around(day)
+    carried = carried_factor(
+        None if before is None else before["factor"],
+        None if after is None else after["factor"],
+        acted=after is not None
+        and history.acted(None if before is None else before["trade_date"], after["trade_date"]),
+    )
+    if carried.value is None:
+        return None, carried.reason
+    assert after is not None
+    # A second witness that nothing happened: the next session, if the lake
+    # holds it, opened from this close.
+    following = history.bar_after(day)
+    if (
+        following is not None
+        and following["trade_date"] == next_session
+        and following["pre_close"]
+        and Decimal(str(following["pre_close"])) != found.prices[3]
+    ):
+        return None, "the next session's previous close is not this close"
+    return {**(before or after), "trade_date": day, "factor": carried.value}, ""
+
+
+def _bar(case: Case, found: Print, stored: Row, pre_close: float | None) -> Row:
     """*stored* with what the print contradicts; an amount already right to the yuan stays."""
     volume = found.volume
     prices = dict(zip(("open", "high", "low", "close"), map(float, found.prices), strict=True))
@@ -196,6 +314,8 @@ def _bar(case: Case, found: Print, stored: Row) -> Row:
         if amount is None or abs(amount - exact) > max(1.0, exact / 1e7):
             amount = exact
     changed = {**prices, "volume": volume, "amount": amount}
+    if pre_close is not None:
+        changed["pre_close"] = pre_close
     if all(stored[name] == value for name, value in changed.items()):
         return stored
     origin = _reading(case, found.volume_from)
@@ -241,12 +361,22 @@ def _status(case: Case, key: Key, found: Session, stored: Row | None) -> Row:
     }
 
 
-def _settled(dataset: str, rule: str, state: str, before: Row | None, after: Row) -> _Verdict:
+def _settled(
+    dataset: str, rule: str, state: str, before: Row | None, after: Row, reason: str = ""
+) -> _Verdict:
     verdict = "agrees" if after is before else "settled"
-    return _Verdict(dataset, rule, verdict, state, "", before, after)
+    return _Verdict(dataset, rule, verdict, state, reason, before, after)
 
 
-def _judge(case: Case, key: Key, bar: Row | None, status: Row | None) -> list[_Verdict]:
+def _judge(
+    case: Case,
+    key: Key,
+    stored: Mapping[str, Row | None],
+    history: _History | None,
+    next_session: date | None,
+) -> list[_Verdict]:
+    bar, status = stored[_BARS], stored[_STATUS]
+
     def disputed(dataset: str, rule: str, reason: str) -> list[_Verdict]:
         return [
             _Verdict(dataset, rule, "disputed", None, reason, bar if dataset == _BARS else status)
@@ -266,13 +396,27 @@ def _judge(case: Case, key: Key, bar: Row | None, status: Row | None) -> list[_V
     found = resolve_print(case.readings, case.block)
     if found.value is None:
         return disputed(_BARS, "print", found.reason)
+    assert history is not None
+    pre_close, doubt = _pre_close(case, key[1], history)
+    rule, verdicts = "print", []
     if bar is None:
-        # A bar without a factor would break every adjusted series across it.
-        return disputed(_BARS, "print", "no stored bar, and its factor is undecided")
-    verdicts = [_settled(_BARS, "print", "traded", bar, _bar(case, found.value, bar))]
+        rule = "missing_print"
+        if stored[_FACTORS] is None:
+            # A bar without a factor would break every adjusted series across it.
+            factor, reason = _new_factor(key, found.value, history, next_session)
+            if factor is None:
+                return disputed(_BARS, rule, f"no stored bar, and its factor: {reason}")
+            verdicts.append(_settled(_FACTORS, rule, "traded", None, factor))
+    empty = dict.fromkeys(DATASET_SCHEMAS[_BARS]) | {
+        "symbol": key[0],
+        "trade_date": key[1],
+        "data_version": "v2",
+    }
+    after = _bar(case, found.value, bar or empty, pre_close)
+    verdicts.append(_settled(_BARS, rule, "traded", bar, after, doubt))
     after = _status(case, key, session.value, status)
     if after is not status:
-        verdicts.append(_settled(_STATUS, "print", "traded", status, after))
+        verdicts.append(_settled(_STATUS, rule, "traded", status, after))
     return verdicts
 
 
@@ -336,10 +480,14 @@ def decide_cells(config: Config, cases: Iterable[Case], *, limit: int, apply: bo
             context,
             partition_col="trade_date",
             start=days[0],
-            end=days[-1],
         )
-        sessions = set(calendar.filter(pl.col("is_trading"))["trade_date"])
-        stored = {name: _stored(config, name, context, by_key) for name in (_BARS, _STATUS)}
+        opened = sorted(set(calendar.filter(pl.col("is_trading"))["trade_date"]))
+        sessions = set(opened)
+        stored = {name: _stored(config, name, context, by_key) for name in _TARGETS}
+        # Only a session somebody saw trade has a neighbourhood to look at.
+        histories = _histories(
+            config, context, {k[0] for k, c in by_key.items() if any(o.volume for o in c.readings)}
+        )
         known = decision_log(config, context, start=days[0], end=days[-1])
         standing, in_force = (
             {(r["dataset"], r["symbol"], r["trade_date"]): r for r in rows.iter_rows(named=True)}
@@ -347,16 +495,20 @@ def decide_cells(config: Config, cases: Iterable[Case], *, limit: int, apply: bo
         )
         now = datetime.now(timezone.utc)
         log: list[Row] = []
-        changes: dict[str, dict[Key, Row | None]] = {_BARS: {}, _STATUS: {}}
+        changes: dict[str, dict[Key, Row | None]] = {name: {} for name in _TARGETS}
         verdicts: Counter = Counter()
         reasons: Counter = Counter()
         for key, case in sorted(by_key.items()):
-            bar, status = stored[_BARS].get(key), stored[_STATUS].get(key)
+            here = {name: rows.get(key) for name, rows in stored.items()}
+            history = histories.get(key[0])
+            later = bisect_right(opened, key[1])
             why = _ineligible(key, case, listings, sessions)
             judged = (
-                [_Verdict(_STATUS, "session", "disputed", None, why, status)]
+                [_Verdict(_STATUS, "session", "disputed", None, why, here[_STATUS])]
                 if why
-                else _judge(case, key, bar, status)
+                else _judge(
+                    case, key, here, history, opened[later] if later < len(opened) else None
+                )
             )
             evidence = case.to_json()
             if any(
@@ -372,6 +524,9 @@ def decide_cells(config: Config, cases: Iterable[Case], *, limit: int, apply: bo
                     reasons[found.reason] += 1
                 if found.verdict == "settled":
                     changes[found.dataset][key] = found.after
+                    if found.dataset == _BARS and found.before is None and found.after:
+                        assert history is not None
+                        history.add(found.after)
                 if _is_news(found, evidence, standing.get((found.dataset, *key))):
                     log.append(_log_row(found, key, evidence, now))
         rows = sum(len(found) for found in changes.values())
@@ -409,18 +564,34 @@ def _log_row(found: _Verdict, key: Key, evidence: str, now: datetime) -> Row:
     }
 
 
+def _standing(newest_first: list[Row]) -> list[Row]:
+    """The corrections of one row still in effect: an undo cancels those it went back over."""
+    found = []
+    target: str | None = None
+    undoing = False
+    for step in newest_first:
+        if step["verdict"] == "reverted":
+            target, undoing = step["after"], True
+        elif undoing:
+            undoing = step["before"] != target
+        else:
+            found.append(step)
+    return found
+
+
 def undo_decisions(config: Config, *, rule: str, rule_version: int, apply: bool = False) -> dict:
     """Put back the rows *rule_version* of *rule* replaced, where it made the last change.
 
     One it changed several times in a row goes back to before the first.
 
     A row that has changed since is left alone and listed under ``moved``:
-    what replaced it is newer than the decision.
+    what replaced it is newer than the decision. The rows a rule changed for
+    one session go back together or not at all, so no bar loses its factor.
     """
     from cnequity.storage.lake_write import planned_on
 
     with planned_on(config):
-        context = ReadContext.capture(config, (_BARS, _STATUS, DATASET), {})
+        context = ReadContext.capture(config, (*_TARGETS, DATASET), {})
         steps: dict[tuple[str, str, date], list[Row]] = {}
         for step in (
             decision_log(config, context)
@@ -429,34 +600,39 @@ def undo_decisions(config: Config, *, rule: str, rule_version: int, apply: bool 
             .iter_rows(named=True)
         ):
             steps.setdefault((step["dataset"], step["symbol"], step["trade_date"]), []).append(step)
-        chosen: dict[str, dict[Key, Row]] = {_BARS: {}, _STATUS: {}}
-        for (name, symbol, day), (last, *earlier) in steps.items():
-            if (last["verdict"], last["rule"], last["rule_version"]) != (
-                "settled",
-                rule,
-                rule_version,
-            ):
+        chosen: dict[str, dict[Key, Row]] = {name: {} for name in _TARGETS}
+        moved: set[tuple[str, str, date]] = set()
+
+        def ours(step: Row) -> bool:
+            return (step["rule"], step["rule_version"]) == (rule, rule_version)
+
+        for (name, symbol, day), newest_first in steps.items():
+            standing = _standing(newest_first)
+            if not any(map(ours, standing)):
                 continue
-            before = last["before"]
-            for step in earlier:
-                if (step["verdict"], step["rule"], step["rule_version"], step["after"]) != (
-                    "settled",
-                    rule,
-                    rule_version,
-                    before,
-                ):
+            if not ours(standing[0]):  # another rule has changed the row since
+                moved.add((name, symbol, day))
+                continue
+            before = standing[0]["before"]
+            for step in standing[1:]:
+                if not ours(step) or step["after"] != before:
                     break
                 before = step["before"]
-            chosen[name][symbol, day] = {**last, "before": before}
+            chosen[name][symbol, day] = {**standing[0], "before": before}
         now = datetime.now(timezone.utc)
         log: list[Row] = []
-        changes: dict[str, dict[Key, Row | None]] = {_BARS: {}, _STATUS: {}}
-        moved = []
-        for name in changes:
-            current = _stored(config, name, context, chosen[name])
-            for key, last in sorted(chosen[name].items()):
-                if current.get(key) != decode_row(name, last["after"]):
-                    moved.append((name, *key))
+        changes: dict[str, dict[Key, Row | None]] = {name: {} for name in _TARGETS}
+        for name, rows in chosen.items():
+            current = _stored(config, name, context, rows)
+            moved |= {
+                (name, *key)
+                for key, last in rows.items()
+                if current.get(key) != decode_row(name, last["after"])
+            }
+        kept = {(symbol, day) for _, symbol, day in moved}
+        for name, rows in chosen.items():
+            for key, last in sorted(rows.items()):
+                if key in kept:
                     continue
                 changes[name][key] = decode_row(name, last["before"])
                 log.append(
@@ -470,7 +646,7 @@ def undo_decisions(config: Config, *, rule: str, rule_version: int, apply: bool 
                         "after": last["before"],
                     }
                 )
-        report: dict = {"applied": False, "rows": len(log), "moved": moved}
+        report: dict = {"applied": False, "rows": len(log), "moved": sorted(moved)}
         if apply and log:
             report.update(applied=True, **_publish(config, context, changes, log, "undo"))
     return report
@@ -552,9 +728,13 @@ def _partitions(dataset: str, rows: pl.DataFrame) -> dict[str, pl.DataFrame]:
 
 
 def _replace(checkout, dataset: str, changes: Mapping[Key, Row | None]) -> None:
+    on = ["symbol", "trade_date"]
     keys = pl.DataFrame(
         list(changes), schema={"symbol": pl.Utf8, "trade_date": pl.Date}, orient="row"
     )
+    if dataset == _FACTORS:
+        on.append("adjust_type")
+        keys = keys.with_columns(pl.lit("hfq").alias("adjust_type"))
     rows = pl.DataFrame(
         [row for row in changes.values() if row is not None], schema=DATASET_SCHEMAS[dataset]
     )
@@ -563,7 +743,7 @@ def _replace(checkout, dataset: str, changes: Mapping[Key, Row | None]) -> None:
         current = checkout.rows(label)
         parts = [added[label]] if label in added else []
         if not current.is_empty():
-            rest = current.join(touched, on=["symbol", "trade_date"], how="anti")
+            rest = current.join(touched, on=on, how="anti")
             parts = [rest, *(part.select(current.columns) for part in parts)]
         checkout.rewrite(label, pl.concat(parts))
 

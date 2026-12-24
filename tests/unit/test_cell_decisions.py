@@ -18,6 +18,7 @@ from cnequity.storage.read_context import revision_store
 from cnequity.storage.repairs.cell_decisions import Case, decide_cells, undo_decisions
 
 DAY = date(2025, 11, 4)
+BEFORE = date(2025, 11, 3)
 NEXT = date(2025, 11, 5)
 LATER = datetime(2025, 12, 1, tzinfo=timezone.utc)
 SEEDED = datetime(2025, 11, 6, tzinfo=timezone.utc)
@@ -60,6 +61,18 @@ def bar(symbol, volume, amount, day=DAY, source="tdx_protocol"):
     }
 
 
+def factor(symbol, value, day):
+    return {
+        "symbol": symbol,
+        "trade_date": day,
+        "adjust_type": "hfq",
+        "factor": value,
+        "source": "sina",
+        "data_version": "v1",
+        "fetched_at": SEEDED,
+    }
+
+
 def status(symbol, trading, source, day=DAY, risk=None):
     return {
         "symbol": symbol,
@@ -92,9 +105,11 @@ def lake(tmp_path):
         ],
         "trading_calendar": [
             {"trade_date": day, "is_trading": True, "source": "exchange", "fetched_at": SEEDED}
-            for day in (DAY, NEXT)
+            for day in (BEFORE, DAY, NEXT)
         ],
+        "adj_factors": [factor(SZ, 1.25, BEFORE), factor(SZ, 1.25, NEXT)],
         "daily_bars": [
+            bar(SZ, 600, 7800.0, BEFORE),
             bar(BJ, 1_000_000, None, source="sina"),
             bar(SH, 1000, 13000.0),
             bar(SH, 2000, 26000.0, NEXT),
@@ -113,6 +128,20 @@ def lake(tmp_path):
         full = [{name: row.get(name) for name in columns} for row in rows]
         publish_rows(cfg, dataset, frame_from_rows(full, dataset).select(list(columns)))
     return cfg
+
+
+def act(cfg, symbol, day):
+    """One corporate action, the only one the lake holds."""
+    columns = DATASET_SCHEMAS["corporate_actions"]
+    row = {name: None for name in columns} | {
+        "symbol": symbol,
+        "ex_date": day,
+        "action_type": "dividend",
+        "cash_dividend": 0.1,
+        "source": "sina",
+        "fetched_at": SEEDED,
+    }
+    publish_rows(cfg, "corporate_actions", frame_from_rows([row], "corporate_actions"))
 
 
 def rows(cfg, dataset):
@@ -224,9 +253,9 @@ def test_a_witnessed_halt_replaces_an_inferred_one(lake):
         (quiet("halted", SH), "trading_status", "the lake holds a trade"),
         (Case(quiet().readings[1:]), "trading_status", "one source of a zero"),
         (
-            Case((reading("baostock", SZ, 101, 1313), reading("exchange_dayk", SZ, 101, 1313))),
+            Case((reading("baostock", SH, 1000, 13000), reading("exchange_dayk", SH, 1000, 14000))),
             "daily_bars",
-            "no stored bar, and its factor is undecided",
+            "turnovers differ",
         ),
         (
             Case((reading("baostock", "600001.SH", 0, 0, trading=False),)),
@@ -280,7 +309,8 @@ def test_undoing_restores_every_column_and_is_not_redone(lake):
     before = {name: rows(lake, name) for name in ("daily_bars", "trading_status")}
     cases = [lot(), quiet()]
     assert decide_cells(lake, cases, limit=10, apply=True)["rows"] == 2
-    for rule, version in RULE_VERSIONS.items():
+    for rule in ("print", "session"):
+        version = RULE_VERSIONS[rule]
         assert undo_decisions(lake, rule=rule, rule_version=version)["rows"] == 1
         undo_decisions(lake, rule=rule, rule_version=version, apply=True)
         assert undo_decisions(lake, rule=rule, rule_version=version)["rows"] == 0
@@ -369,3 +399,135 @@ def test_one_session_is_one_case(lake):
         decide_cells(lake, [quiet(), quiet("halted")], limit=10)
     with pytest.raises(ValueError, match="exactly one session"):
         _ = Case((*quiet().readings, *lot().readings)).key
+
+
+def missed(prices="13 13.5 12.5 12.9", **kw):
+    """Two sources of a session the lake holds as an inferred halt; it closed at 12.9."""
+    return Case(
+        (
+            reading("baostock", SZ, 101, 1313, prices, trading=True, risk_warning=False, **kw),
+            reading("exchange_dayk", SZ, 101, 1313, prices),
+        )
+    )
+
+
+TARGETS = ("daily_bars", "adj_factors", "trading_status")
+
+
+def test_a_missed_session_gets_its_bar_factor_and_status_together(lake):
+    before = {name: rows(lake, name) for name in TARGETS}
+    report = decide_cells(lake, [missed(pre_close=D("13.0"))], limit=10, apply=True)
+    assert report["by_dataset"] == dict.fromkeys(TARGETS, 1)
+    after = {name: rows(lake, name) for name in TARGETS}
+    assert after["daily_bars"].pop((SZ, DAY)) == bar(SZ, 101, 1313.0) | {
+        "close": 12.9,
+        "pre_close": 13.0,
+        "source": "exchange",
+        "fetched_at": LATER,
+    }
+    assert after["adj_factors"].pop((SZ, DAY)) == factor(SZ, 1.25, DAY)
+    status_row = after["trading_status"].pop((SZ, DAY))
+    assert (status_row["status"], status_row["source"]) == ("normal", "baostock")
+    del before["trading_status"][SZ, DAY]
+    assert after == before
+    # Now it is an ordinary stored bar.
+    again = decide_cells(lake, [missed(pre_close=D("13.0"))], limit=10, apply=True)
+    assert (again["rows"], again["decisions"]) == (0, 0)
+
+
+def test_undoing_a_missed_session_takes_all_three_rows_back(lake):
+    before = {name: rows(lake, name) for name in TARGETS}
+    decide_cells(lake, [missed()], limit=10, apply=True)
+    assert undo_decisions(lake, rule="missing_print", rule_version=1, apply=True)["rows"] == 3
+    assert {name: rows(lake, name) for name in TARGETS} == before
+
+
+def test_an_undo_never_parts_a_bar_from_its_factor(lake):
+    decide_cells(lake, [missed()], limit=10, apply=True)
+    # Another rule corrects the bar afterwards.
+    fuller = Case(tuple(replace(o, volume=D(102), amount=D(1326)) for o in missed().readings))
+    assert decide_cells(lake, [fuller], limit=10, apply=True)["rows"] == 1
+    held = undo_decisions(lake, rule="missing_print", rule_version=1, apply=True)
+    assert (held["applied"], held["moved"]) == (False, [("daily_bars", SZ, DAY)])
+    assert rows(lake, "adj_factors")[SZ, DAY]["factor"] == 1.25
+    # With that correction undone, the first one can be too.
+    assert undo_decisions(lake, rule="print", rule_version=1, apply=True)["rows"] == 1
+    assert undo_decisions(lake, rule="missing_print", rule_version=1, apply=True)["rows"] == 3
+    assert (SZ, DAY) not in rows(lake, "daily_bars")
+
+
+@pytest.mark.parametrize(
+    ("change", "case", "reason"),
+    [
+        (lambda c: act(c, SZ, DAY), missed(), "a corporate action in the gap"),
+        (lambda c: act(c, SZ, NEXT), missed(), "a corporate action in the gap"),
+        (
+            lambda c: publish_rows(
+                c,
+                "adj_factors",
+                frame_from_rows([factor(SZ, 1.25, BEFORE), factor(SZ, 1.5, NEXT)], "adj_factors"),
+            ),
+            missed(),
+            "the factor changes across the gap",
+        ),
+        (
+            lambda c: None,
+            missed("13 13.5 12.5 13"),  # the next day's row opened from 12.9
+            "the next session's previous close is not this close",
+        ),
+    ],
+)
+def test_a_missed_session_without_a_certain_factor_is_left_out(lake, change, case, reason):
+    change(lake)
+    before = {name: rows(lake, name) for name in TARGETS}
+    report = decide_cells(lake, [case], limit=10, apply=True)
+    assert report["disputed"] == {f"no stored bar, and its factor: {reason}": 1}
+    assert {name: rows(lake, name) for name in TARGETS} == before
+
+
+def test_an_action_before_the_gap_or_after_it_does_not_matter(lake):
+    act(lake, SZ, BEFORE)
+    assert decide_cells(lake, [missed()], limit=10)["rows"] == 3
+
+
+@pytest.mark.parametrize(
+    ("stated", "acted", "kept"),
+    [("13.0", False, 13.0), ("12.8", False, 12.9), ("13.0", True, 12.9)],
+)
+def test_a_previous_close_needs_the_last_close_behind_it(lake, stated, acted, kept):
+    """The stored 12.9 is wrong: the session before closed at 13."""
+    publish_rows(
+        lake,
+        "daily_bars",
+        pl.concat(
+            [
+                scan_dataset(lake, "daily_bars").collect(),
+                frame_from_rows([bar(SZ, 700, 9100.0)], "daily_bars"),
+            ],
+            how="diagonal_relaxed",
+        ),
+    )
+    if acted:
+        act(lake, SZ, DAY)
+    case = Case(
+        (
+            reading("baostock", SZ, 700, 9100, trading=True, pre_close=D(stated)),
+            reading("exchange_dayk", SZ, 700, 9100),
+        )
+    )
+    decide_cells(lake, [case], limit=10, apply=True)
+    assert rows(lake, "daily_bars")[SZ, DAY]["pre_close"] == kept
+    found = latest_decisions(lake).filter(pl.col("dataset") == "daily_bars").row(0, named=True)
+    assert (found["reason"] is None) == (kept == 13.0)
+    assert Case.from_json(SZ, DAY, found["evidence"]) == case
+
+
+def test_an_issuer_states_its_own_halt(lake):
+    notice = Observation("issuer", SZ, DAY, trading=False, ref="notice.pdf", fetched_at=LATER)
+    # A vendor's "open" beside a zero does not outweigh it; a trade does.
+    idle = reading("baostock", SZ, 0, 0, "13 13 13 13", trading=True)
+    decide_cells(lake, [Case((idle, notice))], limit=10, apply=True)
+    found = rows(lake, "trading_status")[SZ, DAY]
+    assert (found["is_trading"], found["source"]) == (False, "cninfo")
+    case = Case((notice, *missed().readings))
+    assert decide_cells(lake, [case], limit=10)["disputed"] == {"a trade against no trade": 1}

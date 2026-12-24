@@ -1798,20 +1798,20 @@ Tushare `stk_rewards` executive pay and holdings. Needs your own Tushare token i
 
 #### cell_decisions
 
-The log of corrections made by rule to daily bars and trading statuses: what each source said, what the rule concluded, and the row before and after. It is published in the same commit as the rows it explains, so every correction can be traced to its evidence and a batch can be undone. A session no rule looked at has no entry. A session may have several; the latest `decided_at` counts, and a `disputed` entry leaves the earlier conclusion standing.
+The log of corrections made by rule to daily bars and trading statuses, and of missing bars added with their adjustment factor: what each source said, what the rule concluded, and the row before and after. It is published in the same commit as the rows it explains, so every correction can be traced to its evidence and a batch can be undone. A session no rule looked at has no entry. A session may have several; the latest `decided_at` counts, and a `disputed` entry leaves the earlier conclusion standing.
 
 `verdict` is `settled` (the evidence agrees and the row was changed), `agrees` (the evidence supports the row as stored), `disputed` (no answer explains the evidence, nothing was changed, see `reason`) or `reverted` (an earlier correction was undone; the same rule version will not make it again).
 
 | Column | Type | Description |
 |--------|------|-------|
-| dataset | string | Whose row this is about: `daily_bars` or `trading_status` |
+| dataset | string | Whose row this is about: `daily_bars`, `adj_factors` or `trading_status` |
 | symbol | string |  |
 | trade_date | date |  |
 | decided_at | timestamp | When it was decided |
 | verdict | string | `settled`, `agrees`, `disputed` or `reverted` |
 | state | string | The session: `traded`, `no_print` (open without a trade, so no bar is owed) or `halted`; null when undecided |
-| reason | string | Why nothing was decided |
-| rule | string | `print` (prices, volume, turnover) or `session` (the state of the day) |
+| reason | string | Why nothing was decided; also set on a changed row whose stated previous close could not be confirmed |
+| rule | string | `print` (prices, volume, turnover, previous close), `missing_print` (a missing bar added with its factor) or `session` (the state of the day) |
 | rule_version | int64 | Version of the rule; an undo names a rule and a version |
 | before | string | The whole row before, as JSON; null when there was none |
 | after | string | The whole row after, as JSON |

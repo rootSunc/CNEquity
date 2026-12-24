@@ -7,7 +7,14 @@ from itertools import permutations
 
 import pytest
 
-from cnequity.domain.session_rules import Block, Observation, resolve_print, resolve_session
+from cnequity.domain.session_rules import (
+    Block,
+    Observation,
+    carried_factor,
+    resolve_pre_close,
+    resolve_print,
+    resolve_session,
+)
 
 DAY = date(2025, 11, 4)
 
@@ -166,3 +173,41 @@ def test_readings_of_two_sessions_are_a_programming_error():
     other = replace(quiet("ths"), trade_date=date(2025, 11, 5))
     with pytest.raises(ValueError, match="different sessions"):
         resolve_session([quiet("baostock"), other])
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "acted", "value"),
+    [
+        (1.25, 1.25, False, 1.25),
+        (1.25, 1.25 * (1 + 1e-15), False, 1.25),
+        (None, 1.0, False, 1.0),
+        (None, 1.25, False, None),
+        (1.25, 1.5, False, None),
+        (1.25, 1.25, True, None),
+        (1.25, None, False, None),
+    ],
+)
+def test_a_factor_carries_over_only_where_nothing_happened(before, after, acted, value):
+    assert carried_factor(before, after, acted=acted).value == value
+
+
+@pytest.mark.parametrize(
+    ("stated", "last", "acted", "value"),
+    [
+        (["12.9", None], "12.9", False, "12.9"),
+        (["12.9", "13"], "12.9", False, None),
+        (["12.9"], "13", False, None),
+        (["12.9"], "12.9", True, None),
+        (["12.9"], None, False, None),
+        ([None], "12.9", False, None),
+    ],
+)
+def test_a_previous_close_is_stated_and_confirmed(stated, last, acted, value):
+    day = date(2025, 11, 4)
+    readings = [
+        Observation(e, "600000.SH", day, pre_close=None if p is None else D(p))
+        for e, p in zip(("baostock", "ths"), stated, strict=False)
+    ]
+    found = resolve_pre_close(readings, None if last is None else D(last), acted=acted)
+    assert found.value == (None if value is None else D(value))
+    assert found.disputed == bool(found.reason)

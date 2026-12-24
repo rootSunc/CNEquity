@@ -1791,20 +1791,20 @@ Tushare `stk_rewards` 高管薪酬与持股；需在 `[sources.tushare]` 配置�
 
 #### cell_decisions
 
-按规则订正日线和交易状态时留下的记录：几个来源各说了什么、规则得出什么结论、那一行改之前和改之后的样子。它和被改的行在同一次提交里发布，所以每处订正都查得到依据，也能整批撤销。没有被订正规则看过的交易日没有记录；一个交易日可以有多条，以 `decided_at` 最晚的为准（`disputed` 不改变之前的结论）。
+按规则订正日线和交易状态、补上缺失的日线及其复权因子时留下的记录：几个来源各说了什么、规则得出什么结论、那一行改之前和改之后的样子。它和被改的行在同一次提交里发布，所以每处订正都查得到依据，也能整批撤销。没有被订正规则看过的交易日没有记录；一个交易日可以有多条，以 `decided_at` 最晚的为准（`disputed` 不改变之前的结论）。
 
 `verdict` 的取值：`settled`（证据一致，行已改）、`agrees`（证据与已有的行一致）、`disputed`（证据说不通，什么都没改，原因在 `reason`）、`reverted`（之前的订正已撤销，同一版规则不会再改它）。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
-| dataset | string | 说的是哪张表的行：`daily_bars` 或 `trading_status` |
+| dataset | string | 说的是哪张表的行：`daily_bars`、`adj_factors` 或 `trading_status` |
 | symbol | string |  |
 | trade_date | date |  |
 | decided_at | timestamp | 作出结论的时间 |
 | verdict | string | `settled`、`agrees`、`disputed` 或 `reverted` |
 | state | string | 当天的状态：`traded`（有成交）、`no_print`（开市但没有成交，不欠日线）、`halted`（停牌）；没有结论时为空 |
-| reason | string | 没有结论的原因 |
-| rule | string | 哪条规则：`print`（成交量价）或 `session`（当天状态） |
+| reason | string | 没有结论的原因；行已改但来源给出的昨收无法确认时也写在这里 |
+| rule | string | 哪条规则：`print`（成交量价和昨收）、`missing_print`（补上缺失的日线和因子）或 `session`（当天状态） |
 | rule_version | int64 | 规则版本；撤销按规则和版本进行 |
 | before | string | 改之前的整行（JSON），原来没有这一行时为空 |
 | after | string | 改之后的整行（JSON） |
