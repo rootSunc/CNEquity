@@ -443,6 +443,7 @@ def _read_dataset(
     start: date | None = None,
     end: date | None = None,
     symbols: list[str] | None = None,
+    items: list[str] | None = None,
     scope: Scope | None = None,
     revision: RevisionRef | None = None,
     read_context: ReadContext | None = None,
@@ -471,6 +472,9 @@ def _read_dataset(
                 end=end,
                 symbols=symbols,
             )
+            # Part of the key, so no row left out here could decide one kept.
+            if items and "item_code" in PRIMARY_KEYS.get(dataset, []):
+                scanned = scanned.filter(pl.col("item_code").is_in(items))
             df = scanned.collect()
         except FileNotFoundError as exc:
             raise ReaderError(_missing_dataset_message(dataset, root, config)) from exc
@@ -941,6 +945,7 @@ def load(
                 start=scan_start,
                 end=scan_end,
                 symbols=symbols,
+                items=items,
                 revision=_revision_for_dataset(revision_selection, dataset),
                 read_context=read_context,
             )

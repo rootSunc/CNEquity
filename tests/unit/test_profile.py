@@ -336,3 +336,86 @@ def test_canonical_reads_a_renamed_security_under_its_code_on_the_date(tmp_path)
     assert plain["value_num"].to_list() == [None]
     mapped = load_profile(["status.trading"], [old], [day], canonical=True, config=cfg)
     assert mapped["value_num"].to_list() == [1.0]
+
+
+def _status_lake(tmp_path, rows):
+    """*rows*: ``(symbol, trade_date, is_trading, source)``."""
+    cfg = Config(data_root=tmp_path / "lake")
+    _write(
+        cfg,
+        "trading_status",
+        [
+            {
+                "symbol": symbol,
+                "trade_date": day,
+                "is_trading": trading,
+                "status": "normal" if trading else "suspended",
+                "risk_warning": False,
+                **_meta(source, EARLY),
+            }
+            for symbol, day, trading, source in rows
+        ],
+        "trade_date",
+        "2024-04",
+    )
+    return cfg
+
+
+def test_status_history_is_read_only_for_symbols_without_recent_rows(tmp_path, monkeypatch):
+    from cnequity.query import reader
+
+    long_ago, recent, day = date(2023, 1, 5), date(2024, 4, 25), date(2024, 4, 26)
+    cfg = _status_lake(
+        tmp_path,
+        [
+            (S, long_ago, False, "baostock"),
+            (S, recent, True, "baostock"),
+            (NEW, long_ago, True, "baostock"),
+        ],
+    )
+    reads = []
+    load = reader.load
+
+    def spy(dataset, **kwargs):
+        if dataset == "trading_status":
+            reads.append((kwargs.get("start"), kwargs["symbols"]))
+        return load(dataset, **kwargs)
+
+    monkeypatch.setattr(reader, "load", spy)
+    absent = "000001.SZ"
+    p = load_profile(["status.trading"], [S, NEW, absent], [day], config=cfg)
+
+    assert reads == [(date(2024, 3, 27), [absent, S, NEW]), (None, [absent, NEW])]
+    current = _value(p, "status.trading", day)
+    assert (current["value_num"], current["field_date"]) == (1.0, recent)
+    old = _value(p, "status.trading", day, NEW)
+    assert (old["value_num"], old["field_date"], old["missing_reason"]) == (1.0, long_ago, "stale")
+    # Another symbol's rows show the dataset covers the date, so this is no coverage gap.
+    assert _value(p, "status.trading", day, absent)["missing_reason"] == "no_record"
+
+
+def test_strict_status_looks_past_a_recent_row_it_may_not_use(tmp_path):
+    long_ago, recent, day = date(2023, 1, 5), date(2024, 4, 25), date(2024, 4, 26)
+    cfg = _status_lake(
+        tmp_path, [(S, long_ago, False, "baostock"), (S, recent, True, "derived_traded")]
+    )
+    p = load_profile(["status.trading"], [S], [day], pit_mode="strict", config=cfg)
+    row = _value(p, "status.trading", day)
+    assert (row["value_num"], row["field_date"]) == (0.0, long_ago)
+
+
+def test_loading_chosen_items_scans_only_those_items(lake, monkeypatch):
+    from cnequity.query import load, reader
+
+    seen = []
+    validate = reader.validate_dataframe
+
+    def spy(frame, dataset, **kwargs):
+        seen.append(set(frame["item_code"]))
+        return validate(frame, dataset, **kwargs)
+
+    monkeypatch.setattr(reader, "validate_dataframe", spy)
+    wanted = {"dataset": "financial_statement_items", "as_of": date(2024, 5, 31), "config": lake}
+    assert load(items=["revenue"], **wanted).is_empty()
+    assert load(items=["net_profit"], **wanted).equals(load(**wanted))
+    assert seen[:2] == [set(), {"net_profit"}]
