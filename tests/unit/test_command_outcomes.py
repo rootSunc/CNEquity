@@ -121,6 +121,19 @@ def test_unknown_errors_are_not_source_outages():
     assert error_kind(OSError("disk full")) == "storage_failure"
 
 
+def test_an_engine_fetch_error_is_the_source_not_the_program():
+    from equitylake_core.source import BudgetExhausted, FetchError, Request
+
+    request = Request("sina_bars", "sina_kline:000961.SZ:1112", "https://example.test")
+    no_answer = FetchError(request, "OSError: RemoteProtocolError: Server disconnected")
+    assert error_kind(no_answer) == "source_transient"
+    assert error_kind(FetchError(request, "HTTP 503", 503)) == "source_transient"
+    # The source answered 200 with something unusable.
+    assert error_kind(FetchError(request, "retry: empty", 200)) == "source_payload_invalid"
+    # Asking again in the same run cannot help.
+    assert error_kind(BudgetExhausted(request, "spent")) == "source_unavailable"
+
+
 def test_network_errors_that_subclass_oserror_are_source_transient():
     import socket
     import ssl

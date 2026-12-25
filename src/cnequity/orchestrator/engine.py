@@ -1970,6 +1970,10 @@ class JobEngine:
         )
 
         logger.info(N_("Resuming init run %s"), run_id)
+        # Holding the run lock proves the previous owner is gone, so whatever it
+        # left active is retryable now. `_reconcile_orphans` cannot tell: it
+        # sees this process's lock and takes the run for a live one.
+        self.manifest.interrupt_run(run_id, error_message="previous process exited")
         self.manifest.resume_run(run_id)
         retry_result = self._retry_run(run_id, trade_date, auto_finalize=False)
 

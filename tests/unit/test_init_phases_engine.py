@@ -215,6 +215,31 @@ def test_interrupt_closes_active_init_batch_and_can_resume_immediately(cfg, monk
     assert attempts == 2
 
 
+@pytest.mark.parametrize("status", ["running", "queued"])
+def test_a_killed_init_resumes_at_once(cfg, monkeypatch, status):
+    """SIGKILL, a closed terminal or a power cut writes nothing on the way out.
+
+    The batch stays active with a fresh heartbeat. Resume holds the run lock,
+    so no process can still own that batch; it used to wait out
+    ``batch_stale_seconds`` and report the phase incomplete for an hour.
+    """
+    init_data_layout(cfg)
+    phases = ["phase1_reference", "phase4_finalize"]
+    cfg.init_phases = phases
+    manifest = Manifest(cfg.manifest_path)
+    run_id = manifest.start_run("init", {"phases": phases, "trade_date": "2024-06-28"})
+    manifest.start_batch(run_id, "orphan", "instruments", "instruments")
+    with manifest._connect() as conn:
+        conn.execute("UPDATE ingestion_batches SET status = ?", (status,))
+    calls = _steps_failing(monkeypatch, "nothing")
+
+    result = JobEngine(cfg).run_init_phases(date(2024, 6, 28), resume=True, resume_run_id=run_id)
+
+    assert "instruments" in calls
+    assert "compact" in calls
+    assert result["status"] == "success"
+
+
 def _failed_init(cfg, phases, step):
     init_data_layout(cfg)
     cfg.init_phases = phases

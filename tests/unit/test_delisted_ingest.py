@@ -213,6 +213,29 @@ def test_a_failed_symbol_is_not_marked_done_so_a_rerun_retries_it(tmp_path):
     assert "600070.SH" in delisted_symbols_in_window(cfg, _START)
 
 
+def test_one_dropped_connection_does_not_stop_the_sweep(tmp_path, monkeypatch):
+    """Through the real adapter: the engine wraps the httpx error in its own type."""
+    from cnequity.datasets.daily_bars import sina
+
+    cfg = _cfg(tmp_path, {"600070.SH": "2025-04-10", "600083.SH": "2025-01-16"})
+
+    def drop(request):
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+    dead = httpx.Client(transport=httpx.MockTransport(drop))
+
+    def fetch(symbol, client):
+        if symbol == "600070.SH":
+            return sina.fetch_daily_bars_sina(symbol, start=_START, client=dead)
+        return _bars(symbol, date(2016, 3, 1), date(2025, 1, 16))
+
+    result = backfill_delisted_bars(cfg, "run-1", _START, fetch=fetch)
+
+    assert result["failed_symbols"] == 1
+    assert result["recovered"] == 1
+    assert "600070.SH" in delisted_symbols_in_window(cfg, _START)
+
+
 def test_delisted_sina_retries_transient_rate_limit(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, {"600070.SH": "2025-04-10"})
     attempts = 0

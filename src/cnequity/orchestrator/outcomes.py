@@ -253,6 +253,12 @@ def error_kind(error: BaseException) -> str:
         return declared
     import httpx
 
+    from equitylake_core.source import BudgetExhausted, FetchError
+
+    if isinstance(error, BudgetExhausted):
+        return "source_unavailable"
+    if isinstance(error, FetchError):
+        return "source_payload_invalid" if error.status == 200 else "source_transient"
     if isinstance(error, (httpx.RequestError, httpx.HTTPStatusError)):
         return "source_transient"
     if isinstance(error, (TimeoutError, ConnectionError, socket.gaierror, socket.herror)):
