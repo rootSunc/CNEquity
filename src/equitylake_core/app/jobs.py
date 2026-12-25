@@ -216,6 +216,7 @@ class Jobs:
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
+        self._ensured_id: tuple[int, int] | None = None
 
     @contextlib.contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -223,7 +224,18 @@ class Jobs:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         try:
-            ensure(connection)
+            try:
+                st = self.path.stat()
+                file_id: tuple[int, int] | None = (st.st_dev, st.st_ino)
+            except OSError:
+                file_id = None
+            if file_id is None or file_id != self._ensured_id:
+                ensure(connection)
+                try:
+                    st = self.path.stat()
+                    self._ensured_id = (st.st_dev, st.st_ino)
+                except OSError:
+                    self._ensured_id = None
             with connection:
                 yield connection
         finally:

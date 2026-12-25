@@ -63,10 +63,8 @@ from cnequity.quality.st_coverage import st_evidence_coverage_report
 from cnequity.quality.tick_checks import trade_ticks_findings
 from cnequity.quality.trading_status_coverage import trading_state_coverage_findings
 from cnequity.quality.unit_checks import (
-    daily_bars_amount_completeness_findings,
-    daily_bars_implied_price_findings,
     daily_bars_turnover_defect_findings,
-    daily_bars_volume_unit_findings,
+    daily_bars_unit_findings,
     valuation_ratio_unit_findings,
 )
 from cnequity.query.calendar import last_trading_day
@@ -561,8 +559,7 @@ def _lake_findings(
     findings.extend(trading_calendar_horizon_findings(config, trade_date))
     findings.extend(trading_calendar_official_findings(config))
     if feeds("daily_bars"):
-        findings.extend(daily_bars_volume_unit_findings(config, trade_date))
-        findings.extend(daily_bars_amount_completeness_findings(config, trade_date))
+        findings.extend(daily_bars_unit_findings(config, trade_date))
         findings.extend(daily_bars_turnover_defect_findings(config, trade_date, full=full))
     if feeds(
         "daily_bars",
@@ -607,8 +604,6 @@ def _lake_findings(
     if feeds("daily_bars"):
         findings.extend(untraded_instrument_findings(config, trade_date))
     findings.extend(undeclared_source_findings(config, None if scope is None else set(scope)))
-    if feeds("daily_bars"):
-        findings.extend(daily_bars_implied_price_findings(config, trade_date))
     if feeds("valuation_metrics"):
         findings.extend(valuation_ratio_unit_findings(config, trade_date))
     if feeds("financial_statement_items"):

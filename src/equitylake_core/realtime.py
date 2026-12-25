@@ -423,8 +423,8 @@ class RealtimeClient:
         self._clock, self._monotonic, self._sleep = clock, monotonic, sleep
         self._lock = threading.Lock()
         self._breakers: dict[str, _Breaker] = {name: _Breaker() for name in names}
-        #: symbol -> (monotonic time fetched, source, its parsed row).
-        self._quotes: dict[str, tuple[float, str, pl.DataFrame]] = {}
+        #: symbol -> (monotonic time fetched, source, batch frame, row index or -1 for whole frame).
+        self._quotes: dict[str, tuple[float, str, pl.DataFrame, int]] = {}
         #: (kind, symbol, options, source) -> (monotonic, routed answer).
         self._kept_series: dict[tuple, tuple[float, _Routed]] = {}
         #: (board, depth, source) -> (monotonic, enriched frame, receipt).
@@ -583,6 +583,7 @@ class RealtimeClient:
         session = self._market.session(asked_at)
         now = self._monotonic()
         kept: list[pl.DataFrame] = []
+        kept_batches: dict[int, tuple[pl.DataFrame, list[int]]] = {}
         kept_sources: set[str] = set()
         oldest = now
         need: list[str] = []
@@ -590,21 +591,40 @@ class RealtimeClient:
             for symbol in symbols:
                 cached = self._quotes.get(symbol)
                 if cached is not None and self._usable(cached, now, depth=depth, source=source):
-                    kept.append(cached[2])
-                    kept_sources.add(cached[1])
-                    oldest = min(oldest, cached[0])
+                    at, src, batch_frame, idx = cached
+                    if idx < 0:
+                        kept.append(batch_frame)
+                    else:
+                        key = id(batch_frame)
+                        entry = kept_batches.get(key)
+                        if entry is None:
+                            kept_batches[key] = (batch_frame, [idx])
+                        else:
+                            entry[1].append(idx)
+                    kept_sources.add(src)
+                    oldest = min(oldest, at)
                 else:
                     need.append(symbol)
+        for batch_frame, indices in kept_batches.values():
+            kept.append(batch_frame[indices])
         routed = _Routed(pl.DataFrame())
         if need:
             routed = self._route("quote", need, {"depth": depth}, source, session)
             if routed.frame.height:
                 fetched = self._monotonic()
+                batch = routed.frame
+                unique_symbols = batch["symbol"].n_unique() == batch.height
                 with self._lock:
-                    for (symbol,), row in routed.frame.partition_by(
-                        "symbol", as_dict=True, maintain_order=True
-                    ).items():
-                        self._quotes[str(symbol)] = (fetched, str(row["source"][0]), row)
+                    if unique_symbols:
+                        for idx, (symbol, src) in enumerate(
+                            zip(batch["symbol"].to_list(), batch["source"].to_list(), strict=True)
+                        ):
+                            self._quotes[str(symbol)] = (fetched, str(src), batch, idx)
+                    else:
+                        for (symbol,), row in batch.partition_by(
+                            "symbol", as_dict=True, maintain_order=True
+                        ).items():
+                            self._quotes[str(symbol)] = (fetched, str(row["source"][0]), row, -1)
         frames = [frame for frame in [*kept, routed.frame] if frame.height]
         if not frames:
             raise RealtimeUnavailable(_failure("quote", routed), routed.attempts)
@@ -666,9 +686,14 @@ class RealtimeClient:
         return RealtimeResult(frame, receipt)
 
     def _usable(
-        self, cached: tuple[float, str, pl.DataFrame], now: float, *, depth: bool, source: str
+        self,
+        cached: tuple[float, str, pl.DataFrame, int],
+        now: float,
+        *,
+        depth: bool,
+        source: str,
     ) -> bool:
-        at, name, _row = cached
+        at, name, _frame, _idx = cached
         if now - at >= self.limits.quote_ttl:
             return False
         if source != "auto" and name != source:

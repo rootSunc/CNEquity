@@ -373,25 +373,30 @@ def day_digests(config, dataset: str, read_context=None) -> dict[date, str]:
         _DIGESTS[memo] = stored
         return dict(stored)
 
+    con_holder: list[duckdb.DuckDBPyConnection | None] = [None]
+
     def compute(files: list[Path]) -> list:
         paths = ", ".join("'" + Path(path).as_posix().replace("'", "''") + "'" for path in files)
         scan = f"read_parquet([{paths}], union_by_name = true, hive_partitioning = false)"
-        con = duckdb.connect()
-        try:
-            present = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()}
-            rows = con.execute(_day_rows_sql(scan, present, dataset, column)).fetchall()
-        finally:
-            con.close()
+        if con_holder[0] is None:
+            con_holder[0] = duckdb.connect()
+        con = con_holder[0]
+        present = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {scan}").fetchall()}
+        rows = con.execute(_day_rows_sql(scan, present, dataset, column)).fetchall()
         return [[day.isoformat(), count, xor, total] for day, count, xor, total in rows if day]
 
-    answers = cached_partition_values(
-        config.meta_root,
-        store.root,
-        f"day_digests-{dataset}",
-        {group.key: list(group.files) for group in store.groups},
-        compute,
-        version=_DIGEST_VERSION * 1000 + _duckdb_major_minor(),
-    )
+    try:
+        answers = cached_partition_values(
+            config.meta_root,
+            store.root,
+            f"day_digests-{dataset}",
+            {group.key: list(group.files) for group in store.groups},
+            compute,
+            version=_DIGEST_VERSION * 1000 + _duckdb_major_minor(),
+        )
+    finally:
+        if con_holder[0] is not None:
+            con_holder[0].close()
     combined: dict[str, list[int]] = {}
     for parts in answers.values():
         for day, count, xor, total in parts:
