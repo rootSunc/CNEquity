@@ -278,15 +278,15 @@ class Fetcher:
                 continue
             with self._lock:
                 self.bytes[policy.name] = self.bytes.get(policy.name, 0) + len(response.body)
-                if self.archive is not None and request.archive:
-                    self.archive.put(
-                        request.source,
-                        request.key,
-                        request.url,
-                        dict(request.params),
-                        response.status,
-                        response.body,
-                    )
+            if self.archive is not None and request.archive:
+                self.archive.put(
+                    request.source,
+                    request.key,
+                    request.url,
+                    dict(request.params),
+                    response.status,
+                    response.body,
+                )
             if response.status == 200:
                 if check is None:
                     return response.body

@@ -303,8 +303,8 @@ def write_state(path: Path, payload: Mapping[str, object]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, sort_keys=True)
             handle.flush()
-            os.fsync(handle.fileno())
-        # Rewritten on every request: no directory sync, just the Windows retry.
+        # Ephemeral per-request pacing/telemetry state: atomic temp-file replace
+        # prevents torn reads without paying an fsync barrier on every request.
         replace_with_retry(tmp_name, path, sync_dir=False)
     except BaseException:
         try:

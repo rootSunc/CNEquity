@@ -354,6 +354,7 @@ class Catalog:
         self._rows_in_files: bool | None = None
         self._format: str | None = None
         self._records: dict[tuple[str, str], tuple[int, Any]] = {}
+        self._current_record_lookup: tuple[int, dict[str, tuple[str, bool | None]]] | None = None
         # Latest-snapshot file lists. ``ducklake_list_files`` rereads the whole
         # lake's file table; a page of small reads otherwise pays that on every
         # dataset. Keyed by the snapshot id, so a new commit misses.
@@ -373,6 +374,7 @@ class Catalog:
         self._prefetched_columns: (
             dict[tuple[str, str], dict[str, tuple[str | None, str | None]]] | None
         ) = None
+        self._stats_tables_seen: tuple[int, set[str]] | None = None
         self._listed_prefetch_at: int | None = None
         self._columns_at: tuple[int, dict[str, dict[str, str]]] | None = None
         catalog_path = self.root / CATALOG_FILE
@@ -939,7 +941,16 @@ class Catalog:
         if self.metadata_format() in KNOWN_METADATA_FORMATS:
             try:
                 if listed_at is not None:
-                    stats = self._prefetched_stats(table, column, paths)
+                    seen = self._stats_tables_seen
+                    if seen is None or seen[0] != listed_at:
+                        seen = (listed_at, set())
+                        self._stats_tables_seen = seen
+                    seen[1].add(table)
+                    # Only prefetch the whole lake's column stats when a caller
+                    # walks multiple tables (e.g. an inventory); single-table
+                    # queries pay only for that one table.
+                    if self._prefetch_at == listed_at or len(seen[1]) >= 3:
+                        stats = self._prefetched_stats(table, column, paths)
                 if stats is None:
                     stats = self._catalog_stats(table, column, snapshot, paths)
             except duckdb.Error:

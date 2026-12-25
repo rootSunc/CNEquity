@@ -87,6 +87,7 @@ WRITE_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 RECORD_COLUMNS = RECEIPT_COLUMNS + WRITE_COLUMNS
 _KEYS = "dataset VARCHAR, revision_id VARCHAR, unique_keys BOOLEAN"
+_RECORD_DDL = ", ".join(f"{name} {kind}" for name, kind in RECORD_COLUMNS)
 _RECEIPT = ", ".join(name for name, _ in RECEIPT_COLUMNS)
 
 
@@ -164,22 +165,39 @@ def prepare_record_tables(catalog: Catalog) -> None:
     :class:`LakeMigrationRequired` on records of the earlier shape: moving
     them is the upgrade's, not a write's.
     """
-    if lean_records(catalog):
+    existing = set(catalog.tables())
+    if REVISIONS_TABLE in existing and "revision_id" not in catalog.column_types(REVISIONS_TABLE):
         raise LakeMigrationRequired(
             "this lake keeps its revision records in an earlier shape and must be upgraded "
             f"before anything is written to it (owes core.revision-history): run "
             f"{hooks.upgrade_command()}"
         )
-    for table in (CURRENT_TABLE, REVISIONS_TABLE):
-        if not catalog.has_table(table):
-            catalog.execute(f"CREATE TABLE {table} ({_KEYS})")
-        catalog.keep_rows_inline(table)
-    if not catalog.has_table(HISTORY_TABLE):
+    if CURRENT_TABLE not in existing:
+        catalog.execute(f"CREATE TABLE {CURRENT_TABLE} ({_KEYS})")
+    if REVISIONS_TABLE not in existing:
+        catalog.execute(f"CREATE TABLE {REVISIONS_TABLE} ({_KEYS}, {_RECORD_DDL})")
+    if HISTORY_TABLE not in existing:
         catalog.execute(
             f"CREATE TABLE {HISTORY_TABLE} "
-            "(dataset VARCHAR, revision_id VARCHAR, snapshot BIGINT, unique_keys BOOLEAN)"
+            f"(dataset VARCHAR, revision_id VARCHAR, snapshot BIGINT, unique_keys BOOLEAN, "
+            f"{_RECORD_DDL})"
         )
+    # Check inlining for both small record tables in one catalog query instead
+    # of one per table, and only migrate columns on tables that already existed.
+    inline_targets = (CURRENT_TABLE, REVISIONS_TABLE)
+    inlined = {
+        row[0]
+        for row in catalog.execute(
+            f"SELECT scope_entry FROM ducklake_options({quote_literal(ALIAS)}) "
+            "WHERE option_name = 'data_inlining_row_limit' AND scope = 'TABLE' AND value = '10000'"
+        ).fetchall()
+    }
+    for table in inline_targets:
+        if f"main.{table}" not in inlined:
+            catalog.keep_rows_inline(table)
     for table in (REVISIONS_TABLE, HISTORY_TABLE):
+        if table not in existing:
+            continue
         have = set(catalog.column_types(table))
         for name, kind in RECORD_COLUMNS:
             if name not in have:
@@ -243,15 +261,18 @@ def move_lean_records(catalog: Catalog) -> int:
 
 def next_revision(catalog: Catalog, dataset: str) -> int:
     """The number the next revision of *dataset* takes: one more than any recorded."""
-    found = []
-    for table in (REVISIONS_TABLE, HISTORY_TABLE):
-        if catalog.has_table(table):
-            found.append(
-                catalog.execute(
-                    f"SELECT max(revision) FROM {table} WHERE dataset = ?", [dataset]
-                ).fetchone()[0]
-            )
-    return max((int(value) for value in found if value is not None), default=0) + 1
+    existing = set(catalog.tables())
+    sources = [
+        f"SELECT max(revision) AS r FROM {table} WHERE dataset = ?"
+        for table in (REVISIONS_TABLE, HISTORY_TABLE)
+        if table in existing
+    ]
+    if not sources:
+        return 1
+    row = catalog.execute(
+        f"SELECT max(r) FROM ({' UNION ALL '.join(sources)})", [dataset] * len(sources)
+    ).fetchone()
+    return (int(row[0]) if row and row[0] is not None else 0) + 1
 
 
 def set_current(catalog: Catalog, dataset: str, revision_id: str, unique: bool | None) -> None:
@@ -353,11 +374,38 @@ def read_overrides(catalog: Catalog) -> dict[tuple[str, str], tuple[int, bool]]:
     }
 
 
+def _current_lookup(catalog: Catalog) -> dict[str, tuple[str, bool | None]] | None:
+    """Current revision and key-uniqueness flag for every dataset on a read-only catalog.
+
+    Reads only ``_sync_state`` so callers that never need ``_snapshot_map`` do
+    not pay to scan ``_revisions``, ``_revision_history`` and ``_revision_reads``.
+    """
+    if not catalog.read_only:
+        return None
+    current_snapshot = catalog.snapshot()
+    with _lookup_lock:
+        full = getattr(catalog, "_record_lookup", None)
+        if full is not None and full[0] == current_snapshot:
+            return full[1].current
+        kept = getattr(catalog, "_current_record_lookup", None)
+    if kept is not None and kept[0] == current_snapshot:
+        return kept[1]
+    current: dict[str, tuple[str, bool | None]] = {}
+    if catalog.has_table(CURRENT_TABLE):
+        for dataset, revision_id, flag in catalog.execute(
+            f"SELECT dataset, revision_id, unique_keys FROM {CURRENT_TABLE}"
+        ).fetchall():
+            current[dataset] = (revision_id, flag)
+    with _lookup_lock:
+        catalog._current_record_lookup = (current_snapshot, current)
+    return current
+
+
 def current_revision_id(catalog: Catalog, dataset: str) -> str | None:
     """The current revision of *dataset*: the one its table was last brought to."""
-    lookup = _lookup(catalog)
-    if lookup is not None:
-        entry = lookup.current.get(dataset)
+    current = _current_lookup(catalog)
+    if current is not None:
+        entry = current.get(dataset)
         return entry[0] if entry else None
     if not catalog.has_table(CURRENT_TABLE):
         return None
@@ -376,9 +424,9 @@ def current_revision_ids(catalog: Catalog) -> dict[str, str]:
 
 def keys_unique(catalog: Catalog, dataset: str) -> bool | None:
     """Whether *dataset*'s table has one row per key; ``None`` when not yet checked."""
-    lookup = _lookup(catalog)
-    if lookup is not None:
-        entry = lookup.current.get(dataset)
+    current = _current_lookup(catalog)
+    if current is not None:
+        entry = current.get(dataset)
         return entry[1] if entry else None
     if not catalog.has_table(CURRENT_TABLE):
         return None
