@@ -33,6 +33,42 @@ def _verdict(*rows, job="daily:core", **ending):
     return run_verdict(rows, run_id="r1", job_name=job, **ending)
 
 
+def test_a_research_derive_waiting_for_its_input_does_not_fail_the_day():
+    # Init does not fetch industry_members. The first daily still runs
+    # derive_industry_index, which skips until the fundamentals group lands.
+    verdict = _verdict(
+        _row("daily_bars"),
+        _row(
+            "industry_index",
+            "skipped",
+            "input_unavailable",
+            criticality="research",
+            usable_result=0,
+            rows_written=0,
+            error_message="missing committed input: industry_members",
+        ),
+        status="degraded",
+    )
+    assert verdict.state is RunState.OK
+    assert verdict.causes == ()
+    assert [item.dataset for item in verdict.notes] == ["industry_index"]
+
+
+def test_a_core_step_waiting_for_its_input_still_fails_the_day():
+    verdict = _verdict(
+        _row(
+            "daily_bars",
+            "skipped",
+            "input_unavailable",
+            criticality="core",
+            usable_result=0,
+            rows_written=0,
+        )
+    )
+    assert verdict.state is RunState.FAILED
+    assert verdict.causes[0].dataset == "daily_bars"
+
+
 def test_a_day_delivered_over_older_gaps_is_ok():
     # 2026-12-23: every row of the day arrived, and the run read as degraded.
     verdict = _verdict(
@@ -111,6 +147,28 @@ def test_only_a_scheduled_run_stores_success_over_older_gaps(tmp_path):
     # The backfill's resume logic reads the word; the verdict is the same.
     assert manifest.get_run(backfill)["status"] == "degraded"
     assert manifest.run_summary(backfill)["run_state"] == "ok"
+
+
+def test_a_daily_that_skipped_a_research_derive_stores_success(tmp_path):
+    manifest = Manifest(tmp_path / "manifest.db")
+    run_id = manifest.start_run("daily", {"trade_date": "2026-12-25"})
+    manifest.record_dataset_result(
+        run_id, "daily_bars", "fetch", "success", criticality="core", rows_written=10
+    )
+    manifest.record_dataset_result(
+        run_id,
+        "industry_index",
+        "derive",
+        "skipped",
+        criticality="research",
+        reason_code="input_unavailable",
+        error_message="missing committed input: industry_members",
+        rows_written=0,
+    )
+    manifest.finish_run(run_id, "degraded")
+    run = manifest.get_run(run_id)
+    assert run["status"] == "success"
+    assert manifest.run_summary(run_id)["run_state"] == "ok"
 
 
 def test_a_run_that_missed_something_stores_its_reason(tmp_path):

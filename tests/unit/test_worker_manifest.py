@@ -903,7 +903,8 @@ def test_retry_requeues_stale_running_batch(worker_config, monkeypatch):
     assert retry["stale_marked_failed"] == 2
     assert retry["batch_timeout"] == {"running_to_stale": 1, "stale_to_failed": 1}
     assert retry["retried"] == 1
-    assert retry["status"] == "degraded"
+    assert retry["status"] == "success"
+    assert retry["run_state"] == "ok"
     assert retry["execution_status"] == "completed"
     skipped = next(r for r in retry["results"] if r["step"] == "derive_industry_index")
     assert skipped["reason_code"] == "input_unavailable"

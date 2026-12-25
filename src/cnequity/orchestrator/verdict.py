@@ -126,6 +126,12 @@ def _judge(row: Mapping[str, Any]) -> Shortfall | None:
             return Shortfall(str(row["dataset"]), "offline", "offline", message)
         return found("failed", "execution_error")
     if reason == "input_unavailable":
+        # A core dataset that cannot run is this day's failure. An extended
+        # derive whose input another schedule group has not built yet is not:
+        # `cne init` leaves `industry_members` for the fundamentals group, and
+        # the core wave still asks for `industry_index` on that first daily.
+        if str(row.get("criticality") or "core") != "core":
+            return found("note", "input_unavailable")
         return found("failed", "input_unavailable")
     if status == RunStatus.SKIPPED:
         return None
