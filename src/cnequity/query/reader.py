@@ -475,7 +475,7 @@ def _read_dataset(
             # Part of the key, so no row left out here could decide one kept.
             if items and "item_code" in PRIMARY_KEYS.get(dataset, []):
                 scanned = scanned.filter(pl.col("item_code").is_in(items))
-            df = scanned.collect()
+            df = scanned.collect(engine="streaming")
         except FileNotFoundError as exc:
             raise ReaderError(_missing_dataset_message(dataset, root, config)) from exc
     before_preview = df

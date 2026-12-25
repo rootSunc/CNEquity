@@ -1203,7 +1203,7 @@ def _symbol_last_bar(config: Config, trade_date: date) -> pl.DataFrame | None:
             pl.col("trade_date").min().alias("first_bar"),
             pl.col("trade_date").max().alias("last_bar"),
         )
-        .collect()
+        .collect(engine="streaming")
     )
     return None if out.is_empty() else out
 
@@ -3098,7 +3098,7 @@ def untraded_instrument_findings(config: Config, trade_date: date) -> list[dict]
     if not has_dataset(config, "daily_bars"):
         return []
     start = trade_date - timedelta(days=365)
-    bars = (
+    per_symbol = (
         scan_dataset(
             config,
             "daily_bars",
@@ -3108,16 +3108,16 @@ def untraded_instrument_findings(config: Config, trade_date: date) -> list[dict]
             canonical="daily_bars",
         )
         .select("symbol", "volume", "amount")
-        .collect()
+        .group_by("symbol")
+        .agg(
+            pl.len().alias("rows"),
+            pl.col("volume").fill_null(0).max().alias("_max_volume"),
+            pl.col("amount").fill_null(0).max().alias("_max_amount"),
+        )
+        .collect(engine="streaming")
     )
-    if bars.is_empty():
+    if per_symbol.is_empty():
         return []
-
-    per_symbol = bars.group_by("symbol").agg(
-        pl.len().alias("rows"),
-        pl.col("volume").fill_null(0).max().alias("_max_volume"),
-        pl.col("amount").fill_null(0).max().alias("_max_amount"),
-    )
     # A handful of rows proves nothing: a security listed last week can be quiet.
     untraded = per_symbol.filter(
         (pl.col("_max_volume") <= 0) & (pl.col("_max_amount") <= 0) & (pl.col("rows") >= 20)
@@ -3155,6 +3155,62 @@ def _policy_base(source: str, registered: set[str]) -> str | None:
         if source == candidate or source.startswith(f"{candidate}_"):
             return candidate
     return None
+
+
+def _distinct_sources(config: Config, name: str, partition_col: str | None) -> list[str] | None:
+    """Distinct non-null ``source`` labels in *name*, using catalog column stats when exact.
+
+    When every file of a single-source partition has ``min == max`` for ``source``,
+    catalog statistics already name its only source label without opening any
+    Parquet file; only mixed-source or stat-less files are scanned.
+    """
+    from cnequity.query import catalog_read
+
+    try:
+        stats = catalog_read.read_with(
+            config,
+            lambda catalog: catalog.file_stats(name, "source") if catalog.has_table(name) else None,
+        )
+    except Exception:  # noqa: BLE001 — fall back to scanning on non-catalog layouts
+        stats = None
+
+    if stats is not None:
+        if not stats:
+            return []
+        present: set[str] = set()
+        mixed: list[str] = []
+        for entry in stats:
+            if entry.low is not None and entry.low == entry.high:
+                present.add(entry.low)
+            else:
+                mixed.append(entry.path)
+        if mixed:
+            try:
+                scanned = (
+                    pl.scan_parquet(mixed, hive_partitioning=False, extra_columns="ignore")
+                    .select("source")
+                    .unique()
+                    .collect(engine="streaming")
+                    .get_column("source")
+                    .to_list()
+                )
+                present.update(v for v in scanned if v)
+            except Exception:  # noqa: BLE001 — fall back to full scan if schema differs
+                stats = None
+        if stats is not None:
+            return sorted(present)
+
+    try:
+        return (
+            scan_dataset(config, name, partition_col=partition_col)
+            .select("source")
+            .unique()
+            .collect(engine="streaming")
+            .get_column("source")
+            .to_list()
+        )
+    except Exception:  # noqa: BLE001 — a dataset with no source column is fine
+        return None
 
 
 def undeclared_source_findings(
@@ -3203,16 +3259,8 @@ def undeclared_source_findings(
             continue
         if not has_dataset(config, name):
             continue
-        try:
-            present = (
-                scan_dataset(config, name, partition_col=spec.partition_col)
-                .select("source")
-                .unique()
-                .collect()
-                .get_column("source")
-                .to_list()
-            )
-        except Exception:  # noqa: BLE001 — a dataset with no source column is fine
+        present = _distinct_sources(config, name, spec.partition_col)
+        if present is None:
             continue
         declared = {
             value

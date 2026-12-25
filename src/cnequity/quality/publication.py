@@ -418,10 +418,12 @@ def evaluate_publication(
             name: None if parts is None else sorted(parts) for name, parts in scope.items()
         },
     }
+    cloned_view: Config | None = None
     try:
         with tempfile.TemporaryDirectory(prefix="cnequity-publication-") as directory:
             root = Path(directory)
             view = replace(config, data_root=root)
+            cloned_view = view
             # A lake's rows are in its catalog; only a folder without one is copied.
             for spec in DATASETS.values() if not is_lake_meta(config.meta_root) else ():
                 source = logical_root(config, spec)
@@ -531,10 +533,8 @@ def evaluate_publication(
         ]
         report["blocked_datasets"] = sorted(candidates) if mode == "block" else []
     finally:
-        if lake_write is not None or _has_catalog(config):
-            from cnequity.query import catalog_read
-
-            catalog_read.close_all()
+        if cloned_view is not None and (lake_write is not None or _has_catalog(config)):
+            _forget(cloned_view)
     report["blocked"] = bool(report.get("blocked_datasets"))
     path = config.meta_root / "quality" / "publication" / f"{run_id}.json"
     write_json_atomic(path, report, indent=2, default=str)

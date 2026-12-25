@@ -252,16 +252,17 @@ def apply_universe_filter(
             raise UniverseCoverageError(f"{universe} universe requires published instruments")
         return df
 
-    valid_symbols = instruments.filter(_all_a_symbol_expr(universe=universe))["symbol"]
-    inst = instruments.select("symbol", _exchange_listing_expr().alias("list_date"), "delist_date")
-    df = df.join(inst, on="symbol", how="left")
-    df = df.filter(
-        pl.col("list_date").is_null() | (pl.col("list_date") <= pl.col(date_col))
-    ).filter(pl.col("delist_date").is_null() | (pl.col("delist_date") >= pl.col(date_col)))
     # An existing instruments catalog with zero valid all-A symbols is a real
-    # empty universe (for example an ETF/CDR-only fixture), not a reason to
-    # bypass the filter and leak every input row through.
-    df = df.filter(pl.col("symbol").is_in(valid_symbols.to_list()))
+    # empty universe (for example an ETF/CDR-only fixture), so filtering first
+    # and inner-joining enforces both membership and list/delist bounds in one pass.
+    inst = instruments.filter(_all_a_symbol_expr(universe=universe)).select(
+        "symbol", _exchange_listing_expr().alias("list_date"), "delist_date"
+    )
+    df = df.join(inst, on="symbol", how="inner")
+    df = df.filter(
+        (pl.col("list_date").is_null() | (pl.col("list_date") <= pl.col(date_col)))
+        & (pl.col("delist_date").is_null() | (pl.col("delist_date") >= pl.col(date_col)))
+    )
     if df.is_empty():
         return df.drop(["list_date", "delist_date"], strict=False)
 
@@ -291,7 +292,11 @@ def apply_universe_filter(
 
     if strict and not df.is_empty():
         requested = df.select(["symbol", date_col]).unique()
-        covered = status.select(["symbol", pl.col("trade_date").alias(date_col)]).unique().collect()
+        covered = (
+            status.select(["symbol", pl.col("trade_date").alias(date_col)])
+            .unique()
+            .collect(engine="streaming")
+        )
         missing = requested.join(covered, on=["symbol", date_col], how="anti")
         if not missing.is_empty():
             missing_dates = sorted(missing[date_col].unique().to_list())
