@@ -18,8 +18,10 @@ the same lock and re-check its command once did:
 * ``misbound_actions``: ex-rights events taken from another security's TDX
   answer, proven by the archived answers (before the gap repair, so that it
   does not read them as the security's own);
-* ``corporate_action_gaps``: ex-rights events both factor sources step on and
-  the lake lacks. It asks Baostock, and only when its offline plan found a gap;
+* ``corporate_action_gaps``: ex-rights events the lake lacks, shown by both
+  factor sources or by the exchange's own previous close (after ``bar_fields``,
+  which fills it). It asks Baostock and then the issuer's notices, and only
+  when its offline plan found a gap;
 * ``session_decisions``: sessions without a bar that kept answers speak about,
   decided by the session rules (last, because a missing bar takes its factor
   only where the lake shows no corporate action). Where one source speaks
@@ -81,11 +83,7 @@ def _misbound_actions(config, today: date) -> dict:
 def _corporate_action_gaps(config, today: date) -> dict:
     from cnequity.storage.repairs.corporate_action_gaps import repair_corporate_action_gaps
 
-    # It plans from the factor arbitration `cne derive adj_factor_source`
-    # writes; a lake that never ran it has nothing to plan from, not a failure.
-    if not any((config.meta_root / "quality" / "evidence").glob("adj_factor_source_arbitration-*")):
-        return {"applied": False, "rows": 0}
-    return repair_corporate_action_gaps(config, apply=True)
+    return repair_corporate_action_gaps(config, today, apply=True)
 
 
 def _session_decisions(config, today: date) -> dict:
