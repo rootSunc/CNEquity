@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from cnequity.i18n import N_, NP_, Message
 
@@ -205,8 +205,19 @@ def dump_if_triggered(path: str, file=None) -> bool:
         os.remove(path)
     except OSError:
         return False
-    faulthandler.dump_traceback(file=file or sys.stderr, all_threads=True)
+    _dump_stacks(file or sys.stderr)
     return True
+
+
+def _dump_stacks(file) -> None:
+    """Write every thread's stack to *file*, from a thread that holds the interpreter lock.
+
+    Holding it keeps the other threads' frames still while they are read. The
+    C signal handler ``faulthandler.register`` installs reads them while they
+    run, and crashed every busy run it was tried on (Python 3.12, 2026-12-25).
+    """
+    with suppress(OSError, ValueError, RuntimeError):
+        faulthandler.dump_traceback(file=file, all_threads=True)
 
 
 def _watch_stack_trigger(path: str) -> None:
@@ -218,19 +229,61 @@ def _watch_stack_trigger(path: str) -> None:
         dump_if_triggered(path)
 
 
+#: The process whose SIGUSR1 already reaches a watcher: a fork inherits the
+#: handler but not the thread.
+_signal_watch_pid: int | None = None
+
+
+def _watch_stack_signal(reader: int, signum: int) -> None:
+    while data := os.read(reader, 1024):
+        if signum in data:
+            _dump_stacks(sys.stderr)
+
+
+def _dump_on_signal(signum: int) -> None:
+    """Wake a thread that dumps the stacks whenever *signum* arrives.
+
+    A Python signal handler waits for the main thread to leave C code, which a
+    stuck one may never do. The wakeup descriptor is written the moment the
+    signal arrives, whatever the main thread is doing.
+    """
+    global _signal_watch_pid
+    if _signal_watch_pid == os.getpid():
+        return
+    reader, writer = os.pipe()
+    os.set_blocking(writer, False)
+
+    def handler(_signum: int, _frame: object) -> None:
+        # An event loop (`cne serve`) puts its own descriptor in place of
+        # this one; leave it there and pass the request on by hand.
+        current = signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
+        if current != writer:
+            signal.set_wakeup_fd(current)
+            with suppress(BlockingIOError):
+                os.write(writer, bytes([signum]))
+
+    signal.signal(signum, handler)
+    signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
+    threading.Thread(
+        target=_watch_stack_signal, args=(reader, signum), name="cne-stack-signal", daemon=True
+    ).start()
+    _signal_watch_pid = os.getpid()
+
+
 def enable_stack_dumps() -> bool:
     """Make ``kill -USR1 <pid>`` write every thread's stack to stderr.
 
     #56 asked how to see where a quiet run was stuck, and the only answer was
-    to install py-spy on the server first. The interpreter can already do it:
-    ``faulthandler`` dumps from a C signal handler, so it answers even while
-    the main thread is blocked. Pool workers call this too, so a worker's own
-    stack is one ``kill`` away.
+    to install py-spy on the server first. The interpreter can already do it
+    (:func:`_dump_stacks`), from a daemon thread, so it answers while the main
+    thread is blocked. Pool workers call this too, so a worker's own stack is
+    one ``kill`` away.
 
-    Windows has no SIGUSR1: a daemon thread there watches for the file
-    :func:`stack_trigger_path` names and dumps when it appears. It needs the
-    interpreter lock, so a thread stuck inside C code that holds it delays the
-    dump. Off when stderr has no file descriptor. Returns whether dumps are on.
+    Windows has no SIGUSR1: the daemon thread there watches for the file
+    :func:`stack_trigger_path` names. Either way a thread stuck inside C code
+    that holds the interpreter lock delays the dump. Off when stderr has no
+    file descriptor, and outside the main thread, which alone may set a signal
+    handler. Returns whether dumps are on.
     """
     global _stack_dumps, _trigger_watch
     try:
@@ -239,7 +292,9 @@ def enable_stack_dumps() -> bool:
         return False
     sig = getattr(signal, "SIGUSR1", None)
     if sig is not None:
-        faulthandler.register(sig, file=sys.stderr, all_threads=True, chain=False)
+        if threading.current_thread() is not threading.main_thread():
+            return False
+        _dump_on_signal(sig)
     elif sys.platform == "win32":
         with _lock:
             if _trigger_watch is None:

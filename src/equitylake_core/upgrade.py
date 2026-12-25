@@ -27,6 +27,7 @@ version that ran it.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -35,8 +36,21 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import polars as pl
+
 from equitylake_core import records
-from equitylake_core.catalog import ALIAS, CATALOG_FILE, Catalog, backup_sqlite, quote_identifier
+from equitylake_core.catalog import (
+    ALIAS,
+    CATALOG_FILE,
+    DATA_DIR,
+    KNOWN_METADATA_FORMATS,
+    METADATA,
+    Catalog,
+    CatalogError,
+    backup_sqlite,
+    file_key,
+    quote_identifier,
+)
 from equitylake_core.files import write_json_atomic
 from equitylake_core.holds import HoldStore, snapshot_object
 from equitylake_core.lock import lake_maintenance
@@ -152,6 +166,133 @@ def _has_catalog(root: Path) -> bool:
     return (root / CATALOG_FILE).is_file()
 
 
+def _own_path(
+    path: str, below: Sequence[str], roots: Sequence[str], size: int | None
+) -> str | None:
+    """Absolute *path* relative to one of *below*, directories of this lake's data; else ``None``.
+
+    *path* is this lake's own when it lies under one of *roots*, the data
+    directory's spellings. A lake that was copied or moved names the directory
+    it came from: the file is then recognized by the rest of its path, and
+    only when this lake has a file of the recorded *size* there (``None``: a
+    file waiting to be deleted, which may already be gone).
+    """
+    path = file_key(path)
+    folded = os.path.normcase(path)
+    for directory in below:
+        for root in roots:
+            base = f"{root}/{directory}"
+            if folded.startswith(os.path.normcase(base)):
+                return path[len(base) :]
+    for directory in below:
+        marker = f"/{DATA_DIR}/{directory}"
+        at = folded.rfind(os.path.normcase(marker))
+        if at < 0:
+            continue
+        rest = path[at + len(marker) :]
+        if size is None:
+            return rest
+        try:
+            if Path(roots[0], directory, rest).stat().st_size == size:
+                return rest
+        except OSError:
+            continue
+    return None
+
+
+def _absolute_rows(catalog: Catalog) -> tuple[dict[str, list[tuple[int, str, str]]], list[str]]:
+    """Catalog rows naming one of the lake's own files by an absolute path.
+
+    ``({metadata table: [(file id, stored path, relative path)]}, paths left as they are)``.
+    """
+    if catalog.borrows_data or catalog.metadata_format() not in KNOWN_METADATA_FORMATS:
+        return {}, []
+    roots = list(dict.fromkeys(map(file_key, (catalog.data_root, catalog.data_root.resolve()))))
+    found: dict[str, list[tuple[int, str, str]]] = {}
+    left: list[str] = []
+
+    def sort_out(table: str, key: int, path: str, below: Sequence[str], size: int | None) -> None:
+        own = _own_path(path, below, roots, size)
+        if own is None:
+            left.append(path)
+        else:
+            found.setdefault(table, []).append((key, path, own))
+
+    directories: dict[int, set[str]] = {}
+    for table_id, schema, table in catalog.execute(
+        f"SELECT DISTINCT t.table_id, s.path, t.path FROM {METADATA}.ducklake_table t "
+        f"JOIN {METADATA}.ducklake_schema s USING (schema_id) "
+        "WHERE s.path_is_relative AND t.path_is_relative"
+    ).fetchall():
+        directories.setdefault(table_id, set()).add(schema + table)
+    for name, key in (
+        ("ducklake_data_file", "data_file_id"),
+        ("ducklake_delete_file", "delete_file_id"),
+    ):
+        for file_id, table_id, path, size in catalog.execute(
+            f"SELECT {key}, table_id, path, file_size_bytes FROM {METADATA}.{name} "
+            "WHERE NOT path_is_relative"
+        ).fetchall():
+            # Stored relative to the table's directory, which must then be the only one it had.
+            below = sorted(directories.get(table_id, ()))
+            sort_out(name, file_id, path, below if len(below) == 1 else (), size)
+    schemas = [
+        path
+        for (path,) in catalog.execute(
+            f"SELECT DISTINCT path FROM {METADATA}.ducklake_schema WHERE path_is_relative"
+        ).fetchall()
+    ]
+    name = "ducklake_files_scheduled_for_deletion"
+    for file_id, path in catalog.execute(
+        f"SELECT data_file_id, path FROM {METADATA}.{name} WHERE NOT path_is_relative"
+    ).fetchall():
+        # Stored relative to the data directory. Left absolute, a copied lake's
+        # clean-up deletes the file of the lake it was copied from.
+        for schema in schemas:
+            own = _own_path(path, [schema], roots, None)
+            if own is not None:
+                found.setdefault(name, []).append((file_id, path, schema + own))
+                break
+        else:
+            left.append(path)
+    return found, left
+
+
+def _has_absolute_rows(root: Path) -> bool:
+    if not _has_catalog(root):
+        return False
+    with Catalog(root, read_only=True) as catalog:
+        return bool(_absolute_rows(catalog)[0])
+
+
+def _store_relative_paths(root: Path, *, apply: bool) -> dict[str, Any]:
+    """Name the lake's own files relative to its data directory, in every snapshot.
+
+    Only the catalog's spelling of a path changes: no file is touched and no
+    snapshot is made. ``left`` counts paths that name no file of this lake.
+    """
+    if not _has_catalog(root):
+        return {"affected": 0, "left": 0, "examples": []}
+    with Catalog(root, read_only=not apply) as catalog:
+        found, left = _absolute_rows(catalog)
+        if apply and found:
+            rows = [(name, *row) for name, listed in found.items() for row in listed]
+            columns = {"name": pl.String, "id": pl.Int64, "stored": pl.String, "own": pl.String}
+            catalog.con.register("own_paths", pl.DataFrame(rows, schema=columns, orient="row"))
+            with catalog.transaction():
+                for name, listed in found.items():
+                    key = "delete_file_id" if name == "ducklake_delete_file" else "data_file_id"
+                    changed = catalog.execute(
+                        f"UPDATE {METADATA}.{name} AS f SET path = p.own, path_is_relative = true "
+                        "FROM own_paths p "
+                        f"WHERE p.name = ? AND f.{key} = p.id AND f.path = p.stored",
+                        [name],
+                    ).fetchone()
+                    if changed is None or changed[0] != len(listed):
+                        raise CatalogError(f"{name}: {changed} of {len(listed)} paths changed")
+    return {"affected": sum(map(len, found.values())), "left": len(left), "examples": left[:5]}
+
+
 def _lean_records(root: Path) -> bool:
     if not _has_catalog(root):
         return False
@@ -233,6 +374,13 @@ def format_migrations(root: str | Path, registry=None) -> tuple[Migration, ...]:
     """
     root = Path(root)
     found = [
+        # First: the others read tables, and a moved lake finds no file until this ran.
+        Migration(
+            id="core.relative-paths",
+            title="Name the lake's files relative to it, so a copied or moved lake reads its own",
+            run=partial(_store_relative_paths, root),
+            needed=partial(_has_absolute_rows, root),
+        ),
         Migration(
             id="core.revision-history",
             title=(

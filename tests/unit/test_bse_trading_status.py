@@ -285,6 +285,62 @@ def test_newly_seen_beijing_listing_uses_only_unambiguous_confirmed_dates(tmp_pa
     assert len(calls) == 5
 
 
+def test_a_new_lake_dates_its_beijing_stocks_in_one_request(tmp_path, monkeypatch):
+    """The board names no listing date; 359 of 360 stocks of a new lake had none."""
+    from cnequity.datasets.instruments import eastmoney_beijing
+    from cnequity.steps.reference import _fill_beijing_listing_dates
+
+    config = _config(tmp_path)
+    config.tdx_allow_mock = False
+    config.sources["eastmoney"] = True
+    held = date(2024, 2, 1)
+    frame = pl.DataFrame(
+        {
+            "symbol": ["920571.BJ", "920926.BJ", "920573.BJ", "920574.BJ", "600001.SH"],
+            "source": ["bse"] * 4 + ["tdx_protocol"],
+            "asset_type": ["stock"] * 5,
+            "list_date": [None, None, held, None, None],
+            "delist_date": [None] * 5,
+        },
+        schema_overrides={"list_date": pl.Date, "delist_date": pl.Date},
+    )
+    asked = []
+
+    def window(report, columns, filter_expr, **_kwargs):
+        asked.append(report)
+        return [
+            {"SECURITY_CODE": code, "SELECT_LISTING_DATE": listed}
+            for code, listed in (
+                ("920571", "2021-12-15 00:00:00"),
+                ("870726", "2023-03-01 00:00:00"),  # the old code of 920926
+                ("920573", "2020-01-01 00:00:00"),  # the lake's own date stands
+                ("920574", "2022-05-05 00:00:00"),  # two dates: neither is taken
+                ("920574", "2022-05-06 00:00:00"),
+                ("920999", None),  # not listed yet
+            )
+        ]
+
+    monkeypatch.setattr(eastmoney_beijing, "read_window", window)
+    dated = _fill_beijing_listing_dates(config, frame)
+    assert dated["list_date"].to_list() == [
+        date(2021, 12, 15),
+        date(2023, 3, 1),
+        held,
+        None,
+        None,
+    ]
+    assert len(asked) == 1
+    # Nothing left to date: nothing is asked.
+    _fill_beijing_listing_dates(config, dated.filter(pl.col("symbol") != "920574.BJ"))
+    assert len(asked) == 1
+
+    def down(*_args, **_kwargs):
+        raise RuntimeError("route down")
+
+    monkeypatch.setattr(eastmoney_beijing, "read_window", down)
+    assert _fill_beijing_listing_dates(config, frame).equals(frame)
+
+
 def test_a_later_board_still_says_who_is_listed(tmp_path, monkeypatch):
     """An init on the morning of 2026-12-25, for 12-24, published no Beijing stock.
 

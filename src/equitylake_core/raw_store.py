@@ -366,8 +366,11 @@ def _payload_bytes(payload: Any, payload_format: str | None) -> tuple[bytes, str
     return encoded, payload_format or "json"
 
 
-def _write_bytes_once(path: Path, data: bytes) -> None:
-    """Atomically create *path* without replacing an existing immutable file."""
+def _write_bytes_once(path: Path, data: bytes) -> bool:
+    """Atomically create *path* without replacing an existing immutable file.
+
+    Returns True if *path* was newly created, False if an existing file won.
+    """
     _reject_symlink_path(path, label="payload")
     existing = _lstat(path)
     if existing is not None:
@@ -375,6 +378,7 @@ def _write_bytes_once(path: Path, data: bytes) -> None:
             raise RawArchiveError(f"raw archive payload is a symlink: {path}")
         if not stat.S_ISREG(existing.st_mode):
             raise RawArchiveError(f"raw archive payload is not a regular file: {path}")
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     _reject_symlink_path(path.parent, label="payload parent")
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -386,10 +390,19 @@ def _write_bytes_once(path: Path, data: bytes) -> None:
             os.fsync(handle.fileno())
         # An existing file with the same hash is the immutable payload already
         # present. Do not overwrite it; callers verify the bytes afterwards.
-        publish_once(temporary, path)
+        return publish_once(temporary, path)
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+
+
+_STDLIB_GZIP_COMPRESS = gzip.compress
+
+
+def _compress_gzip(raw: bytes) -> bytes:
+    if gzip.compress is _STDLIB_GZIP_COMPRESS:
+        return gzip.compress(raw, compresslevel=1, mtime=0)
+    return gzip.compress(raw, mtime=0)
 
 
 def _decompress_payload(compressed: bytes, compression: str, path: Path) -> bytes:
@@ -752,7 +765,7 @@ class RawStore:
             and _lstat(self.payload_file((base / f"{digest}.gz").relative_to(self.home))) is None
         ):
             compression = "none"
-        compressed = gzip.compress(raw, mtime=0) if compression == "gzip" else raw
+        compressed = _compress_gzip(raw) if compression == "gzip" else raw
         suffix = ".gz" if compression == "gzip" else ".bin"
         relative_payload = (base / f"{digest}{suffix}").relative_to(self.home)
         payload_path = self.payload_file(relative_payload, writing_format=fmt)
@@ -771,32 +784,29 @@ class RawStore:
             metadata_path.relative_to(self.root),
             label="metadata",
         )
+        created = False
         if _lstat(payload_path) is not None or not is_packed(payload_path):
-            _write_bytes_once(payload_path, compressed)
-        if compression == "gzip" and _lstat(payload_path) is not None:
-            # Python 3.11 and 3.12+ gzip the same bytes differently, so a payload
-            # fetched again the same day after an interpreter change compresses
-            # to other bytes. The address is the decoded content: when the
-            # stored copy decodes to it, that copy is the payload's form.
-            try:
+            created = _write_bytes_once(payload_path, compressed)
+        if not created:
+            # Do not trust an existing content-addressed file merely because its
+            # path and byte length match. Re-decode and hash it once on every
+            # archive hit, including the same-size replacement case.
+            if compression == "gzip" and _lstat(payload_path) is not None:
+                # Python 3.11 and 3.12+ (or different compression levels) gzip
+                # the same bytes differently; the address is the decoded content.
                 _verify_stored_payload(
                     payload_path, digest=digest, compression=compression, payload_bytes=len(raw)
                 )
-            except RawArchiveError:
-                pass  # the check below names what is wrong with it
-            else:
                 compressed = payload_path.read_bytes()
-        # Do not trust an existing content-addressed file merely because its
-        # path and byte length match.  Re-decode and hash it on every archive
-        # hit, including the same-size replacement case.
-        _verify_stored_payload(
-            payload_path,
-            compressed,
-            digest=digest,
-            compression=compression,
-            payload_bytes=len(raw),
-            compressed_bytes=len(compressed),
-        )
+            else:
+                _verify_stored_payload(
+                    payload_path,
+                    compressed,
+                    digest=digest,
+                    compression=compression,
+                    payload_bytes=len(raw),
+                    compressed_bytes=len(compressed),
+                )
         relative_payload = relative_payload.as_posix()
         relative_metadata = metadata_path.relative_to(self.home).as_posix()
         record = self.record_type(

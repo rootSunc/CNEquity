@@ -422,7 +422,7 @@ def test_backfill_valuation_locked_writes_chunks(cfg, monkeypatch):
 
 
 def test_backfill_valuation_locked_honors_requested_window(cfg, monkeypatch):
-    set_backfill(cfg, start=date(2024, 5, 1), end=date(2024, 6, 1))
+    set_backfill(cfg, start=date(2024, 4, 1), end=date(2024, 6, 1))
     monkeypatch.setattr(
         "cnequity.storage.repairs.valuation_orphans.purge_valuation_orphan_symbols",
         lambda config: {"purged": 0},
@@ -463,9 +463,9 @@ def test_backfill_valuation_locked_honors_requested_window(cfg, monkeypatch):
 
     result = fund._backfill_valuation_metrics_locked(cfg, date(2024, 6, 28), "run-window")
 
-    assert result["history_start"] == "2024-05-01"
+    assert result["history_start"] == "2024-04-01"
     assert result["history_end"] == "2024-06-01"
-    assert calls == [(date(2024, 5, 1), date(2024, 6, 1))]
+    assert calls == [(date(2024, 4, 1), date(2024, 6, 1))]
 
 
 @pytest.mark.parametrize(

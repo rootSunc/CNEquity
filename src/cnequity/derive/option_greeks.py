@@ -28,7 +28,6 @@ every exchange, so values can be compared.
 
 from __future__ import annotations
 
-import math
 from datetime import date
 
 import numpy as np
@@ -52,7 +51,6 @@ _PARITY_EXCHANGES = ["CFE", "SH", "SZ"]
 
 def _parity_forwards(frame: pl.DataFrame) -> dict[tuple[str, date], float]:
     """Forward per (series, session) from put-call parity on settlements."""
-    out: dict[tuple[str, date], float] = {}
     calls = frame.filter(pl.col("option_type") == "C").select(
         "series", "trade_date", "strike", pl.col("settle").alias("c"), "rate", "t"
     )
@@ -62,15 +60,21 @@ def _parity_forwards(frame: pl.DataFrame) -> dict[tuple[str, date], float]:
     pairs = calls.join(puts, on=["series", "trade_date", "strike"], how="inner").drop_nulls(
         ["c", "p"]
     )
-    for (series, day), group in pairs.group_by(["series", "trade_date"]):
-        nearest = group.with_columns((pl.col("c") - pl.col("p")).abs().alias("_gap")).sort("_gap")
-        near = nearest.head(PARITY_STRIKES)
-        forwards = [
-            row["strike"] + math.exp(row["rate"] * row["t"]) * (row["c"] - row["p"])
-            for row in near.iter_rows(named=True)
-        ]
-        out[(series, day)] = float(np.median(forwards))
-    return out
+    if pairs.is_empty():
+        return {}
+    agg = (
+        pairs.with_columns(
+            (pl.col("c") - pl.col("p")).abs().alias("_gap"),
+            (
+                pl.col("strike")
+                + (pl.col("rate") * pl.col("t")).exp() * (pl.col("c") - pl.col("p"))
+            ).alias("_fwd"),
+        )
+        .sort(["series", "trade_date", "_gap"], maintain_order=True)
+        .group_by(["series", "trade_date"], maintain_order=True)
+        .agg(pl.col("_fwd").head(PARITY_STRIKES).median().alias("_forward"))
+    )
+    return {(series, day): float(fwd) for series, day, fwd in agg.iter_rows()}
 
 
 def compute_option_greeks(

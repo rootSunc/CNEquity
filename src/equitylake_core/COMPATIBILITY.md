@@ -13,6 +13,7 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 | 0.3.3 | 0.30.0 | not released |
 | 0.3.4 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
 | 0.4.0 | 0.31.0 | checked on the unreleased 0.2.0 tree |
+| 0.4.1 | checked on the unreleased tree; package version still 0.31.0 | pending wheel check before `core-v0.4.1` tag |
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake
 written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`
@@ -22,6 +23,18 @@ dataset order.
 0.4.0 keeps the 0.3.4 public names. It bounds the read cache, keeps a pinned
 install while a process still runs from it, and retries a Windows path replace.
 A lake written by 0.3.4 stays readable.
+
+0.4.1 keeps the 0.4.0 public names and lake format unchanged. It creates record
+tables with their full schema in one DDL statement, opens `LakeWrite`'s
+read-only catalog lazily, defers whole-lake column-stats prefetching until
+multiple tables are read, avoids redundant `fsync` on ephemeral rate-limit
+state, and moves raw archiving out of `Fetcher`'s lock with faster gzip and
+single-pass hit verification. On Windows it stores the paths of registered
+files and scheduled deletions relative to the lake, as other systems already
+did; 0.4.0 and earlier stored them absolute there, so a copied lake read the
+original's files. A lake that holds such paths owes the new format migration
+`core.relative-paths`, which the market's upgrade command applies; until then
+it reads and writes as before. 0.4.0 reads the upgraded lake.
 
 CNEquity 0.30.0 stays on its exact 0.3.3 pin. CNEquity 0.31.0 requires
 `>=0.4.0,<0.5`. Two market packages install together when their core ranges

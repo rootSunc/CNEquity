@@ -110,7 +110,9 @@ def test_upgrade_backs_up_moves_the_records_and_lets_writes_continue(tmp_path):
         pytest.skip(str(exc))
     migrations = format_migrations(root)
     assert [m.id for m in owed({}, migrations)] == ["core.revision-history"]
-    assert dict(migrations[0].run(apply=False)) == {"affected": 2}  # a preview changes nothing
+    assert dict(owed({}, migrations)[0].run(apply=False)) == {
+        "affected": 2
+    }  # a preview changes nothing
     assert [m.id for m in owed({}, migrations)] == ["core.revision-history"]
 
     with Catalog(root, read_only=True) as catalog:

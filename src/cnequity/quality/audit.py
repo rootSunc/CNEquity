@@ -63,10 +63,8 @@ from cnequity.quality.st_coverage import st_evidence_coverage_report
 from cnequity.quality.tick_checks import trade_ticks_findings
 from cnequity.quality.trading_status_coverage import trading_state_coverage_findings
 from cnequity.quality.unit_checks import (
-    daily_bars_amount_completeness_findings,
-    daily_bars_implied_price_findings,
     daily_bars_turnover_defect_findings,
-    daily_bars_volume_unit_findings,
+    daily_bars_unit_findings,
     valuation_ratio_unit_findings,
 )
 from cnequity.query.calendar import last_trading_day
@@ -560,9 +558,8 @@ def _lake_findings(
         findings.extend(daily_bar_finality_findings(config, trade_date))
     findings.extend(trading_calendar_horizon_findings(config, trade_date))
     findings.extend(trading_calendar_official_findings(config))
-    findings.extend(daily_bars_volume_unit_findings(config, trade_date))
-    findings.extend(daily_bars_amount_completeness_findings(config, trade_date))
     if feeds("daily_bars"):
+        findings.extend(daily_bars_unit_findings(config, trade_date))
         findings.extend(daily_bars_turnover_defect_findings(config, trade_date, full=full))
     if feeds(
         "daily_bars",
@@ -577,7 +574,7 @@ def _lake_findings(
         findings.extend(_optional_intraday_findings(config, trade_date))
     # Reaches an external vendor for ~12 quotes; gated on [sources.sina] so a
     # lake without it (and every unit test) stays offline.
-    if not offline:
+    if not offline and feeds("daily_bars"):
         findings.extend(
             daily_bars_close_crosscheck_findings(config, last_trading_day(config, trade_date))
         )
@@ -602,49 +599,64 @@ def _lake_findings(
         findings.extend(adj_factor_coverage_findings(config, trade_date))
     if feeds("daily_bars", "instruments", "delisting_events", "trading_status"):
         findings.extend(universe_survivorship_findings(config, trade_date))
-    findings.extend(instrument_listing_order_findings(config))
-    findings.extend(untraded_instrument_findings(config, trade_date))
+    if feeds("instruments"):
+        findings.extend(instrument_listing_order_findings(config))
+    if feeds("daily_bars"):
+        findings.extend(untraded_instrument_findings(config, trade_date))
     findings.extend(undeclared_source_findings(config, None if scope is None else set(scope)))
-    findings.extend(daily_bars_implied_price_findings(config, trade_date))
     if feeds("valuation_metrics"):
         findings.extend(valuation_ratio_unit_findings(config, trade_date))
-    findings.extend(balance_sheet_identity_findings(config))
-    findings.extend(share_structure_vendor_findings(config, trade_date))
+    if feeds("financial_statement_items"):
+        findings.extend(balance_sheet_identity_findings(config))
+    if feeds("share_structure"):
+        findings.extend(share_structure_vendor_findings(config, trade_date))
     findings.extend(degraded_job_findings(config))
     if feeds("adj_factors", "corporate_actions", "instruments", "trading_calendar"):
         findings.extend(adj_factor_arbitration_findings(config))
     # After the price-based check, so the loud days it already named are not
     # reported a second time by the factor-based one.
-    findings.extend(
-        unrecorded_ex_event_findings(
-            config,
-            trade_date,
-            exclude={
-                (finding.get("symbol"), finding.get("trade_date"))
-                for finding in findings
-                if finding.get("check") == "missing_corporate_action"
-            },
+    if feeds(
+        "adj_factors",
+        "corporate_actions",
+        "daily_bars",
+        "instruments",
+        "share_structure",
+        "trading_calendar",
+    ):
+        findings.extend(
+            unrecorded_ex_event_findings(
+                config,
+                trade_date,
+                exclude={
+                    (finding.get("symbol"), finding.get("trade_date"))
+                    for finding in findings
+                    if finding.get("check") == "missing_corporate_action"
+                },
+            )
         )
-    )
     if feeds("adj_factors", "corporate_actions", "instruments", "trading_calendar"):
         findings.extend(unstepped_corporate_action_findings(config, trade_date))
     if feeds("daily_bars"):
         findings.extend(daily_bars_arbitration_findings(config))
-    findings.extend(financial_statement_peer_findings(config))
-    findings.extend(index_constituents_peer_findings(config))
+    if feeds("financial_statement_items"):
+        findings.extend(financial_statement_peer_findings(config))
+    if feeds("index_constituents"):
+        findings.extend(index_constituents_peer_findings(config))
     if feeds("daily_bars", "adj_factors"):
         # The SQL adjustment macros against load(), on a sample; about a second.
         findings.extend(adjustment_parity_findings(config, trade_date))
     if feeds("announcement_index", "margin_trading", "sector_members", "industry_members"):
         # Re-parses the archived answers of recent days; reads no network.
         findings.extend(raw_replay_findings(config, trade_date))
-    findings.extend(
-        corporate_action_classification_findings(
-            config, trade_date - timedelta(days=ADJ_RECON_LOOKBACK_DAYS), trade_date
+    if feeds("corporate_actions"):
+        findings.extend(
+            corporate_action_classification_findings(
+                config, trade_date - timedelta(days=ADJ_RECON_LOOKBACK_DAYS), trade_date
+            )
         )
-    )
     # Both sides already in curated — costs no requests (issue #10).
-    findings.extend(st_label_crosscheck_findings(config, trade_date))
+    if feeds("trading_status", "instruments"):
+        findings.extend(st_label_crosscheck_findings(config, trade_date))
     if feeds("trading_status", "daily_bars"):
         findings.extend(trading_status_bars_findings(config, trade_date))
     # This warning-only inventory spans all history. A partition-scoped

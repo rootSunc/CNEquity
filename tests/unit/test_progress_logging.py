@@ -258,6 +258,89 @@ def test_sigusr1_dumps_the_stack_of_a_blocked_run():
     assert "stuck_in_this_frame" in stderr
 
 
+_BUSY = """
+import json, re, sys, threading, time
+from cnequity.progress import enable_stack_dumps
+def deep(n, **k):
+    return json.dumps({"a": [n] * 5}) if n <= 0 else deep(n - 1, **k)
+def gen(n):
+    for i in range(n):
+        yield re.sub("a", "b", "aaa" * 3)
+def work():
+    while True:
+        deep(40, x=1); list(gen(50)); [deep(5) for _ in range(5)]
+assert enable_stack_dumps()
+for _ in range(6):
+    threading.Thread(target=work, daemon=True).start()
+print("ready", flush=True)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGUSR1")
+def test_a_busy_run_survives_being_asked_where_it_is():
+    """The C handler of ``faulthandler.register`` read running frames and crashed the run.
+
+    Every one of six busy processes died within three signals (2026-12-25).
+    """
+    import signal
+    import subprocess
+    import time
+
+    code = _BUSY + "threading.Event().wait(60)\n"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        for _ in range(20):
+            proc.send_signal(signal.SIGUSR1)
+            time.sleep(0.05)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        _, stderr = proc.communicate(timeout=10)
+    assert "in work" in stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGUSR1")
+@pytest.mark.parametrize(
+    "hold",
+    [
+        # A C call that returns to no bytecode until it is over.
+        "import hashlib; hashlib.pbkdf2_hmac('sha256', b'a', b'b', 50_000_000)",
+        # An event loop takes the wakeup descriptor over.
+        "import asyncio; asyncio.run(asyncio.sleep(2))",
+    ],
+    ids=["inside C code", "inside an event loop"],
+)
+def test_stacks_are_dumped_whatever_holds_the_main_thread(hold):
+    import signal
+    import subprocess
+    import time
+
+    code = (
+        "from cnequity.progress import enable_stack_dumps\n"
+        "assert enable_stack_dumps()\n"
+        "def stuck_in_this_frame():\n"
+        "    print('ready', flush=True)\n"
+        f"    {hold}\n"
+        "stuck_in_this_frame()\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGUSR1)
+        time.sleep(0.5)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        _, stderr = proc.communicate(timeout=10)
+    assert stderr.count("stuck_in_this_frame") == 1
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows names the trigger file, not SIGUSR1")
 def test_heartbeat_says_how_to_dump_stacks_once(caplog, monkeypatch):
     from cnequity import progress

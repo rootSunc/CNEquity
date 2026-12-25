@@ -68,6 +68,7 @@ class WorkItem:
 
 def producer(dataset: str) -> str | None:
     """The step that writes *dataset*."""
+    import cnequity.steps  # noqa: F401 — registration is the import
     from cnequity.orchestrator.registry import STEP_REGISTRY
 
     if dataset in STEP_REGISTRY and dataset in STEP_REGISTRY[dataset].outputs:

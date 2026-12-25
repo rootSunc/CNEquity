@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from cnequity.domain.datasets import DATASETS, RETIRED_STEPS
+from cnequity.domain.datasets import DATASETS, DERIVE_COMMAND_DATASETS, RETIRED_STEPS
 from cnequity.orchestrator.backfill_request import (
     REPAIRS,
     BackfillRequest,
@@ -19,8 +19,16 @@ from cnequity.orchestrator.backfill_request import (
 )
 from cnequity.run_scope import RunFlags
 
-#: Datasets a backfill can still fetch; a retired one keeps only its history.
-FETCHED = sorted(set(DATASETS) - set(RETIRED_STEPS))
+#: Datasets a backfill can still fetch; a retired one keeps only its history,
+#: and a derived one is `cne derive`'s.
+FETCHED = sorted(set(DATASETS) - set(RETIRED_STEPS) - DERIVE_COMMAND_DATASETS)
+
+
+@pytest.mark.parametrize("dataset", sorted(DERIVE_COMMAND_DATASETS))
+def test_a_computed_dataset_is_refused_with_the_command_that_builds_it(dataset):
+    """`cne sync --datasets minute_bars_15m --start D` ended in a KeyError traceback."""
+    with pytest.raises(BackfillRequestError, match=f"cne derive {dataset}"):
+        validate(BackfillRequest(dataset, start=date(2026, 12, 8)))
 
 
 def test_a_retired_dataset_is_refused_with_its_reason():

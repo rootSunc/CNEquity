@@ -66,6 +66,167 @@ def _describe(ratio: float) -> str:
     return "volume does not reconcile against amount / close"
 
 
+def _volume_unit_findings_from_frame(df: pl.DataFrame, start: date, trade_date: date) -> list[dict]:
+    findings: list[dict] = []
+    if not {"volume", "amount", "close", "source"}.issubset(df.columns):
+        return findings
+    stats = (
+        df.filter(
+            (pl.col("volume") > 0)
+            & (pl.col("amount") > 0)
+            & (pl.col("close") > 0)
+            & pl.col("amount").is_not_null()
+            & pl.col("close").is_not_null()
+        )
+        .with_columns((pl.col("amount") / pl.col("close") / pl.col("volume")).alias("_ratio"))
+        .group_by("source")
+        .agg(
+            pl.len().alias("rows"),
+            pl.col("_ratio").median().alias("median_ratio"),
+        )
+    )
+    for row in stats.sort("source").iter_rows(named=True):
+        rows = int(row["rows"])
+        ratio = row["median_ratio"]
+        if rows < UNIT_CHECK_MIN_ROWS or ratio is None:
+            continue
+        ratio = float(ratio)
+        if UNIT_CHECK_RATIO_LOW <= ratio <= UNIT_CHECK_RATIO_HIGH:
+            continue
+        findings.append(
+            {
+                "dataset": "daily_bars",
+                "severity": "error",
+                "check": "daily_bars_volume_unit",
+                "message": (
+                    f"source={row['source']}: median amount/close/volume = {ratio:.4f} "
+                    f"over {rows} row(s) in {start.isoformat()}..{trade_date.isoformat()}; "
+                    f"expected ~1.0 because daily_bars.volume is 股 — {_describe(ratio)}"  # i18n-ignore: Chinese term in an English message
+                ),
+                "source": row["source"],
+                "median_ratio": ratio,
+                "rows": rows,
+                "window_start": start.isoformat(),
+                "window_end": trade_date.isoformat(),
+            }
+        )
+    return findings
+
+
+def _implied_price_findings_from_frame(
+    config: Config, df: pl.DataFrame, start: date, trade_date: date
+) -> list[dict]:
+    findings: list[dict] = []
+    if not {"symbol", "trade_date", "volume", "amount", "low", "high", "source"}.issubset(
+        df.columns
+    ):
+        return findings
+    broken = (
+        df.filter(
+            (pl.col("volume") > 0)
+            & (pl.col("amount") > 0)
+            & (pl.col("low") > 0)
+            & (pl.col("high") >= pl.col("low"))
+        )
+        .with_columns((pl.col("amount") / pl.col("volume")).alias("_px"))
+        .filter(
+            (
+                pl.col("amount")
+                < pl.col("low")
+                * (pl.col("volume") - IMPLIED_PRICE_LOT_SLACK).clip(lower_bound=0)
+                * (1 - IMPLIED_PRICE_SLACK)
+            )
+            | (
+                pl.col("amount")
+                > pl.col("high")
+                * (pl.col("volume") + IMPLIED_PRICE_LOT_SLACK)
+                * (1 + IMPLIED_PRICE_SLACK)
+            )
+        )
+        .select("symbol", "trade_date", "low", "high", "volume", "amount", "_px", "source")
+    )
+    return _finalize_implied_price_findings(config, broken, start, trade_date)
+
+
+def _amount_completeness_findings_from_frame(
+    df: pl.DataFrame, start: date, trade_date: date
+) -> list[dict]:
+    findings: list[dict] = []
+    if not {"amount", "source"}.issubset(df.columns):
+        return findings
+    frame = df.filter(pl.col("volume") > 0) if "volume" in df.columns else df
+    stats = frame.group_by("source").agg(
+        pl.len().alias("rows"),
+        pl.col("amount").is_null().sum().alias("missing_amount"),
+    )
+    for row in stats.sort("source").iter_rows(named=True):
+        rows = int(row["rows"])
+        missing = int(row["missing_amount"])
+        if rows < AMOUNT_COMPLETENESS_MIN_ROWS or not missing:
+            continue
+        ratio = missing / rows
+        source = str(row["source"])
+        expected = (
+            "expected for Sina (source does not publish turnover)"
+            if source == "sina"
+            else ("unexpected for this source")
+        )
+        findings.append(
+            {
+                "dataset": "daily_bars",
+                "severity": "info" if source == "sina" else "warning",
+                "check": "daily_bars_amount_completeness",
+                "message": (
+                    f"source={source}: {missing}/{rows} row(s) have null amount "
+                    f"({ratio:.1%}) over {start.isoformat()}..{trade_date.isoformat()}; {expected}"
+                ),
+                "source": source,
+                "expected_missing": source == "sina",
+                "rows": rows,
+                "missing_amount": missing,
+                "missing_ratio": ratio,
+                "window_start": start.isoformat(),
+                "window_end": trade_date.isoformat(),
+                "source_limited": source == "sina",
+            }
+        )
+    return findings
+
+
+def daily_bars_unit_findings(
+    config: Config,
+    trade_date: date,
+    *,
+    lookback_days: int = UNIT_CHECK_LOOKBACK_DAYS,
+) -> list[dict]:
+    """Run volume-unit, amount-completeness, and implied-price checks in one scan."""
+    if not has_dataset(config, "daily_bars"):
+        return []
+    start = trade_date - timedelta(days=lookback_days)
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
+    )
+    cols = set(lf.collect_schema().names())
+    wanted = [
+        c
+        for c in ("symbol", "trade_date", "volume", "amount", "low", "high", "close", "source")
+        if c in cols
+    ]
+    if not wanted:
+        return []
+    df = lf.select(wanted).collect(engine="streaming")
+    findings: list[dict] = []
+    findings.extend(_volume_unit_findings_from_frame(df, start, trade_date))
+    findings.extend(_amount_completeness_findings_from_frame(df, start, trade_date))
+    findings.extend(_implied_price_findings_from_frame(config, df, start, trade_date))
+    return findings
+
+
 def daily_bars_volume_unit_findings(
     config: Config,
     trade_date: date,
@@ -230,68 +391,10 @@ def _block_trade_coverage_end(config: Config) -> date | None:
     return last if isinstance(last, date) else None
 
 
-def daily_bars_implied_price_findings(
-    config: Config,
-    trade_date: date,
-    *,
-    lookback_days: int = UNIT_CHECK_LOOKBACK_DAYS,
+def _finalize_implied_price_findings(
+    config: Config, broken: pl.DataFrame, start: date, trade_date: date
 ) -> list[dict]:
-    """Rows whose own turnover, share count and range disagree.
-
-    `daily_bars_volume_unit_findings` takes a median per source, which is the
-    right shape for a source that rescaled every row and the wrong one for a
-    source that got a few rows wrong: the median stays at 1.0 and the broken
-    rows are invisible. This asks the question of each row on its own, and
-    needs no second source to answer it.
-
-    Measured over 2026-09-01..09-18: 255 of 16,949 ETF/LOF days and 8 of 77,324
-    stock days. 160806.SZ on 2026-09-11 is the shape of it — amount 2,825.6
-    agreeing to the cent with the minute stream, range 2.016..2.032, and volume
-    154,400, an implied 0.0183 per share. The cross-source check that did see
-    this read it as the *minute* data being wrong.
-    """
     findings: list[dict] = []
-    if not has_dataset(config, "daily_bars"):
-        return findings
-
-    start = trade_date - timedelta(days=lookback_days)
-    lf = scan_dataset(
-        config,
-        "daily_bars",
-        partition_col="trade_date",
-        start=start,
-        end=trade_date,
-        canonical="daily_bars",
-    )
-    cols = lf.collect_schema().names()
-    if not {"symbol", "trade_date", "volume", "amount", "low", "high", "source"}.issubset(cols):
-        return findings
-
-    broken = (
-        lf.filter(
-            (pl.col("volume") > 0)
-            & (pl.col("amount") > 0)
-            & (pl.col("low") > 0)
-            & (pl.col("high") >= pl.col("low"))
-        )
-        .with_columns((pl.col("amount") / pl.col("volume")).alias("_px"))
-        .filter(
-            (
-                pl.col("amount")
-                < pl.col("low")
-                * (pl.col("volume") - IMPLIED_PRICE_LOT_SLACK).clip(lower_bound=0)
-                * (1 - IMPLIED_PRICE_SLACK)
-            )
-            | (
-                pl.col("amount")
-                > pl.col("high")
-                * (pl.col("volume") + IMPLIED_PRICE_LOT_SLACK)
-                * (1 + IMPLIED_PRICE_SLACK)
-            )
-        )
-        .select("symbol", "trade_date", "low", "high", "volume", "amount", "_px", "source")
-        .collect(engine="streaming")
-    )
     broken = _net_of_beijing_block_trades(config, broken, start, trade_date)
     # A Beijing day after the last captured block-trade session cannot be
     # netted yet: its breach is unverified, not a row that disagrees with itself.
@@ -370,6 +473,70 @@ def daily_bars_implied_price_findings(
             }
         )
     return findings
+
+
+def daily_bars_implied_price_findings(
+    config: Config,
+    trade_date: date,
+    *,
+    lookback_days: int = UNIT_CHECK_LOOKBACK_DAYS,
+) -> list[dict]:
+    """Rows whose own turnover, share count and range disagree.
+
+    `daily_bars_volume_unit_findings` takes a median per source, which is the
+    right shape for a source that rescaled every row and the wrong one for a
+    source that got a few rows wrong: the median stays at 1.0 and the broken
+    rows are invisible. This asks the question of each row on its own, and
+    needs no second source to answer it.
+
+    Measured over 2026-09-01..09-18: 255 of 16,949 ETF/LOF days and 8 of 77,324
+    stock days. 160806.SZ on 2026-09-11 is the shape of it — amount 2,825.6
+    agreeing to the cent with the minute stream, range 2.016..2.032, and volume
+    154,400, an implied 0.0183 per share. The cross-source check that did see
+    this read it as the *minute* data being wrong.
+    """
+    if not has_dataset(config, "daily_bars"):
+        return []
+
+    start = trade_date - timedelta(days=lookback_days)
+    lf = scan_dataset(
+        config,
+        "daily_bars",
+        partition_col="trade_date",
+        start=start,
+        end=trade_date,
+        canonical="daily_bars",
+    )
+    cols = lf.collect_schema().names()
+    if not {"symbol", "trade_date", "volume", "amount", "low", "high", "source"}.issubset(cols):
+        return []
+
+    broken = (
+        lf.filter(
+            (pl.col("volume") > 0)
+            & (pl.col("amount") > 0)
+            & (pl.col("low") > 0)
+            & (pl.col("high") >= pl.col("low"))
+        )
+        .with_columns((pl.col("amount") / pl.col("volume")).alias("_px"))
+        .filter(
+            (
+                pl.col("amount")
+                < pl.col("low")
+                * (pl.col("volume") - IMPLIED_PRICE_LOT_SLACK).clip(lower_bound=0)
+                * (1 - IMPLIED_PRICE_SLACK)
+            )
+            | (
+                pl.col("amount")
+                > pl.col("high")
+                * (pl.col("volume") + IMPLIED_PRICE_LOT_SLACK)
+                * (1 + IMPLIED_PRICE_SLACK)
+            )
+        )
+        .select("symbol", "trade_date", "low", "high", "volume", "amount", "_px", "source")
+        .collect(engine="streaming")
+    )
+    return _finalize_implied_price_findings(config, broken, start, trade_date)
 
 
 def _instrument_classes(config: Config) -> pl.DataFrame | None:

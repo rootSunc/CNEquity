@@ -34,11 +34,11 @@ from cnequity.cli._shared import (
     star_hint_once,
 )
 from cnequity.config import validate_config, write_user_config
+from cnequity.domain.datasets import BACKFILL_START
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, _, localize
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.run_scope import backfill_of, set_backfill
-from cnequity.steps.common import BACKFILL_START
 from cnequity.storage.layout import init_data_layout
 from equitylake_core.runs import is_run_locked
 

@@ -828,7 +828,8 @@ class LakeWrite:
                 write.expect(dataset, self._scope.revisions.get(dataset))
         for name, check in self._checks:
             write.check(name, check)
-        records = self.store._catalog_records()
+        needs_carried = any(DATASETS[dataset].carried_receipt_metadata for dataset in changes)
+        records = self.store._catalog_records() if needs_carried else None
         for dataset in changes:
             checkout = self._checkouts[dataset]
             publish = datasets[dataset]

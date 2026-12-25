@@ -85,19 +85,36 @@ def _page_dates(pdf: pl.DataFrame) -> list[date | None]:
     return dates
 
 
-def _parse_bar_rows(
-    pdf: pl.DataFrame,
+def _record_dates(raw_rows: Sequence[Mapping[str, object]]) -> list[date | None]:
+    dates: list[date | None] = []
+    for row in raw_rows:
+        val = row.get("datetime", row.get("date"))
+        try:
+            dates.append(_coerce_date(val))
+        except (TypeError, ValueError, OverflowError):
+            dates.append(None)
+    return dates
+
+
+def _parse_bar_records(
+    raw_rows: Sequence[Mapping[str, object]] | object,
     sym: str,
     start: date,
     end: date,
     *,
     volume_in_lots: bool = True,
 ) -> list[dict]:
-    date_col = _date_column(pdf)
+    try:
+        info = parse_symbol(sym)
+    except ValueError:
+        info = None
+    etf = info is not None and is_etf_symbol(info.code, info.exchange)
+    max_volume = (2**63 - 1) // 100 if volume_in_lots else 2**63 - 1
     rows: list[dict] = []
-    for row in pdf.iter_rows(named=True):
+    for row in raw_rows:  # type: ignore[attr-defined]
+        val = row.get("datetime", row.get("date"))
         try:
-            td = _coerce_date(row[date_col])
+            td = _coerce_date(val)
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
         if td < start or td > end:
@@ -116,11 +133,7 @@ def _parse_bar_rows(
         if not all(math.isfinite(value) for value in (open_, high, low, close, volume, amount)):
             continue
         try:
-            raw_volume = finite_int64(
-                volume,
-                minimum=0,
-                maximum=(2**63 - 1) // 100 if volume_in_lots else 2**63 - 1,
-            )
+            raw_volume = finite_int64(volume, minimum=0, maximum=max_volume)
         except ValueError:
             continue
         # Lot-rounded volume can hide a fund's 1..99-share trade. Positive
@@ -132,13 +145,8 @@ def _parse_bar_rows(
         # flat NAV print (volume 0, amount 0); publishing it makes a quote out
         # of a price nobody traded at. Stock halt placeholders stay: a listed
         # share can sit a session with no print.
-        if raw_volume == 0 and amount == 0:
-            try:
-                info = parse_symbol(sym)
-            except ValueError:
-                info = None
-            if info is not None and is_etf_symbol(info.code, info.exchange):
-                continue
+        if raw_volume == 0 and amount == 0 and etf:
+            continue
         rows.append(
             {
                 "symbol": sym,
@@ -152,6 +160,19 @@ def _parse_bar_rows(
             }
         )
     return rows
+
+
+def _parse_bar_rows(
+    pdf: pl.DataFrame,
+    sym: str,
+    start: date,
+    end: date,
+    *,
+    volume_in_lots: bool = True,
+) -> list[dict]:
+    return _parse_bar_records(
+        pdf.iter_rows(named=True), sym, start, end, volume_in_lots=volume_in_lots
+    )
 
 
 def page_request(symbol: str, offset: int) -> Request:
@@ -218,35 +239,43 @@ class DailyBars:
         #: Called before an unreadable page is asked again (``Session.replace_server``).
         self.on_unreadable = on_unreadable
 
-    def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
+    def _walk_pages(
+        self, fetcher: Fetcher, request: Request
+    ) -> list[tuple[Request, bytes, list[dict]]]:
         from cnequity.sources.tdx_protocol.history_window import window_pages
 
         symbol = symbol_of(request)
 
-        def fetch(offset: int) -> tuple[Request, bytes, pl.DataFrame]:
+        def fetch(offset: int) -> tuple[Request, bytes, list[dict]]:
             if self.metrics is not None:
                 self.metrics["requests"] = int(self.metrics.get("requests", 0)) + 1
                 self.metrics["pages"] = int(self.metrics.get("pages", 0)) + 1
             page = page_request(symbol, offset)
+            checked: list[tuple[bytes, list[dict]]] = []
 
             def readable(body: bytes) -> None:
                 # A degraded server answers a count with no bars behind it.
                 # Ask again elsewhere rather than on the same connection.
                 try:
-                    records(page, body)
+                    decoded = records(page, body)
                 except FetchError as exc:
                     if self.on_unreadable is not None:
                         self.on_unreadable()
                     raise Retry(str(exc)) from None
+                checked[:] = [(body, decoded)]
 
             frame = fetcher.fetch(page, check=readable)
-            return page, frame, pl.DataFrame(records(page, frame))
+            if checked and checked[0][0] is frame:
+                decoded = checked[0][1]
+            else:
+                decoded = records(page, frame)
+            return page, frame, decoded
 
         try:
-            pages = list(
+            return list(
                 window_pages(
                     fetch,
-                    lambda page: _page_dates(page[2]),
+                    lambda page: _record_dates(page[2]),
                     self.start,
                     self.end,
                     page_size=PAGE_SIZE,
@@ -262,13 +291,24 @@ class DailyBars:
             )
         except _WalkError as exc:
             raise FetchError(request, str(exc)) from None
-        return [(page, frame) for page, frame, _ in pages]
+
+    def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
+        return [(page, frame) for page, frame, _ in self._walk_pages(fetcher, request)]
+
+    def fetch_rows(self, fetcher: Fetcher, request: Request) -> list[dict]:
+        """Walk and parse *request*'s pages in one decode pass per page."""
+        symbol = symbol_of(request)
+        out: list[dict] = []
+        for _page, _frame, decoded in self._walk_pages(fetcher, request):
+            if decoded:
+                out.extend(_parse_bar_records(decoded, symbol, self.start, self.end))
+        return out
 
     def parse(self, request: Request, frame: bytes) -> list[dict]:
         rows = records(request, frame)
         if not rows:
             return []
-        return _parse_bar_rows(pl.DataFrame(rows), symbol_of(request), self.start, self.end)
+        return _parse_bar_records(rows, symbol_of(request), self.start, self.end)
 
 
 def archive_for(config):
@@ -347,10 +387,7 @@ def confirm_quiet_funds(config, candidates: dict[str, dict[date, float]]) -> set
 
 
 def _rows(walk: DailyBars, fetcher: Fetcher, symbol: str) -> list[dict]:
-    out: list[dict] = []
-    for page, frame in walk.answer(fetcher, page_request(symbol, 0)):
-        out.extend(walk.parse(page, frame))
-    return out
+    return walk.fetch_rows(fetcher, page_request(symbol, 0))
 
 
 def fetch_daily_bars(

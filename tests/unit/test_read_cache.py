@@ -182,3 +182,47 @@ def test_lost_days_are_owed_even_when_no_dataset_is_kept_current(tmp_path, cache
     lost = {"dataset": ["x"], "cells": [2], "first": ["2026-11-05"], "reason": ["gone"]}
     monkeypatch.setattr("equitylake_core.coverage.lost_summary", lambda catalog: pl.DataFrame(lost))
     assert [(d.dataset, d.kind) for d in debts(cfg)] == [("x", "lost")]
+
+
+def test_a_trading_stock_without_a_listing_date_is_named(tmp_path, cache_home, monkeypatch):
+    """No listing date, no owed bar: a new lake missed weeks of 359 Beijing stocks in silence."""
+    cfg = Config(data_root=tmp_path / "data")
+    day = date(2024, 1, 2)
+    listed = {"asset_type": "stock", "delist_date": None, "name": "x", "source": "bse"}
+    rows = [
+        {"symbol": "920571.BJ", "list_date": None, **listed},
+        {"symbol": "920572.BJ", "list_date": date(2021, 11, 15), **listed},
+        {"symbol": "920573.BJ", "list_date": None, **listed},  # no bar: may not be listed yet
+    ]
+    publish_rows(
+        cfg,
+        "instruments",
+        pl.DataFrame(rows, schema_overrides={"list_date": pl.Date, "delist_date": pl.Date}),
+    )
+    publish_rows(cfg, "daily_bars", _bars(day, {"920571.BJ": 10.0, "920572.BJ": 10.0}))
+    assert planned_coverage.undated_traded(cfg, day, day) == ["920571.BJ"]
+    assert planned_coverage.undated_traded(cfg, date(2024, 1, 3), date(2024, 1, 4)) == []
+    monkeypatch.setattr(upkeep, "kept_current", lambda config, name, **_: name == "daily_bars")
+    monkeypatch.setattr("cnequity.orchestrator.run_window.current_anchor", lambda _cfg: day)
+    assert [d.cells for d in debts(cfg) if d.kind == "undated"] == [1]
+
+
+def test_bars_owed_per_stock_are_offered_the_command_that_fills_them(
+    tmp_path, cache_home, monkeypatch
+):
+    cfg = Config(data_root=tmp_path / "data")
+    day = date(2024, 1, 3)
+    stock = {"asset_type": "stock", "delist_date": None, "name": "x", "source": "bse"}
+    frame = pl.DataFrame(
+        [
+            {"symbol": s, "list_date": date(2021, 11, 15), **stock}
+            for s in ("920571.BJ", "920572.BJ")
+        ],
+        schema_overrides={"delist_date": pl.Date},
+    )
+    publish_rows(cfg, "instruments", frame)
+    publish_rows(cfg, "daily_bars", _bars(day, {"920571.BJ": 10.0}))
+    monkeypatch.setattr(upkeep, "kept_current", lambda config, name, **_: name == "daily_bars")
+    monkeypatch.setattr("cnequity.orchestrator.run_window.current_anchor", lambda _cfg: day)
+    owed = [d for d in debts(cfg) if d.kind == "fillable"]
+    assert [d.command for d in owed] == ["cne sync --datasets daily_bars --outstanding"]

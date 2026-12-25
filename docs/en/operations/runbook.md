@@ -25,7 +25,7 @@ The first lines of `cne status` say how far the core data reaches, whether the l
 How a run ended and what earlier days still owe are separate:
 
 - **The run** (`run_state` in `--json`) only asks whether this run fetched what was due: `ok`, `failed`, or `offline` when this machine lost its network. The exit code of the daily update and event streams follows it alone: 0 for `ok`, 1 otherwise. `causes` gives a reason code per dataset, and `next_command` the suggested next step.
-- **Debts** are gaps from earlier days, listed per dataset. They change neither the run's result nor an exit code: fillable (later updates ask again), unverified (came back short and never confirmed), lost (with the reason), and source retired. See `cne status --datasets`.
+- **Debts** are gaps from earlier days, listed per dataset. They change neither the run's result nor an exit code: fillable (later updates ask again; the command beside it fills it now), undated (stocks with no listing date, whose missing bars cannot be seen), unverified (came back short and never confirmed), lost (with the reason), and source retired. See `cne status --datasets`.
 
 When more of the day's securities are missing than `daily_bars_tip_unresolved_tolerance` allows (0.2% by default), the daily bars count as not fetched and the run is `failed`.
 

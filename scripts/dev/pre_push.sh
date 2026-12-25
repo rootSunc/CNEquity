@@ -10,6 +10,10 @@
 set -uo pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# A push from a linked worktree exports GIT_DIR. A test's `git init` in a
+# temporary directory then changes this repository (it set core.bare).
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 py="${CNE_PYTHON:-.venv/bin/python}"
 if [ ! -x "$py" ]; then

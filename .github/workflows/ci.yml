@@ -439,8 +439,9 @@ jobs:
         # tests/conftest.py handles Windows atexit noise only after a fully
         # successful session. Preserve pytest's exit code here so interruption
         # or an internal error cannot pass on a partial "N passed" summary.
+        # The engine's path tests too: only Windows spells a path two ways.
         shell: bash
-        run: pytest tests/unit -q -n auto --durations=25
+        run: pytest tests/unit src/equitylake_core/tests/test_core_lake_paths.py -q -n auto --durations=25
 
   # Same unit suite as Windows, in two shards. The tests that call plutil,
   # clonefile and the Darwin open-file limit do not run on Linux.

@@ -494,6 +494,26 @@ def refreshed(dataset: str) -> bool:
     return coverage_of(DATASETS[dataset], date.today()).by == "write"
 
 
+def due_again(config, datasets: Iterable[str], trade_date: date) -> set[str]:
+    """Those of *datasets* a day's own fetch still owes, though no watermark shows it.
+
+    One refreshed whole owes its latest session; one kept per quarter owes the
+    quarters its daily step asks again until they are disclosed.
+    """
+    names = sorted(
+        name
+        for name in datasets
+        if (coverage := coverage_of(DATASETS[name], trade_date, config)).by == "write"
+        or coverage.grain == "quarter"
+    )
+    if not names:
+        return set()
+    scope = Scope(trade_date - timedelta(days=SYNC_DAYS), trade_date)
+    with ledger(config) as catalog:
+        plans = planned(config, catalog, scope, names)
+    return {name for name in names if "gap" in plans[name].cells["state"]}
+
+
 def ledger_view(config, dataset: str) -> dict:
     """*dataset*'s owed-work fields, in the shape gap reports read.
 
@@ -606,6 +626,38 @@ def gap_keys(config, dataset: str, trade_date: date) -> list[tuple[str, date]]:
     )
 
 
+def undated_traded(config, start: date, end: date) -> list[str]:
+    """Live stocks in the ingest scope with bars in [*start*, *end*] but no listing date.
+
+    :class:`BarUniverse` leaves them out, so a bar one of them lacks is not
+    owed. Without a bar an undated code may just not be listed yet.
+    """
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
+
+    instruments = load_curated_instruments(config)
+    if instruments is None or not {"asset_type", "list_date", "delist_date"} <= set(
+        instruments.columns
+    ):
+        return []
+    undated = filter_ingest_universe(
+        instruments.filter(
+            pl.col("asset_type").is_in(["stock", "cdr"])
+            & pl.col("list_date").is_null()
+            & pl.col("delist_date").is_null()
+        )["symbol"].to_list(),
+        config.ingest_universe,
+    )
+    if not undated or not has_dataset(config, "daily_bars"):
+        return []
+    traded = (
+        scan_dataset(config, "daily_bars", start=start, end=end, symbols=undated)
+        .filter(pl.col("trade_date").is_between(start, end) & (pl.col("volume") > 0))
+        .select(pl.col("symbol").unique())
+        .collect()
+    )
+    return sorted(traded["symbol"].to_list())
+
+
 def owed_cells(config, dataset: str, start: date | None, end: date) -> list[tuple[str, date]]:
     """The (entity, day) cells *dataset* owes per entity in [*start*, *end*].
 
@@ -707,6 +759,14 @@ def settled_days(config, dataset: str, start: date, end: date, *, redo: str = "g
     # A blocked day (its inputs are not in yet) is not settled: the backfill asks.
     settled = cells.filter(pl.col("state").is_in(["covered", "empty", "lost", "not_due"]))
     return {date.fromisoformat(period) for period in settled["period"].unique().to_list()}
+
+
+def answered_days(config, dataset: str, start: date, end: date) -> set[date]:
+    """The days in [*start*, *end*] *dataset* has an answer for: rows, or a clean empty one."""
+    with ledger(config) as catalog:
+        cells = planned(config, catalog, Scope(start, end), [dataset])[dataset].cells
+    held = cells.filter(pl.col("state").is_in(["covered", "empty"]))
+    return {date.fromisoformat(period) for period in held["period"].unique().to_list()}
 
 
 def answer_finding(

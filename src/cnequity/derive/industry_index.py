@@ -91,21 +91,29 @@ def _membership(config: Config) -> pl.DataFrame:
     return df.with_columns(pl.col("industry_code").cast(pl.Utf8))
 
 
-def _priced_universe(config: Config) -> set[str]:
-    """Symbols with an adjustment factor *somewhere* — see `_hfq_returns`.
+def _priced_universe(
+    config: Config, *, start: date | None = None, end: date | None = None
+) -> set[str]:
+    """Symbols with an adjustment factor in [*start*, *end*] — see `_hfq_returns`.
 
-    Coarse on purpose: this only removes names that have no hfq series at all.
-    It cannot speak for individual sessions, which is why the row-level gap is
-    handled after the load rather than here.
+    Scoping to the requested window avoids scanning decades of historical
+    factors on a daily derive while keeping the exact same priced subset.
     """
 
     if not has_dataset(config, "adj_factors"):
         return set()
     return set(
-        scan_dataset(config, "adj_factors", partition_col="trade_date", hive=False)
+        scan_dataset(
+            config,
+            "adj_factors",
+            partition_col="trade_date",
+            start=start,
+            end=end,
+            hive=False,
+        )
         .select("symbol")
         .unique()
-        .collect()["symbol"]
+        .collect(engine="streaming")["symbol"]
         .to_list()
     )
 
@@ -250,16 +258,16 @@ def compute_industry_index(
         logger.warning("industry_index: no 申万 membership rows")
         return pl.DataFrame()
 
-    priced = _priced_universe(config)
+    # pct_change needs the prior close: load one trading day before *start*, then
+    # drop lookback-only rows so the emitted range stays [start, end].
+    load_start = _prior_trading_day(config, start) or start
+    priced = _priced_universe(config, start=load_start, end=end)
     symbols = sorted(set(members["symbol"].to_list()) & priced)
     logger.info(
         "industry_index: %d 申万 members, %d with an adjustment factor",
         members["symbol"].n_unique(),
         len(symbols),
     )
-    # pct_change needs the prior close: load one trading day before *start*, then
-    # drop lookback-only rows so the emitted range stays [start, end].
-    load_start = _prior_trading_day(config, start) or start
     rets = _hfq_returns(config, load_start, end, symbols)
     if rets.is_empty():
         logger.warning("industry_index: no priced bars in [%s, %s]", start, end)

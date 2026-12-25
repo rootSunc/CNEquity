@@ -1262,6 +1262,9 @@ def _render_findings(cfg, verdict, *, hidden: list[str], all_columns: bool) -> N
 
 _DEBT_WORDS = {
     "fillable": N_("Owed, asked again by later updates (last 45 days)"),
+    "undated": N_(
+        "No listing date, so bars these stocks lack go unseen (later updates ask for the date)"
+    ),
     "unverified": N_("Came back short, not confirmed since"),
     "lost": N_("Lost for good, no source serves it"),
     "retired": N_("Source stopped publishing"),
@@ -1283,7 +1286,12 @@ def _render_debts(cfg) -> None:
             continue
         click.echo(f"\n{_(_DEBT_WORDS[kind])}:")
         for item in found:
-            cells = _("{count} since {earliest}").format(count=item.cells, earliest=item.earliest)
+            if kind == "undated":
+                cells = _("{count} stocks").format(count=item.cells)
+            else:
+                cells = _("{count} since {earliest}").format(
+                    count=item.cells, earliest=item.earliest
+                )
             tail = item.command or item.reason
             click.echo(
                 f"  {item.dataset}  {cells if item.cells else item.earliest}"

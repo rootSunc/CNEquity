@@ -57,6 +57,8 @@ from equitylake_core import adjust as adjusting
 from equitylake_core import arrivals, derived, repairs
 from equitylake_core.catalog import (
     CATALOG_FILE,
+    DATA_DIR,
+    DATA_LINK,
     Catalog,
     CatalogError,
     pinned_snapshots,
@@ -792,8 +794,8 @@ class LakeWrite:
         self.run = run or f"run-{datetime.now():%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
         with ExitStack() as resources:
             resources.enter_context(lake_operation(lake.root))
-            self.catalog = resources.enter_context(lake.catalog())
             self._resources = resources.pop_all()
+        self._catalog: Catalog | None = None
         self._pending: dict[str, _Pending] = {}
         self._empty: list[tuple[str, str, str, str]] = []
         self._retired: list[str] = []
@@ -812,6 +814,13 @@ class LakeWrite:
         self._staging = (
             lake.root / STAGING_DIR / f"{_UNSAFE.sub('_', self.run)}.{uuid.uuid4().hex[:8]}"
         )
+
+    @property
+    def catalog(self) -> Catalog:
+        """Read-only catalog for staging ``put``/``replace`` writes, opened on first use."""
+        if self._catalog is None:
+            self._catalog = self._resources.enter_context(self.lake.catalog())
+        return self._catalog
 
     def __enter__(self) -> LakeWrite:
         return self
@@ -1285,21 +1294,29 @@ class LakeWrite:
         """
         if into is not None and self._pending:
             raise ValueError("only swapped partitions can be rehearsed")
-        catalog, registry = self.catalog, self.lake.registry
+        registry = self.lake.registry
         try:
-            with lake_read(self.lake.root):
-                bases = {dataset: _head(catalog, dataset) for dataset in self._pending}
-                plans = {
-                    dataset: changes
-                    for dataset, pending in self._pending.items()
-                    if (changes := self._stage(registry[dataset], pending))
-                }
+            bases: dict[str, int | None] = {}
+            plans: dict[str, list[_Change]] = {}
+            if self._pending:
+                catalog = self.catalog
+                with lake_read(self.lake.root):
+                    bases = {dataset: _head(catalog, dataset) for dataset in self._pending}
+                    plans = {
+                        dataset: changes
+                        for dataset, pending in self._pending.items()
+                        if (changes := self._stage(registry[dataset], pending))
+                    }
             rejected = {
                 dataset: {reason: entry[0] for reason, entry in pending.rejects.items()}
                 for dataset, pending in self._pending.items()
                 if pending.rejects
             }
-            retired = [name for name in dict.fromkeys(self._retired) if catalog.has_table(name)]
+            retired = (
+                [name for name in dict.fromkeys(self._retired) if self.catalog.has_table(name)]
+                if self._retired
+                else []
+            )
             for dataset in dict.fromkeys(self._rebuilt):
                 pending = self._pending.get(dataset)
                 if pending is None or not pending.replace:
@@ -1509,7 +1526,13 @@ class LakeWrite:
     ) -> None:
         """Place the market's files in *catalog*'s lake and record the revision they make."""
         dataset = spec.name
-        ours, theirs = self.catalog.data_root, catalog.data_root
+        link = self.lake.root / DATA_LINK
+        ours = (
+            Path(link.read_text(encoding="utf-8").strip())
+            if link.is_file()
+            else self.lake.root / DATA_DIR
+        )
+        theirs = catalog.data_root
         if found.unpartition and catalog.has_table(dataset):
             # Registered files are refused by a table the catalog partitions itself.
             catalog.unpartition(dataset)
@@ -1557,11 +1580,13 @@ class LakeWrite:
         write.swap(dataset, add=add, remove=remove, columns=spec.columns)
         where = " OR ".join(f"({part.where})" for part in found.partitions if part.where)
         column = found.partition_column
+        placed_digest: list[Any] = [None]
 
         def sync(catalog: Catalog) -> str | None:
             # Which revision the table now holds, and whether its keys are unique.
             if moved is not None:
                 placed = files_digest(catalog, dataset, add)
+                placed_digest[0] = placed
                 if placed.digest != moved.digest:
                     return (
                         f"{dataset}: the merged files hold {placed.rows} row(s) "
@@ -1585,7 +1610,10 @@ class LakeWrite:
         write.check(f"{dataset} sync state", sync)
 
         def row(catalog: Catalog) -> dict[str, object]:
-            digest = files_digest(catalog, dataset, holding)
+            if found.rows_unchanged and placed_digest[0] is not None and len(holding) == len(add):
+                digest = placed_digest[0]
+            else:
+                digest = files_digest(catalog, dataset, holding)
             rows[dataset] = digest.rows
             recorded = {
                 "dataset": dataset,

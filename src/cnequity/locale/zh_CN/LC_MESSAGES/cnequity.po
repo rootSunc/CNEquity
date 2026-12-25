@@ -4090,6 +4090,10 @@ msgid "No futures daily quote file was fetched for either of the last two weekda
 msgstr "最近两个工作日都没有取到期货日行情文件"
 
 #: cnequity/cli/quality_cmds.py
+msgid "No listing date, so bars these stocks lack go unseen (later updates ask for the date)"
+msgstr "没有上市日期，缺了日线看不出来（之后的更新会再查上市日期）"
+
+#: cnequity/cli/quality_cmds.py
 msgid "No locks are held."
 msgstr "当前没有被持有的锁。"
 
@@ -8467,6 +8471,11 @@ msgstr "{count} 项，最早 {earliest}"
 msgid "{count} smaller parts"
 msgstr "其余 {count} 个较小部分"
 
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "{count} stocks"
+msgstr "{count} 只"
+
 #: cnequity/cli/demo.py
 #, python-brace-format
 msgid "{data_root} holds the synthetic sample lake (source=mock). Real data is not written over it: pass another --data-root, or delete that directory first."
@@ -8481,6 +8490,11 @@ msgstr "{dataset} 采集未开启（[{block}].enabled = false），这次回补�
 #, python-brace-format
 msgid "{dataset} derive finished {status}"
 msgstr "{dataset} 重算结束，状态为 {status}"
+
+#: cnequity/orchestrator/backfill_request.py
+#, python-brace-format
+msgid "{dataset} is computed from other datasets, not fetched: `cne derive {dataset}`"
+msgstr "{dataset} 由其他数据集计算得出，不需要抓取，请运行 `cne derive {dataset}`"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format

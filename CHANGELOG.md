@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+- 修复：Windows 上复制或移动湖目录后，读到的是它自己的文件（需要新版 `equitylake-core`）。此前目录库在 Windows 上记的是绝对路径：复制出来的湖仍读原来那个湖的文件，在副本里清理旧文件还会删掉原湖的文件；移动后的湖则找不到数据。已有的湖运行一次 `cne upgrade --apply` 改为相对路径，只改目录库，不动数据文件；已经复制或移动过的湖，在新位置运行即可。Linux 和 macOS 不受影响。
+- 修复：Linux 和 macOS 上按日志提示运行 `kill -USR1 <pid>` 查看卡在哪里，不再让正在采集的进程崩溃。此前多线程繁忙时，发一到三次信号进程就会退出（可续跑）；现在照常打印所有线程的调用栈，任务继续。
+- 修复：新建的湖现在有北交所股票的上市日期，用一次请求从东财新股表取得。此前 360 只里只有 1 只有日期，其余股票缺了日线既不算欠账，也不会自动补。已经建好的湖在下一次日更时补上日期，近 45 天缺的北交所日线随后自动补采；更早的，或不想等到下一次日更，用 `cne sync --datasets daily_bars --outstanding`。
+- 改进：`cne check` 和 `cne status --datasets` 会列出「没有上市日期」的在市股票数。这些股票缺了日线无法判断，此前没有任何提示。
+- 修复：`cne check` 对欠着的日线给出的命令改为 `cne sync --datasets daily_bars --outstanding`。此前给的 `cne sync --datasets daily_bars` 在最新交易日已到齐时什么也不补。
+- 修复：`cne check` 和 `cne status --datasets` 给其他数据集的补数命令现在真的能补上。此前一律是 `cne sync --datasets X`，最新交易日已到齐时什么也不补。现在缺了中间几天的给出带起始日期的命令（如 `cne sync --datasets index_bars --start 2026-11-10`），由其他数据集算出来的给出 `cne derive X`；按季度的仍是 `cne sync --datasets X`，现在会去取还欠的季度；只由修复命令写入的表（如 `delisting_events`）不再算作欠账。
+- 修复：点名 `instruments`、`share_structure` 等每次整表刷新的数据集时，`cne sync --datasets X` 会按欠账刷新。此前它们没有水位，总是回答「没有落后的数据集」。
+- 改进：`cne sync --datasets valuation_metrics --start D` 补 45 天以内的窗口时，按交易日读东财估值报表，几天的缺口几十秒补完，也包含北交所。此前无论缺几天都用 Baostock 逐只股票查，全市场约需 14 小时。更长的窗口、2018 年以前或关闭东财时仍用 Baostock。
+- 修复：`regulatory_events` 把「查过公告、当天没有监管事件」记为已确认。此前这样的日子一直列在欠账里，重跑也消不掉。
+- 修复：对由其他数据集算出来的数据集（如 `minute_bars_15m`）运行 `cne backfill` 或带日期的 `cne sync`，现在提示改用 `cne derive`，不再抛出 Python 报错。
+- 改进：向量化派生、质检与查询热路径：`market_breadth` 按年批量聚合替代逐日过滤循环；`option_greeks` 平价远期改单次 Polars 分组聚合、`option_pricing` 隐含波动率增加活跃掩码与早停；`fund_factors`/`stock_factors` 消除 O(N²) 逐股过滤与行循环；`industry_index` 按窗口裁剪复权因子扫描；`undeclared_source_findings` 优先使用目录列统计跳过单来源 Parquet 文件扫描，日线三项量额单价质检合并为单次扫描；`day_digests` 复用单个 DuckDB 连接；发布门仅释放克隆目录连接而非清空全进程缓存；控制台按文件戳缓存分区/溯源统计；股票池过滤改单次内连接；实时报价缓存与任务队列避免重复拆分 DataFrame 与重复表结构探测。
+- 改进：优化湖引擎写入、采集与控制台路径性能：目录记录表改为一次性建全列并复用连接、避免提交时重复打开只读目录与重复哈希；移除请求限流与东财守卫的逐次 `fsync` 与冗余落盘，原始归档移出抓取锁并改用快速压缩且跳过新文件的双次读回解压校验；通达信日线改为单遍解包并对批次心跳按 15 秒节流；`cne` 启动不再预先加载全部采集步骤与 `numpy`；控制台按运行 ID 查询质量详情改为直读目标文件。
+
 ## [0.31.0] — 2026-12-25 · 建湖与日更修复，并升级湖引擎
 
 - 修复：新建的湖第一次运行 `cne run daily` 不再因为还没有行业成分而失败。`cne init` 不抓 `industry_members`，核心日更仍会尝试计算 `industry_index`；此前这一步因缺少输入被跳过，整次日更退出码为 1。现在这次跳过只记为说明，核心行情照常更新；行业成分入湖后的下一次日更再计算行业指数。

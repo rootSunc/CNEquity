@@ -58,6 +58,7 @@ from cnequity.orchestrator.outcomes import (
 )
 from cnequity.orchestrator.registry import (
     STEP_REGISTRY,
+    ensure_steps_registered,
     get_step,
     market_calendar,
     receipt_dataset,
@@ -191,6 +192,7 @@ class JobEngine:
     """Wave-based ingestion orchestrator."""
 
     def __init__(self, config: Config, *, calendar: Calendar | None = None):
+        ensure_steps_registered()
         self.config = config
         self.manifest = Manifest(config.manifest_path, config=config)
         # Which days trade and what day it is where the market trades.

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from cnequity.domain.datasets import DATASETS
+from cnequity.domain.datasets import DATASETS, DERIVE_COMMAND_DATASETS
 from cnequity.i18n import _
 
 #: Fetched from exchange files with the derivatives switches turned on.
@@ -115,6 +115,13 @@ def validate(request: BackfillRequest) -> None:
     if request.dataset in RETIRED_STEPS:
         raise BackfillRequestError(
             f"{request.dataset} is no longer fetched: {RETIRED_STEPS[request.dataset]}"
+        )
+    if request.dataset in DERIVE_COMMAND_DATASETS:
+        # No fetch step writes it; the engine answered with a KeyError traceback.
+        raise BackfillRequestError(
+            _(
+                "{dataset} is computed from other datasets, not fetched: `cne derive {dataset}`"
+            ).format(dataset=request.dataset)
         )
     spec = _spec(request)
     if request.repair is not None:

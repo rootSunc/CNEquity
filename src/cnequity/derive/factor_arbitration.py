@@ -251,9 +251,13 @@ def arbitrate_factor_sources(
         )
 
     contradictions, _ = factor_action_contradictions(config, symbols=symbols)
-    contradictions = contradictions.filter(
-        pl.col("symbol").map_elements(baostock_factor_symbol, return_dtype=pl.Boolean)
-    )
+    if not contradictions.is_empty():
+        eligible = [
+            s
+            for s in contradictions.get_column("symbol").unique().to_list()
+            if baostock_factor_symbol(s)
+        ]
+        contradictions = contradictions.filter(pl.col("symbol").is_in(eligible))
     if symbols:
         contradictions = contradictions.filter(pl.col("symbol").is_in(symbols))
     report: dict = {"contradictions": contradictions.height, "symbols": 0, "switch": []}
