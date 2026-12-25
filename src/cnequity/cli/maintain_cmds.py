@@ -199,6 +199,7 @@ _DERIVE_TARGETS = (
     "adj_factors",
     "adj_factor_source",
     "industry_index",
+    "market_breadth",
     "trading_status",
     "futures_continuous",
     "option_greeks",
@@ -213,7 +214,7 @@ def _list_derive_targets() -> None:
         click.echo(f"  {target}")
     click.echo(
         _(
-            "The daily update already computes adj_factors, industry_index and trading_status. "
+            "The daily update already computes adj_factors, industry_index and trading_status; the weekly macro_risk group computes market_breadth. "
             "A name is required to publish."
         )
     )
@@ -285,6 +286,7 @@ def _published_derive(cfg, dataset: str):
             required = {
                 "adj_factors": ("daily_bars",),
                 "industry_index": ("daily_bars", "industry_members"),
+                "market_breadth": ("daily_bars", "trading_calendar"),
                 "futures_continuous": ("futures_bars",),
                 "option_greeks": ("option_bars", "futures_bars"),
             }
@@ -300,6 +302,7 @@ def _published_derive(cfg, dataset: str):
                     f"{dataset}: missing input {', '.join(missing)}; build it first with {remedies}"
                 )
             yield outcome, output
+            records = outcome.pop("records", None)
             factor_result = outcome.pop("factor_result", None)
             if factor_result is not None:
                 scope_factor_inputs(cfg, inputs, factor_result, as_of)
@@ -310,6 +313,7 @@ def _published_derive(cfg, dataset: str):
                 as_of,
                 output,
                 input_revisions=inputs,
+                records=records,
                 coverage_status="partial"
                 if outcome["status"] in {"warning", "degraded"}
                 else "unknown",
@@ -395,7 +399,7 @@ def _published_derive(cfg, dataset: str):
     default=False,
     help=(
         N_(
-            "Rewrite all partitions of adj_factors / industry_index / option_greeks / minute_bars_15m|30m|60m (default: incremental only)."
+            "Rewrite all partitions of adj_factors / industry_index / market_breadth / option_greeks / minute_bars_15m|30m|60m (default: incremental only)."
         )
     ),
 )
@@ -405,7 +409,7 @@ def _published_derive(cfg, dataset: str):
     default=None,
     help=(
         N_(
-            "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
+            "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
         )
     ),
 )
@@ -415,7 +419,7 @@ def _published_derive(cfg, dataset: str):
     default=None,
     help=(
         N_(
-            "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and earlier."
+            "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and earlier."
         )
     ),
 )
@@ -445,6 +449,8 @@ def derive(
     `derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init
     and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.
     So running them here is a repair or covers an earlier window, not part of a normal day.
+    `market_breadth` is computed by the weekly `macro_risk` group, which checks only the last 45 days for changed inputs. Here every stored day is checked:
+    without options, days not computed yet or whose bars, status or factors changed since are recomputed; `--full` or a window recomputes all of them.
     `adj_factor_source` arbitrates conflicts between factors and corporate actions with Baostock; securities
     where Sina is shown wrong and Baostock agrees with the other events switch their whole factor to Baostock with `--apply`.
     `futures_continuous` and `option_greeks` update daily in the `derivatives` group.
@@ -503,6 +509,20 @@ def derive(
         with _published_derive(cfg, name) as (outcome, output):
             summary = derive_industry_index(cfg, start=start, end=end, full=full, output=output)
             outcome["rows_written"] = summary.get("rows", 0)
+        emit_json(summary, indent=2, default=str)
+        _exit_if_derive_degraded(outcome)
+    elif name == "market_breadth":
+        from cnequity.derive.market_breadth import derive_market_breadth
+
+        with _published_derive(cfg, name) as (outcome, output):
+            summary = derive_market_breadth(cfg, start=start, end=end, full=full, output=output)
+            outcome["records"] = summary.pop("records", None)
+            outcome["rows_written"] = summary["rows"]
+            if without := summary.get("days_without_result"):
+                outcome["status"] = "degraded"
+                outcome["error_message"] = _(
+                    "market_breadth: {count} stored day(s) can no longer be computed from the lake's bars and were kept as they were; first {day}"
+                ).format(count=len(without), day=without[0])
         emit_json(summary, indent=2, default=str)
         _exit_if_derive_degraded(outcome)
     elif name == "futures_continuous":

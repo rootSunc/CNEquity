@@ -15,6 +15,7 @@ or names other input rows than the lake holds now is derived again.
 from __future__ import annotations
 
 import hashlib
+from bisect import bisect_left
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
@@ -69,8 +70,8 @@ def input_digests(config, dataset: str, days: Iterable[date]) -> dict[date, str]
     sessions = list_trading_dates(config, days[0] - timedelta(days=30), days[-1])
     out: dict[date, str] = {}
     for day in days:
-        before = [session for session in sessions if session < day]
-        prior = before[-1] if before else None
+        at = bisect_left(sessions, day)
+        prior = sessions[at - 1] if at else None
         parts = [f"{name}={digests[name].get(day)}" for name in SAME_DAY[dataset]]
         parts += [
             f"{name}@prior={digests[name].get(prior) if prior else None}"

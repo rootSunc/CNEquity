@@ -15,7 +15,14 @@ from cnequity.datasets.macro_indicators.source import (
     fetch_macro_indicators,
 )
 from cnequity.datasets.share_unlock_schedule.source import fetch_share_unlock_schedule
-from cnequity.derive.market_breadth import MARKET_BREADTH_METRICS, compute_market_breadth
+from cnequity.derive.market_breadth import (
+    MARKET_BREADTH_METRICS,
+    compute_market_breadth,
+    validate_market_breadth_snapshot,
+)
+from cnequity.derive.market_breadth import (
+    START as BREADTH_START,
+)
 from cnequity.orchestrator.outcomes import InputUnavailableError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.quality.macro_checks import macro_revision_findings
@@ -190,51 +197,6 @@ def _recent_daily_rates(
     return _daily_rates_between(config, start, trade_date)
 
 
-def _validate_market_breadth_snapshot(df: pl.DataFrame) -> pl.DataFrame:
-    """Reject partial or duplicated derived metric sets before staging."""
-    if df.is_empty():
-        return df
-    required = {"trade_date", "metric_id", "value"}
-    missing = sorted(required - set(df.columns))
-    if missing:
-        raise RuntimeError(
-            "market_breadth: derived snapshot is missing required column(s): " + ", ".join(missing)
-        )
-    if df["trade_date"].n_unique() != 1:
-        raise RuntimeError("market_breadth: derived snapshot must contain exactly one trade_date")
-    valid = df.filter(
-        pl.col("metric_id").is_in(sorted(_MARKET_BREADTH_METRICS)) & pl.col("value").is_not_null()
-    )
-    if df.height != len(_MARKET_BREADTH_METRICS) or (
-        valid.height != len(_MARKET_BREADTH_METRICS)
-        or valid.get_column("metric_id").n_unique() != len(_MARKET_BREADTH_METRICS)
-    ):
-        raise RuntimeError(
-            "market_breadth: incomplete derived snapshot; expected exactly "
-            f"{len(_MARKET_BREADTH_METRICS)} unique non-null metrics, got {df.height} row(s)"
-        )
-    values = {
-        row["metric_id"]: row["value"]
-        for row in valid.select("metric_id", "value").iter_rows(named=True)
-    }
-    total = values["total_count"]
-    counts = [values[name] for name in ("advance_count", "decline_count", "flat_count")]
-    if (
-        total is None
-        or total <= 0
-        or any(
-            value < 0 for value in [*counts, values["limit_up_count"], values["limit_down_count"]]
-        )
-        or not 0 <= values["advance_ratio"] <= 1
-        or sum(counts) != total
-        or values["limit_up_count"] > values["advance_count"]
-        or values["limit_down_count"] > values["decline_count"]
-        or abs(values["advance_ratio"] - values["advance_count"] / total) > 1e-6
-    ):
-        raise RuntimeError("market_breadth: derived snapshot violates count/ratio invariants")
-    return df
-
-
 @register_step("macro_indicators", group="macro_risk")
 def step_macro_indicators(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if not config.sources.get("eastmoney", True):
@@ -371,9 +333,9 @@ def step_market_breadth(config: Config, trade_date: date, run_id: str, context: 
             trade_date,
             run_id,
             "market_breadth",
-            lambda d: _validate_market_breadth_snapshot(compute_market_breadth(config, d)),
+            lambda d: validate_market_breadth_snapshot(compute_market_breadth(config, d)),
             source="derived",
-            floor=date(2001, 1, 1),
+            floor=BREADTH_START,
             existing_dates_fn=lambda days: _existing_market_breadth_dates(config, days),
         )
     return run_incremental_fetched(
@@ -381,7 +343,7 @@ def step_market_breadth(config: Config, trade_date: date, run_id: str, context: 
         trade_date,
         run_id,
         "market_breadth",
-        lambda d: _validate_market_breadth_snapshot(compute_market_breadth(config, d)),
+        lambda d: validate_market_breadth_snapshot(compute_market_breadth(config, d)),
         source="derived",
         allow_empty=True,
     )

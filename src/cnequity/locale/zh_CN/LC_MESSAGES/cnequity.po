@@ -2657,6 +2657,8 @@ msgid ""
 "`derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init\n"
 "and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.\n"
 "So running them here is a repair or covers an earlier window, not part of a normal day.\n"
+"`market_breadth` is computed by the weekly `macro_risk` group, which checks only the last 45 days for changed inputs. Here every stored day is checked:\n"
+"without options, days not computed yet or whose bars, status or factors changed since are recomputed; `--full` or a window recomputes all of them.\n"
 "`adj_factor_source` arbitrates conflicts between factors and corporate actions with Baostock; securities\n"
 "where Sina is shown wrong and Baostock agrees with the other events switch their whole factor to Baostock with `--apply`.\n"
 "`futures_continuous` and `option_greeks` update daily in the `derivatives` group.\n"
@@ -2672,6 +2674,8 @@ msgstr ""
 "`adj_factors` 和 `industry_index` 已是日更步骤（`derive_adj_factors`、\n"
 "`derive_industry_index`）；`trading_status` 的停牌派生在 init 之后、以及 `cne backfill daily_bars` 之后自动运行，`cne backfill corporate_actions` 也会重算受影响证券的因子。\n"
 "所以在这里运行它们是修复，或覆盖更早的窗口，不是平常一天的步骤。\n"
+"`market_breadth` 由每周的 `macro_risk` 组计算，那里只检查最近 45 天的输入有没有变。这里检查全部已存的日子：\n"
+"不加选项时，重算还没算过、或之后日线、交易状态、复权因子有变化的日子；加 `--full` 或给出窗口时全部重算。\n"
 "`adj_factor_source` 用 Baostock 裁决因子与公司行为的矛盾；新浪被证明有误、且 Baostock 与其余事件一致的证券，加上 `--apply` 后整条因子改用 Baostock。\n"
 "`futures_continuous` 和 `option_greeks` 在 `derivatives` 组里每日更新。\n"
 "`futures_continuous` 每次全量重算；`option_greeks` 检测行情、合约、利率和模型依赖的变化。\n"
@@ -5390,8 +5394,8 @@ msgid "Rewrite a full config to extend the built-in defaults, keeping only the s
 msgstr "把完整配置改写为继承内置默认值，只保留不同的设置；列出行为会改变的每一项设置。"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "Rewrite all partitions of adj_factors / industry_index / option_greeks / minute_bars_15m|30m|60m (default: incremental only)."
-msgstr "重写 adj_factors / industry_index / option_greeks / minute_bars_15m|30m|60m 的全部分区（默认只补增量）。"
+msgid "Rewrite all partitions of adj_factors / industry_index / market_breadth / option_greeks / minute_bars_15m|30m|60m (default: incremental only)."
+msgstr "重写 adj_factors / industry_index / market_breadth / option_greeks / minute_bars_15m|30m|60m 的全部分区（默认只补增量）。"
 
 #: cnequity/storage/migrations.py
 msgid "Rewrite trading_status from one file per month into one file per year"
@@ -6499,8 +6503,8 @@ msgid "The current value of {value} is not among the choices."
 msgstr "{value} 的当前取值不在可选范围内。"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "The daily update already computes adj_factors, industry_index and trading_status. A name is required to publish."
-msgstr "日更已经计算 adj_factors、industry_index 和 trading_status。要发布必须给出名字。"
+msgid "The daily update already computes adj_factors, industry_index and trading_status; the weekly macro_risk group computes market_breadth. A name is required to publish."
+msgstr "日更已经计算 adj_factors、industry_index 和 trading_status；每周的 macro_risk 组计算 market_breadth。要发布必须给出名字。"
 
 #: cnequity/cli/demo.py
 msgid "The daily-bar source is limited; the sample symbol has no readable rows, and other available data was kept."
@@ -7993,12 +7997,12 @@ msgid "industry indices"
 msgstr "行业指数"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and earlier."
-msgstr "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之前的。"
+msgid "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and earlier."
+msgstr "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之前的。"
 
 #: cnequity/cli/maintain_cmds.py
-msgid "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
-msgstr "industry_index / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之后的。"
+msgid "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
+msgstr "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之后的。"
 
 #: cnequity/ops/scheduler.py
 #, python-brace-format
@@ -8046,6 +8050,11 @@ msgstr "大陆出口"
 #: cnequity/cli/backfill_cmds.py
 msgid "margin_trading only: concurrency for date advancement. Each request still goes through the shared source rate limiter from the config; must be 1 for other datasets."
 msgstr "仅 margin_trading 的日期推进并发数。每个请求仍然走配置里共享的源限流器；其它数据集必须为 1。"
+
+#: cnequity/cli/maintain_cmds.py
+#, python-brace-format
+msgid "market_breadth: {count} stored day(s) can no longer be computed from the lake's bars and were kept as they were; first {day}"
+msgstr "market_breadth：有 {count} 个已存的交易日用湖里现在的日线算不出来，保留原值；最早是 {day}"
 
 #: cnequity/cli/demo.py
 #, python-brace-format

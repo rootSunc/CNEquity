@@ -12,9 +12,10 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.derive.adj_factors import INPUTS as ADJ_FACTOR_INPUTS
 from cnequity.derive.adj_factors import AdjFactorsResult
+from cnequity.derive.market_breadth import INPUTS as MARKET_BREADTH_INPUTS
 from cnequity.derive.minute_resample import INPUTS as MINUTE_RESAMPLE_INPUTS
 from cnequity.derive.option_greeks import INPUTS as OPTION_GREEK_INPUTS
-from cnequity.domain.datasets import PARTITION_COLS, RESAMPLED_MINUTE_DATASETS
+from cnequity.domain.datasets import DATASETS, PARTITION_COLS, RESAMPLED_MINUTE_DATASETS
 from cnequity.orchestrator.outcomes import CoverageStatus, PublicationStatus, summarize_coverage
 from cnequity.orchestrator.registry import register_step
 from cnequity.progress import sweep_progress
@@ -88,6 +89,7 @@ def _dataset_criticality(dataset: str) -> str:
 DERIVE_INPUTS = {
     "adj_factors": ADJ_FACTOR_INPUTS,
     "industry_index": ("daily_bars", "industry_members", "adj_factors", "trading_calendar"),
+    "market_breadth": MARKET_BREADTH_INPUTS,
     "futures_continuous": ("futures_bars", "futures_contracts"),
     "option_greeks": OPTION_GREEK_INPUTS,
     **{name: MINUTE_RESAMPLE_INPUTS for name in RESAMPLED_MINUTE_DATASETS},
@@ -275,7 +277,7 @@ def publish_derived_revision(
     fingerprint = data_contract_fingerprint(dataset)
     metadata = {
         "trade_date": trade_date.isoformat(),
-        "layer": "derived",
+        "layer": DATASETS[dataset].layer,
         "input_revisions": input_revisions or {},
         "coverage_status": coverage_status,
         "publication_audit": {
@@ -396,8 +398,6 @@ def _compact_run(config: Config, trade_date: date, run_id: str, context: dict, p
         if plan is not None:
             # The publication audit may read any declared dataset. With the
             # gate off, the daily-bar pre-merge contract has explicit inputs.
-            from cnequity.domain.datasets import DATASETS
-
             if config.publication_gate != "off":
                 inputs = DATASETS
             elif lake_write.config.staging_root.joinpath("daily_bars", f"run_id={run_id}").is_dir():

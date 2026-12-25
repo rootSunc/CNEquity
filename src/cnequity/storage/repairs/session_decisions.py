@@ -17,7 +17,8 @@ from uuid import uuid4
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.schemas import PRIMARY_KEYS, with_provenance
+from cnequity.domain.schemas import with_provenance
+from cnequity.storage.derived_output import changed_days
 from cnequity.storage.repairs.cell_decisions import Case, decide_cells
 
 logger = logging.getLogger(__name__)
@@ -87,29 +88,6 @@ def _industry(config: Config, days: list[date]) -> pl.DataFrame:
 READERS = {"market_breadth": _breadth, "industry_index": _industry}
 
 
-def _changed_days(dataset: str, stored: pl.DataFrame, computed: pl.DataFrame) -> set[date]:
-    """The days on which *computed* says anything else than *stored*."""
-    keys = PRIMARY_KEYS[dataset]
-    values = [c for c in computed.columns if c not in keys]
-    both = stored.select(*keys, *values, here=pl.lit(True)).join(
-        computed.select(*keys, *values, there=pl.lit(True)),
-        on=keys,
-        how="full",
-        suffix="_new",
-        coalesce=True,
-    )
-
-    def differs(name: str) -> pl.Expr:
-        old, new = (pl.col(c).cast(pl.Float64) for c in (name, f"{name}_new"))
-        apart = (old - new).abs() > 1e-9 * pl.max_horizontal(old.abs(), pl.lit(1.0))
-        return (old.is_null() != new.is_null()) | apart.fill_null(False)
-
-    other = pl.any_horizontal(
-        pl.col("here").is_null(), pl.col("there").is_null(), *map(differs, values)
-    )
-    return set(both.filter(other)["trade_date"])
-
-
 def current_days(config: Config, days: Iterable[date]) -> dict[str, list[date]]:
     """Per table, the days among *days* and their next sessions it holds as its inputs now stand.
 
@@ -125,7 +103,7 @@ def current_days(config: Config, days: Iterable[date]) -> dict[str, list[date]]:
             continue
         held = sorted(set(stored["trade_date"]))
         computed = compute(config, held)
-        stale = set(held) if computed.is_empty() else _changed_days(dataset, stored, computed)
+        stale = set(held) if computed.is_empty() else changed_days(dataset, stored, computed)
         if len(stale) < len(held):
             found[dataset] = [day for day in held if day not in stale]
         if stale:
@@ -142,7 +120,7 @@ def refresh(config: Config, dataset: str, days: Iterable[date]) -> int:
     rows = READERS[dataset](config, wanted)
     if rows.is_empty():
         return 0
-    changed = _changed_days(dataset, _held(config, dataset, wanted), rows)
+    changed = changed_days(dataset, _held(config, dataset, wanted), rows)
     if not changed:
         return 0
     store = RevisionStore(config.meta_root, config.curated_root, config.derived_root)

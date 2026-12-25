@@ -17,11 +17,13 @@ else, so a derivation written anywhere but a checkout would be lost.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import polars as pl
 
 from cnequity.domain.datasets import DATASETS
+from cnequity.domain.schemas import PRIMARY_KEYS
 
 
 def _same_facts(stored: pl.DataFrame, rows: pl.DataFrame) -> bool:
@@ -35,6 +37,29 @@ def _same_facts(stored: pl.DataFrame, rows: pl.DataFrame) -> bool:
     except pl.exceptions.PolarsError:
         return False
     return left.equals(right)
+
+
+def changed_days(dataset: str, stored: pl.DataFrame, computed: pl.DataFrame) -> set[date]:
+    """The days on which *computed* says anything else than *stored*."""
+    keys = PRIMARY_KEYS[dataset]
+    values = [c for c in computed.columns if c not in keys]
+    both = stored.select(*keys, *values, here=pl.lit(True)).join(
+        computed.select(*keys, *values, there=pl.lit(True)),
+        on=keys,
+        how="full",
+        suffix="_new",
+        coalesce=True,
+    )
+
+    def differs(name: str) -> pl.Expr:
+        old, new = (pl.col(c).cast(pl.Float64) for c in (name, f"{name}_new"))
+        apart = (old - new).abs() > 1e-9 * pl.max_horizontal(old.abs(), pl.lit(1.0))
+        return (old.is_null() != new.is_null()) | apart.fill_null(False)
+
+    other = pl.any_horizontal(
+        pl.col("here").is_null(), pl.col("there").is_null(), *map(differs, values)
+    )
+    return set(both.filter(other)["trade_date"])
 
 
 class DerivedOutput:

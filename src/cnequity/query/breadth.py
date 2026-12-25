@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from bisect import bisect_left
+from collections.abc import Iterable, Iterator
 from datetime import date
 
 import polars as pl
@@ -99,11 +100,15 @@ def market_breadth_symbols(symbols: Iterable[str]) -> list[str]:
     return [s for s in stocks if not is_cdr_symbol(*s.rsplit(".", 1))]
 
 
-def _traded_stocks(today: pl.DataFrame) -> pl.DataFrame:
-    if today.is_empty():
-        return today
-    stocks = market_breadth_symbols(today["symbol"].unique().to_list())
-    today = today.filter(pl.col("symbol").is_in(stocks))
+def _stocks(bars: pl.DataFrame) -> pl.DataFrame:
+    if bars.is_empty():
+        return bars
+    return bars.filter(
+        pl.col("symbol").is_in(market_breadth_symbols(bars["symbol"].unique().to_list()))
+    )
+
+
+def _traded(today: pl.DataFrame) -> pl.DataFrame:
     # A suspended security still has an OHLC placeholder in daily_bars, but
     # the lake contract marks it with volume=0 and amount=0.  Counting that
     # carried-forward close as flat would dilute every breadth ratio and make
@@ -119,7 +124,7 @@ def _traded_stocks(today: pl.DataFrame) -> pl.DataFrame:
 
 def compute_market_breadth(config: Config, trade_date: date) -> pl.DataFrame:
     """Read the publisher's inputs and compute one session without publishing it."""
-    today = _traded_stocks(_read_bars(config, trade_date))
+    today = _traded(_stocks(_read_bars(config, trade_date)))
     if today.is_empty():
         return pl.DataFrame()
     prev_date = _prev_trading_date(config, trade_date)
@@ -168,7 +173,7 @@ def market_breadth_from_frames(
     for frame in (today, prev, states):
         if frame["symbol"].n_unique() != frame.height:
             raise ValueError("duplicate market breadth input for a symbol and session")
-    today = _traded_stocks(today)
+    today = _traded(_stocks(today))
     if today.is_empty() or prev.is_empty():
         return pl.DataFrame()
     if not states.is_empty():
@@ -210,6 +215,85 @@ def _with_reference(
             pl.col("prev_close"),
         ).alias("reference")
     ).filter(pl.col("prev_close") > 0)
+
+
+def _between(config: Config, dataset: str, start: date, end: date) -> pl.DataFrame:
+    try:
+        df = (
+            scan_dataset(config, dataset, partition_col="trade_date", start=start, end=end)
+            .filter(pl.col("trade_date").is_between(start, end))
+            .collect()
+        )
+    except FileNotFoundError:
+        return pl.DataFrame()
+    return df if df.is_empty() else dedupe_by_primary_key(df, dataset)
+
+
+def _by_day(frame: pl.DataFrame, required: Iterable[str]) -> dict[date, pl.DataFrame]:
+    if frame.is_empty() or not set(required).issubset(frame.columns):
+        return {}
+    return {key[0]: rows for key, rows in frame.partition_by("trade_date", as_dict=True).items()}
+
+
+def compute_market_breadth_days(
+    config: Config, days: Iterable[date]
+) -> Iterator[tuple[date, pl.DataFrame]]:
+    """:func:`compute_market_breadth` for many sessions, reading the inputs a year at a time.
+
+    Yields every day asked for, in order, with an empty frame where that
+    function returns one.
+    """
+    wanted = sorted(set(days))
+    if not wanted:
+        return
+    calendar = _between(config, "trading_calendar", date.min, wanted[-1])
+    if {"trade_date", "is_trading"}.issubset(calendar.columns):
+        sessions = calendar.filter("is_trading")["trade_date"].unique().sort().to_list()
+    else:
+        sessions = []
+
+    def session_before(day: date) -> date | None:
+        at = bisect_left(sessions, day)
+        return sessions[at - 1] if at else None
+
+    empty = pl.DataFrame()
+    for year in sorted({day.year for day in wanted}):
+        of_year = [day for day in wanted if day.year == year]
+        first, last = session_before(of_year[0]) or of_year[0], of_year[-1]
+        every = _between(config, "daily_bars", first, last)
+        if not {"symbol", "trade_date"}.issubset(every.columns):
+            yield from ((day, empty) for day in of_year)
+            continue
+        with_bars = set(every["trade_date"].unique())
+        bars, no_bars = _by_day(_stocks(every), ()), every.clear()
+        states = _between(config, "trading_status", of_year[0], last)
+        if {"symbol", "trade_date", "status"}.issubset(states.columns):
+            states = states.select(
+                "symbol", "trade_date", risk_warning_expr(states.columns).alias("risk_warning")
+            )
+        status = _by_day(states, ("symbol", "trade_date", "risk_warning"))
+        factors = _by_day(
+            _between(config, "adj_factors", first, last),
+            ("symbol", "trade_date", "adjust_type", "factor"),
+        )
+        for day in of_year:
+            prior = session_before(day)
+            today = _traded(bars.get(day, no_bars))
+            if prior is None or today.is_empty() or prior not in with_bars:
+                yield day, empty
+                continue
+            steps = [factors[d] for d in (prior, day) if d in factors]
+            yield (
+                day,
+                _calculate(
+                    today,
+                    bars.get(prior, no_bars),
+                    status.get(day, empty),
+                    pl.concat(steps) if steps else empty,
+                    prior,
+                    day,
+                ),
+            )
 
 
 def _calculate(
