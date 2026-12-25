@@ -27,7 +27,7 @@ from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.holidays_cn import session_expr
 from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.symbols import parse_symbol
-from cnequity.domain.trading_status import not_trading_expr, risk_warning_expr
+from cnequity.domain.trading_status import not_trading_expr, risk_warning_value_expr
 from cnequity.quality.ex_events import (
     EX_EVENT_LOOKBACK_SESSIONS,
     recent_sessions,
@@ -1612,13 +1612,13 @@ def st_label_crosscheck_findings(config: Config, trade_date: date) -> list[dict]
         end=trade_date,
         canonical="trading_status",
     )
-    labeled = (
+    rows = (
         status.filter(pl.col("trade_date") == pl.lit(trade_date))
-        .filter(risk_warning_expr(status.collect_schema().names()))
-        .select("symbol")
+        .select("symbol", risk_warning_value_expr(status.collect_schema().names()).alias("st"))
         .unique()
         .collect(engine="streaming")
     )
+    labeled = rows.filter(pl.col("st"))
     if labeled.is_empty():
         # No ST rows for the day is a coverage question, not a disagreement —
         # `trading_status_st_coverage` in audit.py already owns that.
@@ -1629,6 +1629,8 @@ def st_label_crosscheck_findings(config: Config, trade_date: date) -> list[dict]
     # from `instruments` is a universe gap, not an ST disagreement.
     known = set(active_instruments.get_column("symbol").to_list())
     by_board &= known
+    # Nor a null label: it is unknown, which no name contradicts.
+    by_name -= set(rows.filter(pl.col("st").is_null())["symbol"].to_list())
 
     board_only = sorted(by_board - by_name)
     name_only = sorted(by_name - by_board)

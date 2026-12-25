@@ -208,13 +208,10 @@ class Config:
     ingest_eligible_etfs: bool = False
     # Fetch exchange-listed ETF/LOF quotes independently of research eligibility.
     ingest_listed_funds: bool = False
-    # How many trailing sessions the per-symbol Sina leg reconciles on a daily
-    # run. TDX has no Beijing route, so all ~580 BJ symbols come through that
-    # one-request-per-symbol endpoint; running daily_bars' full 5-session
-    # lookback through it is ~2,900 requests a run, which is what earns HTTP
-    # 456 and a vendor-wide cooldown. The tip itself now comes from the BSE
-    # board snapshot (~30 paginated requests), so this only governs how deep
-    # the per-symbol backstop reaches behind it.
+    # How many trailing sessions of Beijing bars a daily run re-reads, one
+    # request per symbol. The tip comes from the BSE board snapshot, so this
+    # only governs how far behind it the run reaches. An init or a backfill
+    # takes its whole window whatever this says (``_bj_history_start``).
     bj_history_lookback_days: int = 1
     daily_waves: list[WaveConfig] = field(default_factory=list)
     schedule_groups: dict[str, ScheduleGroup] = field(default_factory=dict)

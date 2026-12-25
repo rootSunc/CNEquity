@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import polars as pl
@@ -11,7 +12,7 @@ from cnequity.domain.symbols import split_by_quote_source
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import staging
 from cnequity.steps.bars._base import logger
-from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
+from cnequity.steps.bars.worker_pool import _symbol_batch_id, fetch_daily_bars_parallel
 from cnequity.steps.common import (
     list_trading_dates,
 )
@@ -175,6 +176,57 @@ def _bj_history_covered(
     )
 
 
+def _beijing_batches(
+    config: Config, prefix: str, symbols: list[str], start: date, end: date
+) -> list[tuple[str, list[str], date, date]]:
+    size = max(1, int(config.batch_size))
+    return [
+        (f"{prefix}-{_symbol_batch_id(start, end, i)}", symbols[i : i + size], start, end)
+        for i in range(0, len(symbols), size)
+    ]
+
+
+def _owe_beijing(
+    config: Config, run_id: str, symbols: list[str], start: date, end: date
+) -> list[str]:
+    """Record the Beijing leg as owed before the main sweep starts.
+
+    It runs after that sweep, minutes later on a new lake. A process that died
+    in between left a ledger of finished Shanghai and Shenzhen batches, so the
+    resumed run found nothing owed and called the step done with no Beijing
+    bar in it. Returns the ids to settle once the leg has run.
+    """
+    from cnequity.orchestrator.manifest import Manifest
+
+    owed = _beijing_batches(config, "beijing-owed", symbols, start, end)
+    Manifest(config.manifest_path).queue_batches(
+        run_id,
+        "daily_bars",
+        "daily_bars",
+        [(name, chunk, lo.isoformat(), hi.isoformat()) for name, chunk, lo, hi in owed],
+    )
+    return [batch[0] for batch in owed]
+
+
+def _settle_beijing(config: Config, run_id: str, batch_ids: list[str]) -> None:
+    """The leg ran: what it could not fetch has its own records from here on."""
+    from cnequity.orchestrator.manifest import Manifest
+
+    manifest = Manifest(config.manifest_path)
+    for batch_id in batch_ids:
+        row = manifest.get_batch(run_id, batch_id)
+        manifest.start_batch(
+            run_id,
+            batch_id,
+            task_id="daily_bars",
+            dataset="daily_bars",
+            symbols=json.loads(row["symbols_json"] or "[]"),
+            window_start=row["window_start"],
+            window_end=row["window_end"],
+        )
+        manifest.finish_batch(run_id, batch_id, "success")
+
+
 def _fetch_bj_history_via_tdx(
     config: Config,
     symbols: list[str],
@@ -183,6 +235,7 @@ def _fetch_bj_history_via_tdx(
     run_id: str,
     *,
     reserve_tip: bool,
+    retry_batch_id: str | None = None,
 ) -> dict:
     """Beijing daily history from TDX, which serves it under market id 2.
 
@@ -208,6 +261,11 @@ def _fetch_bj_history_via_tdx(
     ``reserve_tip`` keeps the current session on the BSE snapshot regardless,
     which publishes exact shares and its own turnover. TDX fills only the
     history behind it, where the alternative was Sina's cost or nothing at all.
+
+    The batches are named apart from the main sweep's. Both number theirs by
+    window and position, so on the same window the second leg found the first
+    one's "success" under its own name and skipped the fetch.
+    ``retry_batch_id`` keeps a retried batch its own row.
     """
     sessions = list_trading_dates(config, start, end)
     if reserve_tip:
@@ -215,7 +273,14 @@ def _fetch_bj_history_via_tdx(
     if not symbols or not sessions:
         return {"rows_read": 0, "rows_written": 0, "covered": set(), "requested": False}
     lo, hi = sessions[0], sessions[-1]
-    result = fetch_daily_bars_parallel(config, list(symbols), lo, hi, run_id, "daily_bars")
+    batches = (
+        [(retry_batch_id, list(symbols), lo, hi)]
+        if retry_batch_id
+        else _beijing_batches(config, "beijing", symbols, lo, hi)
+    )
+    result = fetch_daily_bars_parallel(
+        config, list(symbols), lo, hi, run_id, "daily_bars", batch_specs=batches
+    )
     failed = set(result.get("failed_symbols") or [])
     covered = _bj_history_covered(config, run_id, list(symbols), lo, hi) - failed
     logger.info(
@@ -239,18 +304,22 @@ _BJ_SCOPED_WINDOW_MAX_SYMBOLS = 60
 
 
 def _bj_history_start(config: Config, start: date, end: date) -> date:
-    """Window start for the per-symbol Beijing backstop.
+    """Where the Beijing history leg starts.
 
-    The dataset's 5-session reconciliation lookback exists for vendors that
-    revise settled rows. Running it through Sina costs one request per symbol
-    per session — ~2,900 a day for the Beijing board — and that is what earns
-    HTTP 456 and a vendor-wide cooldown that then strands unrelated symbols.
-    The tip comes from the BSE board snapshot instead, so this only decides how
-    far the per-symbol backstop reaches behind it.
+    A daily run takes the tip from the board snapshot and re-reads only
+    ``bj_history_lookback_days`` behind it: the dataset's 5-session lookback
+    is for vendors that revise settled rows, and one request per symbol for
+    the whole board every day is what earned HTTP 456 from Sina.
+
+    An init or a backfill asks for history once, and TDX answers a symbol's
+    whole window in one call. Under the daily limit every new lake held a
+    single session of Beijing bars beside three years of Shanghai and Shenzhen.
     """
     sessions = [day for day in list_trading_dates(config, start, end) if day <= end]
     if not sessions:
         return end
+    if backfill_of(config).active:
+        return sessions[0]
     # A scoped repair is not the daily sweep. The lookback guards the whole
     # board — 580 symbols over five sessions — but truncating an explicit
     # `--symbols` window to its last session is what left fourteen securities

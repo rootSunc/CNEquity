@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
+import polars as pl
 import pytest
 from click.testing import CliRunner
+from tests.catalog_seed import publish_folders
 
-from cnequity.cli.init_summary import render_init_summary
+from cnequity.cli.init_summary import beijing_missing, render_init_summary
 from cnequity.cli.main import cli
 from cnequity.config import Config
 from cnequity.diagnostics import online
@@ -184,3 +187,46 @@ def test_a_usable_lake_names_why_each_part_is_missing():
     )
     assert "trading status (trading_status): SSE refused" in text
     assert "newer version" not in text
+
+
+def test_a_lake_built_without_beijing_says_so_and_how_to_add_it():
+    """The board answered 403 during an init that ended "ready to use" with no Beijing stock."""
+
+    def summary(**extra):
+        return "\n".join(
+            render_init_summary(
+                {"run_id": "r1", "status": "degraded"},
+                config_arg=" --config x.toml",
+                config_abs=Path("/x.toml"),
+                data_root=Path("/lake"),
+                log_path=None,
+                result_path=None,
+                **extra,
+            )
+        )
+
+    text = summary(beijing_from=date(2023, 12, 25))
+    assert "No Beijing stocks yet" in text
+    assert "cne run daily --config x.toml" in text
+    assert "cne backfill daily_bars --start 2023-12-25 --config x.toml" in text
+    assert "No Beijing" not in summary()
+
+
+@pytest.mark.parametrize(
+    ("symbols", "settings", "missing"),
+    [
+        (["600519.SH", "000001.SZ"], {}, True),
+        (["600519.SH", "920038.BJ"], {}, False),
+        ([], {}, False),
+        (["600519.SH"], {"ingest_universe": "all_a_sh_sz"}, False),
+        (["600519.SH"], {"sources": {"bse": False}}, False),
+    ],
+)
+def test_beijing_is_missing_only_from_a_lake_meant_to_hold_it(tmp_path, symbols, settings, missing):
+    cfg = Config(data_root=tmp_path, **settings)
+    if symbols:
+        folder = cfg.curated_root / "instruments"
+        folder.mkdir(parents=True)
+        pl.DataFrame({"symbol": symbols}).write_parquet(folder / "part-merged.parquet")
+        publish_folders(cfg, "instruments")
+    assert beijing_missing(cfg) is missing

@@ -235,3 +235,15 @@ def test_no_st_rows_for_the_day_is_left_to_the_coverage_check(tmp_path):
 
 def test_empty_lake_is_silent(tmp_path):
     assert st_label_crosscheck_findings(Config(data_root=tmp_path / "data"), TD) == []
+
+
+def test_an_unknown_label_contradicts_no_name(tmp_path):
+    """Shanghai has no board for a past session, so its labels can be null for one."""
+    names, labeled = _universe(50, st_named=12, st_labeled=1)
+    cfg = _lake(tmp_path, names=names, st_labeled=labeled)
+    path = next((cfg.curated_root / "trading_status").rglob("*.parquet"))
+    rows = pl.read_parquet(path)
+    unknown = pl.when(pl.col("status") == "st").then(True).otherwise(None)
+    rows.with_columns(unknown.cast(pl.Boolean).alias("risk_warning")).write_parquet(path)
+
+    assert st_label_crosscheck_findings(cfg, TD) == []

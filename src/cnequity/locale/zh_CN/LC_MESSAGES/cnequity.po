@@ -440,8 +440,18 @@ msgstr "  1. 看有没有新版本：{doctor}"
 
 #: cnequity/cli/init_summary.py
 #, python-brace-format
+msgid "  1. `{command}` picks up the stock list once the board answers."
+msgstr "  1. 行情板恢复后，运行 `{command}` 会取回股票名单。"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
 msgid "  2. After upgrading, re-run `{resume}`; it resumes where it stopped."
 msgstr "  2. 升级后重跑 `{resume}`，会从中断处继续。"
+
+#: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "  2. `{command}` then fetches their history."
+msgstr "  2. 再运行 `{command}` 补上它们的历史日线。"
 
 #: cnequity/cli/init_summary.py
 #, python-brace-format
@@ -841,6 +851,10 @@ msgstr " —— 这是该交易日的最后价格，当前不在变动"
 #, python-brace-format
 msgid " … {value} more days"
 msgstr " … 还有 {value} 天"
+
+#: cnequity/cli/init_summary.py
+msgid "! No Beijing stocks yet: the Beijing exchange's board could not be read this time. To add them later:"
+msgstr "! 湖里还没有北交所股票：这次没读到北交所行情板。之后这样补上："
 
 #: cnequity/cli/setup_cmds.py
 msgid "# A full config: every value is the file's own. `cne config upgrade --minimize` turns it into one that extends the built-in defaults."

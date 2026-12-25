@@ -587,6 +587,31 @@ def test_a_beijing_board_outage_keeps_listings_the_sweep_never_knew(tmp_path, mo
     assert set(out["symbol"]) == {"600519.SH", "920025.BJ"}
 
 
+def test_a_later_board_does_not_make_a_listed_name_absent(tmp_path, monkeypatch):
+    """The board of 12-25 cannot say who had left by 12-24: 920025 may have traded that day."""
+    from cnequity.domain.schemas import with_provenance
+    from cnequity.steps.reference import _merge_bse_instruments
+
+    cfg = Config(data_root=tmp_path / "data", sources={"bse": True})
+    root = cfg.curated_root / "instruments"
+    root.mkdir(parents=True)
+    with_provenance(
+        _live_instruments(["920025.BJ", "920038.BJ"]), source="bse", data_version="v1"
+    ).write_parquet(root / "part-0.parquet")
+    board = _board({"920038.BJ": "森合高科"})
+    live = _live_instruments(["600519.SH"])
+
+    def merged(session):
+        _patch_board(monkeypatch, board.with_columns(pl.lit(session).alias("board_session")))
+        return _merge_bse_instruments(cfg, live, date(2026, 12, 24))
+
+    later = merged(date(2026, 12, 25))
+    assert sorted(later["symbol"]) == ["600519.SH", "920025.BJ", "920038.BJ"]
+    assert "board_session" not in later.columns
+    # The session's own board does speak for who left.
+    assert sorted(merged(date(2026, 12, 24))["symbol"]) == ["600519.SH", "920038.BJ"]
+
+
 def test_a_disabled_bse_source_is_not_consulted(tmp_path, monkeypatch):
     from cnequity.steps.reference import _merge_bse_instruments
 
@@ -1119,3 +1144,104 @@ def test_a_disabled_sina_is_not_quoted(tmp_path, monkeypatch):
     cfg = Config(data_root=tmp_path / "data", sources={"sina": False})
     result, asked = _quote_tip(cfg, monkeypatch)
     assert (asked, result["covered"]) == ([], set())
+
+
+def _beijing_leg_lake(tmp_path, monkeypatch):
+    """A backfill of one Shanghai and three Beijing stocks from a trading day on."""
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.run_scope import set_backfill
+    from cnequity.steps.bars import worker_pool
+
+    cfg = Config(data_root=tmp_path / "data")
+    cfg.batch_size = 2
+    set_backfill(cfg, active=True)
+    asked: list[tuple[str, ...]] = []
+
+    def quotes(symbols, start, end, **_kwargs):
+        asked.append(tuple(symbols))
+        return pl.DataFrame(
+            [
+                {
+                    "symbol": s,
+                    "trade_date": day,
+                    "open": 10.0,
+                    "high": 10.0,
+                    "low": 10.0,
+                    "close": 10.0,
+                    "volume": 100,
+                    "amount": 1000.0,
+                }
+                for s in symbols
+                for day in (date(2026, 9, 15), date(2026, 9, 16), date(2026, 9, 17))
+                if start <= day <= end
+            ]
+        )
+
+    monkeypatch.setattr(worker_pool, "fetch_daily_bars", quotes)
+    manifest = Manifest(cfg.manifest_path)
+    run_id = manifest.start_run("init", {})
+    return cfg, manifest, run_id, asked
+
+
+def test_the_beijing_leg_does_not_share_batch_names_with_the_main_sweep(tmp_path, monkeypatch):
+    """A window starting on a trading day is the same window for both legs.
+
+    Named alike, the second leg read the first one's success as its own.
+    """
+    from cnequity.steps import bars
+    from cnequity.steps.bars.worker_pool import fetch_daily_bars_parallel
+
+    cfg, _manifest, run_id, asked = _beijing_leg_lake(tmp_path, monkeypatch)
+    window = (date(2026, 9, 15), date(2026, 9, 17))
+    fetch_daily_bars_parallel(cfg, ["600000.SH", "600004.SH"], *window, run_id, "daily_bars")
+    board = ["920001.BJ", "920002.BJ", "920003.BJ"]
+    out = bars.tip_fetch._fetch_bj_history_via_tdx(cfg, board, *window, run_id, reserve_tip=False)
+
+    assert out["covered"] == set(board)
+    assert sorted(asked) == [
+        ("600000.SH", "600004.SH"),
+        ("920001.BJ", "920002.BJ"),
+        ("920003.BJ",),
+    ]
+    staged = bars.staging._staged_daily_bar_symbols(cfg, run_id, window[1])
+    assert staged == {"600000.SH", "600004.SH", *board}
+
+
+def test_beijing_is_owed_before_the_main_sweep_and_settled_after_its_leg(tmp_path, monkeypatch):
+    """Killed between the two legs, a run must still know Beijing is missing."""
+    from cnequity.steps import bars
+
+    cfg, manifest, run_id, _asked = _beijing_leg_lake(tmp_path, monkeypatch)
+    board = ["920001.BJ", "920002.BJ", "920003.BJ"]
+    owed = bars.tip_fetch._owe_beijing(cfg, run_id, board, date(2026, 9, 15), date(2026, 9, 17))
+
+    manifest.interrupt_run(run_id, error_message="previous process exited")
+    retry = manifest.get_retryable_batches(run_id)
+    assert sorted(s for row in retry for s in json.loads(row["symbols_json"])) == board
+    assert {(row["window_start"], row["window_end"]) for row in retry} == {
+        ("2026-09-15", "2026-09-17")
+    }
+
+    bars.tip_fetch._settle_beijing(cfg, run_id, owed)
+    assert manifest.incomplete_batch_count(run_id) == 0
+
+
+def test_retried_beijing_batches_of_one_window_are_each_fetched(tmp_path, monkeypatch):
+    from cnequity.steps import bars
+
+    cfg, manifest, run_id, asked = _beijing_leg_lake(tmp_path, monkeypatch)
+    window = (date(2026, 9, 15), date(2026, 9, 17))
+    board = ["920001.BJ", "920002.BJ", "920003.BJ"]
+    bars.tip_fetch._owe_beijing(cfg, run_id, board, *window)
+    for row in manifest.get_retryable_batches(run_id):
+        bars.tip_fetch._fetch_bj_history_via_tdx(
+            cfg,
+            json.loads(row["symbols_json"]),
+            *window,
+            run_id,
+            reserve_tip=False,
+            retry_batch_id=row["batch_id"],
+        )
+
+    assert sorted(asked) == [("920001.BJ", "920002.BJ"), ("920003.BJ",)]
+    assert manifest.incomplete_batch_count(run_id) == 0

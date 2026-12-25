@@ -26,28 +26,31 @@ import httpx
 import polars as pl
 
 from cnequity.datasets.instruments.cninfo_listings import fetch_listing_calendar
-from cnequity.datasets.trading_status.bse import board_names
+from cnequity.datasets.trading_status.bse import roster_names
 from cnequity.sources.bse import BseMarketDataError
 
 logger = logging.getLogger(__name__)
 
 
 def fetch_bse_instruments(trade_date: date, *, client=None, config=None) -> pl.DataFrame:
-    """Every security the Beijing board published for *trade_date*.
+    """Every security on the Beijing board, for a run dated *trade_date*.
+
+    ``board_session`` is the session the board showed: *trade_date*, or a
+    later one when the run looks back at the last closed session.
 
     Listing dates are absent from the board. Confirmed same-day CNINFO listing
     events supply new dates; the compact preserves dates established earlier.
     """
-    listed, complete = board_names(trade_date, client=client, config=config)
+    listed, complete, session = roster_names(trade_date, client=client, config=config)
     if listed and not complete:
         raise BseMarketDataError("BSE instrument board is incomplete; cannot publish roster")
     symbols = sorted(listed)
     dates = {}
     if symbols and config is not None and config.sources.get("cninfo", False):
         try:
-            dates = fetch_listing_calendar(config, trade_date)
+            dates = fetch_listing_calendar(config, session)
         except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:
-            logger.warning("BSE listing-date enrichment unavailable for %s: %s", trade_date, exc)
+            logger.warning("BSE listing-date enrichment unavailable for %s: %s", session, exc)
     return pl.DataFrame(
         {
             "symbol": symbols,
@@ -57,6 +60,7 @@ def fetch_bse_instruments(trade_date: date, *, client=None, config=None) -> pl.D
             "list_date": pl.Series([dates.get(s) for s in symbols], dtype=pl.Date),
             "delist_date": pl.Series([None] * len(symbols), dtype=pl.Date),
             "prev_symbol": pl.Series([None] * len(symbols), dtype=pl.Utf8),
+            "board_session": pl.Series([session] * len(symbols), dtype=pl.Date),
         },
         schema_overrides={"name": pl.Utf8},
     )

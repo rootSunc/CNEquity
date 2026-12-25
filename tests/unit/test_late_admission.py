@@ -183,3 +183,10 @@ def test_a_board_wide_sweep_still_gets_the_lookback(lake, monkeypatch):
 def test_an_unscoped_run_is_untouched(lake, monkeypatch):
     lake.bj_history_lookback_days = 1
     assert bars.tip_fetch._bj_history_start(lake, SESSIONS[0], SESSIONS[-1]) == SESSIONS[-1]
+
+
+def test_an_init_or_backfill_takes_the_whole_window(lake):
+    """Under the daily limit a new lake held one session of Beijing bars."""
+    lake.bj_history_lookback_days = 1
+    set_backfill(lake, active=True)
+    assert bars.tip_fetch._bj_history_start(lake, SESSIONS[0], SESSIONS[-1]) == SESSIONS[0]

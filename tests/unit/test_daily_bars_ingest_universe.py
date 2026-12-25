@@ -416,6 +416,52 @@ def test_small_explicit_history_skips_whole_board_tip_snapshots(tmp_path, monkey
     assert step_daily_bars(cfg, D3, run_id, {})["status"] == "success"
 
 
+@pytest.mark.parametrize("snapshot", [set(), {"920184.BJ"}])
+def test_a_full_market_backfill_takes_beijing_history_like_any_other(
+    tmp_path, monkeypatch, snapshot
+):
+    """A new lake held three years of Shanghai and Shenzhen and one Beijing session.
+
+    During market hours neither snapshot has the last closed session, so TDX,
+    asked for the whole window anyway, brings that day too.
+    """
+    cfg = _instrument_lake(tmp_path)
+    set_backfill(cfg, active=True, start=D1, end=D3)
+    run_id = Manifest(cfg.manifest_path).start_run("init")
+    nothing = {"rows_read": 0, "rows_written": 0, "covered": set()}
+    asked: list = []
+    sina: list = []
+
+    def history(config, symbols, start, end, run_id, *, reserve_tip):
+        asked.append((symbols, start, end, reserve_tip))
+        return {"rows_read": 3, "rows_written": 3, "covered": set(symbols)}
+
+    tip = "cnequity.steps.bars.tip_fetch"
+    monkeypatch.setattr(f"{tip}._fetch_tip_via_exchange", lambda *a, **k: nothing)
+    monkeypatch.setattr(f"{tip}._fetch_tip_via_tdx_quotes", lambda *a, **k: nothing)
+    monkeypatch.setattr(
+        f"{tip}._fetch_bj_tip_via_bse", lambda *a, **k: {**nothing, "covered": snapshot}
+    )
+    monkeypatch.setattr(f"{tip}._fetch_bj_tip_via_sina_quotes", lambda *a, **k: nothing)
+    monkeypatch.setattr(f"{tip}._fetch_bj_history_via_tdx", history)
+    monkeypatch.setattr(
+        "cnequity.steps.bars.daily.fetch_daily_bars_parallel",
+        lambda *a, **k: {"rows_read": 0, "rows_written": 0, "failed_symbols": []},
+    )
+    monkeypatch.setattr(
+        "cnequity.steps.bars.sina_bars.fetch_bars_via_sina", lambda *a, **k: sina.append(a)
+    )
+    monkeypatch.setattr(
+        "cnequity.steps.bars.finish._finish_daily_bars", lambda *a, **k: {"status": "success"}
+    )
+
+    step_daily_bars(cfg, D3, run_id, {})
+
+    # The exchange's own snapshot of the last day is kept when there is one.
+    assert asked == [(["920184.BJ"], D1, D3, bool(snapshot))]
+    assert not sina  # one request per symbol, not two
+
+
 # --------------------------------------------------------------------------
 # P0-B — certify before gating
 # --------------------------------------------------------------------------

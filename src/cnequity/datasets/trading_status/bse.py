@@ -74,13 +74,20 @@ def _board(
     manufacture a point-in-time fact the exchange never published.
     """
     raw, total = read_board(client=client, config=config, expected_date=trade_date, replay=replay)
+    return _rows_of(raw, total, trade_date)
+
+
+def _rows_of(
+    raw: list[dict], total: int, session: date
+) -> tuple[dict[str, str], frozenset[str], bool]:
+    """What the board rows stamped *session* say; see :func:`_board`."""
     listed: dict[str, str] = {}
     zeroed: set[str] = set()
     for item in raw:
         code = str(item.get("hqzqdm") or "").strip().zfill(6)
         if len(code) != 6 or not code.isdigit():
             continue
-        if parse_date(item.get("hqjsrq")) != trade_date:
+        if parse_date(item.get("hqjsrq")) != session:
             continue
         symbol = format_symbol(code, "BJ")
         listed[symbol] = str(item.get("hqzqjc") or "")
@@ -96,6 +103,27 @@ def board_names(trade_date: date, *, client=None, config=None) -> tuple[dict[str
     """``{symbol: 证券简称}`` for everything the board published for *trade_date*."""
     listed, _zeroed_symbols, complete = _board(trade_date, client=client, config=config)
     return listed, complete
+
+
+def roster_names(
+    trade_date: date, *, client=None, config=None
+) -> tuple[dict[str, str], bool, date]:
+    """``({symbol: 证券简称}, complete, session)``: who is listed, for a run dated *trade_date*.
+
+    During market hours the board shows the session in progress, so a run for
+    the last closed one finds no row of its own date: an init on the morning of
+    2026-12-25 published no Beijing stock at all. Who is listed is not a dated
+    reading, so a board of a later session answers it, and *session* says
+    which one did. A board older than *trade_date* does not: it can still
+    list a stock that has since left.
+    """
+    raw, total = read_board(client=client, config=config, expected_date=trade_date)
+    sessions = {day for item in raw if (day := parse_date(item.get("hqjsrq"))) is not None}
+    session = trade_date
+    if trade_date not in sessions:
+        session = max((day for day in sessions if day > trade_date), default=trade_date)
+    listed, _zeroed_symbols, complete = _rows_of(raw, total, session)
+    return listed, complete, session
 
 
 def latest_board_names(*, client=None, config=None) -> dict[str, str]:

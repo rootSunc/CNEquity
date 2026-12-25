@@ -271,6 +271,44 @@ def test_a_board_snapshot_of_one_exchange_falls_back_to_the_listings(monkeypatch
     assert ac.st_labels_vs_exchange(cfg, TD)[0]["designated_not_labeled"] == 10
 
 
+def _unlabel(cfg, symbols: list[str]):
+    path = next((cfg.curated_root / "trading_status").rglob("*.parquet"))
+    pl.read_parquet(path).with_columns(
+        pl.when(pl.col("symbol").is_in(symbols))
+        .then(None)
+        .otherwise(pl.col("status") == "st")
+        .alias("risk_warning"),
+        pl.lit("normal").alias("status"),
+    ).write_parquet(path)
+
+
+def test_an_unknown_label_is_a_gap_not_a_wrong_label(monkeypatch, tmp_path):
+    """An init during market hours left Shanghai's labels null for the last session,
+    and `cne check` called all 80 of its ST names mislabeled."""
+    syms, names = _universe(50, st_designated=10)
+    _exchange(monkeypatch, names)
+    cfg = _lake(tmp_path, status={s: "normal" for s in syms})
+    _unlabel(cfg, syms)
+
+    [finding] = ac.st_labels_vs_exchange(cfg, TD)
+
+    assert (finding["check"], finding["severity"]) == ("st_labels_unknown", "warning")
+    assert finding["designated_unlabeled"] == 10
+
+
+def test_a_wrong_label_is_still_an_error_beside_unknown_ones(monkeypatch, tmp_path):
+    syms, names = _universe(50, st_designated=20)
+    _exchange(monkeypatch, names)
+    cfg = _lake(tmp_path, status={s: "normal" for s in syms})
+    _unlabel(cfg, syms[:10])
+
+    findings = {f["check"]: f for f in ac.st_labels_vs_exchange(cfg, TD)}
+
+    assert findings["st_labels_vs_exchange"]["severity"] == "error"
+    assert findings["st_labels_vs_exchange"]["designated_not_labeled"] == 10
+    assert findings["st_labels_unknown"]["designated_unlabeled"] == 10
+
+
 def test_unreachable_exchanges_are_silent(monkeypatch, tmp_path):
     import cnequity.datasets.trading_status.exchange_names as ex
 

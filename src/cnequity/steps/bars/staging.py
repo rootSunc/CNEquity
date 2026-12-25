@@ -8,6 +8,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.common import (
     list_trading_dates,
@@ -153,9 +154,16 @@ def _staged_daily_bar_missing_keys(
     )
     published = _published_daily_bar_keys(config, sorted(observed_symbols), start, end)
     observed = staged.group_by("symbol").agg(pl.col("trade_date").unique().alias("dates"))
+    # No source dates Beijing listings (359 of 360 undated in a new lake), and
+    # a backfill asks TDX for the whole window at once. What precedes the first
+    # bar is then time before the listing: 57,645 keys over 123 stocks on a
+    # three-year window, chased one symbol at a time and reported as gaps.
+    whole_window = backfill_of(config).active
     for row in observed.iter_rows(named=True):
         span = metadata.get(row["symbol"], (None, None, None))
         expected_start, expected_end = bar_scope._bar_window(span, start, end)
+        if whole_window and span[0] is None and row["symbol"].endswith(".BJ"):
+            expected_start = max(expected_start, min(row["dates"]))
         expected = {session for session in sessions if expected_start <= session <= expected_end}
         missing.update(
             (row["symbol"], day)

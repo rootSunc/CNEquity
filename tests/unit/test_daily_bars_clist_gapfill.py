@@ -1073,6 +1073,30 @@ def test_multiday_partial_symbol_detects_leading_session_gap(tmp_path):
     assert _staged_daily_bar_partial_symbols(cfg, run_id, [symbol], start, end) == {symbol}
 
 
+def test_a_backfilled_undated_beijing_stock_owes_nothing_before_its_first_bar(tmp_path):
+    """No source dates Beijing listings; the days before the first bar read as 57,645 gaps."""
+    from cnequity.run_scope import set_backfill
+
+    cfg = _cfg(tmp_path)
+    run_id = Manifest(cfg.manifest_path).start_run("backfill")
+    start, end = date(2024, 6, 19), date(2024, 6, 25)
+    symbols = ["920038.BJ", "920023.BJ", "600519.SH"]
+    # 920038 lists on 06-20; 920023 lists on 06-20 and misses 06-24.
+    for day in (date(2024, 6, 20), date(2024, 6, 21), date(2024, 6, 24), end):
+        held = [s for s in symbols if (s, day) != ("920023.BJ", date(2024, 6, 24))]
+        StagingWriter(cfg.staging_root).write_batch(
+            "daily_bars", run_id, f"tdx-{day}", _bar_frame(held, day)
+        )
+
+    def partial():
+        return _staged_daily_bar_partial_symbols(cfg, run_id, symbols, start, end)
+
+    assert partial() == set(symbols)  # a daily run cannot tell: it asked for a few days
+    set_backfill(cfg, active=True)
+    # An interior gap still counts, and so does an undated Shanghai stock.
+    assert partial() == {"920023.BJ", "600519.SH"}
+
+
 def test_multiday_partial_symbol_respects_listing_and_delisting_edges(tmp_path):
     cfg = _cfg(tmp_path)
     run_id = Manifest(cfg.manifest_path).start_run("backfill")

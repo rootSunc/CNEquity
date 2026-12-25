@@ -213,6 +213,7 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
                     spec_end,
                     run_id,
                     reserve_tip=False,
+                    retry_batch_id=batch_id,
                 )
                 sina_symbols = [
                     symbol for symbol in fallback_symbols if symbol not in bj_history["covered"]
@@ -390,6 +391,13 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
     )
     fetch_tdx_symbols = [symbol for symbol in tdx_symbols if symbol not in reused_symbols]
     fetch_fallback_symbols = [symbol for symbol in fallback_symbols if symbol not in reused_symbols]
+    fallback_start = start
+    beijing_owed: list[str] = []
+    if fetch_fallback_symbols:
+        fallback_start = tip_fetch._bj_history_start(config, start, end)
+        beijing_owed = tip_fetch._owe_beijing(
+            config, run_id, fetch_fallback_symbols, fallback_start, end
+        )
     # Each exchange publishes its whole board for the session it is currently
     # serving. On a tip-only window that answers for almost every SH/SZ symbol
     # in two requests, leaving the per-symbol sweep only the remainder; on the
@@ -426,7 +434,6 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
             result["rows_read"] = int(result.get("rows_read", 0)) + tip["rows_read"]
             result["rows_written"] = int(result.get("rows_written", 0)) + tip["rows_written"]
     sina_result = None
-    fallback_start = start
     if fetch_fallback_symbols:
         # The Beijing board's tip comes from the exchange's own paginated
         # snapshot, then Sina's batch quote; both state the amount and the
@@ -446,13 +453,23 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
             config, [s for s in fetch_fallback_symbols if s not in tip_covered], end, run_id
         )
         tip_covered |= quoted["covered"]
-        fallback_start = tip_fetch._bj_history_start(config, start, end)
         # The history behind the tip comes from TDX in one call per symbol;
         # Sina's K-line is left the tips neither snapshot had and the symbols
         # TDX did not answer.
+        # Both snapshots describe the session in progress during market hours,
+        # so an init then has no tip for the last closed one. TDX is asked for
+        # each symbol's window anyway and has that day, with its amount.
+        tip_from_tdx = backfill_of(config).active and not tip_covered and fallback_start < end
         bj_history = tip_fetch._fetch_bj_history_via_tdx(
-            config, fetch_fallback_symbols, fallback_start, end, run_id, reserve_tip=True
+            config,
+            fetch_fallback_symbols,
+            fallback_start,
+            end,
+            run_id,
+            reserve_tip=not tip_from_tdx,
         )
+        if tip_from_tdx:
+            tip_covered |= bj_history["covered"]
         if fallback_start >= end:
             # Tip-only window: skip every symbol whose tip is already staged.
             sina_scope = [s for s in fetch_fallback_symbols if s not in tip_covered]
@@ -477,6 +494,7 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
             }
             sina_result["rows_read"] += sum(leg["rows_read"] for leg in staged_legs)
             sina_result["rows_written"] += sum(leg["rows_written"] for leg in staged_legs)
+        tip_fetch._settle_beijing(config, run_id, beijing_owed)
     out = finish._finish_daily_bars(
         config,
         trade_date,

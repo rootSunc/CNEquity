@@ -143,8 +143,8 @@ def macro_pmi_vs_nbs(config: Config, trade_date: date) -> list[dict]:
     return _macro_pmi_vs_nbs_outcome(config, trade_date).findings
 
 
-def _curated_status(config: Config, trade_date: date) -> tuple[set[str], set[str]] | None:
-    """``(every symbol covered that day, the ST-labeled subset)``."""
+def _curated_status(config: Config, trade_date: date) -> tuple[set[str], set[str], set[str]] | None:
+    """``(symbols with a known ST label that day, the ST subset, symbols with none)``."""
     if not has_dataset(config, "trading_status"):
         return None
     out = (
@@ -172,9 +172,9 @@ def _curated_status(config: Config, trade_date: date) -> tuple[set[str], set[str
     out = out.filter(pl.col("status") != STATUS_DELISTED)
     if out.is_empty():
         return None
-    covered = set(out.get_column("symbol").to_list())
-    labeled = set(out.filter(pl.col("risk_warning")).get_column("symbol").to_list())
-    return covered, labeled
+    covered = set(out.filter(pl.col("risk_warning").is_not_null())["symbol"].to_list())
+    labeled = set(out.filter(pl.col("risk_warning"))["symbol"].to_list())
+    return covered, labeled, set(out["symbol"].to_list()) - covered
 
 
 def _session_board_st(config: Config, trade_date: date) -> dict[str, bool] | None:
@@ -232,7 +232,7 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
     status = _curated_status(config, trade_date)
     if status is None:
         return AuthorityCheckOutcome("skipped_no_curated", [])
-    covered, labeled = status
+    covered, labeled, unknown = status
 
     designated = _session_board_st(config, trade_date)
     if designated is None:
@@ -253,6 +253,29 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
     if not designated:
         return AuthorityCheckOutcome("unavailable", [])
 
+    # A null label says "unknown" and contradicts nothing. Shanghai's board has
+    # no past session, so an init during market hours leaves the whole exchange
+    # unlabeled for the last closed one; that is a gap, not 80 wrong labels.
+    unlabeled = sorted(sym for sym in unknown if designated.get(sym))
+    gap = (
+        [
+            {
+                "dataset": "trading_status",
+                "severity": "warning",
+                "check": "st_labels_unknown",
+                "message": (
+                    f"{len(unlabeled)} name(s) the exchange designates ST have no ST label "
+                    f"on {trade_date.isoformat()}: no source stated it for that session"
+                ),
+                "trade_date": trade_date.isoformat(),
+                "designated_unlabeled": len(unlabeled),
+                "symbols": unlabeled[:_SAMPLE],
+            }
+        ]
+        if len(unlabeled) > ST_MAX_DISAGREEMENT
+        else []
+    )
+
     # Both directions are judged only on symbols both sides carry. Restricting
     # one side is not enough: SSE designates two names as ST that no quote feed
     # still lists, which would otherwise register as a permanent shortfall and
@@ -265,11 +288,12 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
     extra = sorted(labeled_shared - by_exchange)
     total = len(missing) + len(extra)
     if total <= ST_MAX_DISAGREEMENT:
-        return AuthorityCheckOutcome("agreed", [])
+        return AuthorityCheckOutcome("skipped_partial" if gap else "agreed", gap)
 
     return AuthorityCheckOutcome(
         "disagreed",
         [
+            *gap,
             {
                 "dataset": "trading_status",
                 "severity": "error",
@@ -284,7 +308,7 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
                 "designated_not_labeled": len(missing),
                 "labeled_not_designated": len(extra),
                 "symbols": (missing + extra)[:_SAMPLE],
-            }
+            },
         ],
     )
 

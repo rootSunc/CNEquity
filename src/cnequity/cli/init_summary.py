@@ -10,6 +10,7 @@ the terminal gets the answer.
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from cnequity.cli._shared import python_path, shell_path
@@ -93,6 +94,23 @@ def _what_to_do(causes: list[dict], *, resume: str, config_arg: str) -> list[str
     ]
 
 
+def beijing_missing(cfg) -> bool:
+    """Whether the lake should cover Beijing and its security master has none of it.
+
+    The exchange's board is the only list of its stocks and sometimes refuses
+    (HTTP 403). The run still builds a usable lake, so without a line of its
+    own the missing exchange looks like a complete market.
+    """
+    from cnequity.storage.instrument_catalog import load_curated_instruments
+
+    if cfg.ingest_universe not in {"all_a", "all_instruments"} or not cfg.sources.get("bse", True):
+        return False
+    held = load_curated_instruments(cfg)
+    if held is None or held.is_empty() or "symbol" not in held.columns:
+        return False
+    return not held["symbol"].str.ends_with(".BJ").any()
+
+
 def render_init_summary(
     result: dict,
     *,
@@ -101,7 +119,9 @@ def render_init_summary(
     data_root: Path,
     log_path: Path | None,
     result_path: Path | None,
+    beijing_from: date | None = None,
 ) -> list[str]:
+    """The closing report; *beijing_from* is the history start of a lake missing Beijing."""
     status = str(result.get("status", "failed"))
     run_id = result.get("run_id", "?")
     owed = [str(step) for step in result.get("owed_steps") or []]
@@ -152,6 +172,18 @@ def render_init_summary(
             if len(causes) > 5:
                 lines.append(_("  - and {count} more").format(count=len(causes) - 5))
         lines.extend(_what_to_do(causes, resume=resume, config_arg=config_arg))
+    if usable and beijing_from is not None:
+        lines += [
+            _(
+                "! No Beijing stocks yet: the Beijing exchange's board could not be read this time. To add them later:"
+            ),
+            _("  1. `{command}` picks up the stock list once the board answers.").format(
+                command=f"cne run daily{config_arg}"
+            ),
+            _("  2. `{command}` then fetches their history.").format(
+                command=f"cne backfill daily_bars --start {beijing_from}{config_arg}"
+            ),
+        ]
     if log_path is not None:
         lines.append(_("  Log: {log_path}").format(log_path=log_path))
     if result_path is not None:

@@ -37,7 +37,7 @@ from cnequity.config import validate_config, write_user_config
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, _, localize
 from cnequity.orchestrator.engine import JobEngine
-from cnequity.run_scope import set_backfill
+from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.steps.common import BACKFILL_START
 from cnequity.storage.layout import init_data_layout
 from equitylake_core.runs import is_run_locked
@@ -508,7 +508,7 @@ def init(
             resume_run_id=resume_run_id,
             keep_going=keep_going,
         )
-    from cnequity.cli.init_summary import render_init_summary, save_init_result
+    from cnequity.cli.init_summary import beijing_missing, render_init_summary, save_init_result
 
     result_path = save_init_result(
         log_path.parent if log_path is not None else cfg.data_root / "logs", result
@@ -530,6 +530,9 @@ def init(
             data_root=cfg.data_root,
             log_path=log_path,
             result_path=result_path,
+            beijing_from=(backfill_of(cfg).start or history_start or td)
+            if beijing_missing(cfg)
+            else None,
         ):
             click.echo(line)
     if schedule and not exit_code:

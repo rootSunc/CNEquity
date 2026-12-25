@@ -283,3 +283,61 @@ def test_newly_seen_beijing_listing_uses_only_unambiguous_confirmed_dates(tmp_pa
     config.sources["cninfo"] = False
     assert _fill_recent_beijing_listing_dates(config, frame, date(2026, 9, 15)).equals(frame)
     assert len(calls) == 5
+
+
+def test_a_later_board_still_says_who_is_listed(tmp_path, monkeypatch):
+    """An init on the morning of 2026-12-25, for 12-24, published no Beijing stock.
+
+    The board was complete and every row was stamped 12-25, so the dated read
+    dropped all of them and the roster came back empty.
+    """
+    cfg = _config(tmp_path)
+    cfg.sources["cninfo"] = True
+    asked = []
+    monkeypatch.setattr(
+        "cnequity.datasets.instruments.bse.fetch_listing_calendar",
+        lambda _cfg, day: asked.append(day) or {"920038.BJ": day},
+    )
+    rows = [_row("920571", "中裕科技", "20261225"), _row("920038", "新股", "20261225")]
+    client = _Client({0: _jsonp(rows, total=2)})
+
+    out = fetch_bse_instruments(date(2026, 12, 24), client=client, config=cfg)
+
+    assert client.posted == [0]  # one walk of the board, not two
+    assert out["symbol"].to_list() == ["920038.BJ", "920571.BJ"]
+    assert out["board_session"].unique().to_list() == [date(2026, 12, 25)]
+    # A stock that lists on the board's own day is dated that day, not the run's.
+    assert asked == [date(2026, 12, 25)]
+    assert out["list_date"].to_list() == [date(2026, 12, 25), None]
+
+
+def test_a_later_board_never_states_that_sessions_status(tmp_path):
+    rows = [_row("920571", "*ST中裕", "20261225")]
+    result = fetch_trading_status_bse(
+        ["920571.BJ"],
+        date(2026, 12, 24),
+        client=_Client({0: _jsonp(rows, total=1)}),
+        config=_config(tmp_path),
+    )
+    assert result.rows.is_empty()
+
+
+def test_an_older_board_is_no_roster(tmp_path):
+    """It can still list a stock that has since left."""
+    rows = [_row("920571", "中裕科技", "20260914")]
+    out = fetch_bse_instruments(
+        date(2026, 9, 15), client=_Client({0: _jsonp(rows, total=1)}), config=_config(tmp_path)
+    )
+    assert out.is_empty()
+
+
+def test_an_incomplete_later_board_is_not_published_as_the_roster(tmp_path):
+    from cnequity.sources.bse import BseMarketDataError
+
+    rows = [_row("920571", "中裕科技", "20261225"), _row("920572", "国义招标", "20261224x")]
+    with pytest.raises(BseMarketDataError, match="incomplete"):
+        fetch_bse_instruments(
+            date(2026, 12, 24),
+            client=_Client({0: _jsonp(rows, total=2)}),
+            config=_config(tmp_path),
+        )

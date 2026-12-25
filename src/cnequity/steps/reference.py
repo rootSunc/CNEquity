@@ -474,6 +474,8 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
         logger.warning("instruments: BSE board empty for %s", trade_date)
         return _carry_listed_beijing(config, df, trade_date)
 
+    later = "board_session" in board.columns and board["board_session"].max() != trade_date
+    board = board.drop("board_session", strict=False)
     known = set(df["symbol"].to_list()) if not df.is_empty() else set()
     fresh = board.filter(~pl.col("symbol").is_in(list(known)))
     if not fresh.is_empty():
@@ -485,9 +487,12 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
     # The names are worth carrying for the ones already known, too: these rows
     # came in from a code-space sweep with `name` null, and Beijing's ST
     # designation lives in 证券简称 and nowhere else this pipeline can reach.
-    return pl.concat(
+    merged = pl.concat(
         [with_provenance(board, source="bse", data_version="v1"), df], how="diagonal_relaxed"
     )
+    # A later session's board cannot say who had left by *trade_date*: a stock
+    # whose last session that was is off it already, and is not absent yet.
+    return _carry_listed_beijing(config, merged, trade_date) if later else merged
 
 
 def _carry_listed_beijing(config: Config, df: pl.DataFrame, trade_date: date) -> pl.DataFrame:
@@ -513,7 +518,7 @@ def _carry_listed_beijing(config: Config, df: pl.DataFrame, trade_date: date) ->
     if missing.is_empty():
         return df
     logger.warning(
-        "instruments: carried %d listed Beijing name(s) from the lake while the board was unread",
+        "instruments: carried %d listed Beijing name(s) from the lake that no board for the session lists",
         missing.height,
     )
     return pl.concat([df, missing], how="diagonal_relaxed")
