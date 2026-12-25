@@ -13,7 +13,10 @@ Three sources state the missing fields for a past session:
 
 SZSE's totals count trades outside the auction, so no amount is taken from it.
 A field is filled only where it is null and the source's prices equal the
-stored ones. The previous close is never computed: where no board states it, it
+stored ones. One stored value is replaced: a Beijing volume below the kept
+board's for the same prices. The exchange counts block trades, and a vendor
+read the same evening may not have added them yet, so the board's volume and
+amount stand. The previous close is never computed: where no board states it, it
 stays null, and a reader uses the prior close and the factor.
 """
 
@@ -46,7 +49,11 @@ _BEIJING = pl.col("symbol").str.ends_with(".BJ")
 
 
 def _incomplete(config: Config, start: date, end: date) -> pl.DataFrame:
-    """The traded bars of [*start*, *end*] without a previous close, or in Beijing an amount."""
+    """The traded bars of [*start*, *end*] a board may complete.
+
+    Those without a previous close, or in Beijing an amount, and every Beijing
+    bar a vendor stated: only the board can show its volume short.
+    """
     rows = scan_published(config, DATASET, partition_col="trade_date", start=start, end=end)
     if rows is None:
         return pl.DataFrame()
@@ -56,7 +63,10 @@ def _incomplete(config: Config, start: date, end: date) -> pl.DataFrame:
             .filter(
                 (pl.col("volume") > 0)
                 & pl.col("source").is_in(_FETCHED)
-                & (pl.col("pre_close").is_null() | (_BEIJING & pl.col("amount").is_null()))
+                & (
+                    pl.col("pre_close").is_null()
+                    | (_BEIJING & (pl.col("amount").is_null() | (pl.col("source") != "bse")))
+                )
             )
             .collect()
         )
@@ -114,6 +124,35 @@ def _tdx_history(config: Config, rows: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(frames) if frames else pl.DataFrame()
 
 
+def _recounted(rows: pl.DataFrame, boards: pl.DataFrame) -> pl.DataFrame:
+    """*rows* with the volume and amount of *boards* where the stored volume is short.
+
+    Short by a lot or more, at equal prices: less than a lot is TDX's rounding.
+    """
+    if rows.is_empty() or boards.is_empty():
+        return rows
+    stated = boards.unique(KEYS, keep="last").select(
+        *KEYS, *(pl.col(name).alias(f"_{name}") for name in (*_PRICES, "volume", "amount"))
+    )
+    short = pl.all_horizontal(
+        _BEIJING,
+        pl.col("_volume") - pl.col("volume") >= _LOT,
+        pl.col("_amount") > 0,
+        *((pl.col(name) - pl.col(f"_{name}")).abs() < 1e-6 for name in _PRICES),
+    ).fill_null(False)
+    return (
+        rows.join(stated, on=KEYS, how="left")
+        .with_columns(
+            pl.when(short).then(pl.lit("bse")).otherwise(pl.col("source")).alias("source"),
+            *(
+                pl.when(short).then(pl.col(f"_{name}")).otherwise(pl.col(name)).alias(name)
+                for name in ("volume", "amount")
+            ),
+        )
+        .select(rows.columns)
+    )
+
+
 def _filled(
     rows: pl.DataFrame, reading: pl.DataFrame, source: str, *, within: int | None = None
 ) -> pl.DataFrame:
@@ -163,15 +202,17 @@ def _filled(
 def _completed(
     rows: pl.DataFrame, boards: pl.DataFrame, closes: pl.DataFrame, tdx: pl.DataFrame
 ) -> pl.DataFrame:
-    """The rows of *rows* that gained a field, the exchange's reading first."""
-    filled = _filled(rows, boards, "bse", within=1)
+    """The rows of *rows* that changed, the exchange's reading first."""
+    filled = _filled(_recounted(rows, boards), boards, "bse", within=1)
     filled = _filled(filled, closes, "exchange")
     filled = _filled(filled, tdx, "tdx_protocol", within=_LOT)
-    return filled.join(rows, on=[*KEYS, "amount", "pre_close"], how="anti", nulls_equal=True)
+    return filled.join(
+        rows, on=[*KEYS, "volume", "amount", "pre_close"], how="anti", nulls_equal=True
+    )
 
 
 def repair_bar_fields(config: Config, today: date, *, apply: bool = False) -> dict:
-    """Fill the empty previous closes of recent bars, and Beijing's empty amounts.
+    """Fill the empty previous closes of recent bars, and Beijing's empty amounts and short volumes.
 
     Covers the ``SYNC_DAYS`` before *today*. A preview reads the same sources
     and publishes nothing.
@@ -186,7 +227,8 @@ def repair_bar_fields(config: Config, today: date, *, apply: bool = False) -> di
     beijing = rows.filter(_BEIJING)
     boards = _kept_boards(config, beijing["trade_date"])
     closes = _previous_closes(config, rows)
-    unanswered = _filled(beijing, boards, "bse", within=1).filter(pl.col("amount").is_null())
+    answered = _filled(_recounted(beijing, boards), boards, "bse", within=1)
+    unanswered = answered.filter(pl.col("amount").is_null())
     tdx = _tdx_history(config, unanswered)
     # Read again: the sources took time, and a daily run may have published meanwhile.
     with planned_on(config):

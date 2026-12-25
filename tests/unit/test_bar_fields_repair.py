@@ -160,6 +160,63 @@ def test_a_second_run_asks_only_for_what_is_still_empty(lake, sources, settle):
     assert sources == [(["920003.BJ"], TDX_DAY, TDX_DAY)]
 
 
+@pytest.mark.parametrize(
+    ("stored", "board", "expected"),
+    [
+        # A block trade the vendor had not added yet: the board's volume and amount.
+        ({}, {}, (590_000, 6000.0, 9.9, "bse")),
+        # A vendor that states both fields is compared as well.
+        ({"amount": 12.0, "pre_close": 9.9}, {}, (590_000, 6000.0, 9.9, "bse")),
+        # TDX's rounding, a larger stored volume, another price, no amount: kept.
+        (
+            {"source": "tdx_protocol", "amount": 12.0, "volume": 589_901},
+            {},
+            (589_901, 12.0, None, "tdx_protocol"),
+        ),
+        ({"volume": 590_100}, {}, (590_100, None, None, "sina")),
+        ({}, {"low": 8.9}, (1234, None, None, "sina")),
+        ({}, {"amount": 0.0}, (1234, None, None, "sina")),
+    ],
+)
+def test_a_short_beijing_volume_takes_the_boards(stored, board, expected):
+    rows = pl.DataFrame(
+        [_bar("920002.BJ", BOARD_DAY, **stored)], schema=DATASET_SCHEMAS["daily_bars"]
+    )
+    reading = pl.DataFrame(
+        [
+            _bar(
+                "920002.BJ",
+                BOARD_DAY,
+                **{"volume": 590_000, "amount": 6000.0, "pre_close": 9.9, **board},
+            )
+        ]
+    )
+    empty = pl.DataFrame()
+    done = bar_fields._completed(rows, reading, empty, empty)
+    row = (done if done.height else rows).row(0, named=True)
+    assert (row["volume"], row["amount"], row["pre_close"], row["source"]) == expected
+    assert done.height == (expected[3] == "bse")
+
+
+def test_a_vendor_bar_with_both_fields_is_checked_against_the_board(
+    lake, sources, settle, monkeypatch
+):
+    """Nothing in the row is empty, so only the comparison can show it short."""
+    from cnequity.storage.repairs.publish import scan_published
+
+    settle(lake)
+    monkeypatch.setattr(
+        bar_fields,
+        "scan_published",
+        lambda *a, **k: scan_published(*a, **k).with_columns(
+            pre_close=pl.lit(9.9), amount=pl.lit(12.0)
+        ),
+    )
+    found = bar_fields._incomplete(lake, BOARD_DAY, TODAY)
+    assert set(found["symbol"]) == {"920001.BJ", "920002.BJ", "920003.BJ"}
+    assert set(found["source"]) == {"sina"}
+
+
 def test_a_preview_publishes_nothing(lake, sources, settle):
     settle(lake)
     report = bar_fields.repair_bar_fields(lake, TODAY)
