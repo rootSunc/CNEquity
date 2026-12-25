@@ -298,3 +298,37 @@ def test_only_unbroken_progress_chains_need_earlier_notices():
         ("600004.SH", SESSIONS[22], "复牌公告"),
     )
     assert carry_in_symbols(notices, SESSIONS, SESSIONS[20]) == ["600001.SH"]
+
+
+def test_reading_many_symbols_together_equals_reading_each_alone():
+    """Nothing carries from one symbol to the next in the shared pass."""
+    import random
+
+    from cnequity.domain.announced_halts import carry_in_symbols
+
+    rng = random.Random(7)
+    titles = [
+        "关于重大事项的停牌公告",
+        "停牌进展公告",
+        "继续停牌公告",
+        "关于股票复牌的公告",
+        "年报",
+    ]
+    symbols = [f"{600000 + i}.SH" for i in range(200)]
+    rows = [
+        (symbol, rng.choice(SESSIONS), rng.choice(titles))
+        for symbol in symbols
+        for _ in range(rng.randrange(7))
+    ]
+    rng.shuffle(rows)
+    together = _notices(*rows)
+    alone = [together.filter(pl.col("symbol") == symbol) for symbol in symbols]
+
+    keys = announced_halt_keys(together, SESSIONS)
+    assert keys and keys == set().union(*(announced_halt_keys(n, SESSIONS) for n in alone))
+    any_carried = False
+    for start in SESSIONS[5:25:5]:
+        carried = carry_in_symbols(together, SESSIONS, start)
+        assert carried == [s for n in alone for s in carry_in_symbols(n, SESSIONS, start)]
+        any_carried |= bool(carried)
+    assert any_carried

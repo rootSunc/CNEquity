@@ -21,7 +21,10 @@ from __future__ import annotations
 
 import bisect
 import re
+from collections.abc import Iterator
 from datetime import date
+from itertools import groupby
+from operator import itemgetter
 
 import polars as pl
 
@@ -82,6 +85,17 @@ def _ordered_notices(announcements: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _notices_by_symbol(
+    announcements: pl.DataFrame,
+) -> Iterator[tuple[str, Iterator[tuple[str, date, str]]]]:
+    """Each symbol with its ordered notices, in one pass over the sorted rows.
+
+    A frame per symbol cost about a second per call on a whole-market window.
+    """
+    rows = _ordered_notices(announcements).select("symbol", "announce_date", "kind").iter_rows()
+    return groupby(rows, key=itemgetter(0))
+
+
 def carry_in_symbols(notices: pl.DataFrame, sessions: list[date], start: date) -> list[str]:
     """Which notice chains could still depend on an opening before this scan?
 
@@ -98,9 +112,9 @@ def carry_in_symbols(notices: pl.DataFrame, sessions: list[date], start: date) -
     if limit < len(sessions):
         notices = notices.filter(pl.col("announce_date") <= sessions[limit])
     candidates = []
-    for (symbol,), group in _ordered_notices(notices).group_by("symbol", maintain_order=True):
+    for symbol, rows in _notices_by_symbol(notices):
         last = 0
-        for day, kind in group.select("announce_date", "kind").iter_rows():
+        for _, day, kind in rows:
             index = bisect.bisect_left(sessions, day)
             if kind == "open" or index - last > CONFIRM_WITHIN_SESSIONS:
                 break
@@ -132,12 +146,11 @@ def announced_halt_keys(announcements: pl.DataFrame, sessions: list[date]) -> se
         hit = _HALT_KEYS.get(cache_key)
         if hit is not None:
             return set(hit)
-    notices = _ordered_notices(announcements)
     keys: set[tuple[str, date]] = set()
-    for (symbol,), group in notices.group_by("symbol", maintain_order=True):
+    for symbol, rows in _notices_by_symbol(announcements):
         opened: int | None = None
         last = 0
-        for day, kind in group.select("announce_date", "kind").iter_rows():
+        for _, day, kind in rows:
             index = bisect.bisect_left(sessions, day)
             if kind == "open":
                 opened = last = index
