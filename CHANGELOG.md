@@ -4,7 +4,11 @@
 
 ## [Unreleased]
 
-- 改进：向量化派生、质检与查询热路径：`market_breadth` 按年批量聚合替代逐日过滤循环；`option_greeks` 平价远期改单次 Polars 分组聚合、`option_pricing` 隐含波动率增加活跃掩码与早停；`fund_factors`/`stock_factors` 消除 O(N²) 逐股过滤与行循环；`industry_index` 按窗口裁剪复权因子扫描；`undeclared_source_findings` 优先使用目录列统计跳过单来源 Parquet 文件扫描；发布门仅释放克隆目录连接而非清空全进程缓存；股票池过滤改单次内连接。
+- 修复：Linux 和 macOS 上按日志提示运行 `kill -USR1 <pid>` 查看卡在哪里，不再让正在采集的进程崩溃。此前多线程繁忙时，发一到三次信号进程就会退出（可续跑）；现在照常打印所有线程的调用栈，任务继续。
+- 修复：新建的湖现在有北交所股票的上市日期，用一次请求从东财新股表取得。此前 360 只里只有 1 只有日期，其余股票缺了日线既不算欠账，也不会自动补。已经建好的湖在下一次日更时补上日期，近 45 天缺的北交所日线随后自动补采；更早的，或不想等到下一次日更，用 `cne sync --datasets daily_bars --outstanding`。
+- 改进：`cne check` 和 `cne status --datasets` 会列出「没有上市日期」的在市股票数。这些股票缺了日线无法判断，此前没有任何提示。
+- 修复：`cne check` 对欠着的日线给出的命令改为 `cne sync --datasets daily_bars --outstanding`。此前给的 `cne sync --datasets daily_bars` 在最新交易日已到齐时什么也不补。
+- 改进：向量化派生、质检与查询热路径：`market_breadth` 按年批量聚合替代逐日过滤循环；`option_greeks` 平价远期改单次 Polars 分组聚合、`option_pricing` 隐含波动率增加活跃掩码与早停；`fund_factors`/`stock_factors` 消除 O(N²) 逐股过滤与行循环；`industry_index` 按窗口裁剪复权因子扫描；`undeclared_source_findings` 优先使用目录列统计跳过单来源 Parquet 文件扫描，日线三项量额单价质检合并为单次扫描；`day_digests` 复用单个 DuckDB 连接；发布门仅释放克隆目录连接而非清空全进程缓存；控制台按文件戳缓存分区/溯源统计；股票池过滤改单次内连接；实时报价缓存与任务队列避免重复拆分 DataFrame 与重复表结构探测。
 - 改进：优化湖引擎写入、采集与控制台路径性能：目录记录表改为一次性建全列并复用连接、避免提交时重复打开只读目录与重复哈希；移除请求限流与东财守卫的逐次 `fsync` 与冗余落盘，原始归档移出抓取锁并改用快速压缩且跳过新文件的双次读回解压校验；通达信日线改为单遍解包并对批次心跳按 15 秒节流；`cne` 启动不再预先加载全部采集步骤与 `numpy`；控制台按运行 ID 查询质量详情改为直读目标文件。
 
 ## [0.31.0] — 2026-12-25 · 建湖与日更修复，并升级湖引擎

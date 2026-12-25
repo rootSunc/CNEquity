@@ -606,6 +606,38 @@ def gap_keys(config, dataset: str, trade_date: date) -> list[tuple[str, date]]:
     )
 
 
+def undated_traded(config, start: date, end: date) -> list[str]:
+    """Live stocks in the ingest scope with bars in [*start*, *end*] but no listing date.
+
+    :class:`BarUniverse` leaves them out, so a bar one of them lacks is not
+    owed. Without a bar an undated code may just not be listed yet.
+    """
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
+
+    instruments = load_curated_instruments(config)
+    if instruments is None or not {"asset_type", "list_date", "delist_date"} <= set(
+        instruments.columns
+    ):
+        return []
+    undated = filter_ingest_universe(
+        instruments.filter(
+            pl.col("asset_type").is_in(["stock", "cdr"])
+            & pl.col("list_date").is_null()
+            & pl.col("delist_date").is_null()
+        )["symbol"].to_list(),
+        config.ingest_universe,
+    )
+    if not undated or not has_dataset(config, "daily_bars"):
+        return []
+    traded = (
+        scan_dataset(config, "daily_bars", start=start, end=end, symbols=undated)
+        .filter(pl.col("trade_date").is_between(start, end) & (pl.col("volume") > 0))
+        .select(pl.col("symbol").unique())
+        .collect()
+    )
+    return sorted(traded["symbol"].to_list())
+
+
 def owed_cells(config, dataset: str, start: date | None, end: date) -> list[tuple[str, date]]:
     """The (entity, day) cells *dataset* owes per entity in [*start*, *end*].
 

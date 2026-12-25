@@ -23,6 +23,7 @@ from cnequity.datasets.trading_calendar.source import fetch_trading_calendar
 from cnequity.datasets.trading_status.source import fetch_trading_status
 from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.market_profile import BSE_FIRST_SESSION, served
+from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.schemas import normalize_with_source, with_provenance
 from cnequity.domain.symbols import (
     is_all_a_symbol,
@@ -131,6 +132,7 @@ def step_instruments(config: Config, trade_date: date, run_id: str, context: dic
     # names it cannot date yet. Re-deriving every date daily cost ~100s of
     # Baostock paging (2,000 rows per ~14s page) for answers already held.
     df = _carry_known_list_dates(config, df)
+    df = _fill_beijing_listing_dates(config, df)
     df = _fill_recent_beijing_listing_dates(config, df, trade_date)
     ask_vendors = _undated_need_vendors(config, df, trade_date)
     stage(N_("fund listing dates"), held=df.height)
@@ -602,6 +604,42 @@ _UNDATED_SYMBOLS = "undated_symbols"
 _UNDATED_RECORD = "instruments_undated"
 
 
+def _undated_beijing(frame: pl.DataFrame) -> pl.DataFrame:
+    return frame.filter(
+        (pl.col("source") == "bse")
+        & (pl.col("asset_type") == "stock")
+        & pl.col("symbol").str.ends_with(".BJ")
+        & pl.col("list_date").is_null()
+        & pl.col("delist_date").is_null()
+    )
+
+
+def _fill_beijing_listing_dates(config: Config, frame: pl.DataFrame) -> pl.DataFrame:
+    """Date the Beijing stocks the lake cannot date yet, all in one request.
+
+    Asked only while one is undated: once on a new lake, then on the days a
+    new listing appears. A failed request leaves them undated for tomorrow.
+    """
+    from cnequity.datasets.instruments.eastmoney_beijing import fetch_beijing_listing_dates
+    from cnequity.datasets.instruments.list_dates import _fill_list_dates
+
+    if (
+        config.tdx_allow_mock
+        or not config.sources.get("eastmoney", True)
+        or "source" not in frame.columns
+        or _undated_beijing(frame).is_empty()
+    ):
+        return frame
+    try:
+        dates = fetch_beijing_listing_dates(config)
+    except Exception as exc:  # noqa: BLE001 — enrichment never fails the directory
+        logger.warning("instruments: Beijing listing dates unavailable: %s", exc)
+        return frame
+    today = shanghai_today()
+    wanted = set(_undated_beijing(frame)["symbol"])
+    return _fill_list_dates(frame, {s: d for s, d in dates.items() if s in wanted and d <= today})
+
+
 def _fill_recent_beijing_listing_dates(
     config: Config, frame: pl.DataFrame, trade_date: date
 ) -> pl.DataFrame:
@@ -618,13 +656,7 @@ def _fill_recent_beijing_listing_dates(
 
     if not config.sources.get("cninfo", False) or "source" not in frame.columns:
         return frame
-    missing = frame.filter(
-        (pl.col("source") == "bse")
-        & (pl.col("asset_type") == "stock")
-        & pl.col("symbol").str.ends_with(".BJ")
-        & pl.col("list_date").is_null()
-        & pl.col("delist_date").is_null()
-    )
+    missing = _undated_beijing(frame)
     if missing.is_empty():
         return frame
     wanted = set(missing["symbol"])

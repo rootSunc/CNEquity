@@ -240,7 +240,8 @@ def test_debts_are_sorted_by_what_can_be_done_about_them(tmp_path, monkeypatch):
         ("northbound_flows", "retired", 0, "2024-08-16"),
     ]
     assert found[0].command == "cne sync --datasets margin_trading"
-    assert {d.kind for d in found} == set(module.KINDS)
+    # `undated` needs a lake: test_read_cache.py has it.
+    assert {d.kind for d in found} == set(module.KINDS) - {"undated"}
 
 
 def test_the_first_screen_says_how_far_what_missed_and_what_to_do():
