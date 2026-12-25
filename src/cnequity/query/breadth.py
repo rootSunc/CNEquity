@@ -10,7 +10,14 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
-from cnequity.domain.price_limits import limit_band_expr, limit_price_exprs, round_to_cent
+from cnequity.domain.market_profile import BJ
+from cnequity.domain.price_limits import (
+    CHINEXT_WIDENED,
+    MAIN_RISK_WARNING_WIDENED,
+    limit_band_expr,
+    limit_price_exprs,
+    round_to_cent,
+)
 from cnequity.domain.symbols import filter_ingest_universe, is_cdr_symbol
 from cnequity.domain.trading_status import risk_warning_expr
 from cnequity.query.parquet_scan import scan_dataset
@@ -235,6 +242,33 @@ def _by_day(frame: pl.DataFrame, required: Iterable[str]) -> dict[date, pl.DataF
     return {key[0]: rows for key, rows in frame.partition_by("trade_date", as_dict=True).items()}
 
 
+def _breadth_frame(
+    trade_date: date,
+    total: int,
+    advance: int,
+    decline: int,
+    flat: int,
+    limit_up: int,
+    limit_down: int,
+) -> pl.DataFrame:
+    ratio = advance / total if total else 0.0
+    values = {
+        "advance_count": float(advance),
+        "decline_count": float(decline),
+        "flat_count": float(flat),
+        "limit_up_count": float(limit_up),
+        "limit_down_count": float(limit_down),
+        "advance_ratio": ratio,
+        "total_count": float(total),
+    }
+    return pl.DataFrame(
+        [
+            {"trade_date": trade_date, "metric_id": metric_id, "value": val}
+            for metric_id, val in values.items()
+        ]
+    )
+
+
 def compute_market_breadth_days(
     config: Config, days: Iterable[date]
 ) -> Iterator[tuple[date, pl.DataFrame]]:
@@ -264,36 +298,137 @@ def compute_market_breadth_days(
         if not {"symbol", "trade_date"}.issubset(every.columns):
             yield from ((day, empty) for day in of_year)
             continue
-        with_bars = set(every["trade_date"].unique())
-        bars, no_bars = _by_day(_stocks(every), ()), every.clear()
+        with_bars = set(every["trade_date"].unique().to_list())
+        stocks = _stocks(every)
+        traded_days = (
+            set(_traded(stocks)["trade_date"].unique().to_list())
+            if not stocks.is_empty()
+            else set()
+        )
+        day_pairs: list[tuple[date, date, float | None]] = []
+        for day in of_year:
+            prior = session_before(day)
+            if prior is not None and day in traded_days and prior in with_bars:
+                day_pairs.append((day, prior, BJ.era_on(day).price_limit))
+        if not day_pairs:
+            yield from ((day, empty) for day in of_year)
+            continue
+
+        day_map = pl.DataFrame(
+            {
+                "trade_date": [d for d, _, _ in day_pairs],
+                "_prev_date": [p for _, p, _ in day_pairs],
+                "_bj_limit": [lim for _, _, lim in day_pairs],
+            },
+            schema={"trade_date": pl.Date, "_prev_date": pl.Date, "_bj_limit": pl.Float64},
+        )
+        today_all = _traded(stocks)
+        if "pre_close" not in today_all.columns:
+            today_all = today_all.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
+        joined = (
+            today_all.select("symbol", "close", "trade_date", "pre_close")
+            .join(day_map, on="trade_date", how="inner")
+            .join(
+                stocks.select(
+                    "symbol",
+                    pl.col("trade_date").alias("_prev_date"),
+                    pl.col("close").alias("prev_close"),
+                ),
+                on=["symbol", "_prev_date"],
+                how="inner",
+            )
+        )
+        factors_raw = _between(config, "adj_factors", first, last)
+        step = pl.lit(1.0)
+        if not factors_raw.is_empty() and {
+            "symbol",
+            "trade_date",
+            "adjust_type",
+            "factor",
+        }.issubset(factors_raw.columns):
+            hfq = factors_raw.filter(
+                (pl.col("adjust_type") == "hfq") & (pl.col("factor") > 0)
+            ).select("symbol", "trade_date", "factor")
+            if not hfq.is_empty():
+                joined = joined.join(
+                    hfq.rename({"trade_date": "_prev_date", "factor": "prev_factor"}),
+                    on=["symbol", "_prev_date"],
+                    how="left",
+                ).join(
+                    hfq,
+                    on=["symbol", "trade_date"],
+                    how="left",
+                )
+                step = pl.col("prev_factor") / pl.col("factor")
+        joined = joined.with_columns(
+            pl.coalesce(
+                pl.when(pl.col("pre_close") > 0).then(pl.col("pre_close")),
+                round_to_cent(pl.col("prev_close") * step),
+                pl.col("prev_close"),
+            ).alias("reference")
+        ).filter(pl.col("prev_close") > 0)
+
         states = _between(config, "trading_status", of_year[0], last)
-        if {"symbol", "trade_date", "status"}.issubset(states.columns):
+        if not states.is_empty() and {"symbol", "trade_date", "status"}.issubset(states.columns):
             states = states.select(
                 "symbol", "trade_date", risk_warning_expr(states.columns).alias("risk_warning")
             )
-        status = _by_day(states, ("symbol", "trade_date", "risk_warning"))
-        factors = _by_day(
-            _between(config, "adj_factors", first, last),
-            ("symbol", "trade_date", "adjust_type", "factor"),
-        )
-        for day in of_year:
-            prior = session_before(day)
-            today = _traded(bars.get(day, no_bars))
-            if prior is None or today.is_empty() or prior not in with_bars:
-                yield day, empty
-                continue
-            steps = [factors[d] for d in (prior, day) if d in factors]
-            yield (
-                day,
-                _calculate(
-                    today,
-                    bars.get(prior, no_bars),
-                    status.get(day, empty),
-                    pl.concat(steps) if steps else empty,
-                    prior,
-                    day,
-                ),
+            joined = joined.join(states, on=["symbol", "trade_date"], how="left")
+        else:
+            joined = joined.with_columns(pl.lit(None, dtype=pl.Boolean).alias("risk_warning"))
+
+        name = pl.col("symbol")
+        main = (
+            pl.when(
+                (pl.col("trade_date") < MAIN_RISK_WARNING_WIDENED)
+                & pl.col("risk_warning").fill_null(False)
             )
+            .then(0.05)
+            .otherwise(0.10)
+        )
+        chinext = pl.when(pl.col("trade_date") >= CHINEXT_WIDENED).then(0.20).otherwise(main)
+        band = (
+            pl.when(name.str.ends_with(f".{BJ.exchange}"))
+            .then(pl.col("_bj_limit"))
+            .when(name.str.starts_with("68"))
+            .then(0.20)
+            .when(name.str.starts_with("30"))
+            .then(chinext)
+            .otherwise(main)
+        )
+        upper, lower = limit_price_exprs(pl.col("reference"), band)
+        at = pl.col("close")
+        move = at - pl.col("reference")
+        agg = (
+            joined.group_by("trade_date")
+            .agg(
+                pl.len().alias("total"),
+                (move > _SAME_PRICE).sum().alias("advance"),
+                (move < -_SAME_PRICE).sum().alias("decline"),
+                (move.abs() <= _SAME_PRICE).sum().alias("flat"),
+                ((at - upper).abs() < _HALF_CENT).fill_null(False).sum().alias("limit_up"),
+                ((at - lower).abs() < _HALF_CENT).fill_null(False).sum().alias("limit_down"),
+            )
+            .iter_rows(named=True)
+        )
+        by_day = {
+            row["trade_date"]: _breadth_frame(
+                row["trade_date"],
+                int(row["total"]),
+                int(row["advance"]),
+                int(row["decline"]),
+                int(row["flat"]),
+                int(row["limit_up"]),
+                int(row["limit_down"]),
+            )
+            for row in agg
+        }
+        valid_days = {d for d, _, _ in day_pairs}
+        for day in of_year:
+            if day not in valid_days:
+                yield day, empty
+            else:
+                yield day, by_day.get(day, _breadth_frame(day, 0, 0, 0, 0, 0, 0))
 
 
 def _calculate(
@@ -313,31 +448,21 @@ def _calculate(
     # A close beyond a limit proves the session had none (a new listing's first
     # days, the first day of a delisting period), so only a close *at* it counts.
     at = pl.col("close")
-    joined = joined.with_columns(
-        (at - pl.col("reference")).alias("move"),
-        ((at - upper).abs() < _HALF_CENT).fill_null(False).alias("at_upper"),
-        ((at - lower).abs() < _HALF_CENT).fill_null(False).alias("at_lower"),
+    move = at - pl.col("reference")
+    stats = joined.select(
+        pl.len().alias("total"),
+        (move > _SAME_PRICE).sum().alias("advance"),
+        (move < -_SAME_PRICE).sum().alias("decline"),
+        (move.abs() <= _SAME_PRICE).sum().alias("flat"),
+        ((at - upper).abs() < _HALF_CENT).fill_null(False).sum().alias("limit_up"),
+        ((at - lower).abs() < _HALF_CENT).fill_null(False).sum().alias("limit_down"),
+    ).row(0, named=True)
+    return _breadth_frame(
+        trade_date,
+        int(stats["total"]),
+        int(stats["advance"] or 0),
+        int(stats["decline"] or 0),
+        int(stats["flat"] or 0),
+        int(stats["limit_up"] or 0),
+        int(stats["limit_down"] or 0),
     )
-
-    total = joined.height
-    advance = joined.filter(pl.col("move") > _SAME_PRICE).height
-    decline = joined.filter(pl.col("move") < -_SAME_PRICE).height
-    flat = joined.filter(pl.col("move").abs() <= _SAME_PRICE).height
-    limit_up = joined.filter("at_upper").height
-    limit_down = joined.filter("at_lower").height
-    ratio = advance / total if total else 0.0
-
-    values = {
-        "advance_count": float(advance),
-        "decline_count": float(decline),
-        "flat_count": float(flat),
-        "limit_up_count": float(limit_up),
-        "limit_down_count": float(limit_down),
-        "advance_ratio": ratio,
-        "total_count": float(total),
-    }
-    rows = [
-        {"trade_date": trade_date, "metric_id": metric_id, "value": val}
-        for metric_id, val in values.items()
-    ]
-    return pl.DataFrame(rows)

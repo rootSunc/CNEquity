@@ -1952,7 +1952,7 @@ def _write_adj_partitions(
     from cnequity.domain.canonical import dedupe_by_primary_key
     from cnequity.domain.datasets import DATASETS
     from cnequity.storage.parquet import write_partition_rows
-    from equitylake_core.partitions import partition_value
+    from equitylake_core.partitions import partition_value_expr
 
     total = 0
     # One group per partition in the registry's period: a day directory per
@@ -1960,9 +1960,7 @@ def _write_adj_partitions(
     # mode only runs for a full derive, whose frame covers whole periods.
     granularity = DATASETS["adj_factors"].partition_granularity
     periods = out.with_columns(
-        pl.col("trade_date")
-        .map_elements(lambda d: partition_value(d, granularity), return_dtype=pl.Utf8)
-        .alias("_period")
+        partition_value_expr(pl.col("trade_date"), granularity).alias("_period")
     )
     for key, group in periods.partition_by("_period", as_dict=True).items():
         td_str = str(key[0] if isinstance(key, tuple) else key)

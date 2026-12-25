@@ -184,12 +184,16 @@ def fund_share_series(
             )
     if not adjustments:
         return series, findings
-    scale = 1.0
-    factors = []
-    for day, factor in series.iter_rows():
-        scale *= adjustments.get(day, 1.0)
-        factors.append(factor * scale)
-    return series.with_columns(pl.Series("factor", factors)), findings
+    adj_df = pl.DataFrame(
+        {"trade_date": list(adjustments.keys()), "_adj": list(adjustments.values())},
+        schema={"trade_date": pl.Date, "_adj": pl.Float64},
+    )
+    rebuilt = (
+        series.join(adj_df, on="trade_date", how="left")
+        .with_columns((pl.col("factor") * pl.col("_adj").fill_null(1.0).cum_prod()).alias("factor"))
+        .drop("_adj")
+    )
+    return rebuilt, findings
 
 
 def apply_fund_share_factors(
@@ -253,6 +257,14 @@ def apply_fund_share_factors(
         if has_dataset(config, "adj_factors", context=read_context)
         else pl.DataFrame()
     )
+    from cnequity.derive.stock_factors import _by_symbol, preserve_pending_steps
+
+    scope_by_sym = _by_symbol(scope)
+    stored_by_sym = _by_symbol(stored)
+    bars_by_sym = _by_symbol(bars)
+    terms_by_sym = _by_symbol(terms)
+    empty_bars = bars.clear()
+    empty_terms = terms.clear()
     corrected = []
     findings = []
     for symbol in symbols:
@@ -261,10 +273,11 @@ def apply_fund_share_factors(
         if raw is not None and raw.is_empty():
             findings.append({"symbol": symbol, "reason": "original vendor factors unavailable"})
             continue
+        published = stored_by_sym.get(symbol, pl.DataFrame())
         if raw is None:
-            parts = [scope.filter(pl.col("symbol") == symbol)]
-            if not stored.is_empty():
-                parts.insert(0, stored.filter(pl.col("symbol") == symbol))
+            parts = [scope_by_sym[symbol]] if symbol in scope_by_sym else []
+            if not published.is_empty():
+                parts.insert(0, published)
             available = pl.concat(parts, how="diagonal_relaxed")
             sources = (
                 set(available["source"].drop_nulls().to_list())
@@ -277,20 +290,15 @@ def apply_fund_share_factors(
                 findings.append({"symbol": symbol, "reason": "original vendor factors unavailable"})
                 continue
             raw = available.unique("trade_date", keep="last").select("trade_date", "factor")
-        published = (
-            stored.filter(pl.col("symbol") == symbol) if not stored.is_empty() else pl.DataFrame()
-        )
         if (start or end) and not published.is_empty() and SOURCE in published["source"].to_list():
             raw = published.select("trade_date", "factor")
         series, events = fund_share_series(
-            bars.filter(pl.col("symbol") == symbol),
+            bars_by_sym.get(symbol, empty_bars),
             raw,
-            terms.filter(pl.col("symbol") == symbol),
+            terms_by_sym.get(symbol, empty_terms),
             tolerance_bps=config.adj_factors_crosscheck_tolerance_bps,
         )
         findings.extend({"symbol": symbol, **event} for event in events)
-        from cnequity.derive.stock_factors import preserve_pending_steps
-
         series = preserve_pending_steps(series, published, events, SOURCE)
         if any("correction" in event for event in events):
             corrected.append(series.with_columns(pl.lit(symbol).alias("symbol")))

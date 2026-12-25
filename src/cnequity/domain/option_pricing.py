@@ -154,21 +154,43 @@ def implied_vol(model, target, f, k, t, r, is_call, *, lo=1e-4, hi=5.0, iteratio
     alone is worth); or ``above_bound`` when even ``hi`` cannot reach it.
     """
     target = np.asarray(target, dtype=float)
+    f_arr = np.broadcast_to(np.asarray(f, dtype=float), target.shape)
+    k_arr = np.broadcast_to(np.asarray(k, dtype=float), target.shape)
+    t_arr = np.broadcast_to(np.asarray(t, dtype=float), target.shape)
+    r_arr = np.broadcast_to(np.asarray(r, dtype=float), target.shape)
+    call_arr = np.broadcast_to(np.asarray(is_call, dtype=bool), target.shape)
     low = np.full(target.shape, lo)
     high = np.full(target.shape, hi)
-    p_lo = price(model, f, k, t, r, low, is_call)
-    p_hi = price(model, f, k, t, r, high, is_call)
+    p_lo = price(model, f_arr, k_arr, t_arr, r_arr, low, call_arr)
+    p_hi = price(model, f_arr, k_arr, t_arr, r_arr, high, call_arr)
     status = np.full(target.shape, "ok", dtype=object)
     status[target < p_lo - 1e-10] = "below_intrinsic"
     status[target > p_hi + 1e-10] = "above_bound"
+
+    sigma = np.full(target.shape, np.nan, dtype=float)
+    ok_mask = status == "ok"
+    if not np.any(ok_mask):
+        return sigma, status
+
+    # Only bisect elements inside [lo, hi], stopping once the bracket reaches
+    # float64 resolution (~53 bits) or `iterations` steps elapse.
+    a_t = target[ok_mask]
+    a_f = f_arr[ok_mask]
+    a_k = k_arr[ok_mask]
+    a_time = t_arr[ok_mask]
+    a_r = r_arr[ok_mask]
+    a_call = call_arr[ok_mask]
+    a_lo = np.full(a_t.shape, lo, dtype=float)
+    a_hi = np.full(a_t.shape, hi, dtype=float)
     for _ in range(iterations):
-        mid = 0.5 * (low + high)
-        p_mid = price(model, f, k, t, r, mid, is_call)
-        too_high = p_mid > target
-        high = np.where(too_high, mid, high)
-        low = np.where(too_high, low, mid)
-    sigma = 0.5 * (low + high)
-    sigma = np.where(status == "ok", sigma, np.nan)
+        mid = 0.5 * (a_lo + a_hi)
+        if np.all((mid == a_lo) | (mid == a_hi)):
+            break
+        p_mid = price(model, a_f, a_k, a_time, a_r, mid, a_call)
+        too_high = p_mid > a_t
+        a_hi = np.where(too_high, mid, a_hi)
+        a_lo = np.where(too_high, a_lo, mid)
+    sigma[ok_mask] = 0.5 * (a_lo + a_hi)
     return sigma, status
 
 

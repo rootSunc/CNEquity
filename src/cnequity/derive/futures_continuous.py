@@ -275,13 +275,12 @@ def derive_futures_continuous(config, *, output) -> dict:
     frame = validate_dataframe(
         with_provenance(frame, source="derived", data_version="v1"), "futures_continuous"
     )
+    from equitylake_core.partitions import partition_value_expr
+
     keep: set[str] = set()
+    granularity = DATASETS["futures_continuous"].partition_granularity
     for (period,), group in (
-        frame.with_columns(
-            pl.col("trade_date")
-            .map_elements(DATASETS["futures_continuous"].partition_for, return_dtype=pl.Utf8)
-            .alias("_p")
-        )
+        frame.with_columns(partition_value_expr(pl.col("trade_date"), granularity).alias("_p"))
         .partition_by("_p", as_dict=True)
         .items()
     ):
