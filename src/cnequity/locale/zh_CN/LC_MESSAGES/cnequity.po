@@ -8491,6 +8491,11 @@ msgstr "{dataset} 采集未开启（[{block}].enabled = false），这次回补�
 msgid "{dataset} derive finished {status}"
 msgstr "{dataset} 重算结束，状态为 {status}"
 
+#: cnequity/orchestrator/backfill_request.py
+#, python-brace-format
+msgid "{dataset} is computed from other datasets, not fetched: `cne derive {dataset}`"
+msgstr "{dataset} 由其他数据集计算得出，不需要抓取，请运行 `cne derive {dataset}`"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "{dataset} is missing whole exchanges: {value}"

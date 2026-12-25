@@ -239,7 +239,7 @@ def test_debts_are_sorted_by_what_can_be_done_about_them(tmp_path, monkeypatch):
         ("news_headlines", "lost", 5, "2026-11-05"),
         ("northbound_flows", "retired", 0, "2024-08-16"),
     ]
-    assert found[0].command == "cne sync --datasets margin_trading"
+    assert found[0].command == "cne sync --datasets margin_trading --start 2026-12-22"
     # `undated` needs a lake: test_read_cache.py has it.
     assert {d.kind for d in found} == set(module.KINDS) - {"undated"}
 

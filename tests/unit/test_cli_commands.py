@@ -2881,7 +2881,7 @@ def test_comma_option_joins_repeats_and_stays_none_when_absent():
     assert runner.invoke(probe, ["--only", "a", "--only", "b,c"]).output.strip() == "'a,b,c'"
 
 
-@pytest.mark.parametrize("dataset", ["adj_factors", "valuation_metrics"])
+@pytest.mark.parametrize("dataset", ["index_constituents", "valuation_metrics"])
 def test_backfill_symbols_on_an_unscoped_dataset_is_a_clear_error(tmp_path, dataset):
     """`code, _, exchange = ...` shadowed gettext, so this path raised UnboundLocalError."""
     result = CliRunner().invoke(

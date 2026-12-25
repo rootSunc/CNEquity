@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+from collections.abc import Collection
 from datetime import date
 from pathlib import Path
 
@@ -196,10 +197,11 @@ def stale_fetch_plan(
     *,
     groups: set[str] | None = None,
     rows: list[dict] | None = None,
+    owed: Collection[str] = (),
 ) -> list[dict]:
     """Return stale fetch steps with deterministic deadline/cost metadata.
 
-    Registered fetch steps whose dataset is still behind *anchor*.
+    Registered fetch steps whose dataset is still behind *anchor*, or named in *owed*.
 
     Freshness is judged exactly as ``cne status --datasets`` judges it, so the
     two cannot disagree about what is behind.
@@ -251,7 +253,7 @@ def stale_fetch_plan(
             continue
         mode = history_mode_for(spec)
         stale, mark = _row_stale_mark(cfg, spec, row, anchor, has_failed_attempt)
-        if stale:
+        if stale or name in owed:
             priority = _stale_priority(spec, row, anchor)
             out.append(
                 {
@@ -385,10 +387,19 @@ def stale_catchup_plan(
     dataset_rows = (
         rows if rows is not None else list(list_datasets(config=cfg).iter_rows(named=True))
     )
+    # One refreshed whole, or per quarter, may keep no watermark to lag by. Named, it is
+    # behind when the ledger says so: `cne check` sends people here for it.
+    owed: set[str] = set()
+    if datasets is not None:
+        from cnequity.quality.planned_coverage import due_again
+
+        owed = due_again(cfg, datasets, anchor)
     if groups is None:
-        daily_plan = stale_fetch_plan(cfg, anchor, rows=dataset_rows)
+        daily_plan = stale_fetch_plan(cfg, anchor, rows=dataset_rows, owed=owed)
     elif daily_groups:
-        daily_plan = stale_fetch_plan(cfg, anchor, groups=daily_groups, rows=dataset_rows)
+        daily_plan = stale_fetch_plan(
+            cfg, anchor, groups=daily_groups, rows=dataset_rows, owed=owed
+        )
     else:
         daily_plan = []
     if snapshots_only:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
 
@@ -608,6 +608,16 @@ def step_regulatory_events(config: Config, trade_date: date, run_id: str, contex
     result["window"] = {"start": start.isoformat(), "end": end.isoformat()}
     result["announcements_scanned"] = derived.announcements
     if findings:
-        result["context_updates"] = {"audit_findings": findings}
         result["status"] = "degraded"
+    # A searched day without an event is answered. Left unsaid it stayed owed
+    # however often the window was derived again.
+    from cnequity.quality.planned_coverage import answer_finding, answered_days
+
+    asked = datetime.now(UTC)
+    held = set() if frame.is_empty() else set(frame["event_date"].to_list())
+    quiet = answered_days(config, "announcement_index", start, end) - held
+    if quiet:
+        findings.append(answer_finding("regulatory_events", quiet, asked))
+    if findings:
+        result["context_updates"] = {"audit_findings": findings}
     return result

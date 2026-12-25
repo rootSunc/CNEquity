@@ -376,7 +376,7 @@ def test_the_ordinary_backfill_does_not_ask_baostock_for_beijing_names(tmp_path,
 
     symbols = ["600000.SH", "000001.SZ", "920229.BJ"]
     cfg = _em_tip_lake(tmp_path, date(2026, 9, 21), symbols)
-    set_backfill(cfg, start=date(2026, 9, 14), end=date(2026, 9, 18))
+    set_backfill(cfg, start=date(2026, 6, 15), end=date(2026, 9, 18))
     monkeypatch.setattr(fundamentals, "load_symbols", lambda _cfg: symbols)
     monkeypatch.setattr(
         "cnequity.storage.repairs.valuation_orphans.purge_valuation_orphan_symbols", lambda _cfg: {}
@@ -398,6 +398,56 @@ def test_the_ordinary_backfill_does_not_ask_baostock_for_beijing_names(tmp_path,
     assert sorted(asked) == ["000001.SZ", "600000.SH"]
     assert out["baostock_unserved"] == 1
     assert "failed_symbols" not in out
+
+
+def test_a_short_backfill_is_read_by_session_even_behind_the_newest_day(tmp_path, monkeypatch):
+    """Two missed days cost a 14-hour baostock sweep of every symbol, without Beijing."""
+    from cnequity.steps import fundamentals
+
+    symbols = ["600000.SH", "920571.BJ"]
+    hole = date(2026, 9, 21)
+    cfg = _em_tip_lake(tmp_path, date(2026, 9, 25), symbols)
+    _write_day(
+        cfg.curated_root, "daily_bars", hole, symbols, source="tdx", schema=DAILY_BARS_SCHEMA
+    )
+    set_backfill(cfg, start=hole, end=hole)
+    monkeypatch.setattr(fundamentals, "load_symbols", lambda _cfg: symbols)
+    monkeypatch.setattr(
+        "cnequity.storage.repairs.valuation_orphans.purge_valuation_orphan_symbols", lambda _cfg: {}
+    )
+    monkeypatch.setattr(
+        "cnequity.datasets.valuation_metrics.eastmoney_datacenter.fetch_valuation_datacenter",
+        lambda *a, **k: _dc_frame(symbols, [hole]),
+    )
+
+    def _no_sweep(*args, **kwargs):
+        raise AssertionError("a short window must not be asked symbol by symbol")
+
+    monkeypatch.setattr(
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history", _no_sweep
+    )
+    written: list[pl.DataFrame] = []
+    monkeypatch.setattr(
+        fundamentals,
+        "write_fetched",
+        lambda cfg, run, ds, df, **k: written.append(df) or {"rows_written": df.height},
+    )
+
+    out = fundamentals._backfill_valuation_metrics_locked(cfg, date(2026, 9, 26), "run-hole")
+
+    assert out["rows_written"] == 2
+    assert sorted(written[0]["symbol"]) == symbols
+
+
+def test_a_long_early_or_eastmoney_free_window_stays_with_baostock(tmp_path):
+    from cnequity.steps.fundamentals import _read_by_session
+
+    cfg = _lake(tmp_path)
+    assert _read_by_session(cfg, date(2026, 9, 1), date(2026, 9, 21))
+    assert not _read_by_session(cfg, date(2026, 1, 1), date(2026, 9, 21))
+    assert not _read_by_session(cfg, date(2017, 6, 1), date(2017, 6, 5))
+    cfg.sources["eastmoney"] = False
+    assert not _read_by_session(cfg, date(2026, 9, 1), date(2026, 9, 21))
 
 
 # ---- daily read: the datacenter only --------------------------------------------

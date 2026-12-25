@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 
 import polars as pl
 import pytest
+from tests.catalog_seed import publish_rows
 from tests.coverage_fakes import covered
 
 from cnequity.config import Config
@@ -20,6 +21,7 @@ from cnequity.derive.regulatory_events import (
     derive_regulatory_events,
     regulatory_events_from_announcements,
 )
+from cnequity.quality.planned_coverage import ANSWER_CHECK
 from cnequity.run_scope import set_backfill
 from cnequity.steps.macro_risk import step_regulatory_events
 
@@ -271,3 +273,33 @@ def test_an_index_behind_the_last_session_is_still_reported(tmp_path):
 
     assert result["status"] == "degraded"
     assert result["context_updates"]["audit_findings"][0]["check"] == "pending_source_coverage"
+
+
+def test_a_searched_day_without_an_event_is_answered(tmp_path):
+    """Unsaid, a quiet day stayed owed however often its window was derived again."""
+    cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
+    quiet, unindexed = date(2024, 6, 26), date(2024, 6, 27)
+    publish_rows(
+        cfg,
+        "announcement_index",
+        pl.concat(
+            [
+                _announcements([("A1", "半年度报告")], day=quiet),
+                _announcements([("A2", "关于收到监管函的公告")]),
+            ]
+        ).with_columns(source=pl.lit("cninfo")),
+    )
+    _backfill_slice(cfg, quiet, DAY)
+
+    result = step_regulatory_events(cfg, DAY, "run-quiet-day", {})
+
+    answers = [
+        item
+        for item in result["context_updates"]["audit_findings"]
+        if item["check"] == ANSWER_CHECK
+    ]
+    assert [(item["periods"], item["outcome"]) for item in answers] == [
+        ([quiet.isoformat()], "empty")
+    ]
+    assert unindexed.isoformat() not in answers[0]["periods"]
+    assert result.get("status") != "degraded"

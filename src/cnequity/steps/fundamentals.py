@@ -142,8 +142,6 @@ def _fill_valuation_gaps(config: Config, trade_date: date, run_id: str) -> dict 
     only the (symbol, session) pairs that have a bar and no valuation row. A
     failure here never blocks the day's own fetch; it is reported instead.
     """
-    from datetime import timedelta
-
     from cnequity.quality.cross_checks import last_dense_valuation_date
     from cnequity.steps.common import list_trading_dates
 
@@ -194,6 +192,22 @@ def _fill_valuation_gaps(config: Config, trade_date: date, run_id: str) -> dict 
     }
 
 
+#: ``RPT_VALUEANALYSIS_DET`` begins here (asked 2026-12-26: 2017 holds no row).
+_DATACENTER_FROM = date(2018, 1, 2)
+#: A window up to this long is read by session; baostock asks every symbol
+#: however short the window is, about 14 hours for the whole market.
+_BY_SESSION_DAYS = 45
+
+
+def _read_by_session(config: Config, start: date, end: date) -> bool:
+    """Whether the datacenter report answers [*start*, *end*] better than baostock."""
+    return (
+        config.sources.get("eastmoney", True)
+        and start >= _DATACENTER_FROM
+        and (end - start).days <= _BY_SESSION_DAYS
+    )
+
+
 def _valuation_history_end(config: Config, trade_date: date) -> date:
     """Last date baostock history may write — never the live EastMoney tip.
 
@@ -203,8 +217,6 @@ def _valuation_history_end(config: Config, trade_date: date) -> date:
     day; if none exists yet, stay one day behind the run date so a first-time
     backfill still fills history without inventing today's tip.
     """
-    from datetime import timedelta
-
     from cnequity.quality.cross_checks import last_complete_em_valuation_tip
 
     em_tip = last_complete_em_valuation_tip(config)
@@ -232,8 +244,6 @@ def _em_outage_window(
     baostock fill only what the outage lost: sessions after that last day and
     before the run day, which EastMoney still owns.
     """
-    from datetime import timedelta
-
     from cnequity.quality.cross_checks import last_complete_em_valuation_tip
 
     if requested_end is None:
@@ -417,6 +427,11 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
         start, end = _em_outage_window(config, trade_date, history_start, requested_end)
         return _fill_em_outage_from_datacenter(config, run_id, universe, start, end, purge_summary)
     if requested_end is not None:
+        last = min(requested_end, trade_date - timedelta(days=1))
+        if history_start <= last and _read_by_session(config, history_start, last):
+            return _fill_em_outage_from_datacenter(
+                config, run_id, universe, history_start, last, purge_summary
+            )
         history_end = min(history_end, requested_end)
     # baostock carries no Beijing names: every BJ query fails after its retries
     # (347 of them cost ~2 h of the 2026-09-26 outage fill, then failed the
@@ -1461,8 +1476,6 @@ def _run_shareholder_step(
     daily_lookback_days: int,
 ) -> dict:
     """Persist complete date windows as they arrive and keep later failures scoped."""
-    from datetime import timedelta
-
     if not config.sources.get("eastmoney", True):
         raise SourceUnavailableError(f"{dataset}: eastmoney source disabled in config")
 

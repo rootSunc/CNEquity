@@ -494,6 +494,26 @@ def refreshed(dataset: str) -> bool:
     return coverage_of(DATASETS[dataset], date.today()).by == "write"
 
 
+def due_again(config, datasets: Iterable[str], trade_date: date) -> set[str]:
+    """Those of *datasets* a day's own fetch still owes, though no watermark shows it.
+
+    One refreshed whole owes its latest session; one kept per quarter owes the
+    quarters its daily step asks again until they are disclosed.
+    """
+    names = sorted(
+        name
+        for name in datasets
+        if (coverage := coverage_of(DATASETS[name], trade_date, config)).by == "write"
+        or coverage.grain == "quarter"
+    )
+    if not names:
+        return set()
+    scope = Scope(trade_date - timedelta(days=SYNC_DAYS), trade_date)
+    with ledger(config) as catalog:
+        plans = planned(config, catalog, scope, names)
+    return {name for name in names if "gap" in plans[name].cells["state"]}
+
+
 def ledger_view(config, dataset: str) -> dict:
     """*dataset*'s owed-work fields, in the shape gap reports read.
 
@@ -739,6 +759,14 @@ def settled_days(config, dataset: str, start: date, end: date, *, redo: str = "g
     # A blocked day (its inputs are not in yet) is not settled: the backfill asks.
     settled = cells.filter(pl.col("state").is_in(["covered", "empty", "lost", "not_due"]))
     return {date.fromisoformat(period) for period in settled["period"].unique().to_list()}
+
+
+def answered_days(config, dataset: str, start: date, end: date) -> set[date]:
+    """The days in [*start*, *end*] *dataset* has an answer for: rows, or a clean empty one."""
+    with ledger(config) as catalog:
+        cells = planned(config, catalog, Scope(start, end), [dataset])[dataset].cells
+    held = cells.filter(pl.col("state").is_in(["covered", "empty"]))
+    return {date.fromisoformat(period) for period in held["period"].unique().to_list()}
 
 
 def answer_finding(
