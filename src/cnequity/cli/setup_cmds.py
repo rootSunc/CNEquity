@@ -508,8 +508,15 @@ def init(
             resume_run_id=resume_run_id,
             keep_going=keep_going,
         )
-    from cnequity.cli.init_summary import beijing_missing, render_init_summary, save_init_result
+    from cnequity.cli.init_summary import (
+        beijing_missing,
+        delisted_missing,
+        render_init_summary,
+        save_init_result,
+    )
 
+    if result.get("run_id"):
+        result["delisted_missing"] = delisted_missing(cfg, str(result["run_id"]))
     result_path = save_init_result(
         log_path.parent if log_path is not None else cfg.data_root / "logs", result
     )

@@ -212,6 +212,25 @@ def test_a_lake_built_without_beijing_says_so_and_how_to_add_it():
     assert "No Beijing" not in summary()
 
 
+def test_a_lake_short_of_delisted_stocks_says_how_many_and_how_to_add_them():
+    def summary(**extra):
+        return "\n".join(
+            render_init_summary(
+                {"run_id": "r1", "status": "degraded", **extra},
+                config_arg=" --config x.toml",
+                config_abs=Path("/x.toml"),
+                data_root=Path("/lake"),
+                log_path=None,
+                result_path=None,
+            )
+        )
+
+    text = summary(delisted_missing={"count": 3, "start": "2023-12-25"})
+    assert "without complete daily bars: 3" in text
+    assert "cne backfill daily_bars --profile delisted --start 2023-12-25 --config x.toml" in text
+    assert "Delisted stocks" not in summary(delisted_missing=None)
+
+
 @pytest.mark.parametrize(
     ("symbols", "settings", "missing"),
     [

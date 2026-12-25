@@ -111,6 +111,23 @@ def beijing_missing(cfg) -> bool:
     return not held["symbol"].str.ends_with(".BJ").any()
 
 
+def delisted_missing(cfg, run_id: str) -> dict | None:
+    """How many delisted stocks this init could not recover, and from which date.
+
+    The recovery source may stop answering while daily bars complete, so the
+    step counts as done; unsaid, the gap would look like a complete history.
+    """
+    from cnequity.orchestrator.manifest import Manifest
+    from cnequity.steps.delisted import unrecovered_delisted_symbols
+
+    scope = Manifest(cfg.manifest_path).get_run_metadata(run_id).get("delisted_recovery_scope")
+    if not scope:
+        return None
+    start, end = date.fromisoformat(scope["start"]), date.fromisoformat(scope["end"])
+    symbols = unrecovered_delisted_symbols(cfg, start, end, scope["targets"])
+    return {"count": len(symbols), "start": scope["start"]} if symbols else None
+
+
 def render_init_summary(
     result: dict,
     *,
@@ -183,6 +200,14 @@ def render_init_summary(
             _("  2. `{command}` then fetches their history.").format(
                 command=f"cne backfill daily_bars --start {beijing_from}{config_arg}"
             ),
+        ]
+    delisted = result.get("delisted_missing")
+    if usable and delisted:
+        lines += [
+            _(
+                "! Delisted stocks still without complete daily bars: {count}. Backtests over this period miss them. To add them later:"
+            ).format(count=delisted["count"]),
+            f"  `cne backfill daily_bars --profile delisted --start {delisted['start']}{config_arg}`",
         ]
     if log_path is not None:
         lines.append(_("  Log: {log_path}").format(log_path=log_path))

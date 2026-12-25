@@ -27,6 +27,7 @@ import logging
 import os
 import shutil
 import tempfile
+import time
 from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -313,6 +314,14 @@ _IDENTITY_EVIDENCE_VERSION = 1
 _IDENTITY_CLAIM = "delisted_security_identity"
 # Stage every N symbols so a long sweep that dies keeps what it already fetched.
 _INGEST_CHUNK = 50
+# The recovery sweep asks once per symbol, then once more, after a pause, for
+# whatever got no answer. Either round ends early when this many symbols in a
+# row get none: the source is down, and each further one costs a full timeout.
+_SWEEP_ROUNDS = 2
+_SWEEP_ROUND_PAUSE_SECONDS = 10.0
+_SWEEP_NO_ANSWER_LIMIT = 5
+_SWEEP_TIMEOUT_SECONDS = 10.0
+_NO_ANSWER_REASONS = frozenset({"source_transient", "source_unavailable"})
 
 
 def _recovery_symbol_hash(symbols: list[str] | set[str]) -> str:
@@ -754,6 +763,22 @@ def delisted_recovery_covers(
         except (KeyError, OSError, ValueError, json.JSONDecodeError):
             continue
     return False
+
+
+def unrecovered_delisted_symbols(
+    config: Config, start: date, end: date, targets: dict[str, dict[str, str]]
+) -> list[str]:
+    """Of a recovery's *targets*, the names whose bars are still missing.
+
+    The checkpoint names what the sweep left unresolved; the lake has the last
+    word, because another command may have filled a name since.
+    """
+    checkpoint = _load_recovery_checkpoint(config, _recovery_scope(start, end, targets))
+    owed = set(checkpoint.get("unresolved_symbols", []))
+    owed -= _history_already_in_the_lake(config, owed, start)
+    if not owed or delisted_recovery_covers(config, start, end, sorted(owed)):
+        return []
+    return sorted(owed)
 
 
 def _instruments_rows(config: Config, spans: dict[str, tuple[date | None, date]]) -> pl.DataFrame:
@@ -1235,14 +1260,15 @@ def backfill_delisted_bars(
 
     logger.info("delisted bars: %d symbol(s) to fetch from %s", len(todo), start.isoformat())
     rows_written = 0
-    failed: list[str] = []
-    empty_unresolved: list[str] = []
+    failed: set[str] = set()
+    empty_unresolved: set[str] = set()
     events: list[dict] = []
     pending_frames: list[pl.DataFrame] = []
     pending_spans: dict[str, tuple[date, date]] = {}
+    flushes = 0
 
-    def flush(chunk_index: int) -> None:
-        nonlocal rows_written
+    def flush() -> None:
+        nonlocal rows_written, flushes
         if pending_frames:
             merged = pl.concat(pending_frames, how="diagonal_relaxed")
             out = write_fetched(
@@ -1251,8 +1277,9 @@ def backfill_delisted_bars(
                 "daily_bars",
                 merged,
                 source="sina",
-                batch_id=f"delisted-{chunk_index:04d}",
+                batch_id=f"delisted-{flushes:04d}",
             )
+            flushes += 1
             rows_written += int(out.get("rows_written", 0))
         for symbol, (first, last) in pending_spans.items():
             recovered_spans[symbol] = {
@@ -1272,108 +1299,124 @@ def backfill_delisted_bars(
         pending_frames.clear()
         pending_spans.clear()
 
-    with httpx.Client(timeout=30.0) as client:
-        for index, symbol in enumerate(todo, start=1):
-            try:
-                bars = _run_sina_with_retry(
-                    lambda symbol=symbol: fetch(symbol, client),
+    def leave_unresolved(symbol: str, group: set[str]) -> None:
+        group.add(symbol)
+        unresolved.add(symbol)
+        checkpoint["unresolved_symbols"] = sorted(unresolved)
+        _write_recovery_checkpoint(config, checkpoint)
+
+    def ask(operation, symbol: str, name: str, managed: bool):
+        """``(value, None)``, or ``(None, reason)`` when the source is at fault."""
+        from cnequity.orchestrator.outcomes import SOURCE_LIMIT_REASONS, error_kind
+
+        try:
+            return (
+                _run_sina_with_retry(
+                    lambda: operation(symbol, client),
                     symbol=symbol,
-                    operation_name="bars",
+                    operation_name=name,
                     config=config,
-                    request_managed=default_fetch,
-                )
-            except Exception as exc:  # noqa: BLE001 — one dead symbol must not stop the sweep
-                from cnequity.orchestrator.outcomes import error_kind
-
-                if error_kind(exc) not in {
-                    "source_transient",
-                    "source_unavailable",
-                    "source_payload_invalid",
-                    "capability_limit",
-                }:
-                    if error_kind(exc) != "storage_failure":
-                        flush(index)
-                    raise
-                logger.warning("delisted bars: fetch failed for %s: %s", symbol, exc)
-                failed.append(symbol)
-                unresolved.add(symbol)
-                checkpoint["unresolved_symbols"] = sorted(unresolved)
-                _write_recovery_checkpoint(config, checkpoint)
-                continue
-            if bars.is_empty():
-                try:
-                    terminal = _run_sina_with_retry(
-                        lambda symbol=symbol: probe_last(symbol, client),
-                        symbol=symbol,
-                        operation_name="terminal probe",
-                        config=config,
-                        request_managed=default_probe,
-                    )
-                except Exception as exc:  # noqa: BLE001 — unresolved stays retryable
-                    from cnequity.orchestrator.outcomes import error_kind
-
-                    if error_kind(exc) not in {
-                        "source_transient",
-                        "source_unavailable",
-                        "source_payload_invalid",
-                        "capability_limit",
-                    }:
-                        if error_kind(exc) != "storage_failure":
-                            flush(index)
-                        raise
-                    logger.warning("delisted bars: terminal probe failed for %s: %s", symbol, exc)
-                    empty_unresolved.append(symbol)
-                    unresolved.add(symbol)
-                    checkpoint["unresolved_symbols"] = sorted(unresolved)
-                    _write_recovery_checkpoint(config, checkpoint)
-                    continue
-                if terminal is None or terminal >= start:
-                    empty_unresolved.append(symbol)
-                    unresolved.add(symbol)
-                    checkpoint["unresolved_symbols"] = sorted(unresolved)
-                    _write_recovery_checkpoint(config, checkpoint)
-                    continue
-                catalog = _read_catalog(config)
-                catalog["delisted"][symbol] = terminal.isoformat()
-                _write_catalog(config, catalog)
-                catalog_changed = True
-                expected_no_data.add(symbol)
-                unresolved.discard(symbol)
-                checkpoint["expected_no_data_symbols"] = sorted(expected_no_data)
-                checkpoint["unresolved_symbols"] = sorted(unresolved)
-                _write_recovery_checkpoint(config, checkpoint)
-                continue
-
-            # A provider can return a final quote-day placeholder with zero
-            # volume. Keep that raw row in curated storage, but make the
-            # recovery span agree with the positive-volume coverage contract;
-            # otherwise receipt publication fails after compact even though
-            # the terminal is a known last-quote/last-print difference.
-            evidence = bars.filter(pl.col("volume") > 0) if "volume" in bars.columns else bars
-            if evidence.is_empty():
-                empty_unresolved.append(symbol)
-                unresolved.add(symbol)
-                checkpoint["unresolved_symbols"] = sorted(unresolved)
-                _write_recovery_checkpoint(config, checkpoint)
-                continue
-            first = evidence["trade_date"].min()
-            last = evidence["trade_date"].max()
-            pending_frames.append(bars)
-            pending_spans[symbol] = (first, last)
-            events.append(
-                {
-                    "symbol": symbol,
-                    "first_trade_date": first,
-                    "last_trade_date": last,
-                    **classify_ending(bars),
-                }
+                    request_managed=managed,
+                ),
+                None,
             )
+        except Exception as exc:  # noqa: BLE001 — one dead symbol must not stop the sweep
+            reason = error_kind(exc)
+            if reason not in SOURCE_LIMIT_REASONS:
+                if reason != "storage_failure":
+                    flush()
+                raise
+            logger.warning("delisted bars: %s failed for %s: %s", name, symbol, exc)
+            return None, reason
+
+    def recover(symbol: str) -> bool:
+        """Settle *symbol* or leave it unresolved; False when Sina gave no answer."""
+        nonlocal catalog_changed
+        failed.discard(symbol)
+        empty_unresolved.discard(symbol)
+        bars, reason = ask(fetch, symbol, "bars", default_fetch)
+        if reason is not None:
+            leave_unresolved(symbol, failed)
+            return reason not in _NO_ANSWER_REASONS
+        if bars.is_empty():
+            terminal, reason = ask(probe_last, symbol, "terminal probe", default_probe)
+            if reason is not None:
+                leave_unresolved(symbol, empty_unresolved)
+                return reason not in _NO_ANSWER_REASONS
+            if terminal is None or terminal >= start:
+                leave_unresolved(symbol, empty_unresolved)
+                return True
+            catalog = _read_catalog(config)
+            catalog["delisted"][symbol] = terminal.isoformat()
+            _write_catalog(config, catalog)
+            catalog_changed = True
+            expected_no_data.add(symbol)
+            unresolved.discard(symbol)
+            checkpoint["expected_no_data_symbols"] = sorted(expected_no_data)
+            checkpoint["unresolved_symbols"] = sorted(unresolved)
+            _write_recovery_checkpoint(config, checkpoint)
+            return True
+
+        # A provider can return a final quote-day placeholder with zero
+        # volume. Keep that raw row in curated storage, but make the
+        # recovery span agree with the positive-volume coverage contract;
+        # otherwise receipt publication fails after compact even though
+        # the terminal is a known last-quote/last-print difference.
+        evidence = bars.filter(pl.col("volume") > 0) if "volume" in bars.columns else bars
+        if evidence.is_empty():
+            leave_unresolved(symbol, empty_unresolved)
+            return True
+        first = evidence["trade_date"].min()
+        last = evidence["trade_date"].max()
+        pending_frames.append(bars)
+        pending_spans[symbol] = (first, last)
+        events.append(
+            {
+                "symbol": symbol,
+                "first_trade_date": first,
+                "last_trade_date": last,
+                **classify_ending(bars),
+            }
+        )
+        return True
+
+    def sweep(symbols: list[str]) -> list[str]:
+        """Ask for each of *symbols*; those still without an answer."""
+        unanswered: list[str] = []
+        streak = 0
+        for index, symbol in enumerate(symbols, start=1):
+            if recover(symbol):
+                streak = 0
+            else:
+                unanswered.append(symbol)
+                streak += 1
+                if streak >= _SWEEP_NO_ANSWER_LIMIT and index < len(symbols):
+                    rest = symbols[index:]
+                    logger.warning(
+                        "delisted bars: no answer for %d symbols in a row; %d not asked",
+                        streak,
+                        len(rest),
+                    )
+                    # Unasked names first, so a few that never answer cannot
+                    # end the next round before the others get their turn.
+                    return rest + unanswered
             if index % _INGEST_CHUNK == 0:
-                flush(index // _INGEST_CHUNK)
+                flush()
                 logger.info(
-                    "delisted bars: %d/%d fetched (%d rows)", index, len(todo), rows_written
+                    "delisted bars: %d/%d fetched (%d rows)", index, len(symbols), rows_written
                 )
-        flush(0)
+        return unanswered
+
+    with httpx.Client(timeout=_SWEEP_TIMEOUT_SECONDS) as client:
+        owed = sweep(todo)
+        for _round in range(1, _SWEEP_ROUNDS):
+            if not owed:
+                break
+            flush()
+            logger.info("delisted bars: asking again for %d symbol(s)", len(owed))
+            time.sleep(_SWEEP_ROUND_PAUSE_SECONDS)
+            owed = sweep(owed)
+        flush()
 
     spans = {
         symbol: (
@@ -1428,6 +1471,7 @@ def backfill_delisted_bars(
         result["failed_symbols"] = len(failed)
         result["empty_symbols"] = len(empty_unresolved)
         result["unresolved_symbols"] = len(unresolved)
+        not_asked = len(set(owed) - failed - empty_unresolved)
         result.setdefault("context_updates", {})["audit_findings"] = [
             {
                 "dataset": "daily_bars",
@@ -1435,7 +1479,8 @@ def backfill_delisted_bars(
                 "check": "delisted_backfill_incomplete",
                 "message": (
                     f"{len(unresolved)}/{len(targets)} delisted targets remain unresolved "
-                    f"({len(failed)} failed, {len(empty_unresolved)} empty); re-run to resume"
+                    f"({len(failed)} failed, {len(empty_unresolved)} empty, "
+                    f"{not_asked} not asked); re-run to resume"
                 ),
             }
         ]

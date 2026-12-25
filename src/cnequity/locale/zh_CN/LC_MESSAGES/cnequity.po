@@ -853,6 +853,11 @@ msgid " … {value} more days"
 msgstr " … 还有 {value} 天"
 
 #: cnequity/cli/init_summary.py
+#, python-brace-format
+msgid "! Delisted stocks still without complete daily bars: {count}. Backtests over this period miss them. To add them later:"
+msgstr "! 还有 {count} 只退市股没有完整的日线，这段时间的回测会漏掉它们。之后这样补上："
+
+#: cnequity/cli/init_summary.py
 msgid "! No Beijing stocks yet: the Beijing exchange's board could not be read this time. To add them later:"
 msgstr "! 湖里还没有北交所股票：这次没读到北交所行情板。之后这样补上："
 

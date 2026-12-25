@@ -29,6 +29,11 @@ _BAR_COLS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _no_pause_between_rounds(monkeypatch):
+    monkeypatch.setattr("cnequity.steps.delisted._SWEEP_ROUND_PAUSE_SECONDS", 0.0)
+
+
 def _bars(symbol: str, first: date, last: date) -> pl.DataFrame:
     days = [first, last]
     return pl.DataFrame(
@@ -236,6 +241,48 @@ def test_one_dropped_connection_does_not_stop_the_sweep(tmp_path, monkeypatch):
     assert "600070.SH" in delisted_symbols_in_window(cfg, _START)
 
 
+def _sweep(tmp_path, count, answers):
+    """Sweep *count* names; ``answers(symbol, nth request, nth ask of it)`` says if Sina replies."""
+    names = [f"6001{i:02d}.SH" for i in range(count)]
+    cfg = _cfg(tmp_path, dict.fromkeys(names, "2025-04-10"))
+    calls: list[str] = []
+
+    def fetch(symbol, client):
+        calls.append(symbol)
+        if not answers(symbol, len(calls), calls.count(symbol)):
+            raise ConnectionError("reset")
+        return _bars(symbol, date(2016, 3, 1), date(2025, 4, 10))
+
+    return cfg, names, calls, backfill_delisted_bars(cfg, "run-1", _START, fetch=fetch)
+
+
+def test_a_dropped_symbol_is_asked_again_at_the_end(tmp_path):
+    cfg, names, calls, result = _sweep(tmp_path, 3, lambda s, n, ask: s != "600100.SH" or ask > 1)
+
+    assert calls == [*names, "600100.SH"]
+    assert result["recovered"] == 3
+    # The second round's rows are staged beside the first's, not over them.
+    assert set(_staged(cfg, "daily_bars", "run-1")["symbol"]) == set(names)
+
+
+def test_a_source_that_is_down_is_not_asked_for_every_symbol(tmp_path):
+    _cfg_, names, calls, result = _sweep(tmp_path, 20, lambda s, n, ask: False)
+
+    assert calls == names[:10]  # five in a row, twice
+    assert result["unresolved_symbols"] == 20
+    assert result["failed_symbols"] == 10
+    message = result["context_updates"]["audit_findings"][0]["message"]
+    assert "10 failed, 0 empty, 10 not asked" in message
+
+
+def test_names_that_never_answer_do_not_keep_the_others_from_their_turn(tmp_path):
+    dead = {f"6001{i:02d}.SH" for i in range(5)}
+    _cfg_, names, calls, result = _sweep(tmp_path, 20, lambda s, n, ask: s not in dead)
+
+    assert result["recovered"] == 15
+    assert result["unresolved_symbols"] == 5
+
+
 def test_delisted_sina_retries_transient_rate_limit(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path, {"600070.SH": "2025-04-10"})
     attempts = 0
@@ -404,10 +451,15 @@ def test_init_partial_recovery_publishes_progress_and_retries_only_missing_targe
     monkeypatch.setattr("cnequity.datasets.daily_bars.sina.fetch_daily_bars_sina", fetch)
     recovery = recover_init_delisted_bars(engine, run_id, end, {})
     assert recovery["coverage_status"] == "partial"
-    assert calls == ["600070.SH", "600083.SH"]
-    failing = False
-    recover_init_delisted_bars(engine, run_id, end, {})
     assert calls == ["600070.SH", "600083.SH", "600083.SH"]
+    from cnequity.cli.init_summary import delisted_missing
+
+    assert delisted_missing(cfg, run_id) == {"count": 1, "start": start.isoformat()}
+    failing = False
+    calls.clear()
+    recover_init_delisted_bars(engine, run_id, end, {})
+    assert calls == ["600083.SH"]
+    assert delisted_missing(cfg, run_id) is None
 
 
 def test_init_accepts_published_pre_window_no_data_evidence(tmp_path, monkeypatch):
