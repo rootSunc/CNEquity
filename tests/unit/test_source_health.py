@@ -56,24 +56,72 @@ def test_empty_is_its_own_status(config):
     assert result.detail == "total=0"
 
 
+def _curl_reply(code: int):
+    """What a curl_cffi session returns for an HTTP *code*."""
+    from curl_cffi.requests import Response
+
+    reply = Response()
+    reply.status_code = code
+    reply.ok = 200 <= code < 400
+    return reply
+
+
+@pytest.mark.parametrize("client", ["httpx", "curl_cffi"])
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
         (403, sh.ProbeStatus.BLOCKED),
+        (412, sh.ProbeStatus.BLOCKED),
         (429, sh.ProbeStatus.BLOCKED),
         (451, sh.ProbeStatus.BLOCKED),
         (502, sh.ProbeStatus.DOWN),
         (404, sh.ProbeStatus.DOWN),
     ],
 )
-def test_http_status_codes_split_blocked_from_down(config, code, expected):
+def test_http_status_codes_split_blocked_from_down(config, code, expected, client):
     def _raise(cfg):
+        if client == "curl_cffi":
+            _curl_reply(code).raise_for_status()
         request = httpx.Request("GET", "https://example.test")
-        raise httpx.HTTPStatusError(
-            "boom", request=request, response=httpx.Response(code, request=request)
-        )
+        httpx.Response(code, request=request).raise_for_status()
 
-    assert sh.run_probe(_probe(run=_raise), config).status == expected.value
+    result = sh.run_probe(_probe(run=_raise), config)
+    assert result.status == expected.value
+    assert result.detail == f"HTTP {code}"
+
+
+def test_curl_connection_failure_is_down_not_http_zero(config):
+    """curl_cffi attaches a response with status 0 to a connection that never answered."""
+    from curl_cffi.requests.exceptions import ConnectionError as CurlConnectionError
+
+    def _raise(cfg):
+        raise CurlConnectionError("Failed to connect", 7, _curl_reply(0))
+
+    result = sh.run_probe(_probe(run=_raise), config)
+    assert result.status == sh.ProbeStatus.DOWN.value
+    assert result.detail.startswith("ConnectionError")
+
+
+@pytest.mark.parametrize("key", ["bse", "exchange_sse", "exchange_szse"])
+def test_exchange_probe_reports_a_refusal_as_blocked(config, monkeypatch, key):
+    """These three read as Chrome through curl_cffi, whose errors are not httpx's (#83)."""
+    from cnequity.datasets.trading_status import exchange_names
+    from cnequity.sources import bse
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url, **kwargs):
+            return _curl_reply(403)
+
+    monkeypatch.setattr(bse, "session", Session)
+    monkeypatch.setattr(exchange_names, "_client", Session)
+    result = sh.run_probe(sh.PROBES_BY_KEY[key], config)
+    assert (result.status, result.detail) == (sh.ProbeStatus.BLOCKED.value, "HTTP 403")
 
 
 def test_unexpected_exception_is_reported_not_raised(config):

@@ -183,6 +183,7 @@ def _detail(exc: Exception) -> str:
 def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
     """Blocked, empty or down — the distinction is the whole point of the page."""
     import httpx
+    from curl_cffi.requests.exceptions import HTTPError as CurlHTTPError
 
     from cnequity.sources.eastmoney_host_guard import EastMoneyHostBlockedError
 
@@ -192,7 +193,10 @@ def _classify(exc: Exception) -> tuple[ProbeStatus, str]:
         return ProbeStatus.EMPTY, _detail(exc)
     from equitylake_core.rate_limit import http_status_of
 
-    code = http_status_of(exc) if isinstance(exc, (httpx.HTTPStatusError, RuntimeError)) else None
+    # Only curl_cffi's HTTPError: its connection errors carry a response too,
+    # with status 0, and those are an outage, not an answer.
+    answered = isinstance(exc, (httpx.HTTPStatusError, CurlHTTPError, RuntimeError))
+    code = http_status_of(exc) if answered else None
     if code is not None:
         if code in _BLOCKED_STATUS_CODES:
             return ProbeStatus.BLOCKED, f"HTTP {code}"
