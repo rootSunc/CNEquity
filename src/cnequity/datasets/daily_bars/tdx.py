@@ -14,10 +14,10 @@ boundary. Measured over 12,182,204 curated rows, ``amount / close / vol`` had a
 median of 100.000 before the conversion — a lot, not a share. Index bars are a
 different command and keep TDX's own unit (``datasets/index_bars``).
 
-A batch of symbols shares one connection, sent from one thread; each symbol
-has ``SYMBOL_TIMEOUT_SECONDS`` in all. Every socket read has its own timeout,
+A batch's symbols are walked several at once over one session, its share of the
+in-flight cap among the daily lanes; each symbol has ``SYMBOL_TIMEOUT_SECONDS`` in all. Every socket read has its own timeout,
 but a peer that trickles bytes can keep a read alive for as long as it likes,
-so a symbol that runs past its time closes the batch's connection — which
+so a symbol that runs past its time closes the batch's session — which
 unblocks the read — and the batch's remaining symbols are left unresolved for
 coverage validation and the fallback sources. The wire client is pure Python
 (the vendored tdxpy), so the waiting thread never holds the GIL: measured
@@ -29,8 +29,8 @@ from __future__ import annotations
 import logging
 import math
 import struct
+import threading
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FutureTimeout
 from datetime import date, datetime
 
@@ -236,6 +236,7 @@ class DailyBars:
     ):
         self.start, self.end, self.backfill = start, end, backfill
         self.on_page, self.metrics = on_page, metrics
+        self._lock = threading.Lock()  # symbols are walked on several threads
         #: Called before an unreadable page is asked again (``Session.replace_server``).
         self.on_unreadable = on_unreadable
 
@@ -248,8 +249,9 @@ class DailyBars:
 
         def fetch(offset: int) -> tuple[Request, bytes, list[dict]]:
             if self.metrics is not None:
-                self.metrics["requests"] = int(self.metrics.get("requests", 0)) + 1
-                self.metrics["pages"] = int(self.metrics.get("pages", 0)) + 1
+                with self._lock:
+                    self.metrics["requests"] = int(self.metrics.get("requests", 0)) + 1
+                    self.metrics["pages"] = int(self.metrics.get("pages", 0)) + 1
             page = page_request(symbol, offset)
             checked: list[tuple[bytes, list[dict]]] = []
 
@@ -402,7 +404,7 @@ def fetch_daily_bars(
     on_heartbeat: Callable[[], None] | None = None,
     metrics: dict | None = None,
 ) -> pl.DataFrame:
-    """Daily bars for *symbols* in [*start*, *end*], one connection for the batch.
+    """Daily bars for *symbols* in [*start*, *end*], over one session for the batch.
 
     A symbol that fails is logged and left out, so coverage validation narrows
     the retry and failover scope to it; one that runs past its time leaves it
@@ -418,37 +420,45 @@ def fetch_daily_bars(
     if allow_mock:
         return _fail_or_mock(DATASET, _MOCK_SHORT_CIRCUIT, True, _mock_bars(symbols, start, end))
     session = tdx.Session(config, rate_limit=rate_limit, metrics=metrics)
+    beating = threading.Lock()
+
+    def beat() -> None:
+        # The heartbeat writes to the manifest, so walks take turns at it.
+        if on_heartbeat is not None:
+            with beating:
+                on_heartbeat()
+
     walk = DailyBars(
         start,
         end,
         backfill=backfill,
-        on_page=on_heartbeat,
+        on_page=beat,
         metrics=metrics,
         on_unreadable=session.replace_server,
     )
     fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive_for(config))
-    # One sending thread, so the batch keeps one connection (``Session`` holds
-    # one per thread) and a symbol's walk can be waited on with a deadline.
-    sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tdx-daily")
+    lanes = config.tdx_daily_worker_count() if config is not None else 1
+    share = max(1, session.in_flight // lanes)
     rows: list[dict] = []
     reason = "TDX returned no bars"
     failure: BaseException | None = None
     try:
         try:
-            sender.submit(session.open).result(timeout=SYMBOL_TIMEOUT_SECONDS)
+            session.open()
         except Exception as exc:  # noqa: BLE001 — no connection: the batch has nothing
             reset_tdx_server_cache()
             reason = f"TDX fetch failed: {exc}"
             failure = exc
         else:
-            for symbol in symbols:
-                if on_heartbeat is not None:
-                    on_heartbeat()
-                answer = sender.submit(_rows, walk, fetcher, symbol)
+            walks = session.in_order(
+                lambda symbol: _rows(walk, fetcher, symbol), symbols, concurrency=share
+            )
+            for symbol, answer in walks:
+                beat()
                 try:
                     rows.extend(answer.result(timeout=SYMBOL_TIMEOUT_SECONDS))
                 except _FutureTimeout:
-                    # Closing the connection interrupts the stuck read; the
+                    # Closing the session interrupts the stuck read; the
                     # remaining symbols stay unresolved for coverage validation
                     # and the fallback sources.
                     logger.warning(
@@ -457,13 +467,13 @@ def fetch_daily_bars(
                         SYMBOL_TIMEOUT_SECONDS,
                     )
                     reset_tdx_server_cache()
+                    session.close()
                     break
                 except Exception as exc:  # noqa: BLE001 — this symbol's, the batch goes on
                     logger.warning("TDX daily bars failed for %s: %s", symbol, exc)
                     reset_tdx_server_cache()
     finally:
         session.close()
-        sender.shutdown(wait=False, cancel_futures=True)
     if rows:
         frame = pl.DataFrame(rows).unique(subset=["symbol", "trade_date"], keep="last")
         if metrics is not None:

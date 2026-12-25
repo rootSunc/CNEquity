@@ -20,6 +20,7 @@ from cnequity.sources.tdx_protocol._wire import (
     MAX_PAGE,
     MAX_TICK_PAGE,
     TdxWireClient,
+    socket_client,
 )
 from cnequity.sources.tdx_protocol._wire.constants import TDXParams
 
@@ -174,13 +175,29 @@ def test_a_refused_handshake_closes_the_session_and_says_why(monkeypatch):
             return _REFUSAL_REPLY
 
     monkeypatch.setattr(_wire, "SetupCmd1", _Refused)
-    client = TdxWireClient()
     closed: list[bool] = []
-    monkeypatch.setattr(client, "disconnect", lambda: closed.append(True))
+
+    class _Socket:
+        broken = False
+
+        def settimeout(self, value):
+            pass
+
+        def connect(self, address):
+            pass
+
+        def shutdown(self, how):
+            pass
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(socket_client, "PipelinedSocket", _Socket)
+    client = TdxWireClient()
 
     with pytest.raises(_wire.TdxSessionRefused, match="不能使用"):
-        client.setup()
-    assert closed == [True]
+        client.connect("192.0.2.1", 7709)
+    assert closed == [True] and client.client is None
 
 
 def test_to_df_refuses_rather_than_quietly_building_a_frame():

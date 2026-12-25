@@ -52,8 +52,8 @@ class _FakeWire:
 def fake_wire(monkeypatch):
     wire = _FakeWire()
 
-    def fake_client(*, multithread=False, heartbeat=False):
-        wire.calls.append(("ctor", multithread, heartbeat))
+    def fake_client(*, heartbeat=False):
+        wire.calls.append(("ctor", heartbeat))
         return wire
 
     monkeypatch.setattr(q, "TdxWireClient", fake_client)

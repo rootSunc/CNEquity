@@ -35,7 +35,6 @@ from cnequity.domain.market_time import CONTINUOUS_SESSIONS
 from cnequity.sources.tdx_protocol._wire import MAX_TICK_PAGE
 from cnequity.sources.tdx_protocol._wire.constants import SECURITY_COEFFICIENT
 from cnequity.sources.tdx_protocol._wire.helper import get_security_type
-from equitylake_core.rate_limit import RateLimitSpec, source_request_slot_spec, wait_spec
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +136,6 @@ def fetch_trade_ticks(
     symbol: str,
     trade_date: date,
     *,
-    rate_limit: RateLimitSpec | None = None,
     on_page: Callable[[], None] | None = None,
 ) -> list[dict]:
     """Every transaction record of *symbol* on *trade_date*, oldest first.
@@ -161,11 +159,9 @@ def fetch_trade_ticks(
     start = 0
     for _page in range(MAX_SESSION_PAGES):
         try:
-            with source_request_slot_spec(rate_limit):
-                wait_spec(rate_limit)
-                page = client.ticks_history(
-                    code, trade_date, market=market, start=start, offset=MAX_TICK_PAGE
-                )
+            page = client.ticks_history(
+                code, trade_date, market=market, start=start, offset=MAX_TICK_PAGE
+            )
         except Exception as exc:
             raise TdxTradeTicksError(
                 f"{symbol} {trade_date}: transaction page failed at start={start}"

@@ -21,7 +21,7 @@ derive_workers = 4
 # Maximum in-flight requests per source.  Pacing (`min_interval_seconds`) is
 # still the QPS guard; these caps protect upstream connection capacity when
 # independent DAG steps or derives overlap.
-source_concurrency = { tdx_protocol = 4, eastmoney = 4, ths = 2, ths_pages = 1, ths_bonus = 1, cninfo = 2, pboc = 2, nbs = 2, exchange = 2, sina = 4, sina_bars = 2, bse = 2, baostock = 1, tushare = 2, ths_official = 2 }
+source_concurrency = { tdx_protocol = 16, eastmoney = 4, ths = 2, ths_pages = 1, ths_bonus = 1, cninfo = 2, pboc = 2, nbs = 2, exchange = 2, sina = 4, sina_bars = 2, bse = 2, baostock = 1, tushare = 2, ths_official = 2 }
 batch_size = 100
 max_retries = 3
 retry_backoff_seconds = 5
@@ -71,8 +71,9 @@ publication_gate = "off"
 
 [tdx_protocol]
 enabled = true
-# Cross-process paced; 100ms is safer for long daily sweeps than 50ms.
-min_interval_ms = 100
+# The least time between two requests, over every process: at most 50 a second.
+# Raise it (100 = 10 a second) if TDX servers start refusing or timing out.
+min_interval_ms = 20
 # Maximum time to wait for the shared cross-process rate-limit lock.
 # A timeout fails the request so it can be retried; it never bypasses pacing.
 lock_timeout_sec = 15.0
@@ -344,12 +345,9 @@ symbols = []
 # frequency with real history. 15m/30m/60m are not frequencies here: they are
 # resampled from 1m/5m, at query time or stored with `cne derive minute_bars_15m`.
 frequencies = ["1m"]
-# Concurrent TDX connections for the intraday fetch. This does NOT raise the
-# request rate — the limiter is cross-process and paces every request either
-# way — it only stops one lane idling on network latency between calls.
-# Four workers can hide network latency without exceeding the configured
-# request-start pace. Actual throughput depends on the TDX host and scope.
-fetch_workers = 4
+# Requests in flight at once. Unset, the fetch fills the TDX in-flight cap
+# (source_concurrency.tdx_protocol); set it to leave room for something else.
+# fetch_workers = 4
 
 [quote_snapshots]
 # Intraday quote snapshots, recorded by `cne realtime record` while the session
@@ -395,10 +393,8 @@ symbols = []
 # to ~300 names and so fails here until you raise this on purpose — the
 # friction is deliberate, because the disk and the wire time are yours.
 max_symbols = 200
-# Concurrent TDX connections. As with [minute_bars], this does not raise the
-# request rate (the limiter paces every request); it stops a lane idling on
-# latency; actual throughput is route-dependent.
-fetch_workers = 4
+# Requests in flight at once, as in [minute_bars]; unset fills the TDX cap.
+# fetch_workers = 4
 
 [futures]
 # Per-contract futures and option chains: futures_contracts,

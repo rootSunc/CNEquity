@@ -50,10 +50,6 @@ SHARE_EVENT_SCHEMA = {
 }
 
 
-class SweepStopped(RuntimeError):
-    """A parallel xdxr sweep was cancelled while this chunk was still running."""
-
-
 _ACTION_TYPES = {
     "cash_dividend": "cash_dividend",
     "bonus": "bonus",
@@ -343,7 +339,6 @@ def ask(
     rate_limit=None,
     strict: bool = False,
     session: tdx.Session | None = None,
-    should_stop: Callable[[], bool] | None = None,
     on_symbol: Callable[[int], None] | None = None,
 ):
     """Each symbol's xdxr records, in order, as ``(symbol, rows)``.
@@ -358,15 +353,15 @@ def ask(
     own = session is None
     session = session or tdx.Session(config, rate_limit=rate_limit)
     fetcher = Fetcher({tdx.SOURCE: _checked_policy(session)}, archive=archive)
+
+    def one(symbol: str) -> list[dict]:
+        request = request_for(symbol)
+        return records(request, fetcher.fetch(request))
+
     try:
-        for index, symbol in enumerate(symbols, start=1):
-            if should_stop is not None and should_stop():
-                # A parallel sweep is shutting down; this chunk will not be
-                # recorded, so its remaining symbols are not worth a request.
-                raise SweepStopped(f"corporate_actions sweep stopped before {symbol}")
-            request = request_for(symbol)
+        for index, (symbol, answer) in enumerate(session.in_order(one, symbols), start=1):
             try:
-                rows = records(request, fetcher.fetch(request))
+                rows = answer.result()
             except FetchError as exc:
                 if archive is not None:
                     raise RawArchiveError(
@@ -397,7 +392,6 @@ def fetch_corporate_actions_tdx(
     request_scope: str | None = None,
     progress_report: Callable[[int], None] | None = None,
     progress_offset: int = 0,
-    should_stop: Callable[[], bool] | None = None,
     share_events: list[dict] | None = None,
     session: tdx.Session | None = None,
 ) -> pl.DataFrame:
@@ -428,7 +422,6 @@ def fetch_corporate_actions_tdx(
         rate_limit=rate_limit,
         strict=strict,
         session=session,
-        should_stop=should_stop,
         on_symbol=progressed,
     ):
         if share_events is not None and rows:

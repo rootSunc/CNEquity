@@ -55,7 +55,7 @@ class Server:
         self.connections.append(quotes)
         return quotes
 
-    def send(self, quotes, packet: bytes) -> bytes:
+    def send(self, quotes, packet: bytes, *_) -> bytes:
         args = bars_args(packet)
         self.asked.append((args["symbol"], args["market"], args["start"]))
         days = self.history.get(args["symbol"], [])
@@ -197,7 +197,7 @@ def test_two_batches_reach_the_wire_at_once_on_their_own_connections(server, mon
     barrier = threading.Barrier(2)
     send = server.send
 
-    def meeting(quotes, packet):
+    def meeting(quotes, packet, *_):
         barrier.wait(timeout=2.0)
         return send(quotes, packet)
 
@@ -217,7 +217,7 @@ def test_the_shared_inflight_cap_bounds_concurrent_pages(server, tmp_path, monke
     changed = threading.Condition()
     send = server.send
 
-    def counted(quotes, packet):
+    def counted(quotes, packet, *_):
         nonlocal active, peak
         with changed:
             active += 1

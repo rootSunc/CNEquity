@@ -233,7 +233,7 @@ def test_a_garbled_frame_fails_the_symbol(monkeypatch):
     from cnequity.sources import tdx
 
     install(monkeypatch)
-    monkeypatch.setattr(tdx, "send", lambda q, packet: tdx.frame(b"")[:-1] + b"xx")
+    monkeypatch.setattr(tdx, "send", lambda q, packet, *_: tdx.frame(b"")[:-1] + b"xx")
     with pytest.raises(RuntimeError, match="TDX xdxr failed"):
         ca.fetch_corporate_actions_tdx(["600519.SH"], backfill=True, strict=True)
 

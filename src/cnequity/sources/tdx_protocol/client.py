@@ -258,7 +258,6 @@ def _quotes_client(config: Config | None = None):
     timeout = config.tdx_connect_timeout_sec if config else 10
     servers = (config.tdx_servers if config else "auto").strip()
     kwargs: dict[str, object] = {
-        "multithread": True,
         "heartbeat": True,
         "timeout": timeout,
     }

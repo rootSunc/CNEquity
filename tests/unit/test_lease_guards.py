@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import struct
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -87,46 +86,3 @@ def test_a_busy_cap_is_waited_on_not_reported(tmp_path):
     token = _limiter(tmp_path, stall_seconds=5).acquire(timeout=5)
     _limiter(tmp_path).release(token)
     worker.join(5)
-
-
-class _TricklingSocket:
-    """Answers a TDX header, then one body byte every 0.1s: never idle 10s."""
-
-    def __init__(self, body_size: int):
-        self.header = struct.pack("<IIIHH", 0, 0, 0, body_size, body_size)
-        self.timeout = 10.0
-        self.request_deadline = None
-        self.send_pkg_num = self.recv_pkg_num = 0
-        self.send_pkg_bytes = self.recv_pkg_bytes = 0
-        self.last_api_send_bytes = self.last_api_recv_bytes = 0
-        self.first_pkg_send_time = None
-
-    def send(self, packet):
-        return len(packet)
-
-    def recv(self, size):
-        if self.header:
-            out, self.header = self.header, b""
-            return out
-        time.sleep(0.1)
-        return b"x"
-
-    def gettimeout(self):
-        return self.timeout
-
-    def settimeout(self, value):
-        self.timeout = value
-
-
-def test_a_trickling_tdx_answer_fails_at_the_request_deadline():
-    from cnequity.sources import tdx
-
-    sock = _TricklingSocket(body_size=10_000)
-    quotes = type("Quotes", (), {"client": sock, "lock": None})()
-    started = time.monotonic()
-    with pytest.raises(TimeoutError, match="request deadline"):
-        with tdx.request_deadline(quotes, 0.5):
-            tdx.send(quotes, b"\x0c\x01")
-    assert time.monotonic() - started < 3
-    assert sock.request_deadline is None
-    assert sock.timeout == 10.0

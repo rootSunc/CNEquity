@@ -46,7 +46,7 @@ class Server:
         self.connections += 1
         return object()
 
-    def send(self, _quotes, packet: bytes) -> bytes:
+    def send(self, _quotes, packet: bytes, *_) -> bytes:
         market, raw = struct.unpack("<B6s", packet[-7:])
         code = raw.decode()
         self.asked.append((market, code))
@@ -177,7 +177,7 @@ def install_bars_client(monkeypatch, factory) -> None:
     )
     monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
     monkeypatch.setattr(
-        tdx, "send", lambda quotes, body: pickle.dumps(_rows_of(quotes.bars(**bars_args(body))))
+        tdx, "send", lambda quotes, body, *_: pickle.dumps(_rows_of(quotes.bars(**bars_args(body))))
     )
     monkeypatch.setattr(source, "records", _pickled_rows)
     monkeypatch.setattr(daily, "records", _pickled_rows)
@@ -216,7 +216,7 @@ def install_quote_client(monkeypatch, client) -> None:
     monkeypatch.setattr(
         tdx,
         "send",
-        lambda quotes, body: pickle.dumps(
+        lambda quotes, body, *_: pickle.dumps(
             list(quotes.get_security_quotes(quote_pairs(body)) or [])
         ),
     )

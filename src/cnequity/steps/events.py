@@ -6,8 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 
 import polars as pl
@@ -44,8 +42,8 @@ from cnequity.quality.failover import (
     snapshot_corporate_actions_tdx_backup,
 )
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
-from cnequity.read_trace import carry
 from cnequity.run_scope import backfill_of, run_flags_of, set_backfill
+from cnequity.sources import tdx
 from cnequity.steps.common import (
     fetch_incremental_daily,
     incremental_trade_dates,
@@ -950,22 +948,6 @@ def _window_fetcher(config: Config, trade_date: date, run_id: str):
     return fetch
 
 
-def _xdxr_lanes(config: Config, chunks: int) -> int:
-    """Parallel TDX connections for a corporate-action sweep.
-
-    The configured TDX in-flight cap, which pacing and the cross-process
-    lease ledger already enforce for every TDX request, and never more than
-    ``_XDXR_MAX_LANES``: measured on a mainland link, one lane spends ~317ms
-    per symbol and four reach ~110ms, the 100ms pacing floor, so a fifth would
-    only queue behind the pacer.
-    """
-    cap = config.source_concurrency_for("tdx_protocol", config.tdx_daily_worker_count())
-    return max(1, min(cap, _XDXR_MAX_LANES, chunks))
-
-
-_XDXR_MAX_LANES = 4
-
-
 @register_step(
     "corporate_actions",
     group="core",
@@ -1074,37 +1056,6 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
                 "corporate_actions",
                 {"chunks_planned": len(chunks), "chunk_symbols": len(remaining_symbols)},
             )
-        lanes = _xdxr_lanes(config, len(chunks))
-        stop = threading.Event()
-        progress_lock = threading.Lock()
-        swept = 0
-
-        def tick() -> None:
-            # Lanes finish symbols in any order; one shared count keeps the
-            # progress line and the heartbeat monotonic across them.
-            nonlocal swept
-            with progress_lock:
-                swept += 1
-                done = swept
-            sweep_report(done)
-            on_progress(done, len(remaining_symbols))
-
-        def fetch_chunk(chunk: list[str], chunk_scope: str) -> pl.DataFrame:
-            return fetch_corporate_actions(
-                trade_date,
-                symbols=chunk,
-                backfill=True,
-                rate_limit=rl,
-                allow_mock=config.tdx_allow_mock,
-                primary_only=True,
-                config=config,
-                run_id=run_id,
-                fail_loud=True,
-                allow_empty=True,
-                request_scope=chunk_scope,
-                progress_report=lambda _index: tick(),
-                should_stop=stop.is_set,
-            )
 
         def record_chunk(chunk: list[str], chunk_batch_id: str, df_chunk: pl.DataFrame) -> None:
             df_chunk = _drop_stored_splits(config, df_chunk)
@@ -1158,42 +1109,43 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
                 rows_written=df_chunk.height,
             )
 
-        def chunk_failed(chunk: list[str], chunk_batch_id: str, exc: Exception) -> None:
-            failed_symbols.extend(chunk)
-            logger.warning(
-                "corporate_actions chunk %s failed for %d symbols: %s",
-                chunk_batch_id,
-                len(chunk),
-                exc,
-            )
-
-        # Each lane owns one TDX connection and fetches whole chunks; every
-        # staging write and ledger receipt stays on this thread, in the order
-        # chunks finish. The shared pacing and in-flight cap still bound the
-        # request rate, so lanes only fill the gaps one connection leaves
-        # waiting on each reply (~0.33s per symbol on one lane, measured).
-        if lanes > 1:
-            logger.info("corporate_actions: %d chunk(s) over %d TDX lane(s)", len(chunks), lanes)
-        pool = ThreadPoolExecutor(max_workers=lanes, thread_name_prefix="xdxr")
-        try:
-            pending = {}
-            for chunk in chunks:
+        # One session for the sweep: its requests overlap up to the TDX cap,
+        # while chunks stay whole so that each has its own receipt.
+        with tdx.Session(config, rate_limit=rl) as session:
+            for start, chunk in zip(
+                range(0, len(remaining_symbols), batch_size), chunks, strict=True
+            ):
                 chunk_batch_id = _corporate_actions_chunk_id(chunk)
-                future = pool.submit(carry(fetch_chunk), chunk, f"chunk:{chunk_batch_id}")
-                pending[future] = (chunk, chunk_batch_id)
-            for future in as_completed(pending):
-                chunk, chunk_batch_id = pending[future]
                 try:
-                    df_chunk = future.result()
+                    df_chunk = fetch_corporate_actions(
+                        trade_date,
+                        symbols=chunk,
+                        backfill=True,
+                        rate_limit=rl,
+                        allow_mock=config.tdx_allow_mock,
+                        primary_only=True,
+                        config=config,
+                        run_id=run_id,
+                        fail_loud=True,
+                        allow_empty=True,
+                        request_scope=f"chunk:{chunk_batch_id}",
+                        on_progress=lambda index, _total, start=start: on_progress(
+                            start + index, len(remaining_symbols)
+                        ),
+                        progress_report=sweep_report,
+                        progress_offset=start,
+                        session=session,
+                    )
                 except Exception as exc:  # noqa: BLE001 — preserve completed chunks for retry
-                    chunk_failed(chunk, chunk_batch_id, exc)
+                    failed_symbols.extend(chunk)
+                    logger.warning(
+                        "corporate_actions chunk %s failed for %d symbols: %s",
+                        chunk_batch_id,
+                        len(chunk),
+                        exc,
+                    )
                     continue
                 record_chunk(chunk, chunk_batch_id, df_chunk)
-        finally:
-            # On Ctrl-C (or any escape) lanes stop at their next symbol rather
-            # than finishing a 100-symbol chunk nobody will record.
-            stop.set()
-            pool.shutdown(wait=True, cancel_futures=True)
 
         if frames:
             df = pl.concat(frames, how="diagonal_relaxed")
@@ -1747,8 +1699,8 @@ def step_corporate_actions_sweep(
 
     The daily path finds events from the exchange's adjusted previous close,
     which misses a cash dividend under half a tick and any day the run did
-    not reach. This asks TDX about every symbol (about 24 minutes on one
-    connection for 5,600 stocks, measured 2026-10-27) and keeps only events
+    not reach. This asks TDX about every symbol (about four minutes
+    for 8,600 stocks and funds at the default TDX pace) and keeps only events
     dated in the last month; scheduled weekly in its own group. Rows already
     in the lake are rewritten unchanged.
     """
@@ -1765,54 +1717,56 @@ def step_corporate_actions_sweep(
     share_events: list[dict] = []
     written = 0
     failed: list[str] = []
-    for start in range(0, len(symbols), _SWEEP_CHUNK):
-        chunk = symbols[start : start + _SWEEP_CHUNK]
-        scope = f"sweep:{trade_date.isoformat()}:{start:05d}"
-        try:
-            frame = fetch_corporate_actions(
-                trade_date,
-                symbols=chunk,
-                backfill=True,
-                rate_limit=rl,
-                allow_mock=config.tdx_allow_mock,
-                primary_only=True,
-                config=config,
-                run_id=run_id,
-                fail_loud=True,
-                allow_empty=True,
-                request_scope=scope,
-                share_events=share_events,
-            )
-        except Exception as exc:  # noqa: BLE001 — the next chunk is independent
-            logger.warning("corporate_actions sweep: chunk %d failed: %s", start, exc)
-            failed.extend(chunk)
-            continue
-        if frame.is_empty():
-            continue
-        recent = frame.filter((pl.col("ex_date") >= since) & (pl.col("ex_date") <= trade_date))
-        recent, _stored = _split_with_vendor(recent, stored_shares)
-        if recent.is_empty():
-            continue
-        result = write_fetched(
-            config,
-            run_id,
-            "corporate_actions",
-            with_provenance(recent, source=_CANONICAL_BACKFILL, data_version="v1"),
-            source=_CANONICAL_BACKFILL,
-            batch_id=f"sweep-{start:05d}",
-            raw_archive_evidence=(
-                verify_raw_archive(
-                    config,
-                    "corporate_actions",
-                    run_id,
-                    source=_CANONICAL_BACKFILL,
+    with tdx.Session(config, rate_limit=rl) as session:
+        for start in range(0, len(symbols), _SWEEP_CHUNK):
+            chunk = symbols[start : start + _SWEEP_CHUNK]
+            scope = f"sweep:{trade_date.isoformat()}:{start:05d}"
+            try:
+                frame = fetch_corporate_actions(
+                    trade_date,
+                    symbols=chunk,
+                    backfill=True,
+                    rate_limit=rl,
+                    allow_mock=config.tdx_allow_mock,
+                    primary_only=True,
+                    config=config,
+                    run_id=run_id,
+                    fail_loud=True,
+                    allow_empty=True,
                     request_scope=scope,
+                    share_events=share_events,
+                    session=session,
                 )
-                if config.should_archive_raw("corporate_actions")
-                else None
-            ),
-        )
-        written += int(result.get("rows_written", recent.height))
+            except Exception as exc:  # noqa: BLE001 — the next chunk is independent
+                logger.warning("corporate_actions sweep: chunk %d failed: %s", start, exc)
+                failed.extend(chunk)
+                continue
+            if frame.is_empty():
+                continue
+            recent = frame.filter((pl.col("ex_date") >= since) & (pl.col("ex_date") <= trade_date))
+            recent, _stored = _split_with_vendor(recent, stored_shares)
+            if recent.is_empty():
+                continue
+            result = write_fetched(
+                config,
+                run_id,
+                "corporate_actions",
+                with_provenance(recent, source=_CANONICAL_BACKFILL, data_version="v1"),
+                source=_CANONICAL_BACKFILL,
+                batch_id=f"sweep-{start:05d}",
+                raw_archive_evidence=(
+                    verify_raw_archive(
+                        config,
+                        "corporate_actions",
+                        run_id,
+                        source=_CANONICAL_BACKFILL,
+                        request_scope=scope,
+                    )
+                    if config.should_archive_raw("corporate_actions")
+                    else None
+                ),
+            )
+            written += int(result.get("rows_written", recent.height))
     out: dict = {"rows_read": written, "rows_written": written, "symbols": len(symbols)}
     if failed:
         out["status"] = "degraded"

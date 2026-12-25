@@ -1,296 +1,172 @@
 # cython: language_level=3
-import datetime
+import contextlib
 import functools
 import socket
+import struct
 import threading
 import time
 
-from cnequity.sources.tdx_protocol._wire.exceptions import (
-    TdxConnectionError,
-    TdxFunctionCallError,
-    ValidationException,
-)
+from cnequity.sources.tdx_protocol._wire.exceptions import ConnectionLost
 from cnequity.sources.tdx_protocol._wire.heartbeat import HeartBeatThread
 from cnequity.sources.tdx_protocol._wire.logger import logger
-from cnequity.sources.tdx_protocol._wire.parser.raw_parser import RawParser
 
 DEFAULT_HEARTBEAT_INTERVAL = 10.0
 
 CONNECT_TIMEOUT = 5.000
-RECV_HEADER_LEN = 0x10
+RSP_HEADER_LEN = 0x10
 
 
 def last_ack_time(func):
-    """
-    装饰器: 更新最后 ack 时间
-    :param func:
-    :return:
-    """
+    """Note when the connection was last used, so the heartbeat only fills idle time."""
 
     @functools.wraps(func)
     def wrapper(self, *args, **kw):
         self.last_ack_time = time.time()
-
-        logger.debug(f"last ack time update to {self.last_ack_time}")
-
-        ret = None
-
-        try:
-            ret = func(self, *args, **kw)
-        except (TypeError, ValueError) as e:
-            raise ValidationException(*e.args)
-        except Exception as e:
-            # logger.exception(e)
-            current_exception = e
-            logger.debug(f"hit exception on req exception is {e}")
-
-            if self.auto_retry and self.client:
-                for time_interval in self.retry_strategy.generate():
-                    try:
-                        time.sleep(time_interval)
-
-                        self.disconnect()
-                        self.connect(self.ip, self.port)
-
-                        ret = func(self, *args, **kw)
-                        return ret
-
-                    except Exception as retry_e:
-                        logger.debug(f"hit exception on *retry* req exception is {retry_e}")
-                        current_exception = retry_e
-
-                logger.debug("perform auto retry on req ")
-
-            # 最后交易失败
-            # self last_transaction_failed is True
-
-            # 如果 raise_exception=True 抛出异常
-            if self.raise_exception:
-                to_raise = TdxFunctionCallError("calling function error")
-                to_raise.original_exception = current_exception
-                raise to_raise
-
-        return ret
+        return func(self, *args, **kw)
 
     return wrapper
 
 
-class RetryStrategy:
-    @classmethod
-    def generate(cls):
-        raise NotImplementedError("need to override")
+class PipelinedSocket(socket.socket):
+    """One TDX connection that carries overlapping requests.
 
-
-class DefaultRetryStrategy(RetryStrategy):
-    """
-    默认的重试策略，您可以通过写自己的重试策略替代本策略, 改策略主要实现 generate 方法，该方法是一个生成器，
-    返回下次重试的间隔时间, 单位为秒，我们会使用 time.sleep在这里同步等待之后进行重新connect,然后再重新发起
-    源请求，直到 generate 结束。
+    A server answers a connection in the order it was asked. A thread therefore
+    sends at once and reads when the answer before its own has been read, so
+    requests in flight share one connection and none of them waits a round trip
+    for another. After a failed read the position in the stream is unknown:
+    every request still in flight fails with it, and so does any later one.
     """
 
-    @classmethod
-    def generate(cls):
-        yield from [0.1, 0.5, 1, 2]
+    def __init__(self, family=socket.AF_INET, kind=socket.SOCK_STREAM):
+        super().__init__(family, kind)
+        self._sending = threading.Lock()
+        self._last_asked: threading.Event | None = None
+        self.broken = False
+
+    def exchange(self, packet: bytes, timeout: float | None = None) -> bytes:
+        """The exact frame (header and body, as received) that answers *packet*.
+
+        *timeout* bounds the whole exchange. The socket's own timeout bounds
+        only each read, which a server trickling bytes never trips.
+        """
+        deadline = None if timeout is None else time.monotonic() + max(float(timeout), 0.0)
+        done = threading.Event()
+        with self._sending:
+            before, self._last_asked = self._last_asked, done
+            try:
+                self._require_in_step()
+                self.sendall(packet)
+            except BaseException:
+                self.broken = True
+                done.set()
+                raise
+        try:
+            if before is not None and not before.wait(_remaining(deadline)):
+                raise TimeoutError(_DEADLINE)
+            self._require_in_step()
+            header = self._read(RSP_HEADER_LEN, deadline)
+            *_, zipped, _unzipped = struct.unpack("<IIIHH", header)
+            return header + self._read(zipped, deadline)
+        except Exception as exc:
+            if self.broken:  # closed or replaced while this answer was awaited
+                raise ConnectionLost(f"the TDX connection was dropped: {exc}") from exc
+            self.broken = True
+            raise
+        except BaseException:
+            self.broken = True
+            raise
+        finally:
+            done.set()
+
+    def _require_in_step(self) -> None:
+        if self.broken:
+            raise ConnectionLost("an earlier request on this TDX connection failed")
+
+    def _read(self, size: int, deadline: float | None) -> bytes:
+        out = bytearray()
+        idle = self.gettimeout()
+        try:
+            while True:
+                left = _remaining(deadline)
+                if left is not None and (idle is None or left < idle):
+                    self.settimeout(left)
+                chunk = self.recv(size - len(out))
+                if not chunk:
+                    raise ConnectionError("the TDX server closed the connection")
+                out += chunk
+                if len(out) == size:
+                    return bytes(out)
+        finally:
+            self.settimeout(idle)
 
 
-class TrafficStatSocket(socket.socket):
-    """
-    实现支持流量统计的socket类
-    """
+_DEADLINE = "TDX response exceeded its request deadline"
 
-    def __init__(self, sock, mode):
-        super().__init__(sock, mode)
 
-        # 流量统计相关
-        self.send_pkg_num = 0  # 发送次数
-        self.recv_pkg_num = 0  # 接收次数
-        self.send_pkg_bytes = 0  # 发送字节
-        self.recv_pkg_bytes = 0  # 接收字节数
-        self.first_pkg_send_time = None  # 第一个数据包发送时间
-
-        self.last_api_send_bytes = 0  # 最近的一次api调用的发送字节数
-        self.last_api_recv_bytes = 0  # 最近一次api调用的接收字节数
+def _remaining(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError(_DEADLINE)
+    return left
 
 
 class BaseSocketClient:
-    def __init__(self, multithread=False, heartbeat=False, auto_retry=False, raise_exception=False):
-        """
-        构造函数
-        :param multithread: 是否多线程
-        :param heartbeat: 是否心跳
-        :param auto_retry: 是否自动回复
-        :param raise_exception: 是否抛出异常
-        """
+    """One connection to a quote server, kept alive by a heartbeat when asked to."""
 
-        self.need_setup = True
-        self.closed = True
-        self.client = None
-
-        self.lock = (multithread or heartbeat) and threading.Lock() or None
-
+    def __init__(self, heartbeat=False):
+        self.client: PipelinedSocket | None = None
         self.heartbeat = heartbeat
         self.heartbeat_thread = None
-
         self.stop_event = None
-        self.heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL  # 默认10秒一个心跳包
-
+        self.heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL
         self.last_ack_time = time.time()
-        # self last_transaction_failed = False
-
         self.ip, self.port = None, None
 
-        # 是否重试
-        self.auto_retry = auto_retry
-
-        # 可以覆盖这个属性，使用新的重试策略
-        self.retry_strategy = DefaultRetryStrategy()
-
-        # 是否在函数调用出错的时候抛出异常
-        self.raise_exception = raise_exception
-
-    def connect(
-        self,
-        ip: str = None,
-        port: int = 7709,
-        time_out=CONNECT_TIMEOUT,
-        bind_port=None,
-        bind_ip="0.0.0.0",
-    ):
-        """
-        连接服务器
-
-        :param ip:  服务器ip 地址
-        :param port:  服务器端口
-        :param time_out: 连接超时时间
-        :param bind_port: 绑定的本地端口
-        :param bind_ip: 绑定的本地ip
-        :return: 是否连接成功 True/False
-        """
-
+    def connect(self, ip: str, port: int = 7709, time_out=CONNECT_TIMEOUT):
+        """Connect and shake hands; ``False`` when the server does not take the connection."""
         if not ip:
-            raise ValidationException("IP Address bad.")
-
-        self.client = TrafficStatSocket(socket.AF_INET, socket.SOCK_STREAM)
+            raise ValueError("a TDX server needs an address")
+        self.ip, self.port = ip, port
+        self.client = PipelinedSocket()
         self.client.settimeout(time_out)
-
         logger.debug(f"connecting to server: {ip} on port: {port}")
-
         try:
-            bind_port and self.client.bind((bind_ip, bind_port))
-
-            self.ip, self.port = ip, port
             self.client.connect((ip, port))
-        except TimeoutError:
-            logger.debug("connection expired")
-
-            if self.raise_exception:
-                raise TdxConnectionError("connection timeout error")
-
+        except OSError as exc:
+            logger.debug(f"connection failed: {exc}")
+            self.client.close()
             return False
-        except Exception as e:  # noqa
-            logger.debug(f"connection {e}")
-            if self.raise_exception:
-                raise TdxConnectionError("other errors")
-
-            return False
-
-        self.closed = False
-        logger.debug("connected!")
-
-        if self.need_setup:
+        try:
             self.setup()
-
-        # 启动心跳包
+        except BaseException:
+            self.disconnect()
+            raise
         if self.heartbeat:
             self.stop_event = threading.Event()
             self.heartbeat_thread = HeartBeatThread(
                 client=self, stop_event=self.stop_event, interval=self.heartbeat_interval
             )
             self.heartbeat_thread.start()
-
         return self
 
     def disconnect(self):
-        """
-        断开连接
-        """
-
-        # 停止心跳事件
+        """Stop the heartbeat and close the socket; a request still reading fails at once."""
         if self.heartbeat_thread and self.heartbeat_thread.is_alive():
             self.stop_event.set()
             # Join briefly so Windows spawn workers do not linger on the
             # wait() wake-up; ignore timeout — daemon=True is the backstop.
             self.heartbeat_thread.join(timeout=1.0)
+        sock, self.client = self.client, None
+        if sock is None:
+            return
+        sock.broken = True
+        with contextlib.suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+        sock.close()
 
-        if self.client:
-            logger.debug("disconnecting")
-
-            try:
-                self.client.shutdown(socket.SHUT_RDWR)
-                self.client.close()
-                self.client = None
-            except Exception as e:
-                logger.debug(f"disconnect err: {e}")
-                if self.raise_exception:
-                    raise TdxConnectionError(f"disconnect err: {e}")
-            finally:
-                self.client = None
-
-            logger.debug("disconnected")
-
-    def close(self):
-        """
-        disconnect的别名，为了支持 with closing(obj): 语法
-        :return:
-        """
-        self.disconnect()
-
-    def get_traffic_stats(self):
-        """
-        获取流量统计的信息
-        :return:
-        """
-        if self.client.first_pkg_send_time is not None:
-            total_seconds = (
-                datetime.datetime.now() - self.client.first_pkg_send_time
-            ).total_seconds()
-
-            if total_seconds != 0:
-                send_bytes_per_second = self.client.send_pkg_bytes // total_seconds
-                recv_bytes_per_second = self.client.recv_pkg_bytes // total_seconds
-            else:
-                send_bytes_per_second = None
-                recv_bytes_per_second = None
-        else:
-            total_seconds = None
-            send_bytes_per_second = None
-            recv_bytes_per_second = None
-
-        return {
-            "send_pkg_num": self.client.send_pkg_num,
-            "recv_pkg_num": self.client.recv_pkg_num,
-            "send_pkg_bytes": self.client.send_pkg_bytes,
-            "recv_pkg_bytes": self.client.recv_pkg_bytes,
-            "first_pkg_send_time": self.client.first_pkg_send_time,
-            "total_seconds": total_seconds,
-            "send_bytes_per_second": send_bytes_per_second,
-            "recv_bytes_per_second": recv_bytes_per_second,
-            "last_api_send_bytes": self.client.last_api_send_bytes,
-            "last_api_recv_bytes": self.client.last_api_recv_bytes,
-        }
-
-    def send_raw_pkg(self, pkg):
-        """
-        发送原始数据包
-        # for debuging and testing protocol
-
-        :param pkg:
-        :return:
-        """
-        cmd = RawParser(self.client, lock=self.lock)
-        cmd.setParams(pkg)
-
-        return cmd.call_api()
+    close = disconnect
 
     def __enter__(self):
         return self
@@ -299,7 +175,4 @@ class BaseSocketClient:
         self.close()
 
     def setup(self):
-        """
-        方法
-        """
-        pass
+        """The handshake; the standard-market client sends one."""

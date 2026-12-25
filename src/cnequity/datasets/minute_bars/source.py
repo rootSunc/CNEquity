@@ -402,14 +402,14 @@ def fetch_minute_bars(
     on_heartbeat: Callable[[], None] | None = None,
     max_pages: int | None = None,
     require_complete: bool = False,
-    workers: int = 1,
+    workers: int | None = None,
 ) -> tuple[pl.DataFrame, list[str]]:
     """Intraday bars for *symbols*; returns ``(frame, failed_symbols)``.
 
     A symbol that fails does not fail the call — with hundreds of symbols and a
     per-symbol walk, one bad code must not cost every other one. *workers*
-    threads send at once, each on its own connection; the shared TDX limiter
-    still paces every packet, so threads only stop idling on latency. One
+    narrows how many are walked at once; by default they fill the TDX in-flight
+    cap, and the shared TDX limiter paces every packet either way. One
     connection is opened up front, so a source that is down fails the call
     (``TdxSourceError``) instead of failing every symbol in turn.
 
@@ -433,7 +433,6 @@ def fetch_minute_bars(
         require_complete=require_complete,
         on_page=on_heartbeat,
     )
-    lanes = max(1, min(int(workers), len(symbols)))
     with tdx.Session(config, rate_limit=rate_limit) as session:
         try:
             session.open()
@@ -441,7 +440,7 @@ def fetch_minute_bars(
             reset_tdx_server_cache()
             raise TdxSourceError(f"{dataset}: TDX connection failed: {exc}") from exc
         fetcher = Fetcher(
-            {tdx.SOURCE: session.policy(concurrency=lanes)}, archive=archive_for(config, dataset)
+            {tdx.SOURCE: session.policy(concurrency=workers)}, archive=archive_for(config, dataset)
         )
         got = gather(fetcher, source, pl.DataFrame())
     failed = []

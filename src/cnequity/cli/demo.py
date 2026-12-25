@@ -125,7 +125,7 @@ batch_size = 50
 [tdx_protocol]
 enabled = true
 allow_mock = false
-min_interval_ms = 100
+min_interval_ms = 20
 servers = "auto"
 """
     _write_demo_config(path, text, force=force)
@@ -168,7 +168,7 @@ def _demo_config(
         batch_size=50,
         tdx_enabled=True,
         tdx_allow_mock=False,
-        tdx_min_interval_ms=100,
+        tdx_min_interval_ms=20,
         tdx_servers="auto",
         # Prefer known-good CN hosts (same pool as the example config).
         tdx_host_pool=[

@@ -45,7 +45,7 @@ def fetch_corporate_actions(
     request_scope: str | None = None,
     progress_report=None,
     progress_offset: int = 0,
-    should_stop=None,
+    session=None,
     share_events: list[dict] | None = None,
 ) -> pl.DataFrame:
     if rate_limit is None and config is not None:
@@ -85,7 +85,7 @@ def fetch_corporate_actions(
                 request_scope=request_scope,
                 progress_report=progress_report,
                 progress_offset=progress_offset,
-                should_stop=should_stop,
+                session=session,
                 share_events=share_events,
             )
             if tdx_df.height:

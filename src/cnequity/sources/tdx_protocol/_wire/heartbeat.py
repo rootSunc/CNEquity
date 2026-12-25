@@ -30,16 +30,12 @@ class HeartBeatThread(Thread):
         super().__init__(daemon=True)
 
     def run(self):
-        # stop_event 未设置就执行
         while not self.stop_event.is_set():
-            # 客户端主进程 and 满足 heartbeat_interval
-            if self.client and (time.time() - self.api.last_ack_time > self.heartbeat_interval):
+            if self.client.broken:
+                return  # nothing can be read in step any more; the owner reconnects
+            if time.time() - self.api.last_ack_time > self.heartbeat_interval:
                 try:
-                    # 发送一个获取股票数量的包作为心跳包
-                    logger.debug("发送一个获取股票数量的包作为心跳包...")
                     self.api.do_heartbeat()
-                except Exception as e:
-                    logger.exception(str(e))
-
-            # 等待心跳周期
+                except Exception as exc:  # noqa: BLE001 — the next request reports it
+                    logger.debug(f"heartbeat failed: {exc}")
             self.stop_event.wait(self.heartbeat_interval)

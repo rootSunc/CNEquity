@@ -52,7 +52,7 @@ class Server:
         self.connections += 1
         return object()
 
-    def send(self, _quotes, packet: bytes) -> bytes:
+    def send(self, _quotes, packet: bytes, *_) -> bytes:
         fields = struct.unpack("<HIHHHH6sHHHHIIH", packet)
         market, code, start, count = fields[5], fields[6].decode(), fields[9], fields[10]
         symbol = f"{code}.{'SH' if market == 1 else 'SZ'}"
@@ -159,7 +159,7 @@ def test_a_tip_that_moves_during_a_seek_fails_the_symbol(server, monkeypatch):
     first_asks = {"n": 0}
     send = server.send
 
-    def moving(quotes, packet):
+    def moving(quotes, packet, *_):
         fields = struct.unpack("<HIHHHH6sHHHHIIH", packet)
         if fields[6] == b"000016" and fields[9] == 0:
             first_asks["n"] += 1

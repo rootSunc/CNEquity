@@ -330,7 +330,7 @@ def _patch_client(monkeypatch):
     return source
 
 
-def test_threaded_fetch_uses_one_client_per_lane(monkeypatch):
+def test_threaded_fetch_shares_connections_between_its_lanes(monkeypatch):
     client_mod = _patch_client(monkeypatch)
     symbols = [f"60000{i}.SH" for i in range(8)]
 
@@ -338,11 +338,11 @@ def test_threaded_fetch_uses_one_client_per_lane(monkeypatch):
         symbols, date(2026, 7, 31), date(2026, 7, 31), workers=4
     )
 
-    # One connection per sending thread, never shared: the wire client is not
-    # thread-safe. The connection opened up front is the fifth, at most.
-    assert len(RecordingQuotes.instances) <= 5
-    for inst in RecordingQuotes.instances:
-        assert len(inst.threads) <= 1
+    # Requests overlap on a connection (``PipelinedSocket``), so four lanes
+    # need no more than the connections their requests in flight fill.
+    from cnequity.sources import tdx
+
+    assert len(RecordingQuotes.instances) <= -(-4 // tdx.IN_FLIGHT_PER_CONNECTION)
     assert df.height == 16
     assert failed == []
     # Every symbol fetched exactly once across all lanes.

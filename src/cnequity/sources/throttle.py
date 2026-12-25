@@ -105,10 +105,6 @@ class SourceRateLimiters:
             values.extend(int(mapping[name]) for name in names if name in mapping)
         if values:
             limit = max(1, min(values))
-        elif family == "tdx_protocol":
-            # TDX's wire adapter uses the daily lane width, including on
-            # macOS where the unrelated process-pool budget is one worker.
-            limit = self.config.tdx_daily_worker_count()
         elif family.startswith("futures_exchange_"):
             limit = DEFAULT_SOURCE_CONCURRENCY["futures_exchange"]
         else:

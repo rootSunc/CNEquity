@@ -21,12 +21,7 @@ from __future__ import annotations
 import re
 
 from cnequity.sources.tdx_protocol._wire.constants import TDXParams
-from cnequity.sources.tdx_protocol._wire.exceptions import (
-    TdxConnectionError,
-    TdxFunctionCallError,
-    TdxSessionRefused,
-    ValidationException,
-)
+from cnequity.sources.tdx_protocol._wire.exceptions import TdxSessionRefused
 from cnequity.sources.tdx_protocol._wire.parser.setup_commands import (
     SetupCmd1,
     SetupCmd2,
@@ -54,10 +49,7 @@ from cnequity.sources.tdx_protocol._wire.socket_client import BaseSocketClient, 
 
 __all__ = [
     "TDXParams",
-    "TdxConnectionError",
-    "TdxFunctionCallError",
     "TdxWireClient",
-    "ValidationException",
 ]
 
 # TDX market ids: 0 = Shenzhen, 1 = Shanghai.
@@ -103,44 +95,43 @@ class TdxWireClient(BaseSocketClient):
         for frame in (SetupCmd1, SetupCmd2):
             refusal = handshake_refusal(frame(self.client).call_api())
             if refusal:
-                self.disconnect()
                 raise TdxSessionRefused(refusal)
 
     @last_ack_time
     def get_security_bars(self, category: int, market: int, code: str, start: int, count: int):
-        cmd = GetSecurityBarsCmd(self.client, lock=self.lock)
+        cmd = GetSecurityBarsCmd(self.client)
         cmd.setParams(category, market, code, start, min(int(count), MAX_PAGE))
         return cmd.call_api()
 
     @last_ack_time
     def get_security_quotes(self, stocks: list[tuple[int, str]]):
         """Batch quotes for up to ``MAX_QUOTES_PER_REQUEST`` (market, code) pairs."""
-        cmd = GetSecurityQuotesCmd(self.client, lock=self.lock)
+        cmd = GetSecurityQuotesCmd(self.client)
         cmd.setParams(list(stocks)[:MAX_QUOTES_PER_REQUEST])
         return cmd.call_api()
 
     @last_ack_time
     def get_index_bars(self, category: int, market: int, code: str, start: int, count: int):
-        cmd = GetIndexBarsCmd(self.client, lock=self.lock)
+        cmd = GetIndexBarsCmd(self.client)
         cmd.setParams(category, market, code, start, min(int(count), MAX_PAGE))
         return cmd.call_api()
 
     @last_ack_time
     def get_security_count(self, market: int):
-        cmd = GetSecurityCountCmd(self.client, lock=self.lock)
+        cmd = GetSecurityCountCmd(self.client)
         cmd.setParams(market)
         return cmd.call_api()
 
     @last_ack_time
     def get_security_list(self, market: int, start: int):
-        cmd = GetSecurityList(self.client, lock=self.lock)
+        cmd = GetSecurityList(self.client)
         cmd.setParams(market, start)
         return cmd.call_api()
 
     @last_ack_time
     def get_transaction_data(self, market: int, code: str, start: int, count: int):
         """Same-session transaction records, newest block first (start=0)."""
-        cmd = GetTransactionDataCmd(self.client, lock=self.lock)
+        cmd = GetTransactionDataCmd(self.client)
         cmd.setParams(market, code, int(start), min(int(count), MAX_TICK_PAGE))
         return cmd.call_api()
 
@@ -149,13 +140,13 @@ class TdxWireClient(BaseSocketClient):
         self, market: int, code: str, start: int, count: int, date: int
     ):
         """Transaction records for a past session; ``date`` is an int yyyymmdd."""
-        cmd = GetHistoryTransactionDataCmd(self.client, lock=self.lock)
+        cmd = GetHistoryTransactionDataCmd(self.client)
         cmd.setParams(market, code, int(start), min(int(count), MAX_TICK_PAGE), int(date))
         return cmd.call_api()
 
     @last_ack_time
     def get_xdxr_info(self, market: int, code: str):
-        cmd = GetXdXrInfo(self.client, lock=self.lock)
+        cmd = GetXdXrInfo(self.client)
         cmd.setParams(market, code)
         return cmd.call_api()
 

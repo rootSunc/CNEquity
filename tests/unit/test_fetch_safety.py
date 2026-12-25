@@ -419,16 +419,16 @@ def test_source_limits_tolerates_legacy_non_object_metrics(tmp_path, monkeypatch
     }
 
 
-def test_tdx_limits_use_daily_wire_width_when_global_workers_is_one(tmp_path):
+def test_the_tdx_cap_is_not_a_worker_count(tmp_path):
     from cnequity.diagnostics.source_limits import effective_source_policy
 
     cfg = Config(data_root=tmp_path / "lake", workers=1, tdx_daily_workers=4)
     policy = effective_source_policy(cfg, "tdx_protocol")
-    assert policy["configured_max_concurrency"] == 4
+    assert policy["configured_max_concurrency"] == 16
 
     with cfg.source_request("tdx_protocol"):
         state = json.loads((cfg.rate_limit_root / "concurrency-tdx_protocol.json").read_text())
-        assert state["limit"] == 4
+        assert state["limit"] == 16
 
 
 def test_source_limits_reports_effective_same_day_shared_policy(tmp_path, monkeypatch):

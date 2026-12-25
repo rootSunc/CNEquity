@@ -53,6 +53,8 @@ DEFAULT_SOURCE_CONCURRENCY: dict[str, int] = {
     "futures_exchange": 1,
     "sw": 1,
     "cni": 1,
+    # Overlapping requests on shared connections, not that many connections.
+    "tdx_protocol": 16,
     "tdx_fin": 1,
     "sina": 2,
     "tencent": 2,

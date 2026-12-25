@@ -49,6 +49,7 @@ root = "{path_for_toml(tmp_path / "data")}"
 
 [orchestrator]
 workers = 1
+source_concurrency = {{ tdx_protocol = 1 }}
 
 [tdx_protocol]
 enabled = true
@@ -80,7 +81,7 @@ def test_instruments_discovers_a_server_at_a_tdx_cap_of_one(cap_one_config, monk
         "cnequity.sources.tdx_protocol.quotes.Quotes.factory", lambda **kwargs: object()
     )
     monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
-    monkeypatch.setattr(tdx, "send", lambda quotes, packet: tdx.frame(answers[bytes(packet)]))
+    monkeypatch.setattr(tdx, "send", lambda quotes, packet, *_: tdx.frame(answers[bytes(packet)]))
 
     outcome: dict = {}
 
@@ -130,7 +131,7 @@ def test_a_dead_cached_server_is_replaced_by_discovery(cap_one_config, monkeypat
     monkeypatch.setattr(tdx_client, "_candidate_servers", lambda config: [("192.0.2.7", 7709)])
     monkeypatch.setattr(tdx_client, "_probe", lambda host, port, timeout: "ok")
     monkeypatch.setattr("cnequity.sources.tdx_protocol.session.close_quotes_client", lambda q: None)
-    monkeypatch.setattr(tdx, "send", lambda quotes, packet: tdx.frame(answers[bytes(packet)]))
+    monkeypatch.setattr(tdx, "send", lambda quotes, packet, *_: tdx.frame(answers[bytes(packet)]))
 
     frame = fetch_instruments(config=cap_one_config)
 
@@ -160,7 +161,7 @@ def test_an_unreadable_bars_page_is_asked_again_on_a_new_server(monkeypatch):
             self.name = next(servers)
             sessions.append(self.name)
 
-    def send(quotes, packet):
+    def send(quotes, packet, *_):
         if quotes.name == "degraded":
             return tdx.frame(struct.pack("<H", daily.PAGE_SIZE))
         return tdx.frame(struct.pack("<H", 0))

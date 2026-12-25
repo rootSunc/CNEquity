@@ -33,7 +33,7 @@ def test_minimal_config_keeps_source_pacing_and_explicit_override(tmp_path):
     from cnequity.sources.throttle import SourceRateLimiters
 
     cfg = Config(data_root=tmp_path / "lake")
-    assert cfg.tdx_rate_limit_spec().min_interval == 0.1
+    assert cfg.tdx_rate_limit_spec().min_interval == 0.02
     limiters = SourceRateLimiters(cfg)
     for source, interval in {
         "cninfo": 1.0,
@@ -60,7 +60,7 @@ def test_minimal_config_keeps_source_pacing_and_explicit_override(tmp_path):
     minimal_toml = tmp_path / "minimal.toml"
     minimal_toml.write_text('[data]\nroot = "./minimal-lake"\n', encoding="utf-8")
     loaded = load_config(minimal_toml)
-    assert loaded.tdx_rate_limit_spec().min_interval == 0.1
+    assert loaded.tdx_rate_limit_spec().min_interval == 0.02
     assert SourceRateLimiters(loaded)._limiters["cninfo"].min_interval == 1.0
     assert not cfg.data_root.exists()
 

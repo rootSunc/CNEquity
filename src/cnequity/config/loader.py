@@ -30,6 +30,7 @@ from cnequity.config.retention import (
     revision_keep,
     revision_keep_days,
 )
+from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY
 from cnequity.domain.symbols import INGEST_UNIVERSES
 from cnequity.meta_layout import MANIFEST_FILE, META_DIR
 from cnequity.run_scope import (
@@ -138,7 +139,9 @@ class Config:
     batch_stale_seconds: int = DEFAULT_BATCH_STALE_SECONDS
     batch_stall_seconds: int = DEFAULT_BATCH_STALL_SECONDS
     tdx_enabled: bool = True
-    tdx_min_interval_ms: int = 100
+    # 50 requests a second at most. Requests overlap on a connection, so the
+    # pace is this and the in-flight cap, not the round trip.
+    tdx_min_interval_ms: int = 20
     tdx_lock_timeout_sec: float = 15.0
     tdx_servers: str = "auto"
     tdx_connect_timeout_sec: int = 10
@@ -289,11 +292,9 @@ class Config:
     # (1m -> minute_bars, 5m -> minute_bars_5m) because their horizons differ:
     # the source keeps 95 trading days of 1m against 491 of 5m.
     minute_bars_frequencies: list[str] = field(default_factory=lambda: ["1m"])
-    # Concurrent TDX connections for intraday capture. 1 = one connection,
-    # today's behaviour. This does NOT raise the request rate — the limiter
-    # is cross-process and paces every request regardless — it only stops a
-    # single lane idling on network latency between calls.
-    minute_bars_fetch_workers: int = 4
+    # Requests in flight at once for intraday capture; None fills the TDX
+    # in-flight cap (source_concurrency.tdx_protocol), which bounds it anyway.
+    minute_bars_fetch_workers: int | None = None
     # Transaction records (分笔) get their own block rather than riding on
     # [minute_bars]. Both are opt-in intraday capture, but they are different
     # decisions by an order of magnitude: enabling 1m for an index is ~2MB a
@@ -313,7 +314,7 @@ class Config:
     # therefore fails here until the user raises this deliberately — the
     # friction is the point, because the cost is theirs to accept.
     trade_ticks_max_symbols: int = 200
-    trade_ticks_fetch_workers: int = 4
+    trade_ticks_fetch_workers: int | None = None  # as minute_bars_fetch_workers
     # Intraday quote snapshots (`quote_snapshots`), recorded by
     # `cne realtime record` during the session and published after the close.
     # Off by default: a missed hour cannot be fetched again later.
@@ -683,13 +684,9 @@ class Config:
                 self.source_intervals.get("tdx_protocol", 0.0),
             ),
             self.tdx_lock_timeout_sec,
-            # Fall back to the TDX lane width, not the global ``workers``
-            # budget.  This cap is a socket-level semaphore; when it is
-            # tighter than the pool feeding it, every TDX lane serializes
-            # behind it.  ``cne config create`` writes ``workers = 1`` on
-            # macOS/Windows, so the old fallback silently collapsed the whole
-            # L0/L1 fan-out to one in-flight request on a default install.
-            self.source_concurrency_for("tdx_protocol", self.tdx_daily_worker_count()),
+            # Not a lane or worker count: every TDX source fills this cap over
+            # shared connections (``sources.tdx.Session``).
+            self.source_concurrency_for("tdx_protocol", DEFAULT_SOURCE_CONCURRENCY["tdx_protocol"]),
             str(self.rate_limit_root),
             self.tdx_lock_timeout_sec,
         )
@@ -813,6 +810,10 @@ def _parse_tdx_host_pool(hosts_raw: object) -> list[str]:
         if ":" in text:
             pool.append(text)
     return pool
+
+
+def _optional_int(value) -> int | None:
+    return None if value is None else int(value)
 
 
 def _optional_date(value) -> date | None:
@@ -1439,7 +1440,7 @@ def load_config(path: str | Path) -> Config:
         batch_stale_seconds=int(orch.get("batch_stale_seconds", DEFAULT_BATCH_STALE_SECONDS)),
         batch_stall_seconds=int(orch.get("batch_stall_seconds", DEFAULT_BATCH_STALL_SECONDS)),
         tdx_enabled=bool(tdx.get("enabled", True)),
-        tdx_min_interval_ms=int(tdx.get("min_interval_ms", 100)),
+        tdx_min_interval_ms=int(tdx.get("min_interval_ms", 20)),
         tdx_lock_timeout_sec=float(tdx.get("lock_timeout_sec", 15.0)),
         tdx_servers=str(tdx.get("servers", "auto")),
         tdx_connect_timeout_sec=int(tdx.get("connect_timeout_sec", 10)),
@@ -1521,12 +1522,12 @@ def load_config(path: str | Path) -> Config:
         minute_bars_scope=str(minute_raw.get("scope", "index:000300.SH")),
         minute_bars_symbols=list(minute_raw.get("symbols", [])),
         minute_bars_frequencies=list(minute_raw.get("frequencies", ["1m"])),
-        minute_bars_fetch_workers=int(minute_raw.get("fetch_workers", 4)),
+        minute_bars_fetch_workers=_optional_int(minute_raw.get("fetch_workers")),
         trade_ticks_enabled=bool(ticks_raw.get("enabled", False)),
         trade_ticks_scope=str(ticks_raw.get("scope", "watchlist")),
         trade_ticks_symbols=list(ticks_raw.get("symbols", [])),
         trade_ticks_max_symbols=int(ticks_raw.get("max_symbols", 200)),
-        trade_ticks_fetch_workers=int(ticks_raw.get("fetch_workers", 4)),
+        trade_ticks_fetch_workers=_optional_int(ticks_raw.get("fetch_workers")),
         quote_snapshots_enabled=bool(snapshots_raw.get("enabled", False)),
         quote_snapshots_scope=str(snapshots_raw.get("scope", "watchlist")),
         quote_snapshots_symbols=[str(x) for x in snapshots_raw.get("symbols", [])],
@@ -1799,7 +1800,7 @@ def validate_config(cfg: Config) -> list[str]:
             )
     if cfg.minute_bars_enabled and not cfg.minute_bars_frequencies:
         errors.append("[minute_bars].enabled = true but frequencies is empty")
-    if cfg.minute_bars_fetch_workers < 1:
+    if cfg.minute_bars_fetch_workers is not None and cfg.minute_bars_fetch_workers < 1:
         errors.append("[minute_bars].fetch_workers must be >= 1")
 
     scope = (cfg.trade_ticks_scope or "").strip()
@@ -1839,7 +1840,7 @@ def validate_config(cfg: Config) -> list[str]:
             )
     if cfg.trade_ticks_max_symbols < 1:
         errors.append("[trade_ticks].max_symbols must be >= 1")
-    if cfg.trade_ticks_fetch_workers < 1:
+    if cfg.trade_ticks_fetch_workers is not None and cfg.trade_ticks_fetch_workers < 1:
         errors.append("[trade_ticks].fetch_workers must be >= 1")
 
     from cnequity.datasets.derivatives import SUPPORTED_EXCHANGES

@@ -111,45 +111,33 @@ def test_engine_retry_only_fetches_unreceipted_chunks(tmp_path, monkeypatch):
     assert sorted(row["status"] for row in parent_batches) == ["success", "superseded"]
 
 
-def test_a_sweep_spreads_chunks_over_lanes_and_keeps_every_receipt(tmp_path, monkeypatch):
-    """One TDX connection waits ~0.3s on every reply; lanes fill that wait."""
-    import threading
-    import time
+def test_a_sweep_overlaps_its_requests_on_one_session_and_keeps_every_receipt(
+    tmp_path, monkeypatch
+):
+    from tests.tdx_fakes import install
 
-    cfg = Config(
-        data_root=tmp_path / "lake",
-        batch_size=1,
-        raw_archive_enabled=False,
-        source_concurrency={"tdx_protocol": 3},
-    )
+    server = install(monkeypatch)
+    cfg = Config(data_root=tmp_path / "lake", batch_size=1, raw_archive_enabled=False)
     set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 6, 28))
-    symbols = ["600519.SH", "000001.SZ", "300750.SZ", "601318.SH", "000858.SZ", "002594.SZ"]
+    symbols = ["600519.SH", "000001.SZ", "300750.SZ", "601318.SH"]
     monkeypatch.setattr(events, "load_symbols", lambda _cfg: symbols)
-    active = {"now": 0, "peak": 0}
-    lock = threading.Lock()
-    threads = set()
+    sessions = set()
+    real = events.fetch_corporate_actions
 
-    def fake_fetch(_trade_date, *, symbols, progress_report, **_kwargs):
-        with lock:
-            active["now"] += 1
-            active["peak"] = max(active["peak"], active["now"])
-            threads.add(threading.get_ident())
-        time.sleep(0.05)
-        progress_report(1)
-        with lock:
-            active["now"] -= 1
+    def fetch(trade_date, *, symbols, session, **kwargs):
+        sessions.add(session)
         if symbols == ["300750.SZ"]:
             raise RuntimeError("simulated chunk outage")
-        return _rows(symbols[0])
+        return real(trade_date, symbols=symbols, session=session, **kwargs)
 
-    monkeypatch.setattr(events, "fetch_corporate_actions", fake_fetch)
+    monkeypatch.setattr(events, "fetch_corporate_actions", fetch)
     manifest = Manifest(cfg.manifest_path)
     run_id = manifest.start_run("init", {})
     manifest.start_batch(run_id, "parent", "corporate_actions", "corporate_actions")
     out = events.step_corporate_actions(cfg, date(2024, 6, 28), run_id, {"_batch_id": "parent"})
 
-    assert active["peak"] == 3, "the configured TDX cap is the lane count"
-    assert threading.get_ident() not in threads, "fetches run off the writing thread"
+    assert len(sessions) == 1
+    assert sorted(code for _, code in server.asked) == ["000001", "600519", "601318"]
     assert out["failed_symbols"] == ["300750.SZ"]
     receipts = {
         json.loads(row["symbols_json"])[0]
@@ -157,33 +145,3 @@ def test_a_sweep_spreads_chunks_over_lanes_and_keeps_every_receipt(tmp_path, mon
         if row["task_id"] == "corporate_actions_chunk"
     }
     assert receipts == set(symbols) - {"300750.SZ"}
-
-
-def test_lanes_never_exceed_the_pacing_floor():
-    cfg = Config(data_root="/unused", source_concurrency={"tdx_protocol": 16})
-    assert events._xdxr_lanes(cfg, 81) == 4
-    assert events._xdxr_lanes(cfg, 2) == 2
-    single = Config(data_root="/unused", source_concurrency={"tdx_protocol": 1})
-    assert events._xdxr_lanes(single, 81) == 1
-
-
-def test_a_stopped_sweep_sends_no_further_requests(monkeypatch):
-    import pytest
-    from tests.tdx_fakes import install
-
-    from cnequity.datasets.corporate_actions import xdxr as tdx_ca
-
-    server = install(monkeypatch)
-    stop = {"now": False}
-
-    def report(done):
-        stop["now"] = done >= 2
-
-    with pytest.raises(tdx_ca.SweepStopped):
-        tdx_ca.fetch_corporate_actions_tdx(
-            ["600519.SH", "000001.SZ", "300750.SZ", "601318.SH"],
-            backfill=True,
-            progress_report=report,
-            should_stop=lambda: stop["now"],
-        )
-    assert [code for _, code in server.asked] == ["600519", "000001"]
