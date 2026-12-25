@@ -221,7 +221,8 @@ def get_security_type(market, code):
         if code_head in ["00", "88", "99"]:
             return "SH_INDEX"
 
-        if code_head in ["50", "51"]:
+        # 52, 53, 56 and 58 checked 2026-12-24: 512 quotes at 0.001 equalled the K-line.
+        if code_head in ["50", "51", "52", "53", "56", "58"]:
             return "SH_FUND"
 
         if code_head in ["01", "10", "11", "12", "13", "14", "20"]:

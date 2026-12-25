@@ -1,17 +1,20 @@
-"""Fill the amount and previous close Beijing bars were published without.
+"""Fill the amount and previous close recent bars were published without.
 
-The Beijing board's day comes from one exchange snapshot. When that is refused,
-a fallback's bar can lack the turnover, the previous close, or both. The rest of
-the row is right, so nothing counts it as owed and no later run asks again.
+A day's board or quotes state both; a fallback's K-line states no previous
+close, and Sina's no amount either. The rest of the row is right, so nothing
+counts it as owed and no later run asks again.
 
-Two sources state the missing fields for a past session:
+Three sources state the missing fields for a past session:
 
-* the exchange board kept for it in the raw archive: both fields, offline;
-* TDX's daily K-line: the amount only.
+* the exchange's own board for it: the BSE's gives both fields, SSE's and
+  SZSE's the previous close. The kept answer is read; only SZSE can still be
+  asked for a session nobody kept;
+* TDX's daily K-line: a Beijing bar's amount only.
 
-A field is filled only where it is null and the source's open, high, low and
-close equal the stored ones. The previous close is never computed: where no
-board was kept it stays null, and a reader uses the prior close and the factor.
+SZSE's totals count trades outside the auction, so no amount is taken from it.
+A field is filled only where it is null and the source's prices equal the
+stored ones. The previous close is never computed: where no board states it, it
+stays null, and a reader uses the prior close and the factor.
 """
 
 from __future__ import annotations
@@ -36,23 +39,24 @@ DATASET = "daily_bars"
 KEYS = ["symbol", "trade_date"]
 _PRICES = ("open", "high", "low", "close")
 #: Whose rows may be completed. A row the rules decided keeps what they wrote.
-_FETCHED = ("bse", "sina", "ths", "tdx_protocol")
+_FETCHED = ("bse", "exchange", "sina", "ths", "tdx_protocol", "tdx_protocol_quote")
 #: TDX counts volume in lots of this many shares.
 _LOT = 100
+_BEIJING = pl.col("symbol").str.ends_with(".BJ")
 
 
 def _incomplete(config: Config, start: date, end: date) -> pl.DataFrame:
-    """The traded Beijing bars of [*start*, *end*] without an amount or a previous close."""
+    """The traded bars of [*start*, *end*] without a previous close, or in Beijing an amount."""
     rows = scan_published(config, DATASET, partition_col="trade_date", start=start, end=end)
     if rows is None:
         return pl.DataFrame()
     try:
         return (
-            dedupe_lazy_by_primary_key(rows.filter(pl.col("symbol").str.ends_with(".BJ")), DATASET)
+            dedupe_lazy_by_primary_key(rows, DATASET)
             .filter(
                 (pl.col("volume") > 0)
                 & pl.col("source").is_in(_FETCHED)
-                & (pl.col("amount").is_null() | pl.col("pre_close").is_null())
+                & (pl.col("pre_close").is_null() | (_BEIJING & pl.col("amount").is_null()))
             )
             .collect()
         )
@@ -61,7 +65,7 @@ def _incomplete(config: Config, start: date, end: date) -> pl.DataFrame:
 
 
 def _kept_boards(config: Config, days: Iterable[date]) -> pl.DataFrame:
-    """The bars of the exchange boards kept for *days*."""
+    """The bars of the Beijing boards kept for *days*."""
     from cnequity.datasets.daily_bars.bse import fetch_daily_quotes
     from cnequity.sources.bse import BseMarketDataError
 
@@ -72,6 +76,19 @@ def _kept_boards(config: Config, days: Iterable[date]) -> pl.DataFrame:
         except BseMarketDataError:
             continue  # none kept, or not a whole board
     return pl.concat(frames) if frames else pl.DataFrame()
+
+
+def _previous_closes(config: Config, rows: pl.DataFrame) -> pl.DataFrame:
+    """What SSE and SZSE published for the sessions of *rows* that lack it."""
+    from cnequity.datasets.daily_bars.exchange import fetch_previous_closes
+
+    lacking = rows.filter(~_BEIJING & pl.col("pre_close").is_null())
+    wanted: dict[date, set[str]] = {}
+    for day, exchange in (
+        lacking.select("trade_date", pl.col("symbol").str.slice(-2)).unique().iter_rows()
+    ):
+        wanted.setdefault(day, set()).add(exchange)
+    return fetch_previous_closes(wanted, config=config) if wanted else pl.DataFrame()
 
 
 def _tdx_history(config: Config, rows: pl.DataFrame) -> pl.DataFrame:
@@ -97,23 +114,34 @@ def _tdx_history(config: Config, rows: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(frames) if frames else pl.DataFrame()
 
 
-def _filled(rows: pl.DataFrame, reading: pl.DataFrame, source: str, *, within: int) -> pl.DataFrame:
+def _filled(
+    rows: pl.DataFrame, reading: pl.DataFrame, source: str, *, within: int | None = None
+) -> pl.DataFrame:
     """*rows* with the null fields *reading* states for the same bar.
 
-    The same bar: equal prices, and volumes less than *within* shares apart. A
-    row that gains its amount takes *source* as its own, as the daily fetch does.
+    The same bar: equal closes, equal other prices where *reading* states them
+    (SZSE's fund report has only the close), and with *within* volumes less
+    than that many shares apart. A row that gains its amount takes *source* as
+    its own, as the daily fetch does.
     """
     if rows.is_empty() or reading.is_empty():
         return rows
-    if "pre_close" not in reading.columns:
-        reading = reading.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
+    reading = reading.with_columns(
+        pl.lit(None, dtype=pl.Float64).alias(name)
+        for name in ("volume", "amount", "pre_close")
+        if name not in reading.columns
+    )
     stated = reading.unique(KEYS, keep="last").select(
         *KEYS,
         *(pl.col(name).alias(f"_{name}") for name in (*_PRICES, "volume", "amount", "pre_close")),
     )
     same = pl.all_horizontal(
-        *((pl.col(name) - pl.col(f"_{name}")).abs() < 1e-6 for name in _PRICES),
-        (pl.col("volume") - pl.col("_volume")).abs() < within,
+        pl.col("_close").is_not_null(),
+        *(
+            pl.col(f"_{name}").is_null() | ((pl.col(name) - pl.col(f"_{name}")).abs() < 1e-6)
+            for name in _PRICES
+        ),
+        pl.lit(True) if within is None else (pl.col("volume") - pl.col("_volume")).abs() < within,
     ).fill_null(False)
     gains = same & pl.col("amount").is_null() & pl.col("_amount").is_not_null()
     return (
@@ -132,15 +160,18 @@ def _filled(rows: pl.DataFrame, reading: pl.DataFrame, source: str, *, within: i
     )
 
 
-def _completed(rows: pl.DataFrame, boards: pl.DataFrame, tdx: pl.DataFrame) -> pl.DataFrame:
+def _completed(
+    rows: pl.DataFrame, boards: pl.DataFrame, closes: pl.DataFrame, tdx: pl.DataFrame
+) -> pl.DataFrame:
     """The rows of *rows* that gained a field, the exchange's reading first."""
     filled = _filled(rows, boards, "bse", within=1)
+    filled = _filled(filled, closes, "exchange")
     filled = _filled(filled, tdx, "tdx_protocol", within=_LOT)
     return filled.join(rows, on=[*KEYS, "amount", "pre_close"], how="anti", nulls_equal=True)
 
 
 def repair_bar_fields(config: Config, today: date, *, apply: bool = False) -> dict:
-    """Fill the empty amounts and previous closes of recent Beijing bars.
+    """Fill the empty previous closes of recent bars, and Beijing's empty amounts.
 
     Covers the ``SYNC_DAYS`` before *today*. A preview reads the same sources
     and publishes nothing.
@@ -152,12 +183,14 @@ def repair_bar_fields(config: Config, today: date, *, apply: bool = False) -> di
     report: dict = {"applied": False, "targets": rows.height, "rows": 0, "revision": None}
     if rows.is_empty():
         return report
-    boards = _kept_boards(config, rows["trade_date"])
-    unanswered = _filled(rows, boards, "bse", within=1).filter(pl.col("amount").is_null())
+    beijing = rows.filter(_BEIJING)
+    boards = _kept_boards(config, beijing["trade_date"])
+    closes = _previous_closes(config, rows)
+    unanswered = _filled(beijing, boards, "bse", within=1).filter(pl.col("amount").is_null())
     tdx = _tdx_history(config, unanswered)
     # Read again: the sources took time, and a daily run may have published meanwhile.
     with planned_on(config):
-        done = _completed(_incomplete(config, start, today), boards, tdx)
+        done = _completed(_incomplete(config, start, today), boards, closes, tdx)
         report["rows"] = done.height
         report["days"] = sorted({day.isoformat() for day in done["trade_date"]})
         if done.is_empty() or not apply:
@@ -172,7 +205,7 @@ def repair_bar_fields(config: Config, today: date, *, apply: bool = False) -> di
                 data_version=data_version_for(DATASET),
             ),
             run_id=f"bar-fields-{uuid4().hex}",
-            metadata={"reason": "beijing_bar_fields", "rows": done.height, "days": report["days"]},
+            metadata={"reason": "bar_fields", "rows": done.height, "days": report["days"]},
         )
     if published is not None:
         report.update(applied=True, revision=published["revision"])

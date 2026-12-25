@@ -6,6 +6,7 @@ import struct
 from datetime import date
 
 import polars as pl
+import pytest
 from tests.tdx_fakes import install_quote_client
 
 from cnequity.config import Config
@@ -41,8 +42,6 @@ class _Client:
 
 def quote_bars(client, symbols, trade_date):
     """The quote tip read through the core source protocol against *client*."""
-    import pytest
-
     with pytest.MonkeyPatch.context() as patch:
         install_quote_client(patch, client)
         return quote_tip.quote_bars(symbols, trade_date)
@@ -82,6 +81,16 @@ def test_quotes_become_bars_scaled_by_security_type():
     assert bars["510300.SH"]["close"] == 4.515  # funds quote in 0.001
     # No previous close in the payload is a null, not a zero.
     assert bars["510300.SH"]["pre_close"] is None
+
+
+@pytest.mark.parametrize("code", ["520990", "530050", "562100", "588000", "589000"])
+def test_every_shanghai_fund_range_has_a_price_scale(code):
+    """Without one the quote was dropped: some 500 funds a day had no previous close."""
+    quote = _quote(
+        1, code, price=1064, open_=1056, high=1070, low=1050, vol=10, amount=1.0, last_close=1056
+    )
+    bar = quote_tip.bar_rows([quote], _D)[f"{code}.SH"]
+    assert (bar["close"], bar["pre_close"]) == (1.064, 1.056)
 
 
 def test_suspended_and_unpriced_symbols_stay_with_the_per_symbol_path():

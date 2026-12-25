@@ -294,3 +294,44 @@ def test_the_daily_bar_step_records_its_deep_sweep(tmp_path, monkeypatch):
     later = date(2026, 9, 28)
     monkeypatch.setattr(bars.finish, "_finish_daily_bars", lambda *_a, **_k: {"status": "failed"})
     assert sweeps(bars.daily._step_daily_bars(cfg, later, "run-2", {})) == []
+
+
+def test_a_deep_day_takes_the_quotes_too_and_still_sweeps_every_symbol(tmp_path, monkeypatch):
+    """The K-line states no previous close, so without the quotes each Monday had none."""
+    import cnequity.steps.bars as bars
+
+    cfg = _cfg(tmp_path)
+    monday, symbols = date(2026, 12, 21), ["000001.SZ", "159915.SZ"]
+    quoted, swept, nothing = [], [], {"rows_read": 0, "rows_written": 0}
+
+    def quotes(_config, wanted, day, _run_id):
+        quoted.append((sorted(wanted), day))
+        return {"rows_read": 2, "rows_written": 2, "covered": set(wanted)}
+
+    def sweep(_config, wanted, start, end, *_a, **_k):
+        swept.append((sorted(wanted), start, end))
+        return dict(nothing)
+
+    def step(start):
+        monkeypatch.setattr(bars.daily, "incremental_window", lambda *_a: start)
+        bars.daily._step_daily_bars(cfg, monday, f"run-{start}", {})
+
+    monkeypatch.setattr(bars.daily, "reconciliation_depth", lambda *_a: None)
+    monkeypatch.setattr(bars.bar_scope, "_reject_unfinished_daily_bar_window", lambda *_a: None)
+    monkeypatch.setattr(bars.bar_scope, "_daily_fund_bar_symbols", lambda *_a, **_k: symbols)
+    monkeypatch.setattr(bars.daily, "load_symbols", lambda _c: symbols)
+    monkeypatch.setattr(
+        bars.tip_fetch, "_fetch_tip_via_exchange", lambda *_a: {**nothing, "covered": set()}
+    )
+    monkeypatch.setattr(bars.tip_fetch, "_fetch_tip_via_tdx_quotes", quotes)
+    monkeypatch.setattr(bars.daily, "fetch_daily_bars_parallel", sweep)
+    monkeypatch.setattr(bars.finish, "_finish_daily_bars", lambda *_a, **_k: {"status": "success"})
+    monkeypatch.setattr(bars.bar_scope, "_merge_ownership_result", lambda out, *_a: out)
+
+    step(date(2026, 12, 15))
+    assert quoted == [(symbols, monday)]
+    assert swept == [(symbols, date(2026, 12, 15), monday)]
+    # An ordinary day: the quotes are the bars, and nothing is left to sweep.
+    step(monday)
+    assert quoted[1:] == [(symbols, monday)]
+    assert swept[1:] == [([], monday, monday)]

@@ -62,6 +62,10 @@ class PayloadArchive:
         since = (now or datetime.now(timezone.utc)) - timedelta(seconds=max_age)
         return self.archive.latest_answer(self.dataset, self.source, key, since=since)
 
+    def kept(self, key: str, *, since: datetime, until: datetime | None = None) -> bytes | None:
+        """The newest answer to *key* kept between *since* and *until*, however old it is."""
+        return self.archive.latest_answer(self.dataset, self.source, key, since=since, until=until)
+
 
 def kept_archive(config, dataset: str, *, source: str) -> PayloadArchive | None:
     """Keep *dataset*'s answers when ``[raw_archive]`` is on; ``None`` without a lake.

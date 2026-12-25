@@ -407,13 +407,11 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
         fetch_tdx_symbols = [s for s in fetch_tdx_symbols if s not in exchange_tip["covered"]]
     # SZSE's report is audit-only (see above), so SZ — and any SH the SSE board
     # missed — still fell to the per-symbol sweep: ~2,900 requests for one
-    # session. TDX batch quotes answer it 80 symbols per request.
-    quote_tip = (
-        tip_fetch._fetch_tip_via_tdx_quotes(config, fetch_tdx_symbols, end, run_id)
-        if start >= end
-        else {"rows_read": 0, "rows_written": 0, "covered": set()}
-    )
-    if quote_tip["covered"]:
+    # session. TDX batch quotes answer it 80 symbols per request. On a longer
+    # window the sweep still walks every symbol, but its K-line states no
+    # previous close: without the quotes every weekly deep day lacked it.
+    quote_tip = tip_fetch._fetch_tip_via_tdx_quotes(config, fetch_tdx_symbols, end, run_id)
+    if start >= end and quote_tip["covered"]:
         fetch_tdx_symbols = [s for s in fetch_tdx_symbols if s not in quote_tip["covered"]]
     result = fetch_daily_bars_parallel(
         config,

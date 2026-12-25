@@ -11,9 +11,10 @@ the same lock and re-check its command once did:
 * ``status_traded``: status keys for sessions a security actually traded;
 * ``fund_volume``: fund bars with zero volume but positive turnover, from
   archived exchange quantities;
-* ``bar_fields``: the amount and previous close recent Beijing bars were
-  published without, from the exchange board kept for the day. Amounts no
-  board states are asked of TDX, and only those;
+* ``bar_fields``: the previous close recent bars, and the amount recent
+  Beijing bars, were published without, from the exchange board kept for the
+  day. SZSE is asked for a session with none kept, and TDX for the Beijing
+  amounts no board states;
 * ``misbound_actions``: ex-rights events taken from another security's TDX
   answer, proven by the archived answers (before the gap repair, so that it
   does not read them as the security's own);

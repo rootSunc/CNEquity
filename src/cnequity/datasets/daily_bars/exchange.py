@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
@@ -42,8 +43,10 @@ import polars as pl
 
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
 from cnequity.sources.exchange_boards import (
+    PAST_BOARDS,
     SSE_SELECT,
     SSE_URL,  # noqa: F401 — re-exported for trading_status
+    past_board,
     sse_snapshot,
     szse_report,
 )
@@ -344,3 +347,56 @@ def fetch_exchange_daily_quotes(trade_date: date, *, config=None) -> ExchangeQuo
         covered.add(exchange)
     quotes = pl.concat(frames, how="vertical_relaxed") if frames else _EMPTY_QUOTES.clone()
     return ExchangeQuotesResult(quotes=quotes, covered=frozenset(covered), failures=failures)
+
+
+PREVIOUS_CLOSE_COLUMNS = ("symbol", "trade_date", "open", "high", "low", "close", "pre_close")
+
+
+def _previous_close_rows(name: str, board, trade_date: date) -> list[tuple]:
+    """``PREVIOUS_CLOSE_COLUMNS`` rows of one past *board*, traded securities only."""
+    rows = []
+    if name in PAST_BOARDS["SH"]:
+        exchange, fields = "SH", [SSE_SELECT.index(c) for c in ("open", "high", "low", "last")]
+        previous = SSE_SELECT.index("prev_close")
+        # A row is short when the board was read before ``prev_close`` was selected.
+        records = [(row[0], row) for row in board["list"] if len(row) > previous]
+    else:
+        exchange, fields, previous = "SZ", ["开盘", "最高", "最低", "今收"], _SZSE_PRE_CLOSE
+        records = [(row["证券代码"], row) for row in board.to_dict("records")]
+    # The Shenzhen fund report states no open, high or low.
+    closes_only = name == "szse_fund"
+    for code, row in records:
+        prices = [None, None, None] if closes_only else [_positive(row[f]) for f in fields[:3]]
+        close = _positive(row[fields[3]])
+        pre_close = _positive(row[previous]) if exchange == "SH" else _positive(row.get(previous))
+        if close is None or pre_close is None or (not closes_only and None in prices):
+            continue
+        symbol = format_symbol(str(code).strip().zfill(6), exchange)
+        rows.append((symbol, trade_date, *prices, close, pre_close))
+    return rows
+
+
+def fetch_previous_closes(wanted: Mapping[date, set[str]], *, config) -> pl.DataFrame:
+    """The previous closes SSE and SZSE published for the past sessions of *wanted*.
+
+    *wanted* names the exchanges (``SH``, ``SZ``) missing on each session. Kept
+    boards are read first; only Shenzhen can be asked for one nobody kept. The
+    prices come along so a caller can tell the board describes its bar.
+    """
+    from equitylake_core.source import FetchError
+
+    rows: list[tuple] = []
+    ask = bool(config.sources.get("exchange", True))
+    for day in sorted(wanted):
+        for name in (n for exchange in sorted(wanted[day]) for n in PAST_BOARDS[exchange]):
+            try:
+                board = past_board(name, day, config=config, client_factory=_client, ask=ask)
+            except (FetchError, ValueError) as exc:
+                logger.warning("%s board for %s unavailable: %s", name, day, exc)
+                # No answer after its retries: the kept boards still count.
+                ask = ask and not isinstance(exc, FetchError)
+                continue
+            if board is not None:
+                rows.extend(_previous_close_rows(name, board, day))
+    schema = {c: _EMPTY_QUOTES.schema[c] for c in PREVIOUS_CLOSE_COLUMNS}
+    return pl.DataFrame(rows, schema=schema, orient="row")

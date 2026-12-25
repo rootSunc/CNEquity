@@ -15,6 +15,9 @@ JSON copies the old reader kept in ``meta/source_cache/exchange``. A board
 that fails its checks (another session, mid-session, missing columns) raises
 ``ValueError`` and is not asked again; a request that gets no answer is retried
 by the core fetcher, then raises ``FetchError``.
+
+:func:`past_board` reads a past session's board back: the kept answer, or for
+Shenzhen, whose reports take a date, a new request when none is kept.
 """
 
 from __future__ import annotations
@@ -26,7 +29,8 @@ import time
 import warnings
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, Policy, Request, Response
@@ -44,6 +48,7 @@ REUSE_SECONDS = 300
 ATTEMPTS = 3
 _TIMEOUT_SECONDS = 60.0
 _sleep = time.sleep
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 _SSE_HEADERS = {"Referer": "https://www.sse.com.cn/"}
 _SZSE_HEADERS = {"Referer": "https://www.szse.cn/"}
@@ -237,12 +242,16 @@ def _read_szse(trade_date: date, required: frozenset[str]):
     return read
 
 
-def _szse(trade_date: date, *, config, client_factory, catalog, required, cache_key):
-    request = Request(
+def _szse_request(catalog: str, cache_key: str, trade_date: date) -> Request:
+    return Request(
         SOURCE,
         f"{cache_key}-{trade_date.isoformat()}",
         _SZSE_URL.format(catalog=catalog, day=trade_date.isoformat()),
     )
+
+
+def _szse(trade_date: date, *, config, client_factory, catalog, required, cache_key):
+    request = _szse_request(catalog, cache_key, trade_date)
     return board(config, client_factory, request, _read_szse(trade_date, required), cache_key)
 
 
@@ -268,3 +277,42 @@ def szse_fund_report(trade_date: date, *, config, client_factory):
         required=_SZSE_FUND_COLUMNS,
         cache_key="szse_fund",
     )
+
+
+#: The boards of each exchange that :func:`past_board` reads.
+PAST_BOARDS = {"SH": ("sse", "sse_fund"), "SZ": ("szse", "szse_fund")}
+
+
+def past_board(name: str, trade_date: date, *, config, client_factory, ask: bool = True):
+    """Board *name* (see ``PAST_BOARDS``) of a past session, or ``None`` if there is none.
+
+    The kept answer is read, whatever its age. Shanghai serves the current
+    session only, so a board nobody kept is gone; Shenzhen is asked for it
+    unless *ask* is false, with :func:`szse_report`'s errors.
+    """
+    shanghai = name in PAST_BOARDS["SH"]
+    read: Callable[[bytes], object]
+    if shanghai:
+        read = _read_sse(trade_date)
+    else:
+        read = _read_szse(trade_date, _SZSE_STOCK_COLUMNS if name == "szse" else _SZSE_FUND_COLUMNS)
+    archive = archive_for(config)
+    if archive is not None:
+        # A Shanghai answer kept under this session's key can hold a later one:
+        # it is whatever the exchange served when asked. Before the next
+        # session opens it is still this one.
+        close = datetime(trade_date.year, trade_date.month, trade_date.day, 15, tzinfo=_SHANGHAI)
+        body = archive.kept(
+            f"{name}-{trade_date.isoformat()}",
+            since=close,
+            until=close + timedelta(hours=18) if shanghai else None,
+        )
+        if body is not None:
+            try:
+                return read(body)
+            except ValueError as exc:
+                logger.warning("kept %s board for %s does not read: %s", name, trade_date, exc)
+    if shanghai or not ask:
+        return None
+    report = szse_report if name == "szse" else szse_fund_report
+    return report(trade_date, config=config, client_factory=client_factory)

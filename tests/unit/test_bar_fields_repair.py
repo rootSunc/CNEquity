@@ -1,4 +1,4 @@
-"""Beijing bars published without an amount or a previous close get them back."""
+"""Bars published without a previous close, or in Beijing an amount, get them back."""
 
 from datetime import date, datetime, timezone
 
@@ -7,6 +7,7 @@ import pytest
 from tests.catalog_seed import commit_tree
 
 from cnequity.config import Config
+from cnequity.datasets.daily_bars.exchange import PREVIOUS_CLOSE_COLUMNS
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.query import load
 from cnequity.sources.bse import BseBoardNotKept
@@ -46,7 +47,12 @@ def lake(tmp_path):
         _bar("920003.BJ", TDX_DAY),
         _bar("920004.BJ", TDX_DAY, volume=0),  # halted: nothing traded, nothing missing
         _bar("920005.BJ", TDX_DAY, source="derived"),  # the session rules wrote it
-        _bar("600519.SH", TDX_DAY),
+        _bar("600519.SH", TDX_DAY, source="tdx_protocol", amount=1.0),
+        _bar("600520.SH", TDX_DAY, source="tdx_protocol"),
+        _bar("000001.SZ", TDX_DAY, source="tdx_protocol", amount=1.0),
+        _bar("159915.SZ", TDX_DAY, source="tdx_protocol", amount=1.0),
+        _bar("300001.SZ", TDX_DAY, source="tdx_protocol_quote", amount=1.0, pre_close=10.1),
+        _bar("000002.SZ", TDX_DAY, source="tdx_protocol", volume=0),
     ]
     root = cfg.curated_root / "daily_bars" / "trade_date=2026-12"
     root.mkdir(parents=True)
@@ -88,6 +94,19 @@ def sources(monkeypatch):
             ]
         ).drop("pre_close", "source", "data_version", "fetched_at")
 
+    def closes(wanted, *, config):
+        assert wanted in ({TDX_DAY: {"SH", "SZ"}}, {TDX_DAY: {"SH"}})
+        rows = [
+            ("600519.SH", TDX_DAY, 10.0, 11.0, 9.0, 10.5, 9.7),
+            ("600520.SH", TDX_DAY, 10.0, 11.0, 9.1, 10.5, 9.7),  # another low
+            ("000001.SZ", TDX_DAY, 10.0, 11.0, 9.0, 10.5, 9.8),
+            ("159915.SZ", TDX_DAY, None, None, None, 10.5, 9.9),  # the fund report: a close alone
+            ("300001.SZ", TDX_DAY, 10.0, 11.0, 9.0, 10.5, 9.6),
+            ("000002.SZ", TDX_DAY, 10.0, 11.0, 9.0, 10.5, 9.6),
+        ]
+        return pl.DataFrame(rows, schema=list(PREVIOUS_CLOSE_COLUMNS), orient="row")
+
+    monkeypatch.setattr("cnequity.datasets.daily_bars.exchange.fetch_previous_closes", closes)
     monkeypatch.setattr("cnequity.datasets.daily_bars.bse.fetch_daily_quotes", board)
     monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", tdx)
     return asked
@@ -102,7 +121,7 @@ def test_the_kept_board_fills_both_fields_and_tdx_only_the_amount(lake, sources,
     settle(lake)
     report = bar_fields.repair_bar_fields(lake, TODAY, apply=True)
 
-    assert (report["applied"], report["targets"], report["rows"]) == (True, 5, 4)
+    assert (report["applied"], report["targets"], report["rows"]) == (True, 9, 7)
     assert report["days"] == ["2026-12-07", "2026-12-16"]
     assert sources == [(["920001.BJ", "920002.BJ", "920003.BJ"], TDX_DAY, TDX_DAY)]
     rows = _stored(lake)
@@ -119,8 +138,16 @@ def test_the_kept_board_fills_both_fields_and_tdx_only_the_amount(lake, sources,
     assert fields("920002.BJ", TDX_DAY) == (8000.0, None, 1234, "tdx_protocol")
     # Another close: not the same bar.
     assert fields("920003.BJ", TDX_DAY) == (None, None, 1234, "sina")
-    for symbol in ("920004.BJ", "920005.BJ", "600519.SH"):
+    for symbol in ("920004.BJ", "920005.BJ", "600520.SH"):
         assert rows[symbol, TDX_DAY]["amount"] is None
+    # SSE and SZSE give the previous close alone; the row stays its vendor's.
+    assert fields("600519.SH", TDX_DAY) == (1.0, 9.7, 1234, "tdx_protocol")
+    assert fields("000001.SZ", TDX_DAY) == (1.0, 9.8, 1234, "tdx_protocol")
+    assert fields("159915.SZ", TDX_DAY) == (1.0, 9.9, 1234, "tdx_protocol")
+    # Other prices, a stated previous close, and a session without a trade stay.
+    assert rows["600520.SH", TDX_DAY]["pre_close"] is None
+    assert rows["300001.SZ", TDX_DAY]["pre_close"] == 10.1
+    assert rows["000002.SZ", TDX_DAY]["pre_close"] is None
 
 
 def test_a_second_run_asks_only_for_what_is_still_empty(lake, sources, settle):
@@ -136,8 +163,8 @@ def test_a_second_run_asks_only_for_what_is_still_empty(lake, sources, settle):
 def test_a_preview_publishes_nothing(lake, sources, settle):
     settle(lake)
     report = bar_fields.repair_bar_fields(lake, TODAY)
-    assert (report["applied"], report["rows"]) == (False, 4)
-    assert all(row["pre_close"] is None for row in _stored(lake).values())
+    assert (report["applied"], report["rows"]) == (False, 7)
+    assert [k[0] for k, row in _stored(lake).items() if row["pre_close"]] == ["300001.SZ"]
 
 
 def test_a_dead_tdx_still_lets_the_kept_board_fill(lake, sources, settle, monkeypatch):
@@ -147,13 +174,13 @@ def test_a_dead_tdx_still_lets_the_kept_board_fill(lake, sources, settle, monkey
     monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.fetch_daily_bars", down)
     settle(lake)
     report = bar_fields.repair_bar_fields(lake, TODAY, apply=True)
-    assert (report["applied"], report["days"]) == (True, ["2026-12-07"])
+    assert (report["applied"], report["rows"]) == (True, 5)
 
 
 def test_a_disabled_tdx_is_not_asked(lake, sources, settle):
     settle(lake)
     lake.sources = {**lake.sources, "tdx_protocol": False}
-    assert bar_fields.repair_bar_fields(lake, TODAY)["rows"] == 2
+    assert bar_fields.repair_bar_fields(lake, TODAY)["rows"] == 5
     assert sources == []
 
 
