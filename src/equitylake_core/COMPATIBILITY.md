@@ -12,14 +12,19 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 |---|---|---|
 | 0.3.3 | 0.30.0 | not released |
 | 0.3.4 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
+| 0.4.0 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake
 written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`
 matched 0.3.3. `load` and `scan` also accept `sort`, which defaults to the
 dataset order.
 
-CNEquity 0.30.0 stays on its exact 0.3.3 pin; releases after it require
-`>=0.3.4,<0.4`. Two market packages install together when their core ranges
+0.4.0 keeps the 0.3.4 public names. It bounds the read cache, keeps a pinned
+install while a process still runs from it, and retries a Windows path replace.
+A lake written by 0.3.4 stays readable.
+
+CNEquity 0.30.0 stays on its exact 0.3.3 pin. The unreleased tree requires
+`>=0.4.0,<0.5`. Two market packages install together when their core ranges
 overlap.
 
 ## What a core change must keep

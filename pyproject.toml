@@ -61,7 +61,7 @@ dependencies = [
   # cnequity is tested on (CI job `tests (engine floor)`) and must be on PyPI;
   # the ceiling is the engine's next breaking line. A core patch release reaches
   # users without a cnequity release. scripts/dev/check_core_release.py checks both.
-  "equitylake-core>=0.3.4,<0.4",
+  "equitylake-core>=0.4.0,<0.5",
   "click>=8.1",
   "duckdb>=2.0",
   # The 0.25 floor existed only so mootdx (httpx>=0.25,<0.26) could co-resolve.
