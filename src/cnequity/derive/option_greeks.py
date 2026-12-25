@@ -345,8 +345,10 @@ def _receipt(config, day):
     return config.meta_root / "derivatives" / "greeks_dependencies" / f"{day}.json"
 
 
-#: Receipts carrying content digests. Older ones lack the key.
-RECEIPT_FORMAT = 2
+#: A session's receipt names the futures bars of that session. Format 2 named
+#: the month's, so each new session put its whole month out of date; it still
+#: counts where it matches (``_matches``), so no history is recomputed for it.
+RECEIPT_FORMAT = 3
 
 
 def _input_digests(config, context=None) -> dict:
@@ -361,7 +363,7 @@ def _input_digests(config, context=None) -> dict:
 
 
 def _futures_months(digests: dict) -> dict[str, str | None]:
-    """Per futures-bar month, the digest a session in that month prices against."""
+    """Per futures-bar month, the digest a format 2 receipt recorded for its sessions."""
     from cnequity.storage.published import period_digest
 
     spec = DATASETS["futures_bars"]
@@ -371,24 +373,20 @@ def _futures_months(digests: dict) -> dict[str, str | None]:
     return {month: period_digest(digests["futures"], days) for month, days in by_month.items()}
 
 
-def _futures_month(digests: dict, day: date) -> str | None:
-    """The digest of the futures bars a session prices against: its whole month's."""
-    return _futures_months(digests).get(DATASETS["futures_bars"].partition_for(day))
+def _matches(receipt, expected: dict, day: date, futures_months: dict[str, str | None]) -> bool:
+    """Whether *receipt* records the inputs and output in *expected*."""
+    if isinstance(receipt, dict) and receipt.get("format") == 2:
+        month = futures_months.get(DATASETS["futures_bars"].partition_for(day))
+        expected = {**expected, "format": 2, "futures": month}
+    return receipt == expected
 
 
-def _receipt_for(
-    dependencies: dict,
-    digests: dict,
-    day: date,
-    output: str | None,
-    futures_months: dict[str, str | None] | None = None,
-) -> dict:
-    months = _futures_months(digests) if futures_months is None else futures_months
+def _receipt_for(dependencies: dict, digests: dict, day: date, output: str | None) -> dict:
     return {
         "format": RECEIPT_FORMAT,
         "dependencies": dependencies.get(day),
         "options": digests["options"].get(day),
-        "futures": months.get(DATASETS["futures_bars"].partition_for(day)),
+        "futures": digests["futures"].get(day),
         "output": output,
     }
 
@@ -396,8 +394,8 @@ def _receipt_for(
 def stale_sessions(config, context=None) -> list[date]:
     """Sessions whose Greeks are missing or were built from other rows than the lake holds.
 
-    An option session reads its own ``option_bars`` day and the month's
-    ``futures_bars`` (futures are stored by month). Either changing after
+    An option session reads its own day of ``option_bars`` and of
+    ``futures_bars``. Either changing after
     the Greeks were built — a backfill of an earlier window, a refilled
     exchange day — makes the session stale, and so does a model change. A
     watermark alone misses exactly those: it only ever moves forward.
@@ -417,10 +415,9 @@ def stale_sessions(config, context=None) -> list[date]:
     stale: list[date] = []
     for day in digests["options"]:
         receipt = read_json(_receipt(config, day))
-        expected = _receipt_for(
-            dependencies, digests, day, digests["output"].get(day), futures_months
-        )
-        if digests["output"].get(day) is None or receipt != expected:
+        output = digests["output"].get(day)
+        expected = _receipt_for(dependencies, digests, day, output)
+        if output is None or not _matches(receipt, expected, day, futures_months):
             stale.append(day)
     found = sorted(stale)
     if cache_key is not None:
@@ -453,7 +450,7 @@ def _load_stale(config, cache_key: tuple) -> list[date] | None:
     if (
         snapshot_store.is_miss(stored)
         or not isinstance(stored, dict)
-        or stored.get("version") != 1
+        or stored.get("version") != 2
         or stored.get("key") != cache_key
     ):
         return None
@@ -470,7 +467,7 @@ def _save_stale(config, cache_key: tuple, days: list[date]) -> None:
     snapshot_store.save_any(
         lake_root(config),
         "greeks_stale",
-        {"version": 1, "key": cache_key, "days": [day.isoformat() for day in days]},
+        {"version": 2, "key": cache_key, "days": [day.isoformat() for day in days]},
     )
 
 
@@ -546,7 +543,6 @@ def _derive_option_greeks(
     from cnequity.storage.published import frame_day_digests
     from equitylake_core.files import write_json_atomic
 
-    futures_months = _futures_months(digests)
     for (day,), group in frame.partition_by("trade_date", as_dict=True).items():
         label = f"trade_date={day.isoformat()}"
         # An unchanged partition keeps its published rows and their fetched_at;
@@ -561,7 +557,6 @@ def _derive_option_greeks(
                 digests,
                 day,
                 frame_day_digests(stored, "option_greeks").get(day),
-                futures_months,
             ),
         )
     counts = frame["status"].value_counts().sort("status")

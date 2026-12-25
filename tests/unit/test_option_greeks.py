@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import date
 
@@ -10,6 +11,7 @@ import polars as pl
 from tests.catalog_seed import derive_into_lake, publish_folders
 
 from cnequity.config import Config
+from cnequity.derive import option_greeks
 from cnequity.derive.option_greeks import (
     compute_option_greeks,
     derive_option_greeks,
@@ -175,7 +177,7 @@ def test_sessions_recompute_when_their_bars_are_rewritten(tmp_path):
     assert set(held["trade_date"]) == {date(2026, 9, 23), DAY}
     _age(greeks, 60)
     assert stale_sessions(config) == []
-    # A backfill rewrites the month's futures: both sessions read it.
+    # One session's futures are rewritten: only that session read them.
     month = config.curated_root / "futures_bars" / "trade_date=2026-09"
     pl.DataFrame(
         {
@@ -185,7 +187,23 @@ def test_sessions_recompute_when_their_bars_are_rewritten(tmp_path):
         }
     ).write_parquet(month / "part-000.parquet")
     publish_folders(config, "futures_bars")
-    assert stale_sessions(config) == [date(2026, 9, 23), DAY]
+    assert stale_sessions(config) == [date(2026, 9, 23)]
+
+
+def test_a_receipt_naming_the_months_futures_still_counts(tmp_path):
+    """Format 2 receipts cover every session a lake holds; recomputing them takes an hour."""
+    config = _lake(tmp_path)
+    _derive(config)
+    digests = option_greeks._input_digests(config)
+    (month,) = option_greeks._futures_months(digests).values()
+    for day in (date(2026, 9, 23), DAY):
+        path = option_greeks._receipt(config, day)
+        receipt = json.loads(path.read_text())
+        assert receipt["futures"] == digests["futures"][day] != month
+        path.write_text(json.dumps({**receipt, "format": 2, "futures": month}))
+    assert stale_sessions(config) == []
+    path.write_text(json.dumps({**receipt, "format": 2, "futures": "another"}))
+    assert stale_sessions(config) == [DAY]
 
 
 def test_recomputing_the_same_greeks_leaves_every_session_current(tmp_path):
