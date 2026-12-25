@@ -1,6 +1,7 @@
 """Browser approvals and deletion safety on isolated, tiny local lakes."""
 
 import json
+import shutil
 import time
 from datetime import date
 
@@ -18,11 +19,20 @@ from cnequity.storage.lifecycle import LifecycleStore, digest
 DAY = date(2024, 6, 18)
 
 
-@pytest.fixture
-def web(tmp_path, monkeypatch):
-    cfg = Config(data_root=tmp_path / "lake")
+@pytest.fixture(scope="module")
+def _web_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("serve-storage-template") / "lake"
+    cfg = Config(data_root=root)
     for i in range(7):
         publish_rows(cfg, "daily_bars", _bars(DAY, {"600000.SH": float(i)}), run_id=str(i))
+    return root
+
+
+@pytest.fixture
+def web(tmp_path, monkeypatch, _web_template):
+    lake_root = tmp_path / "lake"
+    shutil.copytree(_web_template, lake_root)
+    cfg = Config(data_root=lake_root)
     store = LifecycleStore(cfg.meta_root)
     store.import_manifest(
         {

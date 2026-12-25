@@ -194,9 +194,19 @@ def _locked(config: Config):
         yield path
 
 
-def _load(path: Path, today: date, legacy_path: Path | None = None) -> dict[str, Any]:
+def _read_raw(path: Path) -> str | None:
     try:
-        state = json.loads(path.read_text(encoding="utf-8"))
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _load(
+    path: Path, today: date, legacy_path: Path | None = None, *, raw_text: str | None = None
+) -> dict[str, Any]:
+    try:
+        text = raw_text if raw_text is not None else path.read_text(encoding="utf-8")
+        state = json.loads(text)
     except (OSError, ValueError):
         state = {}
     if not isinstance(state, dict) or state.get("day") != today.isoformat():
@@ -305,11 +315,13 @@ def ensure_open(config: Config | None, url: str) -> None:
     if config is None or (profile := profile_for(url)) is None:
         return
     with _locked(config) as path:
-        state = _load(path, _today(), _legacy_state_path(config))
+        raw_text = _read_raw(path)
+        state = _load(path, _today(), _legacy_state_path(config), raw_text=raw_text)
         section = state[profile.name]
         _section_policy(section, profile, config)
         _vendor_policy(state, config)
-        _save(path, state)
+        if raw_text is None or json.dumps(state, sort_keys=True) != raw_text:
+            _save(path, state)
         _check_policy(config, url, profile, state)
 
 
@@ -324,13 +336,18 @@ def admit(config: Config | None, url: str) -> None:
     if profile is None:
         return
     with _locked(config) as path:
-        state = _load(path, _today(), _legacy_state_path(config))
+        raw_text = _read_raw(path)
+        state = _load(path, _today(), _legacy_state_path(config), raw_text=raw_text)
         section = state[profile.name]
         _section_policy(section, profile, config)
         _vendor_policy(state, config)
-        # Persist a newly imported legacy ledger before refusing the request.
-        _save(path, state)
-        _check_policy(config, url, profile, state)
+        try:
+            _check_policy(config, url, profile, state)
+        except BaseException:
+            # Persist a newly imported legacy ledger or policy update before refusing.
+            if raw_text is None or json.dumps(state, sort_keys=True) != raw_text:
+                _save(path, state)
+            raise
         if section.get("breaker"):
             # The rest is over and nobody is testing: this request is the test.
             section["breaker"]["testing_until"] = _now() + _TEST_LEASE_SECONDS

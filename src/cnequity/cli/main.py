@@ -12,9 +12,12 @@ fails loudly instead of quietly patching a name nobody looks up.
 
 from __future__ import annotations
 
-import cnequity.steps  # noqa: F401 — register steps
+import importlib
 
 # Registration by import: each module attaches its commands to `cli`.
+# Pipeline steps are registered lazily via `register_step_loader` so read-only
+# commands (`--help`, `quote`, `status`, `query`) do not pay to import every
+# ingestion adapter at start-up.
 from cnequity.cli import (  # noqa: F401
     backfill_cmds,
     consume_cmds,
@@ -39,6 +42,9 @@ from cnequity.cli._shared import (  # noqa: F401 — the documented config contr
     USER_CONFIG,
     resolve_config_path,
 )
+from cnequity.orchestrator.registry import register_step_loader
+
+register_step_loader(lambda: importlib.import_module("cnequity.steps") and None)
 
 __all__ = [
     "DEFAULT_CONFIG",

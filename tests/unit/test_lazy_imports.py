@@ -1,4 +1,4 @@
-"""``cne`` starts without importing pandas or pypdf; the adapters load them on use."""
+"""``cne`` starts without importing heavy data or ingestion libraries on use."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 
 from cnequity._lazy import lazy_attribute, lazy_module
 
-HEAVY = ("pandas", "pypdf", "pyarrow")
+HEAVY = ("pandas", "pypdf", "pyarrow", "numpy", "cnequity.steps")
 
 
 def test_cli_import_leaves_pandas_and_pypdf_unloaded():

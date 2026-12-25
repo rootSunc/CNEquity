@@ -117,24 +117,41 @@ def register_step(
 
 
 _calendar_factory: Callable[[Config], Calendar] | None = None
+_step_loader: Callable[[], None] | None = None
 
 
 def register_calendar(factory: Callable[[Config], Calendar]) -> None:
     """Set the market calendar the job engine uses when it is given none.
 
-    The market registers it beside its steps (importing ``cnequity.steps``).
+    The market registers it beside its steps (importing the market's steps).
     """
     global _calendar_factory
     _calendar_factory = factory
 
 
+def register_step_loader(loader: Callable[[], None]) -> None:
+    """Register a lazy hook that imports the market's steps on first pipeline use."""
+    global _step_loader
+    _step_loader = loader
+
+
+def ensure_steps_registered() -> None:
+    """Invoke the registered step loader once when steps or calendar are not yet loaded."""
+    if _step_loader is not None and (not STEP_REGISTRY or _calendar_factory is None):
+        _step_loader()
+
+
 def market_calendar(config: Config) -> Calendar:
+    if _calendar_factory is None:
+        ensure_steps_registered()
     if _calendar_factory is None:
         raise RuntimeError("no market calendar registered; import the market's steps first")
     return _calendar_factory(config)
 
 
 def get_step(name: str) -> StepEntry:
+    if name not in STEP_REGISTRY:
+        ensure_steps_registered()
     if name not in STEP_REGISTRY:
         raise KeyError(f"Unknown step: {name}")
     return STEP_REGISTRY[name]

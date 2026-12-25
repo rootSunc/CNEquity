@@ -361,9 +361,18 @@ def _worker_fetch_batch(args: tuple) -> dict[str, Any]:
         config_path, staging_root, allow_mock=allow_mock, backfill=backfill
     )
 
+    _HEARTBEAT_INTERVAL_SECONDS = 15.0
+    last_heartbeat = -_HEARTBEAT_INTERVAL_SECONDS
+
     def _heartbeat() -> None:
-        if manifest:
-            manifest.touch_batch_heartbeat(run_id, batch_id)
+        nonlocal last_heartbeat
+        if not manifest:
+            return
+        now = time.monotonic()
+        if now - last_heartbeat < _HEARTBEAT_INTERVAL_SECONDS:
+            return
+        last_heartbeat = now
+        manifest.touch_batch_heartbeat(run_id, batch_id)
 
     meter = None
     try:
@@ -588,8 +597,15 @@ def _fetch_daily_bars_parallel(
         )
         meter = None
         try:
+            _HEARTBEAT_INTERVAL_SECONDS = 15.0
+            last_heartbeat = -_HEARTBEAT_INTERVAL_SECONDS
 
             def _heartbeat() -> None:
+                nonlocal last_heartbeat
+                now = time.monotonic()
+                if now - last_heartbeat < _HEARTBEAT_INTERVAL_SECONDS:
+                    return
+                last_heartbeat = now
                 manifest.touch_batch_heartbeat(run_id, batch_id)
 
             _heartbeat()

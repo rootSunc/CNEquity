@@ -1124,10 +1124,30 @@ class LakeView:
             "on_demand": self._on_demand(),
         }
 
+    def _quality_file(self, kind: str, run_id: str) -> dict | None:
+        """Read one per-run quality payload directly by its UUID stem."""
+        if (
+            len(run_id) != 36
+            or run_id.count("-") != 4
+            or "/" in run_id
+            or "\\" in run_id
+            or ".." in run_id
+        ):
+            return None
+        path = self.config.meta_root / "quality" / kind / f"{run_id}.json"
+        if not path.is_file():
+            return None
+        try:
+            with open(path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            return None
+        return payload if isinstance(payload, dict) else None
+
     def quality_run(self, run_id: str) -> dict | None:
         """One run's findings and cross-source diffs, in full."""
-        findings = dict(self._quality_files("findings", 200)).get(run_id)
-        diffs = dict(self._quality_files("source_diffs", 200)).get(run_id)
+        findings = self._quality_file("findings", run_id)
+        diffs = self._quality_file("source_diffs", run_id)
         if findings is None and diffs is None:
             return None
         return {
