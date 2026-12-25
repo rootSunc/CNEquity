@@ -276,7 +276,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
-          enable-cache: true
+          # When the floor is this tree's engine the install and test steps are
+          # skipped, so uv never creates the cache directory and the post step
+          # fails the job.
+          enable-cache: false
 
       - name: Compare the floor with the tree's engine
         id: floor
@@ -373,6 +376,10 @@ jobs:
       - name: Install the checkout as a clone is often installed
         # #80: pip install of the repository root resolves the pinned engine
         # from PyPI. The documented source install above still builds both.
+        # dev may carry an engine version that is not on PyPI yet; the core tag
+        # publishes it after this snapshot is green. main and pull requests
+        # still have to resolve the pin from the index.
+        if: github.ref != 'refs/heads/dev'
         run: |
           python -m venv "$RUNNER_TEMP/clone-install"
           "$RUNNER_TEMP/clone-install/bin/python" -m pip install --upgrade pip
