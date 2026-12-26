@@ -21,6 +21,7 @@ from cnequity.derive.factor_arbitration import (
     baostock_factor_symbol,
     source_overrides,
 )
+from cnequity.derive.factor_cache import BACKUP_KIND, cache_path, save_cache
 from cnequity.derive.fund_factors import apply_fund_share_factors
 from cnequity.derive.stock_factors import apply_stock_event_factors
 from cnequity.domain.canonical import dedupe_by_primary_key
@@ -63,7 +64,7 @@ def _identities(config, context, symbols):
             else {p.name: sha256_file(p) for p in dataset_files(config, name, context=context)}
         )
     for symbol in symbols:
-        path = config.meta_root / "adj_factors_cache" / f"{symbol.replace('.', '_')}_hfq.parquet"
+        path = cache_path(config, symbol)
         identities[f"raw:{symbol}"] = sha256_file(path) if path.exists() else None
     folder = config.meta_root / "adj_factor_arbitration_cache"
     identities["peer_cache"] = {
@@ -141,7 +142,7 @@ def _restore_coverage(config, before, bars, peer):
         )
         if missing.is_empty():
             continue
-        native = config.meta_root / "adj_factors_cache" / f"{symbol.replace('.', '_')}_hfq.parquet"
+        native = cache_path(config, symbol)
         source = "sina"
         if native.exists() and (
             present.is_empty() or set(present["source"].drop_nulls()) == {"sina"}
@@ -417,24 +418,20 @@ def repair_adj_factors(
         for item in replacements:
             symbol = item["symbol"][0]
             overrides[symbol] = {"source": "baostock", "plan_id": current_plan}
-            from cnequity.derive.adj_factors import _save_cache
-
-            _save_cache(
+            save_cache(
                 config,
                 symbol,
-                "hfq_baostock",
                 peer.filter(pl.col("symbol") == symbol).select("trade_date", "factor"),
+                BACKUP_KIND,
             )
         for symbol in changed.filter(pl.col("source") == "baostock")["symbol"].unique().to_list():
             if before.filter(pl.col("symbol") == symbol).is_empty():
                 overrides[symbol] = {"source": "baostock", "plan_id": current_plan}
-                from cnequity.derive.adj_factors import _save_cache
-
-                _save_cache(
+                save_cache(
                     config,
                     symbol,
-                    "hfq_baostock",
                     peer.filter(pl.col("symbol") == symbol).select("trade_date", "factor"),
+                    BACKUP_KIND,
                 )
         latest = store.latest("adj_factors")
         proofs = dict(latest.metadata.get("factor_event_proofs", {})) if latest is not None else {}

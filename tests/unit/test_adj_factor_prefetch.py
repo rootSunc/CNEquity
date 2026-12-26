@@ -9,6 +9,7 @@ import polars as pl
 
 import cnequity.derive.adj_factors as adj
 from cnequity.config import Config
+from cnequity.derive.factor_cache import load_cache, save_cache
 from cnequity.orchestrator.init_phases import expected_steps
 
 
@@ -18,7 +19,7 @@ def _series(symbol: str) -> pl.DataFrame:
 
 def test_prefetch_caches_only_what_is_missing_and_swallows_failures(tmp_path, monkeypatch):
     cfg = Config(data_root=tmp_path / "data")
-    adj._save_cache(cfg, "600519.SH", adj.STORED_ADJUST_TYPE, _series("600519.SH"))
+    save_cache(cfg, "600519.SH", _series("600519.SH"))
     asked: list[str] = []
 
     def fetch(symbol, adjust_type, *, client):
@@ -32,8 +33,8 @@ def test_prefetch_caches_only_what_is_missing_and_swallows_failures(tmp_path, mo
 
     assert sorted(asked) == ["000001.SZ", "000002.SZ"]
     assert stats == {"requested": 2, "cached": 1, "skipped": 1, "failed": 1, "left": 0}
-    assert adj._load_cache(cfg, "000001.SZ", adj.STORED_ADJUST_TYPE).height == 1
-    assert adj._load_cache(cfg, "000002.SZ", adj.STORED_ADJUST_TYPE) is None
+    assert load_cache(cfg, "000001.SZ").height == 1
+    assert load_cache(cfg, "000002.SZ") is None
 
 
 def test_prefetch_asks_nothing_when_sina_is_not_the_source(tmp_path, monkeypatch):

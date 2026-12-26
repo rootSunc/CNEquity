@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 import threading
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
@@ -15,6 +16,14 @@ from cnequity.datasets.adj_factors.sina import (
     SinaAdjFactorUnavailableError,
     fetch_adj_factor_series,
 )
+from cnequity.derive.factor_cache import (
+    BACKUP_KIND,
+    BACKUP_SOURCE,
+    cache_dir,
+    load_cache,
+    load_caches,
+    save_cache,
+)
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.adjustment import STORED_ADJUST_TYPE
 from cnequity.domain.schemas import with_provenance
@@ -24,7 +33,6 @@ from cnequity.progress import sweep_progress
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.read_trace import carry
 from cnequity.storage.state import StateStore
-from equitylake_core.files import write_parquet_atomic
 from equitylake_core.findings import finding
 from equitylake_core.rate_limit import source_request
 
@@ -34,9 +42,6 @@ logger = logging.getLogger(__name__)
 # share-reform step in stock_factors). Publication pins these, so one missing
 # here escapes the changed-during-calculation and partial-input guards.
 INPUTS = ("daily_bars", "corporate_actions", "instruments", "share_structure")
-
-#: The declared backup vendor for this dataset. Rows it produced say so.
-BACKUP_SOURCE = "baostock"
 
 # Derive step fails when uncached fetch failures exceed this share of symbol×type tasks.
 FAIL_RATIO_THRESHOLD = 0.05
@@ -62,7 +67,6 @@ CROSSCHECK_PRIOR_LOOKBACK_DAYS = 35
 UNCOVERED_REFRESH_LIMIT = 500
 
 _EMPTY_BAR_DATES = pl.DataFrame(schema={"symbol": pl.Utf8, "trade_date": pl.Date})
-_ADJ_PK = ["symbol", "trade_date", "adjust_type"]
 _RETRY_STATE_FIELD = "retry_symbols"
 _UNAVAILABLE_STATE_FIELD = "source_unavailable_symbols"
 
@@ -346,36 +350,40 @@ def _factor_partition_symbols(config: Config, day: date) -> set[str]:
     )
 
 
-def _align_factors_to_bars(
-    sym_bars: pl.DataFrame,
-    symbol: str,
-    factors: pl.DataFrame,
-    adjust_type: str,
-) -> pl.DataFrame:
-    sym_dates = sym_bars.select("trade_date").sort("trade_date")
-    if sym_dates.is_empty():
-        return pl.DataFrame()
+def _align_factors_to_bars(bars: pl.DataFrame, series: pl.DataFrame) -> pl.DataFrame:
+    """Every bar's factor, from the sparse series of the symbols that have one.
 
+    *series* holds ``symbol, trade_date, factor, _vendor``. A symbol without a
+    series gets no row at all, which is not the same as a factor of 1.0.
+    """
     # Sina emits a sparse step function: one row per corporate-action date, with the
     # factor level that applies from that date forward. The factor on any trading day is
     # therefore the most recent event on or before it — an as-of (backward) join, not an
     # exact-date join. An exact join drops every event date that isn't itself a bar date
     # (e.g. all pre-history events when bars start long after IPO), leaving leading bars to
     # default to 1.0 and turning the first in-window event into a spurious >1000x jump.
-    factors_sorted = factors.select(["trade_date", "factor"]).sort("trade_date")
-    aligned = sym_dates.join_asof(factors_sorted, on="trade_date", strategy="backward")
-    aligned = aligned.with_columns(pl.col("factor").fill_null(1.0))
-    return aligned.with_columns(
-        pl.lit(symbol).alias("symbol"),
-        pl.lit(adjust_type).alias("adjust_type"),
+    vendors = series.select("symbol", "_vendor").unique("symbol")
+    return (
+        bars.select("symbol", "trade_date")
+        .join(vendors, on="symbol")
+        .sort("symbol", "trade_date")
+        .join_asof(
+            series.select("symbol", "trade_date", "factor").sort("symbol", "trade_date"),
+            on="trade_date",
+            by="symbol",
+            strategy="backward",
+            check_sortedness=False,
+        )
+        .select(
+            "trade_date",
+            pl.col("factor").fill_null(1.0),
+            "symbol",
+            pl.lit(STORED_ADJUST_TYPE).alias("adjust_type"),
+            # Carried per row: a run that fell back for some symbols and not others
+            # must not stamp all of them with the configured source.
+            "_vendor",
+        )
     )
-
-
-def _cache_path(config: Config, symbol: str, adjust_type: str) -> Path:
-    cache_dir = config.meta_root / "adj_factors_cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    safe = symbol.replace(".", "_")
-    return cache_dir / f"{safe}_{adjust_type}.parquet"
 
 
 _OVERRIDE_MEMO: dict[Path, tuple[tuple[int, ...], frozenset[str]]] = {}
@@ -407,18 +415,20 @@ def _overridden_symbols(config: Config) -> frozenset[str]:
     return memo[1]
 
 
-def _load_cache(config: Config, symbol: str, adjust_type: str) -> pl.DataFrame | None:
-    path = _cache_path(config, symbol, adjust_type)
-    if not path.exists():
-        return None
-    return pl.read_parquet(path).select(["trade_date", "factor"])
-
-
-def _save_cache(config: Config, symbol: str, adjust_type: str, factors: pl.DataFrame) -> None:
-    if factors.is_empty():
-        return
-    path = _cache_path(config, symbol, adjust_type)
-    write_parquet_atomic(path, factors, compression="zstd")
+def _cached_series(config: Config, symbols: Iterable[str]) -> pl.DataFrame:
+    """The cached series each symbol is served from, with the vendor it came from."""
+    overridden = _overridden_symbols(config)
+    wanted = set(symbols)
+    # Arbitration moved these to baostock, which keeps a cache of its own.
+    switched = load_caches(config, wanted & overridden, BACKUP_KIND)
+    return pl.concat(
+        [
+            load_caches(config, wanted - overridden).with_columns(
+                pl.lit(config.adj_factors_source).alias("_vendor")
+            ),
+            switched.with_columns(pl.lit(BACKUP_SOURCE).alias("_vendor")),
+        ]
+    )
 
 
 def _symbols_dated(config: Config, dataset: str, column: str, trade_date: date) -> set[str]:
@@ -600,13 +610,13 @@ def _stale_cache_symbols(config: Config, through: date) -> set[str]:
     """
     from datetime import datetime
 
-    cache_dir = config.meta_root / "adj_factors_cache"
-    if not has_dataset(config, "corporate_actions") or not cache_dir.is_dir():
+    folder = cache_dir(config)
+    if not has_dataset(config, "corporate_actions") or not folder.is_dir():
         return set()
     written: dict[str, date] = {}
     backup_written: dict[str, date] = {}
-    backup_suffix = f"_{STORED_ADJUST_TYPE}_{BACKUP_SOURCE}"
-    for entry in cache_dir.iterdir():
+    backup_suffix = f"_{BACKUP_KIND}"
+    for entry in folder.iterdir():
         if entry.suffix != ".parquet":
             continue
         if entry.stem.endswith(backup_suffix):
@@ -689,18 +699,18 @@ def _resolve_factors(
         # Arbitration showed Sina wrong for this security and baostock right:
         # its whole series comes from baostock, with a cache of its own so an
         # append continues at baostock's level rather than Sina's.
-        cached = _load_cache(config, symbol, f"{adjust_type}_{BACKUP_SOURCE}")
+        cached = load_cache(config, symbol, BACKUP_KIND)
         if not _needs_refresh(cached, force):
             return cached, BACKUP_SOURCE
         backup = _resolve_factors_via_backup(config, symbol, adjust_type, sym_bars, overridden=True)
         if backup is not None:
-            _save_cache(config, symbol, f"{adjust_type}_{BACKUP_SOURCE}", backup)
+            save_cache(config, symbol, backup, BACKUP_KIND)
             return backup, BACKUP_SOURCE
         if cached is not None and not cached.is_empty():
             return cached, BACKUP_SOURCE
         logger.warning("adj_factors: %s is switched to baostock but it did not answer", symbol)
 
-    cached = _load_cache(config, symbol, adjust_type)
+    cached = load_cache(config, symbol, adjust_type)
     if not _needs_refresh(cached, force):
         return cached, config.adj_factors_source
 
@@ -723,7 +733,7 @@ def _resolve_factors(
                 # wire boundary; this call only reinforces refusal handling.
                 record_http_response(config, source, exc.response, meter=False)
                 raise
-        _save_cache(config, symbol, adjust_type, factors)
+        save_cache(config, symbol, factors, adjust_type)
         return factors, source
     except SinaAdjFactorUnavailableError as exc:
         if cached is not None and not cached.is_empty():
@@ -780,9 +790,9 @@ def prefetch_factor_caches(
         return stats
     overridden = _overridden_symbols(config)
     todo = []
+    cached = set(load_caches(config, symbols).get_column("symbol"))
     for symbol in dict.fromkeys(symbols):
-        cached = _load_cache(config, symbol, STORED_ADJUST_TYPE)
-        if _is_cdr(symbol) or symbol in overridden or not _needs_refresh(cached, False):
+        if _is_cdr(symbol) or symbol in overridden or symbol in cached:
             stats["skipped"] += 1
         else:
             todo.append(symbol)
@@ -799,7 +809,7 @@ def prefetch_factor_caches(
         except Exception as exc:  # noqa: BLE001 — the derive retries this symbol
             logger.debug("adj_factors prefetch: %s not cached: %s", symbol, exc)
             return False
-        _save_cache(config, symbol, STORED_ADJUST_TYPE, factors)
+        save_cache(config, symbol, factors)
         return not factors.is_empty()
 
     def lane(names: list[str]) -> list[bool]:
@@ -1079,19 +1089,42 @@ def _prior_factor_rows(config: Config, out: pl.DataFrame) -> pl.DataFrame:
     return prior.sort("trade_date").group_by(["symbol", "adjust_type"], maintain_order=True).last()
 
 
-def _closes_for(config: Config, symbols: list[str], start: date, end: date) -> pl.DataFrame:
-    """Raw (unadjusted) closes over the compared window."""
+def _bars_beside(config: Config, series: pl.DataFrame) -> pl.DataFrame:
+    """Raw ``close`` and ``pre_close`` on exactly the sessions *series* has.
 
+    Bounded by key, not by date range: one symbol realigned back to its listing
+    used to pull the whole market's bars since then.
+    """
+    empty = pl.DataFrame(
+        schema={
+            "symbol": pl.Utf8,
+            "trade_date": pl.Date,
+            "close": pl.Float64,
+            "pre_close": pl.Float64,
+        }
+    )
+    keys = series.select("symbol", "trade_date").unique()
     try:
         bars = scan_dataset(
-            config, "daily_bars", partition_col="trade_date", start=start, end=end, symbols=symbols
-        ).collect()
+            config,
+            "daily_bars",
+            partition_col="trade_date",
+            start=keys.get_column("trade_date").min(),
+            end=keys.get_column("trade_date").max(),
+            symbols=sorted(keys.get_column("symbol").unique().to_list()),
+        )
     except FileNotFoundError:
-        return pl.DataFrame()
-    if bars.is_empty() or not {"symbol", "trade_date", "close"}.issubset(bars.columns):
-        return pl.DataFrame()
-    return bars.select("symbol", "trade_date", "close").unique(
-        subset=["symbol", "trade_date"], keep="last"
+        return empty
+    columns = set(bars.collect_schema().names())
+    if not {"symbol", "trade_date", "close"} <= columns:
+        return empty
+    if "pre_close" not in columns:
+        bars = bars.with_columns(pl.lit(None, dtype=pl.Float64).alias("pre_close"))
+    return (
+        bars.select(empty.columns)
+        .join(keys.lazy(), on=["symbol", "trade_date"], how="semi")
+        .collect()
+        .unique(subset=["symbol", "trade_date"], keep="last")
     )
 
 
@@ -1299,7 +1332,7 @@ def _corporate_action_crosscheck_findings(config: Config, out: pl.DataFrame) -> 
         series = pl.concat([prior.select(series.columns), series], how="vertical_relaxed")
         start = min(start, prior.get_column("trade_date").min())
 
-    closes = _closes_for(config, symbols, start, end)
+    closes = _bars_beside(config, series).select("symbol", "trade_date", "close")
     if closes.is_empty():
         return []
 
@@ -1496,22 +1529,9 @@ def _pre_close_step_findings(config: Config, out: pl.DataFrame) -> list[dict]:
     prior = _prior_factor_rows(config, out)
     if not prior.is_empty():
         series = pl.concat([prior.select(series.columns), series], how="vertical_relaxed")
-    try:
-        bars = scan_dataset(
-            config,
-            "daily_bars",
-            partition_col="trade_date",
-            start=series.get_column("trade_date").min(),
-            end=end,
-            symbols=symbols,
-        ).collect()
-    except FileNotFoundError:
+    bars = _bars_beside(config, series)
+    if bars.is_empty():
         return []
-    if bars.is_empty() or "pre_close" not in bars.columns:
-        return []
-    bars = bars.select("symbol", "trade_date", "close", "pre_close").unique(
-        subset=["symbol", "trade_date"], keep="last"
-    )
     tolerance = config.adj_factors_crosscheck_tolerance_bps
     fund_cash_sessions = _fund_cash_only_sessions(config, symbols, series)
     diverged = (
@@ -1695,41 +1715,46 @@ def _source_unavailable_finding(symbol: str, adjust_type: str, exc: Exception) -
     }
 
 
-def _process_symbol_adj(
+def _fetch_symbol_series(
     config: Config,
     sym: str,
-    adj: str,
     sym_bars: pl.DataFrame,
     *,
     force: bool,
-    formally_delisted: bool = False,
-    client: httpx.Client | None = None,
+    formally_delisted: bool,
+    client: httpx.Client,
 ) -> tuple[pl.DataFrame | None, str | None, dict | None]:
-    own_client = client is None
-    if own_client:
-        client = httpx.Client(timeout=20.0)
+    """One symbol's sparse series, or the failure (and finding) that explains its absence."""
+    adj = STORED_ADJUST_TYPE
     try:
-        try:
-            factors, vendor = _resolve_factors(
-                config, sym, adj, sym_bars, force=force, client=client
-            )
-        except AdjFactorsSourceUnavailableError as exc:
-            if formally_delisted:
-                return None, None, _source_unavailable_finding(sym, adj, exc)
-            return None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc)
-        except AdjFactorsFetchError as exc:
-            return None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc)
-        if factors is None or factors.is_empty():
-            return None, None, None
-        aligned = _align_factors_to_bars(sym_bars, sym, factors, adj)
-        if aligned.is_empty():
-            return None, None, None
-        # Carried per row: a run that fell back for some symbols and not others
-        # must not stamp all of them with the configured source.
-        return aligned.with_columns(pl.lit(vendor).alias("_vendor")), None, None
-    finally:
-        if own_client:
-            client.close()
+        factors, vendor = _resolve_factors(config, sym, adj, sym_bars, force=force, client=client)
+    except AdjFactorsSourceUnavailableError as exc:
+        if formally_delisted:
+            return None, None, _source_unavailable_finding(sym, adj, exc)
+        return None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc)
+    except AdjFactorsFetchError as exc:
+        return None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc)
+    except Exception as exc:  # noqa: BLE001 — keep symbol retryable
+        from cnequity.orchestrator.outcomes import error_kind
+
+        if error_kind(exc) not in {
+            "source_transient",
+            "source_unavailable",
+            "source_payload_invalid",
+            "capability_limit",
+        }:
+            raise
+        logger.warning("adj_factors failed for %s (%s): %s", sym, adj, exc)
+        return None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc)
+    if factors is None or factors.is_empty():
+        return None, None, None
+    return (
+        factors.select(
+            pl.lit(sym).alias("symbol"), "trade_date", "factor", pl.lit(vendor).alias("_vendor")
+        ),
+        None,
+        None,
+    )
 
 
 def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataFrame, list[dict]]:
@@ -1798,20 +1823,19 @@ def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataF
     levels = pl.concat(
         [stored, scope.select("symbol", "trade_date", "factor")], how="vertical_relaxed"
     ).unique(["symbol", "trade_date"], keep="first")
-    series_parts: list[pl.DataFrame] = []
-    skipped: list[str] = []
-    for symbol, sym_bars in bars.partition_by("symbol", as_dict=True).items():
-        symbol = symbol[0] if isinstance(symbol, tuple) else symbol
-        sym_terms = terms.filter(pl.col("symbol") == symbol)
-        series, unpriced = action_factor_series(sym_bars, sym_terms)
-        skipped.extend(f"{symbol}|{item['ex_date']}" for item in unpriced)
-        first = sym_bars.get_column("trade_date").min()
-        anchor_row = levels.filter((pl.col("symbol") == symbol) & (pl.col("trade_date") == first))
-        anchor = float(anchor_row.get_column("factor")[0]) if anchor_row.height else 1.0
-        series_parts.append(
-            series.with_columns(pl.lit(symbol).alias("symbol"), pl.col("factor") * anchor)
-        )
-    computed = pl.concat(series_parts, how="vertical_relaxed").sort("symbol", "trade_date")
+    series, unpriced = action_factor_series(bars, terms)
+    skipped = [f"{item['symbol']}|{item['ex_date']}" for item in unpriced]
+    anchors = (
+        bars.group_by("symbol")
+        .agg(pl.col("trade_date").min())
+        .join(levels, on=["symbol", "trade_date"])
+        .select("symbol", pl.col("factor").alias("_anchor"))
+    )
+    computed = (
+        series.join(anchors, on="symbol", how="left")
+        .select("symbol", "trade_date", pl.col("factor") * pl.col("_anchor").fill_null(1.0))
+        .sort("symbol", "trade_date")
+    )
 
     target = (
         scope.select("symbol", "trade_date", "adjust_type")
@@ -1830,21 +1854,16 @@ def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataF
     findings: list[dict] = []
 
     # Sina's own steps on this run's dates, against the computed ones.
-    sina_steps = []
     window = target.group_by("symbol").agg(
         pl.col("trade_date").min().alias("_lo"), pl.col("trade_date").max().alias("_hi")
     )
-    for symbol in symbols:
-        cache = _load_cache(config, symbol, STORED_ADJUST_TYPE)
-        if cache is None or cache.height < 2:
-            continue
-        steps = (
-            cache.sort("trade_date")
-            .with_columns((pl.col("factor") / pl.col("factor").shift(1)).alias("_sina"))
-            .filter((pl.col("_sina") - 1).abs() > 1e-6)
-            .select(pl.lit(symbol).alias("symbol"), pl.col("trade_date").alias("ex_date"), "_sina")
-        )
-        sina_steps.append(steps)
+    vendor_series = load_caches(config, symbols)
+    sina = (
+        vendor_series.sort("symbol", "trade_date")
+        .with_columns((pl.col("factor") / pl.col("factor").shift(1).over("symbol")).alias("_sina"))
+        .filter((pl.col("_sina") - 1).abs() > 1e-6)
+        .select("symbol", pl.col("trade_date").alias("ex_date"), "_sina")
+    )
     computed_steps = (
         computed.with_columns(
             (pl.col("factor") / pl.col("factor").shift(1).over("symbol")).alias("_mine")
@@ -1852,8 +1871,8 @@ def _apply_computed_factors(config: Config, out: pl.DataFrame) -> tuple[pl.DataF
         .filter((pl.col("_mine") - 1).abs() > 1e-6)
         .select("symbol", "trade_date", "_mine")
     )
-    if sina_steps:
-        sina = pl.concat(sina_steps, how="vertical_relaxed")
+    # A one-row series has no step to compare.
+    if vendor_series.get_column("symbol").is_duplicated().any():
         sina = (
             effective_session(sina, bars.select("symbol", "trade_date"))
             .filter(pl.col("effective_session").is_not_null())
@@ -2030,7 +2049,6 @@ def compute_adj_factors(
             skipped,
             STORED_ADJUST_TYPE,
         )
-    adjust_types = [STORED_ADJUST_TYPE]
 
     watermark = None if full else _adj_factors_watermark(config)
     # Event refresh uses the latest traded bar date in the lake (not just this
@@ -2133,17 +2151,8 @@ def compute_adj_factors(
     )
     workers = max(1, min(configured_workers, source_workers, 16))
 
-    tasks: list[tuple[str, str, pl.DataFrame, bool]] = []
-    skipped_cdr: list[str] = []
-    for group in bars.partition_by("symbol"):
-        sym = group["symbol"][0]
-        if _is_cdr(sym):
-            skipped_cdr.append(sym)
-            continue
-        sym_bars = group.select("trade_date").sort("trade_date")
-        force = sym in refresh_set
-        for adj in adjust_types:
-            tasks.append((sym, adj, sym_bars, force))
+    symbols = bars.get_column("symbol").unique().to_list()
+    skipped_cdr = sorted(sym for sym in symbols if _is_cdr(sym))
     if skipped_cdr:
         logger.info(
             "adj_factors: skipping %d CDR symbol(s) %s — sina has no CDR factor "
@@ -2151,102 +2160,56 @@ def compute_adj_factors(
             len(skipped_cdr),
             skipped_cdr,
         )
-
-    frames: list[pl.DataFrame] = []
-    failed: list[str] = []
-    findings: list[dict] = []
-    succeeded: set[str] = set()
-    newly_unavailable: set[str] = set()
-    formally_delisted = _delisted_symbols(config)
+    tasks = set(symbols) - set(skipped_cdr)
     skipped_source_unavailable = (
         source_unavailable_symbols - explicit_refresh if not full else set()
     )
 
-    # One Sina round trip per symbol across the whole universe, and nothing
-    # said so between the opening "symbols=N" line and the end of the derive.
-    _report = sweep_progress(logger, "adj_factors", len(tasks))
-    _done = itertools.count(1)
+    # A cached series needs no request, so only the rest is asked for one symbol
+    # at a time.
+    wanted = tasks - skipped_source_unavailable
+    cached = _cached_series(config, wanted - refresh_set)
+    succeeded = set(cached.get_column("symbol"))
+    frames = [cached] if succeeded else []
+    failed: list[str] = []
+    findings: list[dict] = []
+    newly_unavailable: set[str] = set()
+    formally_delisted = _delisted_symbols(config)
+    to_fetch = bars.filter(pl.col("symbol").is_in(wanted - succeeded)).partition_by("symbol")
 
-    def _consume(
-        sym: str,
-        aligned: pl.DataFrame | None,
-        fail_key: str | None,
-        finding: dict | None,
-    ) -> None:
-        """Merge one symbol result into the derive outcome state."""
-        _report(next(_done))
-        if fail_key:
-            failed.append(fail_key)
-        if finding:
-            findings.append(finding)
-            if finding.get("permanent"):
-                newly_unavailable.add(sym)
+    # One Sina round trip per symbol, and nothing said so between the opening
+    # "symbols=N" line and the end of the derive.
+    _report = sweep_progress(logger, "adj_factors", len(to_fetch))
+    with (
+        httpx.Client(timeout=20.0) as client,
+        ThreadPoolExecutor(max_workers=workers) as pool,
+    ):
+        futures = {
+            pool.submit(
+                carry(_fetch_symbol_series),
+                config,
+                group["symbol"][0],
+                group.select("trade_date").sort("trade_date"),
+                force=group["symbol"][0] in refresh_set,
+                formally_delisted=group["symbol"][0] in formally_delisted,
+                client=client,
+            ): group["symbol"][0]
+            for group in to_fetch
+        }
+        for count, future in enumerate(as_completed(futures), start=1):
+            sym = futures[future]
+            series, fail_key, finding = future.result()
+            _report(count)
+            if fail_key:
+                failed.append(fail_key)
+            if finding:
+                findings.append(finding)
+                if finding.get("permanent"):
+                    newly_unavailable.add(sym)
+                    succeeded.add(sym)
+            if series is not None:
+                frames.append(series)
                 succeeded.add(sym)
-        if aligned is not None:
-            frames.append(aligned)
-            succeeded.add(sym)
-
-    if workers <= 1 or len(tasks) == 1:
-        with httpx.Client(timeout=20.0) as client:
-            for sym, adj, sym_bars, force in tasks:
-                if sym in skipped_source_unavailable:
-                    continue
-                try:
-                    aligned, fail_key, finding = _process_symbol_adj(
-                        config,
-                        sym,
-                        adj,
-                        sym_bars,
-                        force=force,
-                        formally_delisted=sym in formally_delisted,
-                        client=client,
-                    )
-                    _consume(sym, aligned, fail_key, finding)
-                except Exception as exc:  # noqa: BLE001 — keep symbol retryable
-                    from cnequity.orchestrator.outcomes import error_kind
-
-                    if error_kind(exc) not in {
-                        "source_transient",
-                        "source_unavailable",
-                        "source_payload_invalid",
-                        "capability_limit",
-                    }:
-                        raise
-                    logger.warning("adj_factors failed for %s (%s): %s", sym, adj, exc)
-                    _consume(sym, None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc))
-    else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {
-                pool.submit(
-                    carry(_process_symbol_adj),
-                    config,
-                    sym,
-                    adj,
-                    sym_bars,
-                    force=force,
-                    formally_delisted=sym in formally_delisted,
-                ): sym
-                for sym, adj, sym_bars, force in tasks
-                if sym not in skipped_source_unavailable
-            }
-            for fut in as_completed(futures):
-                sym = futures[fut]
-                adj = STORED_ADJUST_TYPE
-                try:
-                    aligned, fail_key, finding = fut.result()
-                    _consume(sym, aligned, fail_key, finding)
-                except Exception as exc:  # noqa: BLE001 — keep symbol retryable
-                    from cnequity.orchestrator.outcomes import error_kind
-
-                    if error_kind(exc) not in {
-                        "source_transient",
-                        "source_unavailable",
-                        "source_payload_invalid",
-                        "capability_limit",
-                    }:
-                        raise
-                    logger.warning("adj_factors failed for %s (%s): %s", sym, adj, exc)
-                    _consume(sym, None, f"{sym}:{adj}", _fetch_failure_finding(sym, adj, exc))
 
     if not frames:
         _update_retry_symbols(
@@ -2263,7 +2226,7 @@ def compute_adj_factors(
         )
         return AdjFactorsResult(0, len(tasks), failed, findings)
 
-    out = pl.concat(frames, how="diagonal_relaxed").unique(subset=_ADJ_PK, keep="last")
+    out = _align_factors_to_bars(bars, pl.concat(frames, how="vertical_relaxed"))
     out, computed_findings = _apply_computed_factors(config, out)
     findings.extend(computed_findings)
     from cnequity.derive.fund_factors import apply_fund_share_factors

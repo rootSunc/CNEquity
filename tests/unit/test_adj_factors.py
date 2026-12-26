@@ -15,12 +15,12 @@ from cnequity.datasets.adj_factors.sina import (
 )
 from cnequity.derive.adj_factors import (
     _align_factors_to_bars,
-    _cache_path,
     _factor_finding,
     _load_daily_bar_dates,
     _write_adj_partitions,
     compute_adj_factors,
 )
+from cnequity.derive.factor_cache import cache_path, save_cache
 from cnequity.query.parquet_scan import dataset_files
 from cnequity.storage.lake_record import start_on_catalog
 from cnequity.storage.revisions import RevisionStore
@@ -281,25 +281,22 @@ def test_fetch_adj_factor_series_rejects_invalid_factor(raw_factor):
         fetch_adj_factor_series("600519.SH", "qfq", client=FakeClient())
 
 
+def _aligned(bars: dict[str, list[date]], series: dict[str, dict[date, float]]) -> pl.DataFrame:
+    return _align_factors_to_bars(
+        pl.concat(pl.DataFrame({"symbol": s, "trade_date": days}) for s, days in bars.items()),
+        pl.concat(
+            pl.DataFrame(
+                {"symbol": s, "trade_date": list(steps), "factor": list(steps.values())}
+            ).with_columns(pl.lit("sina").alias("_vendor"))
+            for s, steps in series.items()
+        ),
+    ).sort("symbol", "trade_date")
+
+
 def test_align_factors_to_bars_forward_fill():
-    bars = pl.DataFrame(
-        {
-            "symbol": ["600519.SH"] * 3,
-            "trade_date": [date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28)],
-        }
-    )
-    factors = pl.DataFrame(
-        {
-            "trade_date": [date(2024, 6, 27)],
-            "factor": [0.5],
-        }
-    )
-    aligned = _align_factors_to_bars(
-        bars.filter(pl.col("symbol") == "600519.SH").select("trade_date"),
-        "600519.SH",
-        factors,
-        "qfq",
-    )
+    days = [date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28)]
+    # The first bar precedes every event, so it keeps the 1.0 level.
+    aligned = _aligned({"600519.SH": days}, {"600519.SH": {date(2024, 6, 27): 0.5}})
     assert aligned["factor"].to_list() == [1.0, 0.5, 0.5]
 
 
@@ -307,22 +304,33 @@ def test_align_factors_to_bars_asof_carries_pre_history_level():
     # Sina emits a sparse step function; the last event predates the first bar and does not
     # land on a bar date. The factor on the first bar must carry that level forward, not
     # reset to 1.0 (which previously turned the next in-window event into a huge fake jump).
-    bars = pl.DataFrame({"trade_date": [date(2016, 1, 4), date(2016, 7, 25), date(2016, 7, 26)]})
-    factors = pl.DataFrame(
+    aligned = _aligned(
+        {"600651.SH": [date(2016, 1, 4), date(2016, 7, 25), date(2016, 7, 26)]},
         {
-            "trade_date": [date(1990, 12, 19), date(2015, 8, 18), date(2016, 7, 25)],
-            "factor": [1.0, 5478.66, 5526.12],
-        }
+            "600651.SH": {
+                date(1990, 12, 19): 1.0,
+                date(2015, 8, 18): 5478.66,
+                date(2016, 7, 25): 5526.12,
+            }
+        },
     )
-    aligned = _align_factors_to_bars(bars, "600651.SH", factors, "hfq").sort("trade_date")
     assert aligned["factor"].to_list() == [5478.66, 5526.12, 5526.12]
 
 
-def test_align_factors_to_bars_leading_bar_before_any_event_defaults_one():
-    bars = pl.DataFrame({"trade_date": [date(2024, 6, 26), date(2024, 6, 27)]})
-    factors = pl.DataFrame({"trade_date": [date(2024, 6, 27)], "factor": [0.5]})
-    aligned = _align_factors_to_bars(bars, "600519.SH", factors, "hfq").sort("trade_date")
-    assert aligned["factor"].to_list() == [1.0, 0.5]
+def test_align_factors_to_bars_keeps_symbols_apart():
+    """One join serves every symbol: no level may leak into its neighbour."""
+    days = [date(2024, 6, 26), date(2024, 6, 27)]
+    aligned = _aligned(
+        {"000001.SZ": days, "000002.SZ": days, "000004.SZ": days},
+        {"000001.SZ": {date(2020, 1, 2): 9.0}, "000002.SZ": {date(2024, 6, 27): 0.5}},
+    )
+    # 000004.SZ has no series: no row, which is not a factor of 1.0.
+    assert aligned.select("symbol", "factor").rows() == [
+        ("000001.SZ", 9.0),
+        ("000001.SZ", 9.0),
+        ("000002.SZ", 1.0),
+        ("000002.SZ", 0.5),
+    ]
 
 
 def test_adj_factor_dates_skip_placeholder_only_symbols(tmp_path):
@@ -560,8 +568,7 @@ def _write_bar(cfg, symbol: str, trade_date: date) -> None:
 
 
 def _write_factor_cache(cfg, symbol: str, trade_date: date, factor: float = 0.5) -> None:
-    path = _cache_path(cfg, symbol, "hfq")
-    pl.DataFrame({"trade_date": [trade_date], "factor": [factor]}).write_parquet(path)
+    save_cache(cfg, symbol, pl.DataFrame({"trade_date": [trade_date], "factor": [factor]}))
 
 
 def _write_adj_partition(cfg, symbol: str, trade_date: date, factor: float = 0.5) -> None:
@@ -1728,18 +1735,18 @@ def test_rows_name_the_vendor_they_came_from(tmp_path):
 def test_a_cache_written_before_the_latest_ex_date_is_refreshed(tmp_path):
     import os
 
-    from cnequity.derive.adj_factors import _cache_path, _save_cache, _stale_cache_symbols
+    from cnequity.derive.adj_factors import _stale_cache_symbols
 
     cfg = Config(data_root=tmp_path)
     series = pl.DataFrame({"trade_date": [date(2026, 1, 5)], "factor": [1.0]})
     written = {"600001.SH": date(2026, 7, 6), "600002.SH": date(2026, 7, 20)}
     for symbol, day in written.items():
-        _save_cache(cfg, symbol, "hfq", series)
+        save_cache(cfg, symbol, series)
         stamp = datetime(day.year, day.month, day.day, 12).timestamp()
-        os.utime(_cache_path(cfg, symbol, "hfq"), (stamp, stamp))
+        os.utime(cache_path(cfg, symbol), (stamp, stamp))
     # A leftover qfq cache is never refreshed, however old.
-    _save_cache(cfg, "600003.SH", "qfq", series)
-    os.utime(_cache_path(cfg, "600003.SH", "qfq"), (0, 0))
+    save_cache(cfg, "600003.SH", series, "qfq")
+    os.utime(cache_path(cfg, "600003.SH", "qfq"), (0, 0))
     _write_action(cfg, "600001.SH", date(2026, 7, 10), cash_dividend=0.5)
     _write_action(cfg, "600002.SH", date(2026, 7, 10), cash_dividend=0.5)
     _write_action(cfg, "600003.SH", date(2026, 7, 10), cash_dividend=0.5)
@@ -1763,9 +1770,9 @@ def test_an_overridden_symbol_is_judged_by_its_baostock_cache(tmp_path, monkeypa
     series = pl.DataFrame({"trade_date": [date(2026, 1, 5)], "factor": [1.0]})
 
     def stamp(symbol, adjust_type, day):
-        mod._save_cache(cfg, symbol, adjust_type, series)
+        save_cache(cfg, symbol, series, adjust_type)
         when = datetime(day.year, day.month, day.day, 12).timestamp()
-        os.utime(mod._cache_path(cfg, symbol, adjust_type), (when, when))
+        os.utime(cache_path(cfg, symbol, adjust_type), (when, when))
 
     # Both overridden; both Sina caches predate the ex-date and never move.
     stamp("600906.SH", "hfq", date(2026, 7, 1))

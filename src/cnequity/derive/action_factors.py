@@ -27,37 +27,36 @@ SOURCE = "derived_actions"
 def action_factor_series(
     bars: pl.DataFrame, terms: pl.DataFrame
 ) -> tuple[pl.DataFrame, list[dict]]:
-    """``(trade_date, factor)`` rows for one security, and the events it skipped.
+    """``(symbol, trade_date, factor)`` rows per security, and the events skipped.
 
-    ``bars`` needs ``trade_date, close`` for the security's traded sessions.
-    ``terms`` is one row per ex-date as ``_action_terms`` builds it
-    (``ex_date, _dividend, _bonus, _transfer, _allotment, _allot_cash,
-    _split`` and optionally ``_reference``). A reference price at or below
-    zero cannot be priced; that event is skipped and reported, not guessed.
+    ``bars`` needs ``symbol, trade_date, close`` for each security's traded
+    sessions. ``terms`` is one row per symbol and ex-date as ``_action_terms``
+    builds it (``ex_date, _dividend, _bonus, _transfer, _allotment,
+    _allot_cash, _split`` and optionally ``_reference``). A reference price at
+    or below zero cannot be priced; that event is skipped and reported, not
+    guessed.
     """
-    empty = pl.DataFrame(schema={"trade_date": pl.Date, "factor": pl.Float64})
-    closes = bars.select("trade_date", "close").drop_nulls().sort("trade_date")
-    if closes.is_empty():
-        return empty, []
-    first = closes.get_column("trade_date")[0]
-    base = pl.DataFrame({"trade_date": [first], "factor": [1.0]})
+    sessions = (
+        bars.select("symbol", "trade_date", "close")
+        .drop_nulls()
+        .sort("symbol", "trade_date")
+        .with_columns(pl.col("close").shift(1).over("symbol").alias("_prev_close"))
+    )
+    firsts = sessions.group_by("symbol").agg(pl.col("trade_date").min().alias("_first"))
+    base = firsts.select(
+        "symbol", pl.col("_first").alias("trade_date"), pl.lit(1.0).alias("factor")
+    )
     if terms.is_empty():
         return base, []
-    sessions = closes.with_columns(
-        pl.lit("_").alias("symbol"),
-        pl.col("close").shift(1).alias("_prev_close"),
-    )
     if "_reference" not in terms.columns:
         terms = terms.with_columns(pl.lit(None, dtype=pl.Float64).alias("_reference"))
+    session = ["symbol", "effective_session"]
     events = (
-        effective_session(
-            terms.with_columns(pl.lit("_").alias("symbol")),
-            sessions.select("symbol", "trade_date"),
-        )
-        .filter(pl.col("effective_session").is_not_null())
+        effective_session(terms, sessions.select("symbol", "trade_date"))
+        .join(firsts, on="symbol")
         # An action on the first bar has no close before it to step from.
-        .filter(pl.col("effective_session") > first)
-        .group_by("effective_session")
+        .filter(pl.col("effective_session") > pl.col("_first"))
+        .group_by(session)
         .agg(
             *[
                 pl.col(c).fill_null(0.0).sum()
@@ -68,8 +67,10 @@ def action_factor_series(
             pl.col("ex_date").min().alias("ex_date"),
         )
         .join(
-            sessions.select(pl.col("trade_date").alias("effective_session"), "_prev_close"),
-            on="effective_session",
+            sessions.select(
+                "symbol", pl.col("trade_date").alias("effective_session"), "_prev_close"
+            ),
+            on=session,
         )
         .with_columns(
             pl.when(pl.col("_reference").is_not_null())
@@ -83,18 +84,29 @@ def action_factor_series(
             )
             .alias("_ref_price")
         )
-        .sort("effective_session")
+        .sort(session)
     )
     unpriced = events.filter(~(pl.col("_ref_price") > 0) | ~(pl.col("_prev_close") > 0))
     skipped = [
-        {"ex_date": str(r["ex_date"]), "effective_session": str(r["effective_session"])}
+        {
+            "symbol": r["symbol"],
+            "ex_date": str(r["ex_date"]),
+            "effective_session": str(r["effective_session"]),
+        }
         for r in unpriced.iter_rows(named=True)
     ]
-    priced = events.join(unpriced.select("effective_session"), on="effective_session", how="anti")
-    if priced.is_empty():
-        return base, skipped
-    steps = priced.select(
-        pl.col("effective_session").alias("trade_date"),
-        (pl.col("_prev_close") / pl.col("_ref_price")).cum_prod().alias("factor"),
-    )
-    return pl.concat([base, steps], how="vertical_relaxed"), skipped
+    steps = events.join(unpriced.select(session), on=session, how="anti").sort(session)
+    return pl.concat(
+        [
+            base,
+            steps.select(
+                "symbol",
+                pl.col("effective_session").alias("trade_date"),
+                (pl.col("_prev_close") / pl.col("_ref_price"))
+                .cum_prod()
+                .over("symbol")
+                .alias("factor"),
+            ),
+        ],
+        how="vertical_relaxed",
+    ), skipped

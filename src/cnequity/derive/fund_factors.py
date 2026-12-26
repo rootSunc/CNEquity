@@ -7,6 +7,7 @@ from datetime import date
 
 import polars as pl
 
+from cnequity.derive.factor_cache import load_caches
 from cnequity.domain.action_sessions import effective_session
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
@@ -267,12 +268,9 @@ def apply_fund_share_factors(
     empty_terms = terms.clear()
     corrected = []
     findings = []
+    originals = _by_symbol(load_caches(config, symbols))
     for symbol in symbols:
-        path = config.meta_root / "adj_factors_cache" / f"{symbol.replace('.', '_')}_hfq.parquet"
-        raw = pl.read_parquet(path).select("trade_date", "factor") if path.exists() else None
-        if raw is not None and raw.is_empty():
-            findings.append({"symbol": symbol, "reason": "original vendor factors unavailable"})
-            continue
+        raw = originals.get(symbol)
         published = stored_by_sym.get(symbol, pl.DataFrame())
         if raw is None:
             parts = [scope_by_sym[symbol]] if symbol in scope_by_sym else []
