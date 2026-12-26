@@ -1,4 +1,4 @@
-"""Factual ETF/LOF listing dates, independent of research eligibility."""
+"""Factual ETF, LOF and Shanghai REIT listing dates, independent of research eligibility."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def parse_sse_fund_listings(payload: bytes) -> dict[str, date]:
     out = {}
     seen = set()
     for item in rows:
-        # 00 = ETF; 10 = LOF. Other listed fund classes have separate contracts.
-        if str(item.get("fundType")) not in {"00", "10"}:
+        # 00 = ETF; 10 = LOF; 50 = REIT. Other listed fund classes have separate contracts.
+        if str(item.get("fundType")) not in {"00", "10", "50"}:
             continue
         symbol = f"{_code(item.get('fundCode'))}.SH"
         if symbol in seen:

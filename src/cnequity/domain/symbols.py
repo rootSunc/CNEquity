@@ -33,9 +33,17 @@ CDR_PREFIXES = ("689",)
 # non-zero volume for every genuine prefix beside it.
 SH_LOF_PREFIXES = ("501", "502", "506")
 
+# Shanghai's listed infrastructure REITs. They trade and distribute like the
+# funds above and are typed ``etf`` with them.
+SH_REIT_PREFIXES = ("508",)
+
+# Funds whose trading codes may end in any digit.
+_SH_ANY_ENDING = SH_LOF_PREFIXES + SH_REIT_PREFIXES
+
 ETF_PREFIXES = {
     "SH": (
         *SH_LOF_PREFIXES,
+        *SH_REIT_PREFIXES,
         "510",
         "511",
         "512",
@@ -318,7 +326,7 @@ def is_cdr_symbol(code: str, exchange: str) -> bool:
 
 
 def is_etf_symbol(code: str, exchange: str) -> bool:
-    """Whether *code* is an exchange-traded fund / LOF on SH/SZ."""
+    """Whether *code* is an exchange-traded fund, LOF or Shanghai REIT."""
     if not isinstance(code, str) or len(code) != 6 or not code.isdigit():
         return False
     prefixes = ETF_PREFIXES.get(exchange.upper(), ())
@@ -327,8 +335,14 @@ def is_etf_symbol(code: str, exchange: str) -> bool:
     # SSE ETF secondary-market codes end in 0. Codes ending in 1 and 3
     # identify creation/redemption and subscription respectively, even when
     # TDX gives them the fund's normal name and a padded quote series.
-    # This rule does not apply to Shanghai LOFs or Shenzhen ETF/LOF codes.
-    return exchange.upper() != "SH" or code.startswith(SH_LOF_PREFIXES) or code.endswith("0")
+    # This rule does not apply to Shanghai LOFs and REITs or Shenzhen ETF/LOF codes.
+    return exchange.upper() != "SH" or code.startswith(_SH_ANY_ENDING) or code.endswith("0")
+
+
+def is_reit_symbol(symbol: str) -> bool:
+    """Whether *symbol* is a REIT the lake carries (Shanghai's 508xxx)."""
+    code, _, exchange = symbol.partition(".")
+    return exchange == "SH" and code.startswith(SH_REIT_PREFIXES) and is_etf_symbol(code, "SH")
 
 
 def is_subscription_placeholder(name: str | None, symbol: str | None = None) -> bool:
@@ -344,7 +358,7 @@ def is_subscription_placeholder(name: str | None, symbol: str | None = None) -> 
                 and len(info.code) == 6
                 and info.code.isdigit()
                 and info.code.startswith(ETF_PREFIXES["SH"])
-                and not info.code.startswith(SH_LOF_PREFIXES)
+                and not info.code.startswith(_SH_ANY_ENDING)
                 and info.code.endswith(("1", "3"))
             ):
                 return True

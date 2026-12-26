@@ -21,6 +21,7 @@
 - 新增：`index_constituents` 每日从中证官网取上证 50、中证 100、中证 500、中证 800、中证 1000 的成分和月末权重，免 Token；官网取不到时用东方财富。此前这 5 个指数只有 Tushare 来源，没有有效 key 就停更。已有的湖运行 `cne repair index-snapshots --refresh-sources --apply` 可立即补上官网当前这一期。
 - 修复：上海 `551` 开头的科创债 ETF（目前 12 只）现在收入 `instruments` 和 `daily_bars`，实时行情和成交明细也能识别；此前这个代码段被当成非交易品种过滤掉。新行情随日更进入，已有的湖补历史用 `cne backfill instruments`，再用 `cne backfill daily_bars --symbols <代码> --start 2025-07-17`。
 - 修复：上海 `506` 开头的科创板 LOF（目前 7 只，2021–2022 年上市）现在收入 `instruments` 和 `daily_bars`，此前同样被当成非交易品种过滤掉。已有的湖先用 `cne backfill instruments`，再用 `cne backfill daily_bars --symbols <代码> --start 2021-01-28` 补历史。
+- 新增：上海 `508` 开头的公募 REIT（目前 68 只，2021 年 6 月起上市）收入 `instruments`、`daily_bars`、交易状态和分红数据，`asset_type` 与 ETF、LOF 一样记为 `etf`。新浪没有 REIT 的复权因子，所以因子从 1 起、只随份额折算变化，和其他基金的口径一致；计入分红用 `adjust="total_return"`。REIT 不进入 A 股选股范围。已有的湖先用 `cne backfill instruments`，再用 `cne backfill daily_bars --symbols <代码> --start 2021-06-21` 补历史。深圳 `180` 开头的 REIT 尚未收录。
 - 修复：脚本里用 `&` 放到后台的任务，现在能在控制台取消。此前取消请求会被忽略，任务一直跑完。在脚本的终端按 Ctrl-C 仍只结束前台命令。
 - 修复：在 `[datasets.history_until]` 里写明来源已停的数据集，数据停在那天后状态显示 `retired`，不再显示 `fresh`；`cne status --datasets` 也会把它列进来源已停的清单。
 - 修复：`flash_news_wire` 的截止日期算上存在 `news_headlines` 里的新快讯，不再停在 2026-09-27。

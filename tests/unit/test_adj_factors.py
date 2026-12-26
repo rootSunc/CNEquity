@@ -2219,3 +2219,33 @@ def test_factor_findings_say_what_happened():
     assert fixed["message"] == "510300.SH 2024-06-03: vendor step corrected by x2"
     confirmed = _factor_finding("stock_event_factor", {"confirmed": "vendor step matches"})
     assert confirmed["message"] == "vendor step matches"
+
+
+def test_a_reit_needs_no_vendor_and_steps_on_share_conversions_only(adj_config, monkeypatch):
+    from cnequity.derive.fund_factors import SOURCE
+
+    days = [date(2026, 9, day) for day in (1, 2, 3, 4)]
+    _write_bars(adj_config, "508000.SH", days[:2], 4.0)
+    _write_bars(adj_config, "508000.SH", days[2:], 2.0)
+    part = adj_config.curated_root / "instruments"
+    part.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame({"symbol": ["508000.SH"], "asset_type": ["etf"]}).write_parquet(
+        part / "reit.parquet"
+    )
+    _write_action(adj_config, "508000.SH", days[1], action_type="cash_dividend", cash_dividend=0.05)
+    _write_action(adj_config, "508000.SH", days[2], action_type="transfer", transfer_ratio=1.0)
+    monkeypatch.setattr(
+        "cnequity.derive.adj_factors.fetch_adj_factor_series",
+        lambda symbol, *a, **k: (
+            pytest.fail("a REIT has no vendor series to ask for")
+            if symbol.startswith("508")
+            else pl.DataFrame({"trade_date": [date(1990, 1, 1)], "factor": [1.0]})
+        ),
+    )
+
+    result = _derive(adj_config, full=True)
+
+    assert result.failed == []
+    rows = _factors(adj_config).filter(pl.col("symbol") == "508000.SH").sort("trade_date")
+    assert rows["factor"].to_list() == [1.0, 1.0, 2.0, 2.0]
+    assert set(rows["source"]) == {SOURCE}

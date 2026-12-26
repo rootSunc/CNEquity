@@ -62,8 +62,9 @@ _SSE_BOARD_URL = (
     f"?select={','.join(SSE_SELECT)}&begin=0&end=6000"
 )
 SSE_URL = _SSE_BOARD_URL.format(board="equity")
-# ETFs and LOFs sit on their own board; the equity board carries none of them.
-SSE_FUND_URL = _SSE_BOARD_URL.format(board="fund")
+# Funds sit on their own boards; the equity board carries none of them. ``fwr``
+# is the ``fund`` board (ETFs and LOFs) with the REITs added.
+SSE_FUND_URL = _SSE_BOARD_URL.format(board="fwr")
 _SZSE_URL = (
     "https://www.szse.cn/api/report/ShowReport?SHOWTYPE=xlsx"
     "&CATALOGID={catalog}&TABKEY=tab1"
@@ -188,7 +189,7 @@ def sse_snapshot(
 
 
 def sse_fund_snapshot(trade_date: date, *, config, client_factory) -> dict:
-    """The Shanghai ETF/LOF board, under the same session checks as the equity one."""
+    """The Shanghai ETF, LOF and REIT board, under the same session checks as the equity one."""
     return sse_snapshot(
         trade_date,
         config=config,

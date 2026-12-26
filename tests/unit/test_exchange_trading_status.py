@@ -452,6 +452,7 @@ def test_a_fund_that_traded_is_normal_and_one_that_did_not_is_unknown(monkeypatc
             ("510300", "沪深300ETF", 4.0, 4.1, 3.9, 4.0, 1000, 4000, 3.95),
             ("510310", "无成交ETF", 0.0, 0.0, 0.0, 1.0, 0, 0, 1.0),
             ("501018", "南方原油LOF", 1.0, 1.1, 0.9, 1.0, 500, 500, 1.0),
+            ("508001", "浙江杭徽", 4.8, 4.9, 4.7, 4.8, 500, 2400, 4.8),
             # A subscription stub, not a tradable fund.
             ("510301", "沪深300ETF申赎", 4.0, 4.1, 3.9, 4.0, 100, 400, 3.95),
         ],
@@ -465,11 +466,12 @@ def test_a_fund_that_traded_is_normal_and_one_that_did_not_is_unknown(monkeypatc
     assert sorted(result.rows.get_column("symbol").to_list()) == [
         "159915.SZ",
         "501018.SH",
+        "508001.SH",
         "510300.SH",
     ]
     assert result.rows.get_column("is_trading").all()
     assert set(result.rows.get_column("status")) == {STATUS_NORMAL}
-    assert result.rows.get_column("risk_warning").to_list() == [False] * 3
+    assert result.rows.get_column("risk_warning").to_list() == [False] * 4
     assert set(result.rows.columns) == {
         "symbol",
         "trade_date",
@@ -477,7 +479,7 @@ def test_a_fund_that_traded_is_normal_and_one_that_did_not_is_unknown(monkeypatc
         "status",
         "risk_warning",
     }
-    assert any("exchange/fund" in url for url in client.calls)
+    assert any("exchange/fwr?" in url for url in client.calls)
     assert any("1815_stock_lf_snapshot" in url for url in client.calls)
 
 

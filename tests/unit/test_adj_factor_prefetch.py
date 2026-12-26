@@ -37,6 +37,14 @@ def test_prefetch_caches_only_what_is_missing_and_swallows_failures(tmp_path, mo
     assert load_cache(cfg, "000002.SZ") is None
 
 
+def test_prefetch_never_asks_for_a_reit(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        adj, "fetch_adj_factor_series", lambda *a, **k: (_ for _ in ()).throw(AssertionError)
+    )
+    stats = adj.prefetch_factor_caches(Config(data_root=tmp_path / "data"), ["508000.SH"])
+    assert stats["skipped"] == 1 and stats["requested"] == 0
+
+
 def test_prefetch_asks_nothing_when_sina_is_not_the_source(tmp_path, monkeypatch):
     cfg = Config(data_root=tmp_path / "data")
     cfg.sources["sina"] = False

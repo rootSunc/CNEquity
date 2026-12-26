@@ -64,7 +64,9 @@ def test_etf_symbol():
     assert is_etf_symbol("501001", "SH")
     assert is_etf_symbol("502003", "SH")
     assert is_etf_symbol("506001", "SH")  # an LOF code need not end in 0
-    assert not is_etf_symbol("508000", "SH")  # REIT
+    assert is_etf_symbol("508000", "SH")  # REIT codes end in any digit too
+    assert is_etf_symbol("508603", "SH")
+    assert not is_etf_symbol("508000", "SZ")
     assert not is_etf_symbol("515473", "SH")
     assert not is_etf_symbol("589493", "SH")
     assert not is_etf_symbol("510301", "SH")
@@ -82,6 +84,7 @@ def test_shanghai_lof_is_not_an_etf_subscription_code():
     assert not is_subscription_placeholder("财通精选", "501001.SH")
     assert not is_subscription_placeholder("证券分级", "502003.SH")
     assert not is_subscription_placeholder("万家科创", "506001.SH")
+    assert not is_subscription_placeholder("浙江杭徽", "508001.SH")
     assert is_subscription_placeholder("某 ETF", "515473.SH")
     assert is_subscription_placeholder("科创债ETF博时", "551003.SH")
     assert not is_subscription_placeholder("科创债ETF博时", "551000.SH")

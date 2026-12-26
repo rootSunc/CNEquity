@@ -24,10 +24,12 @@ from cnequity.derive.factor_cache import (
     load_caches,
     save_cache,
 )
+from cnequity.derive.fund_factors import SOURCE as FUND_ACTIONS_SOURCE
+from cnequity.derive.fund_factors import unit_series
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.adjustment import STORED_ADJUST_TYPE
 from cnequity.domain.schemas import with_provenance
-from cnequity.domain.symbols import is_cdr_symbol, parse_symbol
+from cnequity.domain.symbols import is_cdr_symbol, is_reit_symbol, parse_symbol
 from cnequity.meta_layout import DECISIONS
 from cnequity.progress import sweep_progress
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
@@ -695,6 +697,9 @@ def _resolve_factors(
     rows stamped with the configured source when a row came from somewhere else
     would be exactly the provenance this lake refuses to write.
     """
+    if adjust_type == STORED_ADJUST_TYPE and is_reit_symbol(symbol):
+        return unit_series(), FUND_ACTIONS_SOURCE
+
     if adjust_type == STORED_ADJUST_TYPE and symbol in _overridden_symbols(config):
         # Arbitration showed Sina wrong for this security and baostock right:
         # its whole series comes from baostock, with a cache of its own so an
@@ -792,7 +797,7 @@ def prefetch_factor_caches(
     todo = []
     cached = set(load_caches(config, symbols).get_column("symbol"))
     for symbol in dict.fromkeys(symbols):
-        if _is_cdr(symbol) or symbol in overridden or symbol in cached:
+        if _is_cdr(symbol) or is_reit_symbol(symbol) or symbol in overridden or symbol in cached:
             stats["skipped"] += 1
         else:
             todo.append(symbol)

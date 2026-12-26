@@ -14,7 +14,7 @@ from cnequity.datasets.instruments.exchange_funds import (
 from cnequity.steps.reference import _enrich_fund_list_dates_from_exchange
 
 
-def test_sse_listings_include_lof_without_classifying_research_eligibility():
+def test_sse_listings_include_lof_and_reit_without_classifying_research_eligibility():
     rows = [
         {"fundCode": "501001", "fundType": "10", "listingDate": "20150925"},
         {"fundCode": "513000", "fundType": "00", "listingDate": "20260105"},
@@ -24,6 +24,7 @@ def test_sse_listings_include_lof_without_classifying_research_eligibility():
     assert parse_sse_fund_listings(payload) == {
         "501001.SH": date(2015, 9, 25),
         "513000.SH": date(2026, 1, 5),
+        "508000.SH": date(2021, 1, 5),
     }
     with pytest.raises(ValueError, match="incomplete"):
         parse_sse_fund_listings(json.dumps({"result": rows, "pageHelp": {"total": 4}}).encode())

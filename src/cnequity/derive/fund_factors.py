@@ -9,9 +9,19 @@ import polars as pl
 
 from cnequity.derive.factor_cache import load_caches
 from cnequity.domain.action_sessions import effective_session
+from cnequity.domain.symbols import is_reit_symbol
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 SOURCE = "derived_fund_actions"
+
+
+def unit_series() -> pl.DataFrame:
+    """The series of a fund no vendor publishes factors for, before its share events.
+
+    Sina serves none for REITs. A fund's factor moves on share conversions
+    only, so it starts at 1 and :func:`apply_fund_share_factors` adds the steps.
+    """
+    return pl.DataFrame({"trade_date": [date(1900, 1, 1)], "factor": [1.0]})
 
 
 def fund_share_series(
@@ -270,7 +280,7 @@ def apply_fund_share_factors(
     findings = []
     originals = _by_symbol(load_caches(config, symbols))
     for symbol in symbols:
-        raw = originals.get(symbol)
+        raw = unit_series() if is_reit_symbol(symbol) else originals.get(symbol)
         published = stored_by_sym.get(symbol, pl.DataFrame())
         if raw is None:
             parts = [scope_by_sym[symbol]] if symbol in scope_by_sym else []
