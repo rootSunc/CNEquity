@@ -7,6 +7,7 @@ ETF (price scale 1/1000), a Beijing stock (not on TDX) and a delisted code.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -198,6 +199,16 @@ def test_the_sources_build_without_connecting_and_refuse_an_unknown_name():
         assert [source.name for source in built.sources] == list(ORDER)
     with pytest.raises(ValueError, match="unknown realtime sources"):
         QuoteSources(None, names=("tdx_protocol", "nope"))
+
+
+def test_requests_overlap_up_to_the_lakes_cap_or_the_default_with_no_lake(config):
+    def caps(cfg):
+        with QuoteSources(cfg) as built:
+            return {name: policy.concurrency for name, policy in built.fetcher.policies.items()}
+
+    assert caps(None) == {"tencent": 2, "sina": 2, "tdx_protocol": 16}
+    narrowed = replace(config, source_concurrency={"tencent": 1, "tdx_protocol": 3})
+    assert caps(narrowed) == {"tencent": 1, "sina": 2, "tdx_protocol": 3}
 
 
 BONDS = ["111012.SH", "127045.SZ", "113052.SH", "123001.SZ"]

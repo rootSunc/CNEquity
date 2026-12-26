@@ -113,7 +113,11 @@ def sina_retry(
 
 
 def policy(
-    config, client: httpx.Client | None = None, *, headers: Mapping[str, str] | None = None
+    config,
+    client: httpx.Client | None = None,
+    *,
+    headers: Mapping[str, str] | None = None,
+    concurrency: int = 1,
 ) -> Policy:
     """Sina requests under *config*'s shared pacing, on *client* or one each."""
     send = leased.over_httpx(
@@ -135,7 +139,7 @@ def policy(
         except httpx.HTTPError as exc:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
 
-    return Policy(SOURCE, attempts=1, transport=resending(transport))
+    return Policy(SOURCE, attempts=1, transport=resending(transport), concurrency=concurrency)
 
 
 def bars_policy(

@@ -24,7 +24,8 @@ dataset order.
 install while a process still runs from it, and retries a Windows path replace.
 A lake written by 0.3.4 stays readable.
 
-0.4.1 keeps the 0.4.0 public names and lake format unchanged. It creates record
+0.4.1 keeps the 0.4.0 public names and lake format unchanged. A realtime source
+that pages is asked for a board's batches side by side, up to its concurrency. It creates record
 tables with their full schema in one DDL statement, opens `LakeWrite`'s
 read-only catalog lazily, defers whole-lake column-stats prefetching until
 multiple tables are read, avoids redundant `fsync` on ephemeral rate-limit

@@ -796,17 +796,17 @@ class RealtimeClient:
             if rest is not None:
                 answers = [self._rest(rest, kind, answer, options) for answer in answers]
         else:
-            answers = []
-            for request in requests:
+
+            def walked(request: Request) -> list[tuple[Request, bytes]] | FetchError:
                 try:
-                    answers.append(
-                        self.fetcher.walk(
-                            request,
-                            lambda page, body, earlier: following(kind, page, body, earlier),
-                        )
+                    return self.fetcher.walk(
+                        request, lambda page, body, earlier: following(kind, page, body, earlier)
                     )
                 except FetchError as exc:
-                    answers.append(exc)
+                    return exc
+
+            # One request's pages follow each other; different requests overlap.
+            answers = self.fetcher._each(requests, walked)
         fetched_at = self._clock()
         for request, answer in zip(requests, answers, strict=True):
             if isinstance(answer, FetchError):

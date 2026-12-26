@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
@@ -393,6 +394,28 @@ def test_ticks_walk_every_page_and_keep_the_latest():
     assert result.frame["price"].to_list() == [13.0, 14.0]
     assert result.frame.schema["time"] == pl.Datetime("us", TZ)
     assert len(vendor.sent) == 4
+
+
+def test_a_source_that_pages_is_still_asked_for_a_board_side_by_side():
+    together = threading.Barrier(3, timeout=5)
+
+    class Overlapping(PagedVendor):
+        requests = Vendor.requests
+
+        def transport(self, url, headers, timeout):
+            together.wait()  # breaks, and fails the request, unless all three overlap
+            return Vendor.transport(self, url, headers, timeout)
+
+        def following(self, kind, request, body, earlier):
+            return None
+
+    book = {name: [quote(name, 1.0)] for name in ("AAA", "BBB", "CCC")}
+    vendor = Overlapping("a", book, batch=1)
+    policy = Policy("a", attempts=1, concurrency=3, transport=vendor.transport)
+    asking = RealtimeClient(Market(), [vendor], Fetcher({"a": policy}))
+    result = asking.market()
+    assert result.frame["symbol"].to_list() == ["AAA", "BBB", "CCC"]
+    assert result.receipt.attempts[0].errors == ()
 
 
 class CountedVendor(Vendor):

@@ -21,7 +21,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0"}
 TIMEOUT_SECONDS = 10.0
 
 
-def policy(config, client: httpx.Client | None = None) -> Policy:
+def policy(config, client: httpx.Client | None = None, *, concurrency: int = 1) -> Policy:
     """Tencent requests under *config*'s ``tencent`` lease, on *client* or one each."""
     send = leased.over_httpx(client, headers=HEADERS, timeout=TIMEOUT_SECONDS)
-    return leased.policy(config, SOURCE, send, timeout=TIMEOUT_SECONDS)
+    return leased.policy(config, SOURCE, send, timeout=TIMEOUT_SECONDS, concurrency=concurrency)
