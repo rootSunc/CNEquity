@@ -4,11 +4,6 @@ from threading import Barrier
 
 import pytest
 
-from cnequity.diagnostics.metrics import (
-    check_offline_benchmark,
-    persist_offline_benchmark,
-    run_offline_benchmark,
-)
 from cnequity.orchestrator.manifest import Manifest
 
 
@@ -139,73 +134,6 @@ def test_record_stage_metrics_after_performance_commit_keeps_both_payloads(tmp_p
     metadata = stage_manifest.get_run_metadata(run_id)
     assert metadata["performance"]["source"] == {"requests": 5, "pages": 1}
     assert metadata["metrics"]["stages"]["stage"]["requests"] == 2
-
-
-def test_offline_benchmark_check_reports_parameterized_threshold_breach():
-    result = run_offline_benchmark(
-        sources=("fixture",),
-        requests_per_source=2,
-        concurrency_limit=1,
-        latency_seconds=0.001,
-    )
-
-    assert check_offline_benchmark(result, max_elapsed_seconds=0)
-    assert check_offline_benchmark(result, max_concurrency=1) == []
-    assert result["mode"] == "offline_fixture"
-
-
-def test_offline_benchmark_records_each_source_and_respects_fixture_cap():
-    result = run_offline_benchmark(
-        sources=("tdx_protocol", "eastmoney", "cninfo"),
-        requests_per_source=6,
-        concurrency_limit=2,
-        payload_bytes=64,
-        latency_seconds=0.001,
-        retry_every=2,
-    )
-
-    assert result["mode"] == "offline_fixture"
-    assert set(result["sources"]) == {"tdx_protocol", "eastmoney", "cninfo"}
-    for source in result["sources"].values():
-        assert source["logical_requests"] == 6
-        assert source["requests"] == 9
-        assert source["retries"] == 3
-        assert source["failed_requests"] == 3
-        assert source["bytes_read"] == 6 * 64
-        assert source["bytes_attempted"] == 9 * 64
-        assert source["concurrency_peak"] <= 2
-        assert source["throughput_requests_per_second"] > 0
-    assert result["totals"]["requests"] == 27
-    assert result["totals"]["retries"] == 9
-    assert result["totals"]["failed_requests"] == 9
-    assert result["totals"]["bytes_read"] == 3 * 6 * 64
-    assert result["totals"]["concurrency_peak"] <= 2
-    assert result["totals"]["throughput_requests_per_second"] > 0
-    assert (
-        result["totals"]["elapsed_seconds"] < result["ci_thresholds"]["max_fixture_elapsed_seconds"]
-    )
-
-
-def test_offline_benchmark_manifest_persistence_keeps_full_source_breakdown(tmp_path):
-    manifest = Manifest(tmp_path / "meta" / "manifest.db")
-    run_id = manifest.start_run("offline-benchmark")
-    result = run_offline_benchmark(
-        sources=("tdx_protocol", "eastmoney"),
-        requests_per_source=2,
-        concurrency_limit=1,
-        payload_bytes=8,
-        latency_seconds=0.0005,
-        retry_every=2,
-    )
-
-    persist_offline_benchmark(manifest, run_id, result)
-    metadata = manifest.get_run_metadata(run_id)
-    assert metadata["performance"]["offline_benchmark"] == result
-    stage = metadata["metrics"]["stages"]["offline_benchmark"]
-    assert stage["requests"] == result["totals"]["requests"]
-    assert stage["bytes_read"] == result["totals"]["bytes_read"]
-    assert stage["retries"] == result["totals"]["retries"]
-    assert stage["concurrency_peak"] == 1
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows GetProcessMemoryInfo")

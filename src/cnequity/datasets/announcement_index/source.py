@@ -725,18 +725,6 @@ def fetch_days(
     return _finish(got.rows), got.failed, fetcher
 
 
-def fetch_announcement_index(
-    day: date, *, config, archive=None, client: httpx.Client | None = None
-) -> pl.DataFrame:
-    """One day's announcements; raises when the day could not be read completely."""
-    from cnequity.orchestrator.outcomes import SourceUnavailableError
-
-    rows, failed, _ = fetch_days([day], config=config, archive=archive, client=client)
-    if failed:
-        raise SourceUnavailableError(f"announcement_index: {failed[0]}")
-    return rows
-
-
 def replay(day: date, answers) -> pl.DataFrame:
     """*day*'s rows from saved answers (request key → bodies in capture order), offline."""
     fetcher = ReplayFetcher(answers)

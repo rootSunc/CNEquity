@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+from datetime import date
 
 from cnequity.domain.symbols import (
     format_symbol,
@@ -12,14 +12,6 @@ from cnequity.domain.symbols import (
 )
 
 DATACENTER_BASE = "https://datacenter-web.eastmoney.com/api/data/v1/get"
-
-
-def parse_em_ymd(value: str) -> date:
-    """Parse EastMoney compact ``YYYYMMDD`` (3.10 ``fromisoformat`` rejects this)."""
-    text = str(value).strip()
-    if len(text) == 8 and text.isdigit():
-        return datetime.strptime(text, "%Y%m%d").date()
-    return date.fromisoformat(text[:10])
 
 
 def symbol_from_secucode(secucode: str | None) -> str | None:

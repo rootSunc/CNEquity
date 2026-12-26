@@ -11,15 +11,11 @@ import hashlib
 import json
 import logging
 import stat
-import uuid
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from cnequity.config.retention import revision_keep
-from cnequity.domain.datasets import DATASETS
 from cnequity.meta_layout import REVISION_RECORDS, STORAGE_RECORD
 
 logger = logging.getLogger(__name__)
@@ -228,96 +224,6 @@ class RevisionStore:
         except (OSError, ValueError):
             return False
         return isinstance(setting, dict) and setting.get("publish") == STORAGE_CATALOG
-
-    @staticmethod
-    def _content_digest(
-        dataset: str,
-        schema_version: int,
-        contract_fingerprint: str,
-        files: tuple[RevisionFile, ...],
-    ) -> str:
-        from equitylake_core.records import content_digest
-
-        return content_digest(
-            dataset, schema_version, contract_fingerprint, [asdict(item) for item in files]
-        )
-
-    def next_catalog_revision(
-        self,
-        dataset: str,
-        *,
-        run_id: str,
-        files: tuple[RevisionFile, ...],
-        changed_partitions: tuple[str, ...],
-        schema_version: int,
-        contract_fingerprint: str,
-        metadata: dict[str, Any] | None = None,
-        identity: Mapping[str, Any] | None = None,
-    ) -> DatasetRevision:
-        """The revision the lake catalog is about to publish for *dataset*.
-
-        Numbered after the highest revision the catalog records. Nothing is
-        written here: the caller holds ``lake_mutation_lock`` and records the
-        revision in the transaction that publishes its rows, so a publish that
-        stops leaves no trace, then calls :meth:`index_catalog_revision`.
-
-        *identity* republishes a revision another lake made (a snapshot being
-        restored): its number, id, time, run and content digest are kept, so a
-        result that pinned that revision reads it here too. It must be newer
-        than every revision this catalog records for the dataset.
-        """
-        if schema_version < 1:
-            raise ValueError("schema_version must be a positive integer")
-        if not contract_fingerprint:
-            raise ValueError("contract_fingerprint must not be empty")
-        records = self._catalog_records()
-        previous = None if records is None else records.current.get(dataset)
-        history = [] if records is None else records.history(dataset)
-        newest = max((record.revision for record in history), default=0)
-        revision = newest + 1
-        revision_id = uuid.uuid4().hex
-        committed_at = datetime.now(timezone.utc).isoformat()
-        content_digest = self._content_digest(dataset, schema_version, contract_fingerprint, files)
-        if identity is not None:
-            revision, revision_id = int(identity["revision"]), str(identity["revision_id"])
-            if (
-                revision < 0
-                or (history and revision <= newest)
-                or any(r.revision_id == revision_id for r in history)
-            ):
-                raise RevisionConsistencyError(
-                    f"{dataset}: revision {revision} is not newer than this lake's {newest}"
-                )
-            committed_at = str(identity.get("committed_at") or committed_at)
-            run_id = str(identity.get("run_id") or run_id)
-            content_digest = str(identity.get("content_digest") or content_digest)
-        receipt = DatasetRevision(
-            dataset=dataset,
-            revision=revision,
-            revision_id=revision_id,
-            committed_at=committed_at,
-            run_id=run_id,
-            schema_version=schema_version,
-            contract_fingerprint=contract_fingerprint,
-            content_digest=content_digest,
-            changed_partitions=tuple(sorted(changed_partitions)),
-            files=files,
-            metadata={
-                **dict(metadata or {}),
-                "storage": STORAGE_CATALOG,
-                "base_revision_id": None if previous is None else previous.revision_id,
-            },
-            generation_path=self.generation_root(dataset, revision_id)
-            .relative_to(self.meta_root)
-            .as_posix(),
-            pointer_path=self.pointer_path(dataset).relative_to(self.meta_root).as_posix(),
-        )
-        if previous is not None:
-            spec = DATASETS.get(dataset)
-            for key in spec.carried_receipt_metadata if spec is not None else ():
-                if key not in receipt.metadata and key in previous.metadata:
-                    receipt.metadata[key] = previous.metadata[key]
-        return receipt
 
     def latest(self, dataset: str) -> DatasetRevision | None:
         """The receipt of *dataset*'s current revision.

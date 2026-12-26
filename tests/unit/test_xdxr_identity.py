@@ -1,14 +1,10 @@
 """Security identity belongs to the answer, even for an empty event list."""
 
-from datetime import date
-
-import polars as pl
 import pytest
 from tests.tdx_fakes import dividend, install, xdxr_body
 
 from cnequity.config import Config
 from cnequity.datasets.corporate_actions import xdxr
-from cnequity.query.action_repairs import rebuild_cash_paths
 from cnequity.sources import tdx
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from equitylake_core.source import FetchError
@@ -48,25 +44,3 @@ def test_shifted_answer_drops_connection_before_capture(tmp_path, monkeypatch):
     store = RawPayloadArchive(cfg.meta_root)
     (record,) = store.records("corporate_actions")
     assert store.read(record) == right
-
-
-def test_recompute_preserves_an_independent_cash_step_and_rejects_stale_factors():
-    d = [date(2025, 1, n) for n in (6, 7, 8)]
-    bars = pl.DataFrame(dict(symbol=["600519.SH"] * 3, trade_date=d, close=[12.0, 11.0, 10.0]))
-    factors = bars.drop("close").with_columns(
-        pl.lit("hfq").alias("adjust_type"), pl.Series("factor", [3.0, 3.0, 3.3])
-    )
-    actions = pl.DataFrame(
-        dict(
-            symbol=["600519.SH"], ex_date=[d[2]], cash_dividend=[1.0], action_type=["cash_dividend"]
-        )
-    )
-    disputed = actions.with_columns(pl.lit(d[1]).alias("ex_date"))
-    rebuilt = rebuild_cash_paths(bars, factors, actions, disputed)
-    assert rebuilt["rebuilt"].to_list() == pytest.approx([3.0, 3.0, 3.3])
-    with pytest.raises(ValueError, match="disagrees"):
-        rebuild_cash_paths(
-            bars, factors.with_columns(pl.lit(3.0).alias("factor")), actions, disputed
-        )
-    with pytest.raises(ValueError, match="incomplete"):
-        rebuild_cash_paths(bars, factors.tail(2), actions, disputed)

@@ -61,12 +61,6 @@ def _keyed_ready(config: Any, dataset: str) -> bool:
     return keyed_source_ready("tushare", config) and key_usable(config, "tushare")
 
 
-def scheduled_group_names(config: Any) -> list[str]:
-    """The single ordered group plan used by CLI, shell and launchd."""
-    groups = getattr(config, "schedule_groups", None) or {}
-    return [name for name, group in groups.items() if group_is_runnable(config, group)]
-
-
 def _is_session(day: date) -> bool:
     from cnequity.domain.holidays_cn import exchange_may_open
 

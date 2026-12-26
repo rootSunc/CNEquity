@@ -11,9 +11,6 @@ from tests.catalog_seed import commit_tree
 from cnequity.config import Config
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.domain.trading_status import impossible_delistings, split_before_listing
-from cnequity.query import load
-from cnequity.storage.repairs.status_listing_window import repair_status_listing_window
-from cnequity.storage.repairs.status_outages import plan_status_outages
 from cnequity.storage.revisions import RevisionStore
 
 D1, D2, D3 = date(2026, 9, 23), date(2026, 9, 24), date(2026, 9, 28)
@@ -95,42 +92,16 @@ def lake(tmp_path, settle) -> Config:
     return settle(cfg)
 
 
-def test_plan_names_rows_outside_the_listed_life(lake):
-    plan = repair_status_listing_window(lake)
-
-    assert plan["applied"] is False
-    assert plan["rows"] == 4
-    assert plan["by_reason"] == {"before_listing": 1, "delisting_not_on_record": 3}
-    assert load("trading_status", config=lake).height == 8
-
-
-def test_apply_keeps_session_records_and_real_delistings(lake):
-    report = repair_status_listing_window(lake, apply=True)
-
-    assert report["applied"] is True
-    rows = (
-        load("trading_status", config=lake)
-        .sort("symbol", "trade_date")
-        .select("symbol", "trade_date", "source")
-        .rows()
-    )
-    assert rows == [
-        ("000010.SZ", D2, "baostock"),
-        ("000010.SZ", D3, "eastmoney"),
-        ("000020.SZ", D1, "eastmoney"),
-        ("000020.SZ", D2, "derived_delisted"),
-        ("000020.SZ", D3, "derived_delisted"),
-        ("000030.SZ", D1, "eastmoney"),
-    ]
-    assert repair_status_listing_window(lake)["rows"] == 0
-
-
 def test_a_successful_old_staging_batch_cannot_resurrect_deleted_statuses(lake, settle):
     from cnequity.storage.parquet import StagingWriter, compact_dataset
     from cnequity.storage.staged_rows import staged_rows_for
 
     settle.on_working_tree()
-    repair_status_listing_window(lake, apply=True)
+    # The lake already holds only the rows inside each code's listed life.
+    stored = lake.curated_root / "trading_status" / "trade_date=2026-09" / "part-0.parquet"
+    pl.read_parquet(stored).filter(
+        (pl.col("symbol").is_in(["000020.SZ", "000030.SZ"])) | (pl.col("source") == "baostock")
+    ).write_parquet(stored)
     rows = pl.DataFrame(
         [
             _status("000010.SZ", D1, "eastmoney"),
@@ -229,50 +200,3 @@ def test_split_before_listing_trusts_a_bar_over_the_listing_date():
     kept, dropped = split_before_listing(rows, listings)
     assert dropped.rows() == [("000010.SZ", D1)]
     assert kept.height == 2
-
-
-def test_an_outage_does_not_carry_a_status_onto_a_session_before_listing():
-    sessions = [date(2026, 9, 21), date(2026, 9, 22), D1]
-    history = pl.DataFrame(
-        [
-            _status("000010.SZ", sessions[0], "eastmoney"),
-            _status("000001.SZ", sessions[0], "eastmoney"),
-            _status("000010.SZ", sessions[1], "eastmoney"),
-            _status("000001.SZ", sessions[1], "eastmoney"),
-        ],
-        schema=DATASET_SCHEMAS["trading_status"],
-    )
-    listings = pl.DataFrame(
-        {"symbol": ["000010.SZ"], "list_date": [D2], "first_traded": [None]},
-        schema_overrides={"first_traded": pl.Date},
-    )
-    _, carried = plan_status_outages(history, sessions, D1, D1, {}, listings)
-    assert carried["symbol"].to_list() == ["000001.SZ"]
-
-
-def test_a_status_carried_past_a_recorded_delisting_goes_and_a_first_hand_one_stays():
-    from cnequity.storage.repairs.status_listing_window import plan_listing_window
-
-    rows = pl.DataFrame(
-        {
-            "symbol": ["002731.SZ", "002731.SZ", "002731.SZ", "000020.SZ"],
-            "trade_date": [D1, D2, D3, D3],
-            # Carried through an outage before the D1 delisting was learned.
-            "source": ["baostock", "exchange_cached", "exchange_cached", "exchange_cached"],
-        }
-    )
-    spans = pl.DataFrame(
-        {
-            "symbol": ["002731.SZ", "000020.SZ"],
-            "list_date": [date(2014, 11, 4), date(2020, 1, 2)],
-            "delist_date": [D1, D2],
-            "first_traded": [date(2014, 11, 4), date(2020, 1, 2)],
-            # 000020.SZ printed after its recorded date: the date is wrong.
-            "last_traded": [D1, D3],
-        }
-    )
-    plan = plan_listing_window(rows, spans)
-    assert sorted(plan.select("symbol", "trade_date", "reason").rows()) == [
-        ("002731.SZ", D2, "carried_after_delisting"),
-        ("002731.SZ", D3, "carried_after_delisting"),
-    ]

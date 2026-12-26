@@ -196,34 +196,3 @@ def parse_star50_no_change_date(payload: bytes) -> date:
     if "科创50指数样本无变动" not in compact:
         raise ValueError("SSE notice does not explicitly declare unchanged STAR 50 samples")
     return parse_star50_effective_date(payload)
-
-
-_MOVED_TO_CSI300 = frozenset(
-    {
-        "parse_csi300_change_pdf",
-        "parse_csi300_change_table",
-        "parse_csi300_change_workbook",
-        "parse_csi300_coded_change_table",
-        "parse_csi300_conditional_delistings",
-        "parse_csi300_first_session_calendar_date",
-        "parse_csi300_first_session_date",
-        "parse_csi300_inline_workbook",
-        "parse_csi300_mixed_change_table",
-        "parse_csi300_mixed_pair_change_table",
-        "parse_csi300_opening",
-        "parse_csi300_signed_effective_date",
-        "parse_delisting_factbook_text",
-        "parse_sse_delisting_directory",
-        "parse_stock_delisting_authority",
-    }
-)
-
-
-def __getattr__(name: str):
-    # The CSI 300 and delisting parsers moved to ``csi300_notices``; research
-    # scripts that import them from here keep working.
-    if name in _MOVED_TO_CSI300:
-        from cnequity.datasets.index_constituents import csi300_notices
-
-        return getattr(csi300_notices, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

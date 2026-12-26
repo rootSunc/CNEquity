@@ -647,16 +647,6 @@ class DatasetSpec:
     def query_date_col(self) -> str | None:
         return self.date_col or self.partition_col
 
-    @property
-    def reconciliation_lookback(self) -> int:
-        """Compatibility alias for callers that omit the ``_days`` suffix."""
-        return self.reconcile.reconciliation_lookback_days
-
-    @property
-    def reconciliation_lookback_basis(self) -> str:
-        """Compatibility alias for the explicit lookback unit."""
-        return self.reconcile.reconciliation_lookback_mode
-
     def earliest_available(self, today: date, *, trading_days_per_year: int = 242) -> date | None:
         """Rough calendar date before which the source serves nothing.
 
@@ -2903,14 +2893,6 @@ def datasets_by_tier() -> dict[Tier, list[str]]:
     grouped: dict[Tier, list[str]] = {tier: [] for tier in TIERS}
     for spec in _SPECS:
         grouped[spec.tier].append(spec.name)
-    return grouped
-
-
-def datasets_by_support() -> dict[Support, list[str]]:
-    """``{support level: [dataset, ...]}`` for every level, in registry order."""
-    grouped: dict[Support, list[str]] = {level: [] for level in SUPPORT_LEVELS}
-    for spec in _SPECS:
-        grouped[spec.support].append(spec.name)
     return grouped
 
 

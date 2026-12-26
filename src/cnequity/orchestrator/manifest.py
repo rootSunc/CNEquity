@@ -5,7 +5,6 @@ import os
 import sqlite3
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -163,70 +162,6 @@ def _sql_tuple(values: tuple[str, ...]) -> str:
     Only ever called with the frozen tuples above — never with caller input.
     """
     return "(" + ", ".join(f"'{value}'" for value in values) + ")"
-
-
-@dataclass
-class RunRecord:
-    run_id: str
-    job_name: str
-    status: str
-    started_at: str
-    finished_at: str | None = None
-    rows_read: int = 0
-    rows_written: int = 0
-    error_message: str | None = None
-    metadata_json: str = "{}"
-
-
-@dataclass
-class BatchRecord:
-    run_id: str
-    batch_id: str
-    task_id: str
-    dataset: str
-    status: str
-    symbols_json: str = "[]"
-    window_start: str | None = None
-    window_end: str | None = None
-    rows_read: int = 0
-    rows_written: int = 0
-    retry_count: int = 0
-    # ``retry_count`` is orchestrator-owned: a durable retry budget for worker
-    # batches and a one-attempt lineage marker for non-worker retry batches.
-    # Request retries are adapter-local observations and must not be mixed into
-    # it, or a transient HTTP retry could consume a worker retry slot.
-    request_retry_count: int = 0
-    started_at: str | None = None
-    finished_at: str | None = None
-    error_message: str | None = None
-    blocks_compaction: bool = True
-
-
-@dataclass
-class DatasetResult:
-    """One logical dataset/stage receipt in the run manifest.
-
-    This intentionally mirrors the public ``dataset_results`` table rather
-    than the more detailed batch ledger.  A row is upserted by
-    ``(run_id, dataset, stage)`` as a stage moves from an attempt to its final
-    outcome, which keeps status queries deterministic after retries.
-    """
-
-    run_id: str
-    dataset: str
-    stage: str
-    status: str
-    criticality: str = "core"
-    revision_id: str | None = None
-    rows_written: int = 0
-    error_code: str | None = None
-    error_message: str | None = None
-    execution_status: str | None = None
-    coverage_status: str = "unknown"
-    publication_status: str = "none"
-    reason_code: str | None = None
-    result_schema_version: int = 2
-    usable_result: bool = False
 
 
 class _ClosingConnection(sqlite3.Connection):

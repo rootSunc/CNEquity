@@ -126,12 +126,6 @@ class UniverseProfile:
             }
         )
 
-    @property
-    def short_scope_hash(self) -> str:
-        """Short display form; manifests should persist the full hash."""
-
-        return self.scope_hash[:16]
-
     def symbol_scope_hash(self, symbols: Iterable[str]) -> str:
         """Hash this profile together with a concrete, order-independent scope."""
 

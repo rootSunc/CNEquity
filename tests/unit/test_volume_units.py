@@ -15,7 +15,7 @@ from cnequity.domain.schemas import data_version_for
 from cnequity.domain.units import SHARES_PER_LOT, lots_to_shares
 from cnequity.quality.unit_checks import (
     UNIT_CHECK_MIN_ROWS,
-    daily_bars_amount_completeness_findings,
+    daily_bars_unit_findings,
     daily_bars_volume_unit_findings,
 )
 
@@ -355,6 +355,14 @@ def test_thin_sources_are_not_judged(config):
     assert daily_bars_volume_unit_findings(config, anchor) == []
 
 
+def _completeness(config, anchor):
+    return [
+        finding
+        for finding in daily_bars_unit_findings(config, anchor)
+        if finding["check"] == "daily_bars_amount_completeness"
+    ]
+
+
 def test_amount_completeness_surfaces_sina_null_turnover(config):
     anchor = date(2024, 6, 28)
     rows = _rows("sina", volume=SHARES, n=UNIT_CHECK_MIN_ROWS, anchor=anchor)
@@ -362,7 +370,7 @@ def test_amount_completeness_surfaces_sina_null_turnover(config):
         row["amount"] = None
     _write_bars(config, rows)
 
-    findings = daily_bars_amount_completeness_findings(config, anchor)
+    findings = _completeness(config, anchor)
     assert len(findings) == 1
     assert findings[0]["check"] == "daily_bars_amount_completeness"
     assert findings[0]["source"] == "sina"
@@ -390,7 +398,7 @@ def test_amount_completeness_sample_ignores_zero_volume_placeholders(config):
     placeholders = [dict(row, amount=0.0) for row in placeholders]
     _write_bars(config, traded + placeholders)
 
-    assert daily_bars_amount_completeness_findings(config, anchor) == []
+    assert _completeness(config, anchor) == []
 
 
 def test_no_curated_data_is_not_a_finding(config):

@@ -84,27 +84,6 @@ def em_member_levels(boards: pl.DataFrame) -> pl.DataFrame:
     return out.sort("symbol")
 
 
-def board_ancestry(boards: pl.DataFrame) -> pl.DataFrame:
-    """Each board's own level and the codes and names of the boards above it.
-
-    ``[board_code, level, l1_code, l1_name, l2_code, l2_name, l3_code, l3_name]``;
-    columns below a board's own level are null. A board's parents are taken
-    from the stocks that list it, so they are only as current as ``boards``.
-    """
-    members = em_member_levels(boards)
-    levels = board_levels(boards).select("board_code", "level")
-    parts = []
-    for level in (1, 2, 3):
-        keep = [c for c in LEVEL_COLUMNS if int(c[1]) <= level]
-        parts.append(
-            members.filter(pl.col(f"l{level}_code").is_not_null())
-            .select(pl.col(f"l{level}_code").alias("board_code"), *keep)
-            .unique("board_code", keep="first")
-        )
-    ancestry = pl.concat(parts, how="diagonal_relaxed").select("board_code", *LEVEL_COLUMNS)
-    return levels.join(ancestry, on="board_code", how="left")
-
-
 def sw_level_columns() -> list[pl.Expr]:
     """Level columns for Shenwan rows, from the six-digit level-3 ``industry_code``."""
     code = pl.col("industry_code").cast(pl.Utf8)

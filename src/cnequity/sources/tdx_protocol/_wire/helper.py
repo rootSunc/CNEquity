@@ -241,26 +241,3 @@ def dump(buf):
         pprint(hexdump(buf))
     except ImportError:
         pprint(buf)
-
-
-def time_frame(current_time=None):
-    """
-    判断时间是否在交易时间段内
-    :param current_time: 要检查的时间, 如果空则默认当前时间
-    :return: 在交易时间段内返回 True， 否则返回 False
-    """
-    current_time = current_time or datetime.now()
-
-    start_time = datetime.strptime(str(current_time.date()) + "9:30", "%Y-%m-%d%H:%M")
-    end_time = datetime.strptime(str(current_time.date()) + "11:30", "%Y-%m-%d%H:%M")
-
-    if start_time < current_time < end_time:
-        return True
-
-    start_time = datetime.strptime(str(current_time.date()) + "13:00", "%Y-%m-%d%H:%M")
-    end_time = datetime.strptime(str(current_time.date()) + "15:00", "%Y-%m-%d%H:%M")
-
-    if start_time < current_time < end_time:
-        return True
-
-    return False

@@ -57,13 +57,6 @@ INPUTS = ("minute_bars", "minute_bars_5m")
 GAP_REASONS = ("halted", "partial_session", "incomplete")
 
 
-def _partition_day(directory: Path) -> date | None:
-    try:
-        return date.fromisoformat(directory.name.split("=", 1)[1])
-    except (IndexError, ValueError):
-        return None
-
-
 #: Receipts carrying content digests. Older ones lack the key.
 RECEIPT_FORMAT = 2
 

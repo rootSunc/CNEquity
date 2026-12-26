@@ -466,18 +466,6 @@ def attach_refreshes(write, config, run_id: str, *, published: Iterable[str] = (
     return frame.height
 
 
-def record_refreshes(config, run_id: str) -> int | None:
-    """Record the whole-dataset refreshes run *run_id* made, from the run records.
-
-    A dataset refreshed as a whole (``by="write"``) is covered by a refresh
-    that published or found nothing new; the run manifest is where that is
-    said. Returns the ledger snapshot, or ``None`` when there was nothing new.
-    """
-    with ledger(config) as catalog:
-        found = _refresh_seeds(catalog, config, run_id)
-    return record_seeds(config, found, run=f"run:{run_id}") if found else None
-
-
 def _by_day(config, name: str, end: date) -> bool:
     coverage = coverage_of(DATASETS[name], end, config)
     return (

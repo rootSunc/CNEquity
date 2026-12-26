@@ -7,7 +7,7 @@ import ssl
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Any, TypedDict
+from typing import Any
 
 RESULT_SCHEMA_VERSION = 2
 
@@ -161,27 +161,8 @@ PARTIAL_FAILURE_KEYS = frozenset(
 #: Result flags that, when explicitly ``False``, mark a resumable sweep as
 #: incomplete.
 COMPLETION_FLAGS = frozenset({"complete", "coverage_complete"})
-
-
-class StepResult(TypedDict, total=False):
-    """The mapping a registered step returns to the engine.
-
-    Every key is optional; the engine fills defaults. Steps may add their own
-    diagnostic keys, which the engine passes through to the run record.
-    """
-
-    status: str  # success | warning | failed | skipped | blocked | degraded
-    rows_read: int
-    rows_written: int
-    dataset: str  # physical dataset, when it differs from the receipt key
-    reason_code: str | None
-    coverage_status: str  # see COVERAGE_STATUSES
-    usable_result: bool
-    batch_settled: bool  # work done although the result warns (see engine)
-    metrics: dict[str, Any]
-    context_updates: dict[str, Any]
-    # Partial-failure keys (PARTIAL_FAILURE_KEYS) and completion flags
-    # (COMPLETION_FLAGS) are read by the engine as well.
+# Partial-failure keys (PARTIAL_FAILURE_KEYS) and completion flags
+# (COMPLETION_FLAGS) are read by the engine as well.
 
 
 class SourceUnavailableError(RuntimeError):

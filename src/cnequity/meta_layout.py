@@ -115,10 +115,6 @@ SPLIT_FIELDS: dict[str, tuple[Path, tuple[str, ...]]] = {
 OBSOLETE = ("eastmoney_guard.json",)
 
 
-def meta_path(meta_root: Path | str, relative: Path | str) -> Path:
-    return Path(meta_root) / relative
-
-
 def lake_dir(meta_root: Path | str) -> Path:
     """The lake directory beside a data root's ``meta`` directory."""
     return Path(meta_root).parent / LAKE_DIR

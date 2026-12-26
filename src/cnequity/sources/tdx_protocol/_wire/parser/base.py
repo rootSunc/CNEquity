@@ -60,15 +60,6 @@ class BaseParser:
         return year, month, day
 
     @staticmethod
-    def _parse_time(num):
-        """
-
-        :param num:
-        :return:
-        """
-        return (num // 60), (num % 60)
-
-    @staticmethod
     def _cal_price1000(base_p, diff):
         return float(base_p + diff) / 1000
 

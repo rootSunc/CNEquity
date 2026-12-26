@@ -52,21 +52,6 @@ def _has_duplicate_keys(catalog: Catalog, dataset: str, where: str | None = None
     )
 
 
-def files_have_duplicate_keys(catalog: Catalog, dataset: str, files: list[str]) -> bool:
-    """Whether the data files *files* hold two rows with one primary key."""
-    if not files:
-        return False
-    keys = ", ".join(quote_identifier(key) for key in PRIMARY_KEYS[dataset])
-    listed = ", ".join(quote_literal(path) for path in files)
-    return (
-        catalog.execute(
-            f"SELECT 1 FROM read_parquet([{listed}], union_by_name => true, "
-            f"hive_partitioning => false) GROUP BY {keys} HAVING count(*) > 1 LIMIT 1"
-        ).fetchone()
-        is not None
-    )
-
-
 def _partition_key_column(catalog: Catalog, dataset: str) -> str | None:
     """The date partition column, when it is part of the key: partitions then cannot share a key."""
     column = DATASETS[dataset].partition_col
