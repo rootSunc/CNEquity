@@ -552,8 +552,8 @@ def test_tdx_instrument_frame_marks_etf_asset_type():
     sh_out = _filter_instrument_frame(
         pl.DataFrame(
             {
-                "code": ["600519", "510300", "588000", "551000", "551001"],
-                "name": ["Moutai", "HS300", "STAR50", "BondETF", "BondETF"],
+                "code": ["600519", "510300", "588000", "551000", "551001", "506001"],
+                "name": ["Moutai", "HS300", "STAR50", "BondETF", "BondETF", "StarLOF"],
             }
         ),
         "SH",
@@ -569,6 +569,7 @@ def test_tdx_instrument_frame_marks_etf_asset_type():
         "510300.SH": "etf",
         "588000.SH": "etf",
         "551000.SH": "etf",
+        "506001.SH": "etf",
     }
     assert sz_types == {"000001.SZ": "stock", "159915.SZ": "etf"}
 

@@ -31,7 +31,7 @@ CDR_PREFIXES = ("689",)
 # and TDX answered with a NAV series: 436,533 rows in `daily_bars` carrying a
 # close but zero volume and zero turnover on every single one, against 95-99%
 # non-zero volume for every genuine prefix beside it.
-SH_LOF_PREFIXES = ("501", "502")
+SH_LOF_PREFIXES = ("501", "502", "506")
 
 ETF_PREFIXES = {
     "SH": (
