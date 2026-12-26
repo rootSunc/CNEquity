@@ -208,6 +208,10 @@ class Timer:
                 "StartCalendarInterval": EVERY_MINUTE,
                 # A tick may start work that outlives it.
                 "AbandonProcessGroup": True,
+                # Without a type launchd throttles the job and all it starts: on
+                # a busy machine a 1 s publish waited 29 s for the CPU. Not part
+                # of ``matches``: an entry installed before this still works.
+                "ProcessType": "Interactive",
                 "EnvironmentVariables": {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
             }
             if self.stdout is not None:

@@ -53,12 +53,17 @@ def test_launchd_ticks_every_minute_and_names_its_log(timer, monkeypatch):
     job = plistlib.loads(timer.render().encode())
     assert job["StartCalendarInterval"] == [{"Minute": n} for n in range(60)]
     assert job["StandardOutPath"].endswith("tick.log") and "StandardErrorPath" not in job
+    assert job["ProcessType"] == "Interactive"
     assert timer.observe()["installed"] is False
     timer.install()
     seen = timer.observe()
     assert seen["matches"] and seen["active"]
     assert timer.installed_argv() == timer.argv
     assert timer.stdout.parent.is_dir()
+    # An entry installed before the type was written still counts as this one.
+    del job["ProcessType"]
+    timer.plist.write_bytes(plistlib.dumps(job))
+    assert timer.observe()["matches"]
     timer.remove()
     assert not timer.plist.exists()
 
