@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from cnequity.realtime.api import ORDER, Client, Frame, Symbols, _shared_client
@@ -40,6 +40,7 @@ from equitylake_core.realtime import Limits, RealtimeResult
 __all__ = [
     "AsyncClient",
     "abars",
+    "afutures_intraday",
     "afutures_market",
     "afutures_quote",
     "afutures_watch",
@@ -47,6 +48,8 @@ __all__ = [
     "alimit_pool",
     "amarket",
     "amovers",
+    "aoption_chain",
+    "aoptions_quote",
     "aquote",
     "asectors",
     "aticks",
@@ -153,6 +156,28 @@ class AsyncClient:
         self, symbols: Symbols, *, depth: bool = False
     ) -> RealtimeResult:
         return await _run(self.sync.futures_quote_with_receipt, symbols, depth=depth)
+
+    async def futures_intraday(self, symbol: str, *, every: int = 1) -> Frame:
+        return await _run(self.sync.futures_intraday, symbol, every=every)
+
+    async def futures_intraday_with_receipt(self, symbol: str, *, every: int = 1) -> RealtimeResult:
+        return await _run(self.sync.futures_intraday_with_receipt, symbol, every=every)
+
+    async def options_quote(self, symbols: Symbols, *, depth: bool = False) -> Frame:
+        return await _run(self.sync.options_quote, symbols, depth=depth)
+
+    async def options_quote_with_receipt(
+        self, symbols: Symbols, *, depth: bool = False
+    ) -> RealtimeResult:
+        return await _run(self.sync.options_quote_with_receipt, symbols, depth=depth)
+
+    async def option_chain(self, underlying: str, expiry: str | date | None = None) -> Frame:
+        return await _run(self.sync.option_chain, underlying, expiry)
+
+    async def option_chain_with_receipt(
+        self, underlying: str, expiry: str | date | None = None
+    ) -> RealtimeResult:
+        return await _run(self.sync.option_chain_with_receipt, underlying, expiry)
 
     async def futures_market(self, **options) -> Frame:
         return await _run(self.sync.futures_market, **options)
@@ -289,6 +314,27 @@ async def afutures_quote(
 ) -> Frame:
     """:func:`cnequity.realtime.futures_quote`, awaited."""
     return await _run(_shared_client(config, output).futures_quote, symbols, depth=depth)
+
+
+async def afutures_intraday(
+    symbol: str, *, every: int = 1, output: str = "polars", config=None
+) -> Frame:
+    """:func:`cnequity.realtime.futures_intraday`, awaited."""
+    return await _run(_shared_client(config, output).futures_intraday, symbol, every=every)
+
+
+async def aoptions_quote(
+    symbols: Symbols, *, depth: bool = False, output: str = "polars", config=None
+) -> Frame:
+    """:func:`cnequity.realtime.options_quote`, awaited."""
+    return await _run(_shared_client(config, output).options_quote, symbols, depth=depth)
+
+
+async def aoption_chain(
+    underlying: str, expiry: str | date | None = None, *, output: str = "polars", config=None
+) -> Frame:
+    """:func:`cnequity.realtime.option_chain`, awaited."""
+    return await _run(_shared_client(config, output).option_chain, underlying, expiry)
 
 
 async def afutures_market(*, output: str = "polars", config=None, **options) -> Frame:

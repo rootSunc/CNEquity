@@ -21,9 +21,12 @@ cne.ticks("600519", last=50)                         # 最新 50 笔成交
 cne.bars("600519", start="2026-01-01")  # 没有湖：当场取未复权日线
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖：复权日线加上今天
 cne.futures_quote(["rb2705", "IF2701", "SA705"])    # 期货合约
+cne.futures_intraday("rb2705", every=15)            # 期货分时，含夜盘
+cne.options_quote(["io2701C3900", "10012880"])      # 期权合约
+cne.option_chain("510300", "2701")                  # 整条期权链，带隐含波动率和希腊字母
 ```
 
-`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_sectors`、`get_limit_pool`、`get_movers`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。期货另有一组调用，见[期货](#futures)。
+`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_sectors`、`get_limit_pool`、`get_movers`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。期货和期权另有各自的调用，见[期货](#futures)和[期权](#options)。
 
 !!! warning "休市时拿到的是最后一个交易日的价格"
 
@@ -325,6 +328,7 @@ cne.bars(
 cne.futures_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
 cne.futures_market(*, board=None, sort=None, descending=True, top=None, where=None, depth=False, config=None)
 cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=False, via="poll", on_change=None, config=None)
+cne.futures_intraday(symbol, *, every=1, config=None) -> polars.DataFrame
 ```
 
 六家交易所（上期所、上期能源、大商所、郑商所、中金所、广期所）的期货行情，取自新浪；和股票一样有 `*_with_receipt` 写法。代码与湖里的 `futures_bars` 一致（`RB2705.SHF`、`SA2705.CZC`、`IF2701.CFE`）。`rb2705`、`RB2705.SHFE`、郑商所自己的三位写法 `SA705` 和 `螺纹钢2705` 都能识别，交易所由品种推出。板块可以是 `all`、一家交易所（`shf`、`ine`、`dce`、`czc`、`cfe`、`gfe`，也认 `shfe` 等写法）或一个品种（`rb`）。当天的合约清单靠向新浪逐个询问每个品种的各个月份得到，当天内复用：第一次查板块约 5 个请求。从没成交过的合约不在清单里，因为新浪不给它们报价（2026-12-18 有 54 个）。
@@ -337,9 +341,67 @@ cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=Fals
 - 每一行的 `session_state` 按它自己的品种算。日盘：商品 9:00–10:15、10:30–11:30、13:30–15:00；中金所股指期货 9:30–11:30、13:00–15:00；国债期货到 15:15。夜盘 21:00 开始，按品种在 23:00、1:00 或 2:30 结束（据 2026-12-18、19 新浪的时间戳实测），也有品种没有夜盘。夜盘算作下一个交易日，所以周五夜盘行情的 `session_date` 是周一。周五夜盘之后到周一开盘前，有夜盘的品种处于 `break`，没有的处于 `non_trading_day`。节假日前一晚没有夜盘。
 - `is_stale` 标出落后于本品种交易时段的行，以及品种正在交易、但超过 `stale_after` 没有更新的行。
 
-`receipt.session` 取所有品种里最活跃的那个时段，所以周五夜里它是 `continuous`，哪怕中金所已经收盘。请看每一行的 `session_state`。期货暂不提供分时和逐笔。
+`receipt.session` 取所有品种里最活跃的那个时段，所以周五夜里它是 `continuous`，哪怕中金所已经收盘。请看每一行的 `session_state`。期货没有逐笔。
 
 命令行里，`cne quote rb2705 IF2701` 在所有代码都是期货合约时自动切换到期货；`--board shf`（或任一交易所）和 `--futures` 也会切换。AI agent 用 `get_futures_quote`。
+
+### 期货分时 {#futures-intraday}
+
+`cne.futures_intraday("rb2705")` 给出一个合约当前交易日的分时，列和写法同[股票分时](#intraday)，另加 `open_interest`、`product` 和 `exchange`。不同的地方：
+
+- 夜盘在前，日期是夜盘当晚的日期，`session_date` 是它所属的交易日。周五夜盘收盘后到周一开盘前，拿到的是周一这个交易日的夜盘部分。
+- 每根用这一分钟结束的时刻标记。没有成交的分钟没有行，所以不活跃的合约行数较少。
+- `every` 从每一段交易时间的开头切起，任何一根都不跨休息时间：螺纹钢的 30 分钟线在 10:15 有一根只含 15 分钟的线。
+- `amount` 为空：新浪不给每分钟的成交额。`avg_price` 是当前交易日到这一分钟的均价。
+
+命令行是 `cne quote rb2705 --intraday --every 15`，AI agent 用 `get_intraday`。
+
+## 期权 {#options}
+
+```python
+cne.options_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
+cne.option_chain(underlying, expiry=None, *, config=None) -> polars.DataFrame
+```
+
+商品期权（上期所、上期能源、大商所、郑商所、广期所）、中金所股指期权和沪深 ETF 期权的行情，取自新浪；都有 `*_with_receipt` 写法，不建湖也能用。代码与湖里的 `option_bars` 一致（`IO2701C3900.CFE`、`CU2702P98000.SHF`、`10012880.SH`），`io2701c3900`、`m2705-C-3000`、`SR705C5400` 也能识别。
+
+### options_quote() {#options-quote}
+
+查指定的合约，列与期货行情相同，另加 `underlying_symbol`、`option_type`（`C` 认购、`P` 认沽）、`strike`、`expiry_date` 和 `multiplier`。
+
+- `prev_close` 是**昨结算价**，涨跌按它计算。价格是每一单位标的的报价，一手是 `multiplier` 个单位；`volume` 和 `open_interest` 是手数，`amount` 是元。
+- 每一行保留它最后一次成交那天的数据。不活跃的行权价可能停在几天甚至几个月前：`session_date` 是那一天，`is_stale` 为真。
+- 从没成交过的合约没有行情，列在凭证的 `missing` 里。
+
+### option_chain() {#option-chain}
+
+一个标的同一到期月的全部行权价，按到期日、行权价排列，认购在前：
+
+```python
+cne.option_chain("cu2702")            # 商品期权：写期货合约
+cne.option_chain("io2701")            # 股指期权：IO、HO、MO 加月份，或指数代码
+cne.option_chain("000300", "2701")    # 同上
+cne.option_chain("510300")            # ETF 期权：不给到期月时取最近的一个
+cne.option_chain("510300", "all")     # 全部到期月
+```
+
+除报价外，还有这些列：
+
+| 列 | 说明 |
+|---|---|
+| `underlying_last` | 标的的最新价 |
+| `forward`、`forward_source` | 计算用的远期价格：商品期权取标的期货的最新价（`future_last`），股指和 ETF 期权由认购认沽平价推出（`parity`） |
+| `mark`、`mark_basis` | 计算用的期权价格：买一卖一价差不大时取中间价（`mid`），否则取最新成交价（`last`）；当前交易日没有可用价格时为空 |
+| `iv` | 隐含波动率，小数（0.15 即 15%） |
+| `delta`、`gamma`、`vega`、`theta` | 希腊字母；`vega` 对应波动率变动 1.00，`theta` 按年计 |
+| `greeks_status` | `ok`，或没算出来的原因，如 `no_price`、`below_intrinsic`、`no_underlying`、`no_expiry` |
+| `time_to_expiry`、`rate`、`rate_source`、`model` | 剩余年数、利率及其来源、定价模型 |
+
+隐含波动率和希腊字母由 CNEquity 计算，方法和单位同湖里的 `option_greeks`，只是用现价代替结算价，所以盘中的值和收盘后入湖的会有差别。利率取湖里的 3 个月 Shibor，没有湖时按 2%。到期日按交易所规则推算；规则覆盖不到的系列从湖里的 `option_contracts` 读取，没有湖就为空，状态是 `no_expiry`。
+
+行权价清单来自新浪，个别品种会缺最新挂牌的几个。清单里没有行情的行权价不在表中，数量写在凭证的 `warnings` 里。`cne.watch()` 暂不支持期权。
+
+命令行是 `cne quote --chain 510300 --expiry 2701`，加 `--sort volume --top 20` 排序；`cne quote io2701C3900 10012880` 查指定合约。AI agent 用 `get_options`。
 
 ## 返回的列 {#columns}
 
@@ -410,7 +472,7 @@ receipt.missing                              # {'999999.SZ': 'tencent: does not 
 
 | 字段 | 说明 |
 |---|---|
-| `kind` | `quote`、`sectors`、`limit_pool`、`movers`、`intraday` 或 `ticks` |
+| `kind` | `quote`、`sectors`、`limit_pool`、`movers`、`intraday`、`ticks` 或 `option_chain` |
 | `session` | `Session`：`date` 是行情所属的交易日，`state` 是交易时段，`live` 表示价格是否还在变动 |
 | `asked_at` | 发出请求的时间 |
 | `attempts` | 每个源各问了多少只、答了多少只、失败原因，或为什么跳过 |
@@ -446,7 +508,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client` 的 `quote`、`market`、`sectors`、`limit_pool`、`movers`、`watch`、`intraday`、`ticks`、`bars`、`futures_*` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config` 和 `output`。
+`Client` 的 `quote`、`market`、`sectors`、`limit_pool`、`movers`、`watch`、`intraday`、`ticks`、`bars`、`futures_*`、`options_quote`、`option_chain` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config` 和 `output`。
 
 | `Limits` 字段 | 默认 | 说明 |
 |---|---|---|
@@ -483,7 +545,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`aquote`、`amarket`、`asectors`、`alimit_pool`、`amovers`、`aintraday`、`aticks`、`abars`、`afutures_quote`、`afutures_market` 是模块函数的 await 版本，参数相同；`awatch`、`afutures_watch` 返回异步迭代器。`AsyncClient` 的方法与 `Client` 一一对应（`async with AsyncClient() as client: await client.quote(...)`）。每次调用都在工作线程里运行同步客户端（`asyncio.to_thread`）：并发调用的等待相互重叠，但共用同一套连接和限速，不会给数据源增加压力。一个 watch 运行期间占用一个线程，取消后在当前这一轮结束时停止。
+`aquote`、`amarket`、`asectors`、`alimit_pool`、`amovers`、`aintraday`、`aticks`、`abars`、`afutures_quote`、`afutures_market`、`afutures_intraday`、`aoptions_quote`、`aoption_chain` 是模块函数的 await 版本，参数相同；`awatch`、`afutures_watch` 返回异步迭代器。`AsyncClient` 的方法与 `Client` 一一对应（`async with AsyncClient() as client: await client.quote(...)`）。每次调用都在工作线程里运行同步客户端（`asyncio.to_thread`）：并发调用的等待相互重叠，但共用同一套连接和限速，不会给数据源增加压力。一个 watch 运行期间占用一个线程，取消后在当前这一轮结束时停止。
 
 ## 录制到湖里 {#record}
 
@@ -512,9 +574,10 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 | `GET /api/realtime/sectors?kind=concept&sort=pct_change&descending=true&top=20` | 行业、概念或地域排行，`top` 最多 200 |
 | `GET /api/realtime/limit-pool?state=up&board=all&top=20` | 涨停、炸板或跌停的股票，`counts` 是总数 |
 | `GET /api/realtime/movers?window=300&board=all&sort=speed&descending=true&top=20` | 异动；`window` 不是 300 时，服务看过这个板块且隔够时间才有结果 |
-| `GET /api/realtime/intraday/{symbol}?every=1` | 分时，`every` 为 1、5、15、30、60 分钟 |
+| `GET /api/realtime/intraday/{symbol}?every=1` | 分时，`every` 为 1、5、15、30、60 分钟；期货合约也可以 |
 | `GET /api/realtime/ticks/{symbol}?last=100` | 最新逐笔，最多 2000 笔 |
 | `GET /api/realtime/futures?symbols=RB2705,IF2701` 或 `?board=shf&sort=volume&top=20` | 期货行情：最多 80 个合约，或一个板块的排行 |
+| `GET /api/realtime/options?underlying=510300&expiry=2701` 或 `?symbols=IO2701C3900` | 期权链（可加 `sort`、`top`），或最多 80 个合约的行情 |
 | `GET /api/stream/realtime?symbols=…&interval=3` | 服务器推送事件：第一帧是全部行，之后只推有变化的行；午休时继续，收盘后发 `end` 事件并结束；间隔至少 3 秒 |
 
 参数有误或没有源给出行情时返回 400。设置了 `--token` 时同样需要令牌。

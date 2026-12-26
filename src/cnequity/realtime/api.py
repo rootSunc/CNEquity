@@ -21,6 +21,10 @@
         ...
     cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures, any spelling
     cne.futures_market(board="shf", sort="volume", top=10)
+    cne.futures_intraday("rb2705", every=5)             # a contract's minute line, night first
+    cne.options_quote(["io2701C3900", "10012880"])      # options: commodity, index and ETF
+    cne.option_chain("510300", expiry="2701")           # every strike, with IV and Greeks
+    cne.option_chain("cu2702")
 
 Quotes come in the columns of :func:`equitylake_core.realtime.quote_schema`,
 plus ``name_flag`` (the vendor's XD / XR / DR / N / C prefix) and ``speed``
@@ -44,16 +48,24 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
+from cnequity.realtime import futures_minutes, price_moves
 from cnequity.realtime import price_limit_pool as pools
-from cnequity.realtime import price_moves
 from cnequity.realtime import sector_ranking as boards
-from cnequity.realtime.futures import FuturesMarket, SinaFuturesSource, listed_contracts
+from cnequity.realtime.chains import OptionChains
+from cnequity.realtime.futures import (
+    FuturesMarket,
+    SinaFuturesSource,
+    listed_contracts,
+    product_session,
+    stretches,
+    under,
+)
 from cnequity.realtime.market import AShareMarket, live_bond_listing, live_listing
 from cnequity.realtime.minutes import check_every, merge_minutes
 from cnequity.realtime.search import Search
@@ -65,6 +77,8 @@ __all__ = [
     "Client",
     "bars",
     "load_bars",
+    "futures_intraday",
+    "futures_intraday_with_receipt",
     "futures_market",
     "futures_market_with_receipt",
     "futures_quote",
@@ -79,6 +93,10 @@ __all__ = [
     "market_with_receipt",
     "movers",
     "movers_with_receipt",
+    "option_chain",
+    "option_chain_with_receipt",
+    "options_quote",
+    "options_quote_with_receipt",
     "quote",
     "quote_with_receipt",
     "sectors",
@@ -150,6 +168,7 @@ class Client:
         self._sources = QuoteSources(self.config, names=tuple(sources))
         self._futures: RealtimeClient | None = None
         self._futures_lock = threading.Lock()
+        self._options: OptionChains | None = None
         from cnequity.sources import tencent
 
         search = Search(Fetcher({tencent.SOURCE: tencent.policy(self.config)}))
@@ -556,6 +575,59 @@ class Client:
             symbols, interval=interval, until=until, rounds=rounds, depth=depth, via=via
         )
 
+    def futures_intraday(self, symbol: str, *, every: int = 1) -> Frame:
+        """A futures contract's minute line for the trading day, its night session first, in
+        bars of *every* minutes (see :mod:`cnequity.realtime.futures_minutes`)."""
+        return as_output(self.futures_intraday_with_receipt(symbol, every=every).frame, self.output)
+
+    def futures_intraday_with_receipt(self, symbol: str, *, every: int = 1) -> RealtimeResult:
+        check_every(every)
+        result = self._futures_client().intraday(symbol)
+        if not result.frame.height:
+            return result
+        product, day = result.frame.select("product", "session_date").row(0)
+        return RealtimeResult(
+            futures_minutes.merge(result.frame, every, stretches(product, day)),
+            under(result.receipt, product_session(product, result.receipt.asked_at)),
+        )
+
+    # --- options --------------------------------------------------------
+
+    def _option_chains(self) -> OptionChains:
+        with self._futures_lock:
+            if self._options is None:
+                self._options = OptionChains(
+                    Fetcher({SinaFuturesSource.name: self._sources.sina_policy}),
+                    self.config,
+                    futures=self._futures_client,
+                    stocks=self._client,
+                    limits=self._limits,
+                )
+            return self._options
+
+    def options_quote(self, symbols: Symbols, *, depth: bool = False) -> Frame:
+        """The current quote of each option (``io2701C3900``, ``m2705-C-3000``, ``10012880``)."""
+        return as_output(self.options_quote_with_receipt(symbols, depth=depth).frame, self.output)
+
+    def options_quote_with_receipt(
+        self, symbols: Symbols, *, depth: bool = False
+    ) -> RealtimeResult:
+        return self._option_chains().quote(symbols, depth=depth)
+
+    def option_chain(self, underlying: str, expiry: str | date | None = None) -> Frame:
+        """Every strike on *underlying* now, with implied volatility and Greeks.
+
+        *underlying* is a futures contract (``cu2702``), an index (``000300``, ``IO``)
+        or an ETF (``510300``); *expiry* picks an index's or an ETF's month
+        (``2701``; ``all``), the nearest by default. See :mod:`cnequity.realtime.chains`.
+        """
+        return as_output(self.option_chain_with_receipt(underlying, expiry).frame, self.output)
+
+    def option_chain_with_receipt(
+        self, underlying: str, expiry: str | date | None = None
+    ) -> RealtimeResult:
+        return self._option_chains().chain(underlying, expiry)
+
     def close(self) -> None:
         self._sources.close()
 
@@ -891,3 +963,38 @@ def futures_watch_with_receipt(
 ) -> Iterator[RealtimeResult]:
     """:func:`futures_watch`, each frame with its receipt."""
     return _shared_client(config).futures_watch_with_receipt(symbols, **options)
+
+
+def futures_intraday(symbol: str, *, every: int = 1, output: str = "polars", config=None) -> Frame:
+    """A futures contract's minute line (see :meth:`Client.futures_intraday`)."""
+    return _shared_client(config, output).futures_intraday(symbol, every=every)
+
+
+def futures_intraday_with_receipt(symbol: str, *, every: int = 1, config=None) -> RealtimeResult:
+    return _shared_client(config).futures_intraday_with_receipt(symbol, every=every)
+
+
+def options_quote(
+    symbols: Symbols, *, depth: bool = False, output: str = "polars", config=None
+) -> Frame:
+    """The current quote of each option (see :meth:`Client.options_quote`)."""
+    return _shared_client(config, output).options_quote(symbols, depth=depth)
+
+
+def options_quote_with_receipt(
+    symbols: Symbols, *, depth: bool = False, config=None
+) -> RealtimeResult:
+    return _shared_client(config).options_quote_with_receipt(symbols, depth=depth)
+
+
+def option_chain(
+    underlying: str, expiry: str | date | None = None, *, output: str = "polars", config=None
+) -> Frame:
+    """Every strike on *underlying* now, with its Greeks (see :meth:`Client.option_chain`)."""
+    return _shared_client(config, output).option_chain(underlying, expiry)
+
+
+def option_chain_with_receipt(
+    underlying: str, expiry: str | date | None = None, *, config=None
+) -> RealtimeResult:
+    return _shared_client(config).option_chain_with_receipt(underlying, expiry)

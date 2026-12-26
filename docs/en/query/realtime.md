@@ -21,9 +21,12 @@ cne.ticks("600519", last=50)                         # the latest 50 trades
 cne.bars("600519", start="2026-01-01")  # no lake: unadjusted daily bars, fetched now
 cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake: adjusted bars plus today
 cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures contracts
+cne.futures_intraday("rb2705", every=15)            # a contract's minute line, night session included
+cne.options_quote(["io2701C3900", "10012880"])      # option contracts
+cne.option_chain("510300", "2701")                  # a whole chain, with implied volatility and Greeks
 ```
 
-`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_sectors`, `get_limit_pool`, `get_movers`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools). Futures have their own calls, see [Futures](#futures).
+`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_sectors`, `get_limit_pool`, `get_movers`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools). Futures and options have their own calls, see [Futures](#futures) and [Options](#options).
 
 !!! warning "Outside trading hours you get the last session's prices"
 
@@ -325,6 +328,7 @@ Indexes are not adjusted, and their `adj_*` columns are null. An index's volume 
 cne.futures_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
 cne.futures_market(*, board=None, sort=None, descending=True, top=None, where=None, depth=False, config=None)
 cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=False, via="poll", on_change=None, config=None)
+cne.futures_intraday(symbol, *, every=1, config=None) -> polars.DataFrame
 ```
 
 Quotes for the futures of all six exchanges (SHFE, INE, DCE, CZCE, CFFEX, GFEX), from Sina, with `*_with_receipt` forms as for stocks. Symbols are spelled as in the lake's `futures_bars` (`RB2705.SHF`, `SA2705.CZC`, `IF2701.CFE`). `rb2705`, `RB2705.SHFE`, CZCE's own three digits `SA705`, and `螺纹钢2705` all resolve; the exchange is found from the product. A board is `all`, an exchange (`shf`, `ine`, `dce`, `czc`, `cfe`, `gfe`; `shfe` and the like also work), or a product (`rb`). The day's contract list is found by asking Sina for every month of every product, and is kept for the day: about five requests on the first board call. Contracts that have never traded are not on it, because Sina does not quote them (54 on 2026-12-18).
@@ -337,9 +341,67 @@ The columns are the stock quote's, plus `open_interest`, `settle` (null until th
 - Each row's `session_state` is its own product's. Day sessions are 9:00–10:15, 10:30–11:30, and 13:30–15:00 for commodities, 9:30–11:30 and 13:00–15:00 for CFFEX index futures, and until 15:15 for treasury futures. Night sessions start at 21:00 and end at 23:00, 1:00, or 2:30 depending on the product (as measured from Sina's timestamps on 2026-12-18 and 19); some products have none. A night session counts toward the next trading day, so `session_date` for Friday night's quotes is Monday. Between Friday's night session and Monday's open, a product with a night session is in `break`; one without is in `non_trading_day`. No night session is held on the eve of a holiday.
 - `is_stale` marks a row that is behind its product's session, or one whose product is trading but which has gone quiet for longer than `stale_after`.
 
-`receipt.session` is the most active session of any product, so on Friday night it says `continuous` even though CFFEX is closed. Use each row's `session_state` instead. Futures have no minute line or trades here.
+`receipt.session` is the most active session of any product, so on Friday night it says `continuous` even though CFFEX is closed. Use each row's `session_state` instead. Futures have no trades here.
 
 On the command line, `cne quote rb2705 IF2701` switches to futures by itself when every symbol is a contract; `--board shf` (or any exchange) and `--futures` do too. Agents use `get_futures_quote`.
+
+### The futures minute line {#futures-intraday}
+
+`cne.futures_intraday("rb2705")` gives one contract's minute line for the current trading day. The columns and parameters are those of the [stock minute line](#intraday), plus `open_interest`, `product`, and `exchange`. The differences:
+
+- The night session comes first, dated by the night itself; `session_date` is the trading day it belongs to. From the end of Friday's night session until Monday's open, the line is the night part of Monday's trading day.
+- Each bar is labelled by the minute it ends. A minute without a trade has no row, so a quiet contract has fewer rows.
+- `every` cuts from the start of each stretch of trading, and no bar spans a break: rebar's 30-minute bars include one ending at 10:15 that holds only 15 minutes.
+- `amount` is null, because Sina gives no turnover by the minute. `avg_price` is the trading day's average price up to that minute.
+
+On the command line: `cne quote rb2705 --intraday --every 15`. Agents use `get_intraday`.
+
+## Options {#options}
+
+```python
+cne.options_quote(symbols, *, depth=False, config=None) -> polars.DataFrame
+cne.option_chain(underlying, expiry=None, *, config=None) -> polars.DataFrame
+```
+
+Quotes for commodity options (SHFE, INE, DCE, CZCE, GFEX), CFFEX index options, and the ETF options of Shanghai and Shenzhen, from Sina. Both have `*_with_receipt` forms, and neither needs a lake. Symbols are spelled as in the lake's `option_bars` (`IO2701C3900.CFE`, `CU2702P98000.SHF`, `10012880.SH`); `io2701c3900`, `m2705-C-3000`, and `SR705C5400` also resolve.
+
+### options_quote() {#options-quote}
+
+Quotes the contracts you name. The columns are the futures quote's, plus `underlying_symbol`, `option_type` (`C` for a call, `P` for a put), `strike`, `expiry_date`, and `multiplier`.
+
+- `prev_close` is the **previous settlement**, and changes are measured from it. Prices are per unit of the underlying, and one lot is `multiplier` units; `volume` and `open_interest` are in lots and `amount` in yuan.
+- A row keeps the figures of the day the contract last traded. A quiet strike can be days or months behind: `session_date` is that day, and `is_stale` is true.
+- A contract that has never traded has no quote and is listed in the receipt's `missing`.
+
+### option_chain() {#option-chain}
+
+Every strike of one expiry on an underlying, by expiry and strike, calls first:
+
+```python
+cne.option_chain("cu2702")            # commodity options: the futures contract
+cne.option_chain("io2701")            # index options: IO, HO, or MO and the month, or the index code
+cne.option_chain("000300", "2701")    # the same
+cne.option_chain("510300")            # ETF options: the nearest expiry when none is given
+cne.option_chain("510300", "all")     # every expiry
+```
+
+Besides the quote, it has these columns:
+
+| Column | Meaning |
+|---|---|
+| `underlying_last` | The underlying's last price |
+| `forward`, `forward_source` | The forward the options are priced on: the underlying future's last price for commodity options (`future_last`), or put-call parity for index and ETF options (`parity`) |
+| `mark`, `mark_basis` | The option price used: the middle of the best bid and ask when they are close (`mid`), otherwise the last trade (`last`); null when the current trading day has no usable price |
+| `iv` | Implied volatility as a fraction (0.15 is 15%) |
+| `delta`, `gamma`, `vega`, `theta` | Greeks; `vega` is per 1.00 of volatility and `theta` per year |
+| `greeks_status` | `ok`, or why there are none, such as `no_price`, `below_intrinsic`, `no_underlying`, or `no_expiry` |
+| `time_to_expiry`, `rate`, `rate_source`, `model` | Years left, the interest rate and where it came from, and the pricing model |
+
+CNEquity works out the implied volatility and Greeks itself, with the method and units of the lake's `option_greeks` but from current prices instead of settlements, so intraday values differ from those stored after the close. The rate is the lake's three-month Shibor, or 2% without a lake. Expiries follow the exchanges' rules; for a series the rules do not cover, the date comes from the lake's `option_contracts`, and without a lake it is null and the status is `no_expiry`.
+
+Sina supplies the list of strikes, and for a few products it lacks the newest ones. Strikes on the list that have no quote are left out of the table, and the receipt's `warnings` say how many. `cne.watch()` does not cover options yet.
+
+On the command line: `cne quote --chain 510300 --expiry 2701`, with `--sort volume --top 20` to rank, or `cne quote io2701C3900 10012880` for contracts by name. Agents use `get_options`.
 
 ## Columns {#columns}
 
@@ -410,7 +472,7 @@ receipt.missing                              # {'999999.SZ': 'tencent: does not 
 
 | Field | Meaning |
 |---|---|
-| `kind` | `quote`, `sectors`, `limit_pool`, `movers`, `intraday`, or `ticks` |
+| `kind` | `quote`, `sectors`, `limit_pool`, `movers`, `intraday`, `ticks`, or `option_chain` |
 | `session` | A `Session`: `date` is the trading day the quotes belong to, `state` the trading phase, and `live` whether prices can still move |
 | `asked_at` | When the request was made |
 | `attempts` | For each source, how many symbols it was asked for and answered, why requests failed, or why it was skipped |
@@ -446,7 +508,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client`'s `quote`, `market`, `sectors`, `limit_pool`, `movers`, `watch`, `intraday`, `ticks`, `bars`, the `futures_*` calls, and their `_with_receipt` forms take the module functions' parameters, without `config` or `output`.
+`Client`'s `quote`, `market`, `sectors`, `limit_pool`, `movers`, `watch`, `intraday`, `ticks`, `bars`, the `futures_*` calls, `options_quote`, `option_chain`, and their `_with_receipt` forms take the module functions' parameters, without `config` or `output`.
 
 | `Limits` field | Default | Meaning |
 |---|---|---|
@@ -483,7 +545,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`aquote`, `amarket`, `asectors`, `alimit_pool`, `amovers`, `aintraday`, `aticks`, `abars`, `afutures_quote`, and `afutures_market` are awaitable versions of the module functions, with the same parameters. `awatch` and `afutures_watch` return async iterators. `AsyncClient` has the same methods as `Client` (`async with AsyncClient() as client: await client.quote(...)`). Each call runs the synchronous client in a worker thread (`asyncio.to_thread`). Concurrent calls overlap their waits but share the same connections and pacing, so they do not add load on the vendors. A watch occupies one thread while it runs; when cancelled, it stops once the current round ends.
+`aquote`, `amarket`, `asectors`, `alimit_pool`, `amovers`, `aintraday`, `aticks`, `abars`, `afutures_quote`, `afutures_market`, `afutures_intraday`, `aoptions_quote`, and `aoption_chain` are awaitable versions of the module functions, with the same parameters. `awatch` and `afutures_watch` return async iterators. `AsyncClient` has the same methods as `Client` (`async with AsyncClient() as client: await client.quote(...)`). Each call runs the synchronous client in a worker thread (`asyncio.to_thread`). Concurrent calls overlap their waits but share the same connections and pacing, so they do not add load on the vendors. A watch occupies one thread while it runs; when cancelled, it stops once the current round ends.
 
 ## Recording into the lake {#record}
 
@@ -512,9 +574,10 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 | `GET /api/realtime/sectors?kind=concept&sort=pct_change&descending=true&top=20` | An industry, concept, or region ranking, `top` up to 200 |
 | `GET /api/realtime/limit-pool?state=up&board=all&top=20` | Limit-up, broken, or limit-down stocks; `counts` has the totals |
 | `GET /api/realtime/movers?window=300&board=all&sort=speed&descending=true&top=20` | The fastest movers; a `window` other than 300 works only once the server has seen that board long enough ago |
-| `GET /api/realtime/intraday/{symbol}?every=1` | The minute line, `every` 1, 5, 15, 30 or 60 minutes |
+| `GET /api/realtime/intraday/{symbol}?every=1` | The minute line, `every` 1, 5, 15, 30 or 60 minutes; a futures contract works too |
 | `GET /api/realtime/ticks/{symbol}?last=100` | The latest trades, up to 2,000 |
 | `GET /api/realtime/futures?symbols=RB2705,IF2701` or `?board=shf&sort=volume&top=20` | Futures quotes: up to 80 contracts, or a board ranking |
+| `GET /api/realtime/options?underlying=510300&expiry=2701` or `?symbols=IO2701C3900` | An option chain (with `sort` and `top`), or quotes for up to 80 contracts |
 | `GET /api/stream/realtime?symbols=…&interval=3` | Server-sent events. The first frame has every row, later frames only rows that changed. The stream continues through the lunch break and sends an `end` event after the close. The interval is at least 3 seconds |
 
 A bad argument, or no source answering, returns 400. With `--token` set, a token is required here too.

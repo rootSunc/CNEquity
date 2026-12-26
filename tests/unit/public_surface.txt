@@ -166,9 +166,11 @@ cne query --symbol
 cne quote
 cne quote --asc
 cne quote --board
+cne quote --chain
 cne quote --config
 cne quote --depth
 cne quote --every
+cne quote --expiry
 cne quote --file
 cne quote --format
 cne quote --futures

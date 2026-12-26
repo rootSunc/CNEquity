@@ -43,6 +43,38 @@ TABLE_COLUMNS = (
 )
 #: The table's columns for futures: open interest in place of turnover.
 FUTURES_COLUMNS = (*TABLE_COLUMNS[:-1], "open_interest")
+#: The table's columns for options, alone and in a chain (``expiry_date`` only when it varies).
+OPTION_COLUMNS = (
+    "symbol",
+    "name",
+    "strike",
+    "option_type",
+    "expiry_date",
+    "last",
+    "pct_change",
+    "bid1",
+    "ask1",
+    "volume",
+    "amount",
+    "open_interest",
+)
+CHAIN_COLUMNS = (
+    "symbol",
+    "expiry_date",
+    "strike",
+    "option_type",
+    "last",
+    "pct_change",
+    "bid1",
+    "ask1",
+    "volume",
+    "open_interest",
+    "iv",
+    "delta",
+    "gamma",
+    "theta",
+    "vega",
+)
 DEFAULT_BOARD_TOP = 30
 DEFAULT_TICKS = 30
 #: The table's columns for a minute line and for trades.
@@ -151,6 +183,21 @@ _STATES = {
     ),
 )
 @click.option(
+    "--chain",
+    default=None,
+    metavar="UNDERLYING",
+    help=N_(
+        "Show every option on UNDERLYING with implied volatility and Greeks: a futures "
+        "contract (cu2702), an index (000300) or an ETF (510300)."
+    ),
+)
+@click.option(
+    "--expiry",
+    default=None,
+    metavar="MONTH",
+    help=N_("With --chain, an index's or ETF's expiry month (2701), or all; default the nearest."),
+)
+@click.option(
     "--sort",
     default=None,
     help=N_("Sort by this column, largest first (default pct_change with --board)."),
@@ -220,6 +267,8 @@ def quote_cmd(
     sectors: str | None,
     pool: str | None,
     window: float | None,
+    chain: str | None,
+    expiry: str | None,
     sort: str | None,
     asc: bool,
     top: int | None,
@@ -249,6 +298,9 @@ def quote_cmd(
       cne quote 600519 --ticks --top 50
       cne quote rb2705 IF2701 SA705
       cne quote --board shf --sort volume --top 10
+      cne quote rb2705 --intraday --every 15
+      cne quote io2701C3900 10012880
+      cne quote --chain 510300 --expiry 2701
       cne quote --sectors concept --top 10
       cne quote --limit-pool up
       cne quote --movers 300 --top 20
@@ -256,6 +308,7 @@ def quote_cmd(
     """
     from cnequity.realtime import Client
     from cnequity.realtime.futures import is_future
+    from cnequity.realtime.options import is_option
     from cnequity.realtime.price_moves import WindowNotFilled
     from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
 
@@ -269,7 +322,19 @@ def quote_cmd(
     if board and wanted:
         raise click.UsageError(_("give symbols or --board, not both"))
     following = interval is not None or stream
-    if sectors or pool or window is not None:
+    options = bool(wanted and all(map(is_option, wanted)))
+    if expiry is not None and chain is None:
+        raise click.UsageError(_("--expiry goes with --chain"))
+    if chain is not None or options:
+        picked = wanted if chain is not None else ()
+        others = board or futures or sectors or pool or window is not None
+        if picked or others or following or intraday or ticks or every or source != "auto":
+            raise click.UsageError(
+                _("options and --chain take --depth, --top, --sort and --format only")
+            )
+        if chain is not None and depth:
+            raise click.UsageError(_("--chain shows the best bid and ask only"))
+    elif sectors or pool or window is not None:
         mixed = wanted or futures or following or intraday or ticks or every or depth
         several = sum((bool(sectors), bool(pool), window is not None)) > 1
         if mixed or several or (sectors and board) or source != "auto":
@@ -291,8 +356,8 @@ def quote_cmd(
         raise click.UsageError(_("--stream is pushed by Sina only"))
     series = "intraday" if intraday else "ticks" if ticks else None
     futures = futures or board in FUTURES_BOARDS or bool(wanted and all(map(is_future, wanted)))
-    if futures and (series is not None or source not in ("auto", "sina")):
-        raise click.UsageError(_("futures take quotes only, from Sina"))
+    if futures and (ticks or source not in ("auto", "sina")):
+        raise click.UsageError(_("futures have no trades, and come from Sina only"))
     if every is not None and not intraday:
         raise click.UsageError(_("--every goes with --intraday"))
     if series is not None:
@@ -312,18 +377,18 @@ def quote_cmd(
     try:
         with Client(config) as client:
             if window is not None:
-                options = {
+                asked = {
                     "board": board,
                     "sort": sort or "speed",
                     "descending": not asc,
                     "top": top or DEFAULT_BOARD_TOP,
                 }
                 try:
-                    result = client.movers_with_receipt(window, **options)
+                    result = client.movers_with_receipt(window, **asked)
                 except WindowNotFilled as exc:
                     note = _("Watching the board for {seconds}s…")
                     click.echo(note.format(seconds=f"{exc.seconds_left:.0f}"), err=True)
-                    result = client.movers_with_receipt(window, wait=True, **options)
+                    result = client.movers_with_receipt(window, wait=True, **asked)
                 _emit(result.frame, result.receipt, fmt=fmt, depth=False, columns=MOVER_COLUMNS)
                 return
             if sectors or pool:
@@ -336,15 +401,22 @@ def quote_cmd(
                     )
                 else:
                     result = client.limit_pool_with_receipt(pool, board=board)
-                    frame = result.frame
-                    if sort:
-                        _require_column(frame, sort)
-                        frame = frame.sort(sort, descending=not asc, nulls_last=True)
-                    result = type(result)(frame if top is None else frame.head(top), result.receipt)
+                    result = type(result)(_cut(result.frame, sort, asc, top), result.receipt)
                 columns = SECTOR_COLUMNS if sectors else POOL_COLUMNS
                 _emit(result.frame, result.receipt, fmt=fmt, depth=False, columns=columns)
                 return
-            if futures:
+            if chain is not None or options:
+                if chain is not None:
+                    result = client.option_chain_with_receipt(chain, expiry)
+                else:
+                    result = client.options_quote_with_receipt(wanted, depth=True)
+                frame = _cut(result.frame, sort, asc, top)
+                columns = CHAIN_COLUMNS if chain is not None else OPTION_COLUMNS
+                if chain is not None and frame["expiry_date"].n_unique() < 2:
+                    columns = tuple(name for name in columns if name != "expiry_date")
+                _emit(frame, result.receipt, fmt=fmt, depth=depth, columns=columns, exact=True)
+                return
+            if futures and series is None:
                 result = _futures(
                     client,
                     wanted,
@@ -376,9 +448,12 @@ def quote_cmd(
             if series is not None:
                 (symbol,) = wanted
                 if series == "intraday":
-                    result = client.intraday_with_receipt(
-                        symbol, every=int(every or 1), source=source
-                    )
+                    if futures:
+                        result = client.futures_intraday_with_receipt(symbol, every=int(every or 1))
+                    else:
+                        result = client.intraday_with_receipt(
+                            symbol, every=int(every or 1), source=source
+                        )
                     if top:
                         result = type(result)(result.frame.tail(top), result.receipt)
                 else:
@@ -398,13 +473,7 @@ def quote_cmd(
                 )
             else:
                 result = client.quote_with_receipt(wanted, depth=depth, source=source)
-                frame = result.frame
-                if sort:
-                    _require_column(frame, sort)
-                    frame = frame.sort(sort, descending=not asc, nulls_last=True)
-                if top:
-                    frame = frame.head(top)
-                result = type(result)(frame, result.receipt)
+                result = type(result)(_cut(result.frame, sort, asc, top), result.receipt)
     except UnknownSymbol as exc:
         message = _("Unknown symbol {query}").format(query=exc.query)
         if exc.candidates:
@@ -443,13 +512,15 @@ def _futures(client, wanted, board, sort, asc, top, depth, *, interval, stream, 
             depth=depth,
         )
     result = client.futures_quote_with_receipt(wanted, depth=depth)
-    frame = result.frame
+    return type(result)(_cut(result.frame, sort, asc, top), result.receipt)
+
+
+def _cut(frame, sort, asc, top):
+    """*frame* sorted by the column *sort* names, its first *top* rows."""
     if sort:
         _require_column(frame, sort)
         frame = frame.sort(sort, descending=not asc, nulls_last=True)
-    if top:
-        frame = frame.head(top)
-    return type(result)(frame, result.receipt)
+    return frame.head(top) if top else frame
 
 
 def _symbols_in(path: Path) -> list[str]:
@@ -482,7 +553,13 @@ def _notes(receipt) -> list[str]:
 
 
 def _emit(
-    frame, receipt, *, fmt: str, depth: bool, columns: tuple[str, ...] = TABLE_COLUMNS
+    frame,
+    receipt,
+    *,
+    fmt: str,
+    depth: bool,
+    columns: tuple[str, ...] = TABLE_COLUMNS,
+    exact: bool = False,
 ) -> None:
     if fmt == "json":
         click.echo(json.dumps(_json_payload(frame, receipt), ensure_ascii=False, default=str))
@@ -495,7 +572,7 @@ def _emit(
             click.echo(note, err=True)
         return
     click.echo(_session_line(receipt))
-    click.echo(_table(frame, columns=columns))
+    click.echo(_table(_exact(frame) if exact else frame, columns=columns))
     if depth:
         for row in frame.head(10).iter_rows(named=True):
             click.echo(_book(row))
@@ -511,6 +588,8 @@ def _emit_series(frame, receipt, *, fmt: str, kind: str) -> None:
     import polars as pl
 
     columns = INTRADAY_COLUMNS if kind == "intraday" else TICK_COLUMNS
+    if "open_interest" in frame.columns:
+        columns = (*INTRADAY_COLUMNS[:-1], "open_interest")  # a futures contract
     stamp = columns[0]
     shown = frame.select([name for name in columns if name in frame.columns])
     if shown.height:
@@ -540,6 +619,20 @@ def _json_payload(frame, receipt) -> dict:
         "missing": dict(receipt.missing),
         "origin": "realtime",
     }
+
+
+def _exact(frame):
+    """*frame* with its decimals as text, as many as each has: option prices run from
+    0.0001 to tens of thousands in one table."""
+    import polars as pl
+
+    def shown(value: float) -> str:
+        if abs(value) < 0.01:
+            return f"{value:.3g}"
+        return f"{value:,.4f}".rstrip("0").rstrip(".")
+
+    floats = [n for n, t in frame.schema.items() if t == pl.Float64 and n != "amount"]
+    return frame.with_columns(pl.col(floats).map_elements(shown, return_dtype=pl.Utf8))
 
 
 def _table(frame, *, columns: tuple[str, ...] = TABLE_COLUMNS) -> str:
@@ -573,8 +666,8 @@ def _book(row: dict) -> str:
 
 
 def _level(side: str, level: int, price, volume) -> str:
-    # Three decimals for a fund's tick, two for a stock's.
-    shown_price = "-" if price is None else f"{price:.3f}".removesuffix("0")
+    # Four decimals for an ETF option's tick, three for a fund's, two for a stock's.
+    shown_price = "-" if price is None else f"{price:.4f}".removesuffix("0").removesuffix("0")
     shown_volume = "-" if volume is None else f"{volume:,}"
     return f"  {side}{level}  {shown_price:>10}  {shown_volume:>14}"
 

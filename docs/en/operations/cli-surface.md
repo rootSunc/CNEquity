@@ -31,7 +31,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne profile list` | none | Lists built-in scopes |
 | `cne profile show` | none | Shows a built-in scope |
 | `cne query` | conditional | SQL reads the lake; fetches data on an on-demand cache miss or refresh |
-| `cne quote` | when run | Requests realtime quotes, a sector ranking, the limit pool or the fastest movers from Tencent/Sina/TDX and prints them; with a lake, reads names, price limits, market caps and limit-up streaks from it; writes nothing |
+| `cne quote` | when run | Requests realtime quotes, a sector ranking, the limit pool, the fastest movers or an option chain from Tencent/Sina/TDX and prints them; with a lake, reads names, price limits, market caps, limit-up streaks, the interest rate and option expiries from it; writes nothing |
 | `cne realtime record` | when run | During the session, requests the [quote_snapshots] scope from Tencent/Sina/TDX every interval and spools changed rows under the data root; exits after the close; the next daily update publishes them |
 | `cne repair adj-factors` | --refresh-sources only | Offline preview with a saved plan by default; --apply publishes supported corrections, retains old revisions and unresolved diagnostics, and saves bounded historical progress |
 | `cne repair bar-amounts` | only with --apply | Read-only preview by default; --apply requests TDX to cross-check Sina-filled daily bars and fills turnover only, never prices or volumes |

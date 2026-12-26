@@ -1146,6 +1146,10 @@ msgstr "--archive-url 必须是上期所的 HTTPS 链接"
 msgid "--bars needs --start"
 msgstr "--bars 需要配合 --start"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--chain shows the best bid and ask only"
+msgstr "--chain 只显示买一和卖一"
+
 #: cnequity/cli/run_cmds.py
 msgid "--core-only runs only the core backbone and cannot be combined with --group / --all-groups / --stale-only."
 msgstr "--core-only 只跑核心骨架，不能和 --group / --all-groups / --stale-only 同用。"
@@ -1201,6 +1205,10 @@ msgstr "--every 只能与 --intraday 一起用"
 #: cnequity/orchestrator/backfill_request.py
 msgid "--exchange / --refresh only apply to derivatives datasets"
 msgstr "--exchange / --refresh 只适用于衍生品采集数据集"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "--expiry goes with --chain"
+msgstr "--expiry 需要和 --chain 一起用"
 
 #: cnequity/cli/run_cmds.py
 msgid "--groups cannot be empty"
@@ -5842,6 +5850,10 @@ msgid "Show disk use, manage old versions, export Parquet."
 msgstr "查看占用、管理旧版本、导出 Parquet。"
 
 #: cnequity/cli/realtime_cmds.py
+msgid "Show every option on UNDERLYING with implied volatility and Greeks: a futures contract (cu2702), an index (000300) or an ETF (510300)."
+msgstr "显示 UNDERLYING 的整条期权链，带隐含波动率和希腊字母：期货合约（cu2702）、指数（000300）或 ETF（510300）。"
+
+#: cnequity/cli/realtime_cmds.py
 msgid "Show one symbol's minute line for the session instead of its quote."
 msgstr "显示一个代码当天的分时线，而不是行情。"
 
@@ -5884,6 +5896,9 @@ msgid ""
 "  cne quote 600519 --ticks --top 50\n"
 "  cne quote rb2705 IF2701 SA705\n"
 "  cne quote --board shf --sort volume --top 10\n"
+"  cne quote rb2705 --intraday --every 15\n"
+"  cne quote io2701C3900 10012880\n"
+"  cne quote --chain 510300 --expiry 2701\n"
 "  cne quote --sectors concept --top 10\n"
 "  cne quote --limit-pool up\n"
 "  cne quote --movers 300 --top 20\n"
@@ -5891,12 +5906,12 @@ msgid ""
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
-"\n"
+"\n"
 "代码可用任意写法：600519、600519.SH、sh600519、贵州茅台、茅台、gzmt。\n"
 "指数需带后缀：000300.SH。没有湖也能用；有湖时由湖补充名称、涨跌停价、\n"
 "市值和换手率。\n"
 "\n"
-"\n"
+"\n"
 "  cne quote 600519 000001 茅台\n"
 "  cne quote 600519 --depth\n"
 "  cne quote 600519 000001 --watch 3\n"
@@ -5906,6 +5921,9 @@ msgstr ""
 "  cne quote 600519 --ticks --top 50\n"
 "  cne quote rb2705 IF2701 SA705\n"
 "  cne quote --board shf --sort volume --top 10\n"
+"  cne quote rb2705 --intraday --every 15\n"
+"  cne quote io2701C3900 10012880\n"
+"  cne quote --chain 510300 --expiry 2701\n"
 "  cne quote --sectors concept --top 10\n"
 "  cne quote --limit-pool up\n"
 "  cne quote --movers 300 --top 20\n"
@@ -7510,6 +7528,10 @@ msgstr "Windows 任务计划程序"
 msgid "With --bars/--derivatives: coverage window start (inclusive)."
 msgstr "配合 --bars/--derivatives：覆盖窗口起点（含）。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "With --chain, an index's or ETF's expiry month (2701), or all; default the nearest."
+msgstr "配合 --chain：指数或 ETF 期权的到期月（2701），或 all；默认最近的一个。"
+
 #: cnequity/cli/quality_cmds.py
 msgid "With --datasets --gate: whether only core datasets can fail the gate, with the rest listed. Default: core only, or every dataset of the groups named by --groups."
 msgstr "配合 --datasets --gate：是否只让核心数据集使门禁失败、其余只列出。默认只看核心；用 --groups 点名时按这些组的全部数据集。"
@@ -7996,8 +8018,8 @@ msgid "fund listing dates"
 msgstr "基金上市日期"
 
 #: cnequity/cli/realtime_cmds.py
-msgid "futures take quotes only, from Sina"
-msgstr "期货只提供行情快照，来源为新浪"
+msgid "futures have no trades, and come from Sina only"
+msgstr "期货没有逐笔成交，且只来自新浪"
 
 #: cnequity/cli/maintain_cmds.py
 msgid "futures_continuous must be recomputed in full and does not support --start / --end"
@@ -8234,6 +8256,10 @@ msgstr "开盘集合竞价"
 #, python-brace-format
 msgid "option_greeks: {value} sessions lack results or have changed dependencies; run cne derive option_greeks"
 msgstr "option_greeks：{value} 个交易日缺结果或依赖已变化；运行 cne derive option_greeks"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "options and --chain take --depth, --top, --sort and --format only"
+msgstr "期权和 --chain 只能搭配 --depth、--top、--sort、--format"
 
 #: cnequity/diagnostics/health_page.py
 msgid "overseas egress"

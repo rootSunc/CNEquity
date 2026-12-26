@@ -1,5 +1,6 @@
 """Realtime A-share quotes: ``cne.quote``, ``market``, ``watch``, ``intraday``, ``ticks``, ``bars``,
-and futures quotes (``futures_quote``, ``futures_market``, ``futures_watch``, :mod:`.futures`) (:mod:`.api`);
+futures (``futures_quote``, ``futures_market``, ``futures_watch``, ``futures_intraday``, :mod:`.futures`)
+and options (``options_quote``, ``option_chain``, :mod:`.options`, :mod:`.chains`) (:mod:`.api`);
 their asyncio forms (``aquote``, ``awatch``... and ``AsyncClient``, :mod:`.aio`).
 
 ``sectors`` ranks the sectors (:mod:`.sector_ranking`) and ``limit_pool`` lists the
@@ -14,6 +15,7 @@ writes to the lake.
 from cnequity.realtime.aio import (
     AsyncClient,
     abars,
+    afutures_intraday,
     afutures_market,
     afutures_quote,
     afutures_watch,
@@ -21,6 +23,8 @@ from cnequity.realtime.aio import (
     alimit_pool,
     amarket,
     amovers,
+    aoption_chain,
+    aoptions_quote,
     aquote,
     asectors,
     aticks,
@@ -29,6 +33,8 @@ from cnequity.realtime.aio import (
 from cnequity.realtime.api import (
     Client,
     bars,
+    futures_intraday,
+    futures_intraday_with_receipt,
     futures_market,
     futures_market_with_receipt,
     futures_quote,
@@ -43,6 +49,10 @@ from cnequity.realtime.api import (
     market_with_receipt,
     movers,
     movers_with_receipt,
+    option_chain,
+    option_chain_with_receipt,
+    options_quote,
+    options_quote_with_receipt,
     quote,
     quote_with_receipt,
     sectors,
@@ -76,6 +86,7 @@ __all__ = [
     "Session",
     "UnknownSymbol",
     "abars",
+    "afutures_intraday",
     "afutures_market",
     "afutures_quote",
     "afutures_watch",
@@ -83,12 +94,16 @@ __all__ = [
     "alimit_pool",
     "amarket",
     "amovers",
+    "aoption_chain",
+    "aoptions_quote",
     "aquote",
     "asectors",
     "aticks",
     "awatch",
     "bars",
     "load_bars",
+    "futures_intraday",
+    "futures_intraday_with_receipt",
     "futures_market",
     "futures_market_with_receipt",
     "futures_quote",
@@ -103,6 +118,10 @@ __all__ = [
     "market_with_receipt",
     "movers",
     "movers_with_receipt",
+    "option_chain",
+    "option_chain_with_receipt",
+    "options_quote",
+    "options_quote_with_receipt",
     "quote",
     "quote_with_receipt",
     "sectors",

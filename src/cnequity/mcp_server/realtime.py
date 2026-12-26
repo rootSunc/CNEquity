@@ -1,5 +1,5 @@
 """Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``,
-``get_ticks``, ``get_futures_quote``, ``get_sectors``, ``get_limit_pool``, and ``get_movers``.
+``get_ticks``, ``get_futures_quote``, ``get_options``, ``get_sectors``, ``get_limit_pool``, and ``get_movers``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -121,6 +121,74 @@ FUTURES_UNITS = (
     "Products keep different hours (night sessions end 23:00, 01:00 or 02:30, or there is "
     "none): each row's session_state and session_date are its own product's; a night "
     "belongs to the next trading day."
+)
+FUTURES_INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume", "open_interest", "source")
+FUTURES_INTRADAY_UNITS = (
+    "Fetched from Sina just now; not stored in the lake. One row per bar, labelled by the minute "
+    "it ends, the night session first; a minute without a trade has no row, and no bar spans a "
+    "break. price is the bar's last price in the contract's quote unit, avg_price the trading "
+    "day's VWAP so far, volume the bar's lots, open_interest the lots open at its end. Sina "
+    "gives no turnover by the minute."
+)
+OPTION_COLUMNS = (
+    "symbol",
+    "name",
+    "underlying_symbol",
+    "option_type",
+    "strike",
+    "expiry_date",
+    "last",
+    "change",
+    "pct_change",
+    "prev_close",
+    "open",
+    "high",
+    "low",
+    "bid1",
+    "ask1",
+    "volume",
+    "amount",
+    "open_interest",
+    "multiplier",
+    "quote_time",
+    "session_state",
+    "is_stale",
+)
+CHAIN_COLUMNS = (
+    "symbol",
+    "expiry_date",
+    "strike",
+    "option_type",
+    "last",
+    "pct_change",
+    "bid1",
+    "ask1",
+    "volume",
+    "open_interest",
+    "underlying_last",
+    "forward",
+    "mark",
+    "mark_basis",
+    "iv",
+    "delta",
+    "gamma",
+    "vega",
+    "theta",
+    "greeks_status",
+    "is_stale",
+)
+OPTION_UNITS = (
+    "Fetched from Sina just now; not stored in the lake. Prices per unit of the underlying, as "
+    "quoted; one lot is multiplier units. prev_close is the previous settlement, so pct_change "
+    "follows the exchanges. volume and open_interest in lots, amount in yuan. A line keeps the "
+    "day of its last trade: is_stale marks a strike not traded in the current trading day, "
+    "whose figures are that earlier day's."
+)
+CHAIN_UNITS = (
+    f"{OPTION_UNITS} iv and Greeks are worked out here, not published: iv as a fraction (0.15 is "
+    "15%), vega per 1.00 of volatility, theta per year, as the lake's option_greeks. They "
+    "price mark (mark_basis: mid of bid and ask, or last trade) off forward (the futures "
+    "price, or put-call parity for an index or ETF); greeks_status says why a row has none."
 )
 FUTURES_BOARDS = ("all", "shf", "ine", "dce", "czc", "cfe", "gfe")
 SECTOR_KINDS = ("industry", "industry_l2", "concept", "region")
@@ -264,12 +332,22 @@ def get_intraday(config: Config, *, symbol: Any, every: int | None = None) -> di
         span = 0
     if span not in EVERY:
         raise ToolError(f"every must be one of {', '.join(map(str, EVERY))}, got {every!r}")
+    from cnequity.realtime.futures import is_future
+
     (one,) = wanted
+    future = is_future(one)
 
     def ask() -> RealtimeResult:
-        return _client(config).intraday_with_receipt(one, every=span)
+        client = _client(config)
+        line = client.futures_intraday_with_receipt if future else client.intraday_with_receipt
+        return line(one, every=span)
 
-    out = _answer(ask, depth=False, columns=INTRADAY_COLUMNS, units=INTRADAY_UNITS)
+    out = _answer(
+        ask,
+        depth=False,
+        columns=FUTURES_INTRADAY_COLUMNS if future else INTRADAY_COLUMNS,
+        units=FUTURES_INTRADAY_UNITS if future else INTRADAY_UNITS,
+    )
     out["every"] = span
     return out
 
@@ -334,6 +412,51 @@ def get_futures_quote(
     )
     out["board"] = key
     out["sort"] = {"column": sort, "descending": bool(descending)}
+    return out
+
+
+def get_options(
+    config: Config,
+    *,
+    symbols: Any = None,
+    underlying: str | None = None,
+    expiry: str | None = None,
+    sort: str | None = None,
+    descending: bool = True,
+    top: int | None = None,
+) -> dict:
+    """Option quotes: the contracts named, or an underlying's chain with IV and Greeks."""
+    wanted = _symbols(symbols) if symbols else []
+    if bool(wanted) == bool(underlying):
+        raise ToolError("give symbols (e.g. ['IO2701C3900']) or an underlying, not both")
+    if wanted:
+        if expiry is not None:
+            raise ToolError("expiry goes with underlying")
+        if len(wanted) > MAX_SYMBOLS:
+            raise ToolError(f"at most {MAX_SYMBOLS} symbols per call, got {len(wanted)}")
+
+        def ask() -> RealtimeResult:
+            return _client(config).options_quote_with_receipt(wanted, depth=True)
+
+        return _answer(ask, False, columns=OPTION_COLUMNS, units=OPTION_UNITS)
+    if sort is not None and (
+        sort not in CHAIN_COLUMNS or sort in ("symbol", "option_type", "mark_basis")
+    ):
+        raise ToolError(f"sort must be a numeric column such as volume, got {sort!r}")
+    cut = MAX_TOP if top is None else _top(top)
+    whole = 0
+
+    def ask_chain() -> RealtimeResult:
+        nonlocal whole
+        found = _client(config).option_chain_with_receipt(str(underlying), expiry)
+        frame, whole = found.frame, found.frame.height
+        if sort is not None:
+            frame = frame.sort(sort, descending=bool(descending), nulls_last=True)
+        return RealtimeResult(frame.head(cut), found.receipt)
+
+    out = _answer(ask_chain, False, columns=CHAIN_COLUMNS, units=CHAIN_UNITS)
+    # A cut chain must not pass for the whole one.
+    out["underlying"], out["strikes_quoted"] = str(underlying), whole
     return out
 
 

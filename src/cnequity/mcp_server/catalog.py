@@ -53,7 +53,7 @@ TOOLS: list[dict] = [
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
             "run_sql for aggregation, and get_quote / get_market_snapshot / "
-            "get_intraday / get_ticks / get_futures_quote / get_sectors / get_limit_pool "
+            "get_intraday / get_ticks / get_futures_quote / get_options / get_sectors / get_limit_pool "
             "/ get_movers for what is trading right now (no "
             "lake holds that)."
         ),
@@ -342,15 +342,16 @@ TOOLS += [
             "running average price, and the bar's volume and amount. 240 one-minute bars "
             "for a full session; pass every=5, 15, 30 or 60 for fewer, larger bars. Use "
             "it for 'how did X trade today'; for earlier days use query_bars on the "
-            "lake's minute_bars. Read `session`: when `live` is false this is the last "
-            "session's line, and `warning` says so."
+            "lake's minute_bars. A futures contract (RB2705) works too: its night session "
+            "comes first and each bar has the open interest. Read `session`: when `live` is "
+            "false this is the last session's line, and `warning` says so."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "symbol": {
                     "type": "string",
-                    "description": "One code or name, e.g. '600519.SH', '茅台', '000300.SH'.",
+                    "description": "One code or name, e.g. '600519.SH', '茅台', '000300.SH', 'RB2705'.",
                 },
                 "every": {
                     "type": "integer",
@@ -430,6 +431,45 @@ TOOLS += [
             },
         },
         "handler": realtime.get_futures_quote,
+    },
+    {
+        "name": "get_options",
+        "description": (
+            "Current quotes of China's exchange-traded options (commodity, CFFEX index, SSE and "
+            "SZSE ETF), fetched from Sina now and not stored. Give `underlying` for the "
+            "whole chain with implied volatility and Greeks: a futures contract ('cu2702'), an "
+            "index ('000300', '000852', '000016') or an ETF ('510300'), with `expiry` ('2701', "
+            "or 'all') for an index or ETF, the nearest month by default. Or give `symbols` for "
+            "up to 80 contracts named ('IO2701C3900', 'm2705-C-3000', '10012880'). Many "
+            "strikes hardly trade: read is_stale and greeks_status before quoting a row. For "
+            "history use query_dataset on option_bars and option_greeks."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Contracts, at most 80, instead of underlying.",
+                },
+                "underlying": {
+                    "type": "string",
+                    "description": "A futures contract, an index or an ETF: its chain.",
+                },
+                "expiry": {
+                    "type": "string",
+                    "description": "Expiry month of an index or ETF chain, e.g. '2701'; 'all'.",
+                },
+                "sort": {
+                    "type": "string",
+                    "description": "With underlying: a column such as volume or open_interest; "
+                    "default by expiry and strike.",
+                },
+                "descending": {"type": "boolean", "description": "With sort: default true."},
+                "top": {"type": "integer", "description": "With underlying: rows, cap 200."},
+            },
+        },
+        "handler": realtime.get_options,
     },
     {
         "name": "get_sectors",

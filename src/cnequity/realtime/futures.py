@@ -33,7 +33,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -44,12 +44,14 @@ from cnequity.domain.derivatives import parse_future_code
 from cnequity.domain.futures_products import PRODUCTS, ProductSpec
 from cnequity.domain.holidays_cn import exchange_may_open
 from cnequity.domain.market_time import SHANGHAI_ZONE, shanghai_now
+from cnequity.realtime import futures_minutes
 from cnequity.realtime._symbols import number, positive
 from cnequity.realtime.market import previous_session, user_cache_dir
 from cnequity.sources import sina
 from equitylake_core.files import replace_with_retry
 from equitylake_core.realtime import (
     DEPTH_LEVELS,
+    RealtimeReceipt,
     RealtimeUnavailable,
     Session,
     UnknownSymbol,
@@ -153,6 +155,12 @@ def _day_segments(product: str) -> tuple[tuple[time, time], ...]:
     return _COMMODITY_DAY
 
 
+def stretches(product: str, day: date) -> list[futures_minutes.Segment]:
+    """When *product* trades continuously in trading day *day*, its night first."""
+    night = NIGHT_ENDS.get(product) if has_night(previous_session(day)) else None
+    return futures_minutes.segments(day, _day_segments(product), night)
+
+
 def _minus(at: time, delta: timedelta) -> time:
     return (datetime.combine(date.min, at) - delta).time()
 
@@ -234,17 +242,19 @@ class SinaFuturesSource:
     """Sina's futures lines; sent under Sina's pacing, as its stock quotes are."""
 
     name = sina.SOURCE
-    capabilities = frozenset({"quote", "depth"})
+    capabilities = frozenset({"quote", "depth", "intraday"})
     precision: Mapping[str, str] = {
         "amount": "VWAP × volume × multiplier outside CFFEX (Sina sends no turnover)"
     }
 
     def covers(self, kind: str, symbol: str) -> bool:
-        return kind == "quote" and _SYMBOL.match(symbol) is not None
+        return kind in ("quote", "intraday") and _SYMBOL.match(symbol) is not None
 
     def requests(
         self, kind: str, symbols: Sequence[str], options: Mapping[str, Any]
     ) -> list[Request]:
+        if kind == "intraday":
+            return [futures_minutes.minute_request(sina.SOURCE, symbol, kind) for symbol in symbols]
         out = []
         for start in range(0, len(symbols), BATCH_SIZE):
             batch = symbols[start : start + BATCH_SIZE]
@@ -261,6 +271,14 @@ class SinaFuturesSource:
         return out
 
     def parse(self, kind: str, request: Request, body: bytes, session: Session) -> pl.DataFrame:
+        if kind == "intraday":
+            ((_kind, symbol),) = request.cells
+            base = _base(symbol)
+            rows = futures_minutes.parse_minutes(
+                request, body, lambda day: stretches(base["product"], day)
+            )
+            rows = [{**base, **row} for row in rows]
+            return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
         try:
             rows = quote_rows(body.decode("gb18030", errors="replace"))
         except ValueError as exc:
@@ -576,21 +594,51 @@ class FuturesMarket:
     def enrich(self, frame: pl.DataFrame, session: Session) -> pl.DataFrame:
         """Each row's own product session and staleness."""
         now = self._now or self._clock()
-        products = frame.get_column("symbol").str.extract(r"^([A-Z]{1,2})\d").unique().to_list()
-        sessions = {p: product_session(p, now) for p in products if p}
-        product = pl.col("symbol").str.extract(r"^([A-Z]{1,2})\d")
-        state = product.replace_strict({p: s.state for p, s in sessions.items()}, default=None)
-        due = product.replace_strict(
-            {p: s.date for p, s in sessions.items()}, default=None, return_dtype=pl.Date
+        product = frame.get_column("symbol").str.extract(r"^([A-Z]{1,2})\d")
+        return with_own_sessions(
+            frame, product, product_session, now, stale_after=self._stale_after
         )
-        cutoff = shanghai_now(now).replace(tzinfo=None) - timedelta(seconds=self._stale_after)
+
+
+def with_own_sessions(
+    frame: pl.DataFrame,
+    product: pl.Series,
+    session_of: Callable[[str, datetime], Session],
+    now: datetime,
+    *,
+    stale_after: float | None,
+) -> pl.DataFrame:
+    """*frame* with each row's ``session_state`` and ``is_stale`` by its own product's session.
+
+    A row is stale when it is from an earlier trading day and, with
+    *stale_after*, when it is that many seconds old while its product trades.
+    """
+    sessions = {str(p): session_of(str(p), now) for p in product.unique().drop_nulls()}
+    state = product.replace_strict(
+        {p: s.state for p, s in sessions.items()}, default=None, return_dtype=pl.Utf8
+    )
+    due = product.replace_strict(
+        {p: s.date for p, s in sessions.items()}, default=None, return_dtype=pl.Date
+    )
+    stale = pl.col("session_date").cast(pl.Date) < due
+    if stale_after is not None:
+        cutoff = shanghai_now(now).replace(tzinfo=None) - timedelta(seconds=stale_after)
         stamp = pl.col("quote_time").cast(pl.Datetime("us"))
-        behind = pl.col("session_date").cast(pl.Date) < due
-        late = (state == "continuous") & (stamp < cutoff)
-        return frame.with_columns(
-            session_state=pl.col("session_state").fill_null(state),
-            is_stale=pl.col("is_stale").fill_null((behind | late).fill_null(False)),
-        )
+        stale = stale | ((state == "continuous") & (stamp < cutoff))
+    return frame.with_columns(
+        session_state=pl.col("session_state").fill_null(state),
+        is_stale=pl.col("is_stale").fill_null(stale.fill_null(False)),
+    )
+
+
+def under(receipt: RealtimeReceipt, session: Session) -> RealtimeReceipt:
+    """*receipt* told by *session*, its products' own, rather than by the whole market's."""
+    others = tuple(note for note in receipt.warnings if not note.startswith("the session of "))
+    note = (
+        f"the session of {session.date.isoformat()} is {session.state}: "
+        "these prices are not moving now"
+    )
+    return replace(receipt, session=session, warnings=others if session.live else (note, *others))
 
 
 #: One product of each timetable: what :meth:`FuturesMarket.session` asks about.

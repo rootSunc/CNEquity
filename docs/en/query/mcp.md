@@ -75,9 +75,10 @@ In HTTP mode each `POST /mcp` returns JSON directly, with no SSE stream and no s
 | `run_sql` | One read-only DuckDB `SELECT`, with every dataset as a view under its own name; for ranking, aggregation, percentiles, and joins across datasets |
 | `get_quote` | Realtime quotes for up to 80 securities: last price, change, open/high/low, volume and amount, price limits, turnover rate, volume ratio, and market caps; codes and names are spelled as in `cne quote`, and `depth` adds the five-level book |
 | `get_market_snapshot` | Realtime quotes for a whole board (all, sh, sz, bj, main, chinext, star, etf, cb), ranked by one column and cut to the first `top` rows (default 20, at most 200) |
-| `get_intraday` | One security's minute line for the session, one bar per minute (240 in all); `every` of 5, 15, 30, or 60 merges them into larger bars |
+| `get_intraday` | One security's minute line for the session, one bar per minute (240 in all); `every` of 5, 15, 30, or 60 merges them into larger bars; a futures contract works too, its night session first, with open interest |
 | `get_ticks` | One security's latest trades in the session (default 100, at most 2,000): time, price, volume and amount, and the aggressor side; Shanghai and Shenzhen stocks and funds only, not indexes or Beijing |
 | `get_futures_quote` | Realtime futures quotes (all six exchanges, from Sina): up to 80 contracts such as `RB2705` or `SA705`, or a board (all, an exchange, or a product) ranked by `sort`; `prev_close` is the previous settlement, and each row carries its own product's `session_state` |
+| `get_options` | Realtime option quotes (commodity, index, and ETF, from Sina): `underlying` (such as `cu2702`, `000300`, or `510300`) with `expiry` gives the whole chain with implied volatility and Greeks, or `symbols` quotes up to 80 contracts |
 | `get_sectors` | Sectors ranked right now, from Tencent: `kind` is industry, industry_l2, concept, or region, ranked by one column and cut to `top` rows; with members up, turnover, estimated main-force inflow, and the leading stock |
 | `get_limit_pool` | The stocks at the upper limit (up), fallen back from it (broken), or at the lower limit (down), with the orders queued and the limit-up streak, largest queue first; `counts` is the total before the cut |
 | `get_movers` | The fastest movers: a board's stocks ranked by their change over the last `window` seconds (default 300, from 30 to 900). The default answers at once; another window compares with a snapshot the server took earlier, so the first call says how many seconds are left, and it adds the turnover in the window and how that compares with the earlier pace |
@@ -88,7 +89,7 @@ The semantics are in the responses, not only in these docs:
 - `query_fundamentals` refuses a call without `as_of`: defaulting to today would answer a historical question with today's information. When a strict query is empty but backfilled rows exist, `note` says so.
 - Every response carries `total`, `returned`, and `truncated`. When a result is truncated, aggregate with `run_sql` instead of averaging the truncated rows.
 - Provenance is summarized by source in `sources`; pass `include_provenance: true` for per-row provenance.
-- The eight realtime tools fetch from Tencent, Sina, and TDX on the spot, write nothing to the lake, and do not need `--live`. Responses carry `origin: realtime` and the trading day and phase in `session`; on a non-trading day, before the open, or after the close, `live` is false and `warning` says these are that session's last prices.
+- The nine realtime tools fetch from Tencent, Sina, and TDX on the spot, write nothing to the lake, and do not need `--live`. Responses carry `origin: realtime` and the trading day and phase in `session`; on a non-trading day, before the open, or after the close, `live` is false and `warning` says these are that session's last prices.
 
 `query_dataset` and dashboard browsing share one row limit, `[query].scan_budget_rows` (default 4,000,000 rows selected before paging). A request over the limit that names more than 20 symbols, or none, is refused with the latest date window that fits.
 

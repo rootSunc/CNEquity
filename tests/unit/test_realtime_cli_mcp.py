@@ -108,6 +108,15 @@ class FakeClient:
     def limit_pool_with_receipt(self, state, **kwargs):
         return self._give("limit_pool", state=state, **kwargs)
 
+    def futures_intraday_with_receipt(self, symbol, **kwargs):
+        return self._give("futures_intraday", symbol=symbol, **kwargs)
+
+    def options_quote_with_receipt(self, symbols, **kwargs):
+        return self._give("options_quote", symbols=list(symbols), **kwargs)
+
+    def option_chain_with_receipt(self, underlying, expiry=None):
+        return self._give("option_chain", underlying=underlying, expiry=expiry)
+
     def movers_with_receipt(self, window, **kwargs):
         given = self._give("movers", window=window, **kwargs)
         if window != 300 and not kwargs.get("wait"):
@@ -445,6 +454,7 @@ def test_mcp_lists_every_realtime_tool():
         "get_intraday",
         "get_ticks",
         "get_futures_quote",
+        "get_options",
         "get_sectors",
         "get_limit_pool",
         "get_movers",
@@ -560,10 +570,10 @@ def test_cli_exchange_board_is_a_futures_board(fake):
     assert fake.calls[-1][0] == "futures_market" and fake.calls[-1][1]["board"] == "all"
 
 
-@pytest.mark.parametrize("args", [("rb2705", "--intraday"), ("rb2705", "--source", "tencent")])
-def test_cli_futures_take_quotes_only(fake, args):
+@pytest.mark.parametrize("args", [("rb2705", "--ticks"), ("rb2705", "--source", "tencent")])
+def test_cli_futures_have_no_trades(fake, args):
     out = run(*args)
-    assert out.exit_code != 0 and "futures take quotes only" in out.output
+    assert out.exit_code != 0 and "futures have no trades" in out.output
     assert fake.calls == []
 
 
@@ -799,3 +809,94 @@ def test_mcp_and_serve_movers(served, fake):
     assert set(realtime_cmds.MOVER_COLUMNS) <= set(price_moves.SCHEMA)
     body = served.get("/api/realtime/movers", params={"board": "star"}).json()
     assert body["board"] == "star" and body["window"] == 300
+
+
+# --- options and a futures contract's minute line ---------------------------
+
+
+def chain() -> RealtimeResult:
+    from cnequity.realtime.chains import SCHEMA
+
+    rows: dict = {name: [None, None] for name in SCHEMA}
+    rows.update(
+        symbol=["LC2703C65000.GFE", "LC2703P65000.GFE"],
+        expiry_date=[date(2027, 2, 15)] * 2,
+        strike=[65000.0] * 2,
+        option_type=["C", "P"],
+        last=[20350.0, 0.0555],
+        volume=[1, 8],
+        iv=[0.5226, 0.4015],
+        gamma=[8.44e-06, 2.2341],
+        greeks_status=["ok", "ok"],
+        source=["sina"] * 2,
+    )
+    return RealtimeResult(
+        pl.DataFrame(rows, schema=SCHEMA),
+        replace(result([], []).receipt, kind="option_chain", warnings=("2 of 4 strikes",)),
+    )
+
+
+def test_cli_shows_a_chain_with_each_price_as_it_is(fake):
+    fake.answer = chain()
+    out = run("--chain", "lc2703", "--sort", "volume", "--top", "1")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == ("option_chain", {"underlying": "lc2703", "expiry": None})
+    assert "LC2703P65000.GFE" in out.stdout and "LC2703C65000.GFE" not in out.stdout
+    assert "expiry_date" not in out.stdout  # one series: the column says nothing
+    assert "2 of 4 strikes" in out.stderr
+    whole = run("--chain", "510300", "--expiry", "2701").stdout
+    assert "20,350" in whole and "0.0555" in whole and "8.44e-06" in whole
+    assert fake.calls[-1][1] == {"underlying": "510300", "expiry": "2701"}
+
+
+def test_cli_knows_an_option_by_its_code(fake):
+    fake.answer = result(["IO2701C3900.CFE", "10012880.SH"], [-19.5, -13.4])
+    out = run("io2701C3900", "10012880")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == (
+        "options_quote",
+        {"symbols": ["io2701C3900", "10012880"], "depth": True},
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        (("--chain", "510300", "600519"), "options and --chain take"),
+        (("--chain", "510300", "--board", "all"), "options and --chain take"),
+        (("--chain", "510300", "--depth"), "best bid and ask"),
+        (("io2701C3900", "--watch", "3"), "options and --chain take"),
+        (("io2701C3900", "--intraday"), "options and --chain take"),
+        (("510300", "--expiry", "2701"), "--expiry goes with --chain"),
+    ],
+)
+def test_cli_refuses_what_options_do_not_have(fake, args, said):
+    out = run(*args)
+    assert out.exit_code != 0 and said in out.output
+    assert fake.calls == []
+
+
+def test_a_futures_minute_line_shows_open_interest(fake, config):
+    line = series("intraday")
+    fake.answer = RealtimeResult(
+        line.frame.with_columns(open_interest=pl.lit(1823407), amount=None), line.receipt
+    )
+    out = run("rb2705", "--intraday", "--every", "15")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == ("futures_intraday", {"symbol": "rb2705", "every": 15})
+    assert "1,823,407" in out.stdout and "amount" not in out.stdout
+    body = mcp_realtime.get_intraday(config, symbol="rb2705", every=15)
+    assert body["columns"] == list(mcp_realtime.FUTURES_INTRADAY_COLUMNS)
+
+
+def test_mcp_and_serve_answer_options(served, fake):
+    fake.answer = chain()
+    body = served.get("/api/realtime/options", params={"underlying": "lc2703", "top": 1}).json()
+    assert (body["returned"], body["strikes_quoted"], body["underlying"]) == (1, 2, "lc2703")
+    assert body["notes"] == ["2 of 4 strikes"]
+    fake.answer = result(["IO2701C3900.CFE"], [-19.5])
+    body = served.get("/api/realtime/options", params={"symbols": "IO2701C3900"}).json()
+    assert body["returned"] == 1 and fake.calls[-1][0] == "options_quote"
+    for bad in ({}, {"symbols": "IO2701C3900", "underlying": "IO"}, {"symbols": "a", "expiry": "1"},
+                {"underlying": "IO", "sort": "symbol"}):  # fmt: skip
+        assert served.get("/api/realtime/options", params=bad).status_code == 400, bad

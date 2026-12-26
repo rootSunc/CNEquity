@@ -28,6 +28,8 @@
 - 新增：板块实时排行 `cne.sectors()` 和涨跌停池 `cne.limit_pool()`。前者排申万一、二级行业、概念和地域，带涨跌幅、上涨家数、成交额、主力净流入估算和领涨股，来自腾讯；后者列出此刻涨停、炸板、跌停的股票，带封单和连板数（连板数需要湖）。命令行是 `cne quote --sectors concept` 和 `cne quote --limit-pool up`，MCP 工具是 `get_sectors` 和 `get_limit_pool`，控制台接口和 asyncio 也有。首次封板时间和炸板次数从快照里看不出来，不提供。
 - 新增：盯盘可以改用新浪推送：`cne.watch(..., via="stream")` 或 `cne quote 600519 --stream`，期货也支持。价格一变就给出，最短间隔 0.5 秒。每 15 秒主动查一次核对，断线或落后时自动退回轮询，并写明原因。默认仍是每 3 秒轮询，因为 A 股盘中的推送速度还没有实测。需要 `curl_cffi` 0.17 以上。
 - 新增：异动排行 `cne.movers()`，按最近几分钟的涨跌幅排全市场或一个板块。默认五分钟，一次取数就有结果；30 到 900 秒的其他窗口用前后两次快照计算，另给窗口内成交额和放量倍数。命令行是 `cne quote --movers 300`，MCP 工具是 `get_movers`，控制台接口和 asyncio 也有。
+- 新增：期权实时行情。`cne.options_quote()` 查指定合约，`cne.option_chain()` 给出一个标的的整条期权链，带现算的隐含波动率和希腊字母，方法同 `option_greeks`。商品、股指和 ETF 期权都支持，来自新浪，没有湖也能用。命令行是 `cne quote --chain 510300 --expiry 2701`，MCP 工具是 `get_options`，接口是 `/api/realtime/options`。
+- 新增：期货分时 `cne.futures_intraday()`，夜盘在前，带每分钟持仓量，可合并成 5～60 分钟线。`cne quote rb2705 --intraday`、MCP 的 `get_intraday` 和 `cne serve` 的分时接口同样支持。
 - 改进：`cnequity` 改为依赖 `equitylake-core>=0.4.1,<0.5`，推送用到了新引擎。
 - 新增：股票实时行情多一列 `speed`（涨速，约最近五分钟的涨跌幅），只有腾讯给，其他源为空。
 - 修复：中文界面里 `cne quote --help` 的示例恢复一行一条，此前连成一段。
