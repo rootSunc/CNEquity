@@ -161,12 +161,31 @@ def test_a_second_connection_does_not_login(tmp_path, monkeypatch):
         thread.join(5)
 
 
-def test_session_calls_keep_the_sdk_banner_off_stdout(capsys):
+def test_session_calls_keep_the_sdk_banner_off_stdout(capsys, monkeypatch):
+    import baostock as bs
+    import baostock.common.context as bctx
+
     from cnequity.sources.baostock.session import _session_call
 
-    def login():
-        print("login success!")
-        return "ok"
+    # Nobody logged in: the SDK prints "logout failed!" and returns without a request.
+    monkeypatch.setattr(bctx, "user_id", "", raising=False)
+    _session_call(bs.logout, config=None, label="logout", deadline=5.0)
+    assert capsys.readouterr().out == ""
 
-    assert _session_call(login, config=None, label="login", deadline=5.0) == "ok"
-    assert "login success" not in capsys.readouterr().out
+
+def test_a_timed_out_session_call_leaves_stdout_alone(monkeypatch):
+    """Without SIGALRM (Windows) the call runs in a thread that outlives its deadline."""
+    import signal
+    import sys
+
+    from cnequity.sources.baostock.session import _session_call, _SessionDeadline
+
+    monkeypatch.delattr(signal, "setitimer", raising=False)
+    release = threading.Event()
+    before = sys.stdout
+    try:
+        with pytest.raises(_SessionDeadline):
+            _session_call(lambda: release.wait(5), config=None, label="login", deadline=0.05)
+        assert sys.stdout is before
+    finally:
+        release.set()

@@ -6,14 +6,14 @@ Long sweeps drop sessions; retry each symbol with backoff and refresh every
 
 from __future__ import annotations
 
-import io
+import importlib
 import logging
 import signal
 import socket
 import threading
 import time
 from collections.abc import Callable
-from contextlib import contextmanager, nullcontext, redirect_stdout
+from contextlib import contextmanager, nullcontext
 from datetime import date
 
 from cnequity.domain.symbols import to_baostock_symbol  # noqa: F401 - re-exported
@@ -170,7 +170,38 @@ class _SessionDeadline(RuntimeError):
     reason_code = "source_transient"
 
 
+def _log_sdk_print(*args, **_kwargs) -> None:
+    logger.debug("baostock: %s", " ".join(map(str, args)))
+
+
+def _silence_sdk_prints() -> None:
+    """Send what the SDK prints around login, logout and socket errors to the log.
+
+    The SDK prints "login success!" / "logout success!" on stdout; a new user's
+    `cne init` showed a column of them, and `--json` callers need stdout to be
+    the report alone. The result object carries the outcome.
+
+    This used to be ``redirect_stdout`` around each call, but ``sys.stdout`` is
+    process-wide and the call can run in a worker thread (always on Windows)
+    that outlives its deadline: until it returned, everything the process
+    printed was swallowed with the banner. A ``print`` of the SDK modules' own
+    needs no restore, so there is nothing to race.
+    """
+    try:
+        # By name: the package's own `login` function hides its `login` subpackage,
+        # so `import baostock.login.loginout as ...` finds the function and fails.
+        modules = [
+            importlib.import_module(name)
+            for name in ("baostock.login.loginout", "baostock.util.socketutil")
+        ]
+    except ImportError:  # pragma: no cover — import_baostock reports this
+        return
+    for module in modules:
+        vars(module)["print"] = _log_sdk_print
+
+
 def _session_call(operation, *, config, label: str, deadline: float):
+    _silence_sdk_prints()
     expired = False
 
     def expire():
@@ -180,15 +211,8 @@ def _session_call(operation, *, config, label: str, deadline: float):
 
     def invoke():
         # Keep the lease in the worker until the actual vendor call returns.
-        # The SDK prints "login success!" / "logout success!" on stdout; a new
-        # user's `cne init` showed a column of them, and `--json` callers need
-        # stdout to be the report alone. The result object carries the outcome.
-        printed = io.StringIO()
-        with _request_context(config), redirect_stdout(printed):
-            result = operation()
-        if printed.getvalue().strip():
-            logger.debug("baostock %s: %s", label, printed.getvalue().strip())
-        return result
+        with _request_context(config):
+            return operation()
 
     try:
         result = _fetch_with_deadline(invoke, deadline, expire)
