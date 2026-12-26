@@ -439,7 +439,7 @@ def readiness(
         return verdict
 
 
-_READINESS_KEPT = ReadCache("readiness", version=5)
+_READINESS_KEPT = ReadCache("readiness", version=6)
 
 
 def _core_only_verdict(cfg, verdict: Readiness, *, groups: set[str] | None) -> Readiness:
@@ -543,6 +543,7 @@ def _readiness_key(cfg, *, stamps: tuple | None = None) -> tuple | None:
         ident,
         current_anchor(cfg),
         tuple((name, is_dataset_enabled(name, cfg)) for name in sorted(DATASETS)),
+        tuple(sorted((getattr(cfg, "history_until", None) or {}).items())),
         manifest_stamp,
         futures,
         options,

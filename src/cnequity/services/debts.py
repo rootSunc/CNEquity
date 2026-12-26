@@ -38,7 +38,7 @@ class Debt:
 
 
 #: The answer for one catalog snapshot. Raise the version when the rules change.
-_KEPT = ReadCache("debts", version=3)
+_KEPT = ReadCache("debts", version=4)
 
 #: Keeps old rows readable beside ``news_headlines``; no catch-up fetches it for itself.
 _NOT_CAUGHT_UP = frozenset({"flash_news_wire"})
@@ -84,6 +84,7 @@ def debts(cfg) -> list[Debt]:
         undated_traded,
     )
     from cnequity.query.parquet_scan import has_dataset
+    from cnequity.query.reader import freshness_date
     from cnequity.storage.catalog_bridge import lake_root
     from equitylake_core import coverage as cov
     from equitylake_core import snapshot_store
@@ -114,6 +115,7 @@ def debts(cfg) -> list[Debt]:
                     ident,
                     plan_key(cfg, catalog, scope, names),
                     sorted(getattr(cfg, "history_from", {}).items()),
+                    sorted(getattr(cfg, "history_until", {}).items()),
                     shanghai_today(),
                     __version__,
                 )
@@ -144,6 +146,10 @@ def debts(cfg) -> list[Debt]:
         found.append(Debt(row["dataset"], "lost", row["cells"], row["first"], row["reason"]))
     for name, spec in sorted(DATASETS.items()):
         ended = spec.source_retired_date
+        until = (getattr(cfg, "history_until", None) or {}).get(name)
+        # Rows past the day this lake gave mean the source is back.
+        if ended is None and until is not None and freshness_date(cfg, name) == until:
+            ended = until
         if ended is not None and ended <= anchor and has_dataset(cfg, name):
             found.append(Debt(name, "retired", 0, ended.isoformat()))
     if stamp is not None:

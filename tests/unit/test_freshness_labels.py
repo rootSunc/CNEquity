@@ -115,6 +115,22 @@ def test_a_sample_lake_is_labelled_sample_in_both(config, lake):
     assert dashboard["instruments"] == "n/a"
 
 
+def test_a_source_this_lake_calls_gone_is_retired_once_its_rows_stop(config, lake):
+    from cnequity.quality.freshness import dataset_freshness
+
+    _path, cfg = lake()
+    ended = date(2024, 6, 3)
+    cfg.history_until = {"trading_status": ended}
+
+    def label(mark):
+        row = {"dataset": "trading_status", "has_data": True, "watermarked": True}
+        return dataset_freshness(cfg, {**row, "watermark": mark, "coverage_end": mark}, ANCHOR)
+
+    assert label(ended) == "retired"
+    assert label(ANCHOR) == "fresh"  # rows still arrive
+    assert label(date(2024, 5, 6)) == "stale"  # it holds less than it said
+
+
 def test_health_counts_a_retired_source_in_its_own_bucket(config, lake):
     _path, cfg = lake()
     body = LakeView(cfg).health()

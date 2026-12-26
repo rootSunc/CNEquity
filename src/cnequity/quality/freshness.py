@@ -137,7 +137,7 @@ def dataset_freshness(
     ``fresh`` / ``stale`` / ``removed`` (see ``freshness_state``), ``n/a`` for a
     dataset not judged daily, ``empty`` or ``no source`` for one with no rows
     (see ``empty_freshness_label``), ``retired`` for a source that stopped
-    publishing at ``source_retired_date``, and ``sample`` for the synthetic
+    publishing at ``source_retired_date`` or the lake's ``history_until``, and ``sample`` for the synthetic
     rows of a sample lake, whose dates mean nothing.
     """
     dataset = row["dataset"]
@@ -166,4 +166,12 @@ def dataset_freshness(
     retired = getattr(spec, "source_retired_date", None) if spec else None
     if retired is not None and mark is not None and mark >= retired:
         return "retired"
-    return freshness_state(dataset, mark, anchor, config, answered=answered)
+    state = freshness_state(dataset, mark, anchor, config, answered=answered)
+    # The same for a source this lake says is gone (`[datasets.history_until]`):
+    # current only while rows still arrive.
+    until = (getattr(config, "history_until", None) or {}).get(dataset)
+    if state == "fresh" and until is not None and mark is not None and mark >= until:
+        seen = freshness_mark(config, dataset, mark, answered)
+        if stale_between(dataset, seen, freshness_anchor(config, dataset, anchor)):
+            return "retired"
+    return state
