@@ -135,7 +135,6 @@ def test_chip_distribution_and_top10_columns():
 @pytest.mark.parametrize(
     "step",
     [
-        "limit_prices",
         "fund_flow_tushare",
         "name_history",
         "convertible_bonds",
@@ -614,18 +613,40 @@ def test_a_daily_step_keeps_listed_codes_and_tells_empty_days_apart(tmp_path, mo
     from cnequity.orchestrator.outcomes import SourceUnavailableError
     from cnequity.orchestrator.registry import get_step
 
-    names = ["trade_date", "ts_code", "up_limit", "down_limit"]
+    names = ["trade_date", "ts_code", "his_low", "his_high", "cost_5pct", "cost_15pct"]
+    names += ["cost_50pct", "cost_85pct", "cost_95pct", "weight_avg", "winner_rate"]
     day = date(2024, 6, 28)
-    rows = [["20240628", "600519.SH", 2.0, 1.0], ["20240628", "900901.SH", 2.0, 1.0]]
+    rows = [["20240628", code, *[1.0] * 9] for code in ("600519.SH", "900901.SH")]
     cfg = _step_lake(tmp_path, monkeypatch, lambda ds, _asked: tables.normalize(ds, names, rows))
-    assert get_step("limit_prices").fn(cfg, day, "run-1", {})["rows_written"] == 1
-    assert _staged(cfg, "limit_prices")[0]["symbol"].to_list() == ["600519.SH"]
+    assert get_step("chip_distribution").fn(cfg, day, "run-1", {})["rows_written"] == 1
+    assert _staged(cfg, "chip_distribution")[0]["symbol"].to_list() == ["600519.SH"]
 
     rows.clear()
     with pytest.raises(SourceUnavailableError, match="no rows for 2024-06-28"):
-        get_step("limit_prices").fn(cfg, day, "run-2", {})
+        get_step("chip_distribution").fn(cfg, day, "run-2", {})
     # Announcements have quiet days.
     assert get_step("holder_trades").fn(cfg, day, "run-2", {})["status"] == "success"
+
+
+def test_limit_prices_backfill_reads_tushare_with_a_token_and_computes_without(
+    tmp_path, monkeypatch
+):
+    from cnequity.orchestrator.registry import get_step
+    from cnequity.run_scope import set_backfill
+    from cnequity.steps import limit_prices as step
+
+    walked = {}
+    monkeypatch.setattr(
+        step, "walk_day_backfill", lambda *_a, source, **more: walked.update(source=source, **more)
+    )
+    monkeypatch.setattr(step, "load_symbols", lambda _cfg: ["600519.SH"])
+    cfg = _step_lake(tmp_path, monkeypatch, lambda *_: None)
+    set_backfill(cfg, active=True)
+    get_step("limit_prices").fn(cfg, date(2024, 6, 28), "run-1", {})
+    assert (walked["source"], walked["floor"]) == ("tushare", None)
+    cfg.tushare_token = ""
+    get_step("limit_prices").fn(cfg, date(2024, 6, 28), "run-2", {})
+    assert (walked["source"], walked["floor"]) == ("derived", date(2020, 8, 24))
 
 
 def test_a_per_stock_step_stages_in_chunks(tmp_path, monkeypatch):

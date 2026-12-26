@@ -647,7 +647,7 @@ steps = [
 parallel = true
 steps = [
   "fund_flow", "northbound_holdings", "margin_trading",
-  "valuation_metrics", "sector_members",
+  "valuation_metrics", "sector_members", "limit_prices",
   "compact",
 ]
 

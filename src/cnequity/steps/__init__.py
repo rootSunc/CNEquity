@@ -16,6 +16,7 @@ from cnequity.steps import (  # noqa: F401
     fundamentals,
     hot_rank,
     intraday,
+    limit_prices,
     macro_risk,
     market_holidays,
     minute_resamples,

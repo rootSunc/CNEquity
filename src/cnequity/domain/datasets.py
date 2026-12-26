@@ -1268,16 +1268,18 @@ _SPECS = [
         empty_severity="info",
         history_floor_date=date(1990, 1, 1),
     ),
-    # Exchange price bands per stock and session (Tushare stk_limit, optional
-    # token), from 2007. Only `cne backfill limit_prices` fills it.
+    # Limit prices per stock and session, computed daily from the lake's bars.
+    # `cne backfill limit_prices` reads Tushare stk_limit (from 2007) with a
+    # token, and computes sessions from 2020-08-24 without one.
     DatasetSpec(
         "limit_prices",
-        support="best_effort",
+        coverage=Coverage("session", column="trade_date", inputs=("daily_bars", "trading_status")),
+        support="extended",
         # Both limits arrive as 0 together on sessions Tushare has none for.
         value_rules=ValueRules(zero_is_missing=("up_limit", "down_limit")),
         unit_contract={"up_limit": "CNY/share", "down_limit": "CNY/share"},
         session_rows=True,
-        sources=Sources(primary_source="tushare"),
+        sources=Sources(primary_source="derived", supplementary_sources=("tushare",)),
         tier="L1",
         partition_col="trade_date",
         partition_granularity="month",

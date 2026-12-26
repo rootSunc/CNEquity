@@ -46,7 +46,7 @@ cne contract diff old-contract.json dataset-contract.json
 | 数据集 | 支持 | 主来源 | 历史类型 | 回填来源 | 目录请求边界 |
 |---|---|---|---|---|---|
 | convertible_bond_bars | best_effort | tushare | by_date | — | 2004-01-02 |
-| limit_prices | best_effort | tushare | by_date | — | 2007-01-04 |
+| limit_prices | extended | derived | by_date | — | 2007-01-04 |
 | daily_bars | core | tdx_protocol | by_date | — | — |
 | index_bars | core | tdx_protocol | by_date | — | — |
 | minute_bars | optional | tdx_protocol | by_date | — | 95 个交易日 |

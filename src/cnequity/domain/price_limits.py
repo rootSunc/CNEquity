@@ -1,10 +1,9 @@
 """Daily price limits of A-share stocks, by board, risk-warning state and date.
 
 The exchanges set a day's limits from the reference price (the previous close,
-adjusted on an ex-date) and round them to the cent. Checked against the
-exchange limits in ``limit_prices`` (2009 to 2026-11): besides sessions that had
-no limit, only stocks still marked "S" (share reform unfinished, 5%) differ,
-which no dataset here marks in history.
+adjusted on an ex-date) and round them to the cent. Checked against Tushare's
+exchange limits (2009 to 2026-11): besides sessions that had no limit, only
+stocks still marked "S" (share reform unfinished, 5%) differ.
 """
 
 from __future__ import annotations
@@ -19,6 +18,18 @@ from cnequity.domain.market_profile import BJ
 CHINEXT_WIDENED = date(2020, 8, 24)
 #: Main-board risk-warning stocks moved from 5% to the ordinary 10%.
 MAIN_RISK_WARNING_WIDENED = date(2026, 7, 6)
+
+#: From these days a new listing's first five sessions have no limit, by board.
+STAR_OPENED = date(2019, 7, 22)
+MAIN_REGISTRATION = date(2023, 4, 10)
+#: Sessions without a limit after listing in Shanghai and Shenzhen; Beijing has one.
+UNLIMITED_SESSIONS = 5
+
+#: What the exchanges publish for a session without limits: ``(upper, lower)``.
+UNLIMITED = {"SH": (99999.999, 0.01), "SZ": (999999.999, 0.01), "BJ": (99999.99, None)}
+
+#: The band of a stock whose share reform is unfinished ("S" before its name).
+REFORM_PENDING_BAND = 0.05
 
 _TICK = 0.01
 #: Keeps a product such as 10.05 * 1.1 on its own side of a rounding boundary.
@@ -68,4 +79,29 @@ def limit_price_exprs(
     return (
         pl.when(band.is_not_null()).then(pl.max_horizontal(upper, reference + _TICK)),
         pl.when(band.is_not_null()).then(pl.min_horizontal(lower, reference - _TICK)),
+    )
+
+
+def reform_pending_expr(name: str = "name") -> pl.Expr:
+    """Whether a short name carries the "S" of an unfinished share reform (S佳通, S*ST, SST)."""
+    return pl.col(name).str.contains(r"^S(\*?ST|[^T])").fill_null(False)
+
+
+def new_listing_unlimited_expr(
+    *, symbol: str = "symbol", list_date: str = "list_date", age: str = "age"
+) -> pl.Expr:
+    """Whether a listing is too new for limits; *age* is 0 on its first session."""
+    name, listed = pl.col(symbol), pl.col(list_date)
+    registered = (
+        pl.when(name.str.starts_with("68"))
+        .then(listed >= STAR_OPENED)
+        .when(name.str.starts_with("30"))
+        .then(listed >= CHINEXT_WIDENED)
+        .otherwise(listed >= MAIN_REGISTRATION)
+    )
+    return (
+        pl.when(name.str.ends_with(f".{BJ.exchange}"))
+        .then(pl.col(age) == 0)
+        .otherwise(registered & pl.col(age).is_between(0, UNLIMITED_SESSIONS - 1))
+        .fill_null(False)
     )

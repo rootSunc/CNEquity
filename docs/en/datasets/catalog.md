@@ -46,7 +46,7 @@ Contracts record keys, column types, units, versions, and history semantics. Ver
 | Dataset | Support | Primary source | History mode | Backfill source | Registry request limit |
 |---|---|---|---|---|---|
 | convertible_bond_bars | best_effort | tushare | by_date | — | 2004-01-02 |
-| limit_prices | best_effort | tushare | by_date | — | 2007-01-04 |
+| limit_prices | extended | derived | by_date | — | 2007-01-04 |
 | daily_bars | core | tdx_protocol | by_date | — | — |
 | index_bars | core | tdx_protocol | by_date | — | — |
 | minute_bars | optional | tdx_protocol | by_date | — | 95 trading sessions |

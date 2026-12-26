@@ -1236,7 +1236,9 @@ Tushare `namechange` security name history; needs your own Tushare token in `[so
 
 #### limit_prices
 
-Tushare `stk_limit` limit-up and limit-down prices; needs your own Tushare token in `[sources.tushare]`. One row per stock and session, from 2007-01-04.
+Limit-up and limit-down prices, one row per stock and session. The daily update computes them from the lake's bars by the exchanges' rules (`source = derived`), without a token: previous close × the board's band, with the rules for risk-warning stocks, unfinished share reforms and new listings. With a Tushare token, `cne backfill limit_prices` reads `stk_limit` from 2007-01-04; without one it computes sessions from 2020-08-24.
+
+A session without limits is written as the exchanges write it: a very large limit-up price (99999.999 in Shanghai, 999999.999 in Shenzhen, 99999.99 in Beijing) and a limit-down price of 0.01 (null in Beijing). These are a new listing's first sessions (five in Shanghai and Shenzhen, one in Beijing) and the first day of a delisting period, which only shows in prices beyond the usual band. A stock without a reliable previous close is left out. Only stocks with a bar that day are computed.
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -1244,7 +1246,7 @@ Tushare `stk_limit` limit-up and limit-down prices; needs your own Tushare token
 | trade_date | date | Session |
 | up_limit | float64 | Limit-up price (yuan) |
 | down_limit | float64 | Limit-down price (yuan) |
-| source | string | Provenance (tushare) |
+| source | string | Provenance (derived, tushare) |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |
 

@@ -51,7 +51,6 @@ def _announced(group: str, description: str, date_col: str = "ann_date") -> _Dai
 
 
 _DAILY = {
-    "limit_prices": _listed("core", "Exchange limit-up / limit-down prices per stock (Tushare)"),
     "fund_flow_tushare": _listed("capital", "Tushare's own order-size money flow per stock"),
     "convertible_bond_bars": _Daily("research", "Daily convertible bond bars (Tushare)"),
     "holder_trades": _announced(

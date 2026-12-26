@@ -25,7 +25,7 @@ INVENTORY = [
     ("trading_status", True, True, date(2024, 6, 3)),  # stale
     ("northbound_flows", True, True, date(2024, 8, 16)),  # retired
     ("instruments", False, False, None),  # empty
-    ("limit_prices", True, True, date(2024, 6, 3)),  # n/a: optional Tushare backfill
+    ("chip_distribution", True, True, date(2024, 6, 3)),  # n/a: optional Tushare backfill
     ("financial_statement_items", True, False, None),  # n/a: no daily watermark
 ]
 
@@ -98,7 +98,7 @@ def test_the_cli_and_the_dashboard_give_every_dataset_the_same_label(config, lak
         "trading_status": "stale",
         "northbound_flows": "retired",
         "instruments": "empty",
-        "limit_prices": "n/a",
+        "chip_distribution": "n/a",
         "financial_statement_items": "n/a",
     }
     assert cli_labels["trading_status"] == "STALE"
