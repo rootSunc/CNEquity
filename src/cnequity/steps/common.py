@@ -58,6 +58,19 @@ class SnapshotBackfillError(CapabilityLimitError):
     """Raised when backfill is requested for a snapshot-only dataset."""
 
 
+def require_source(config: Config, dataset: str, source: str = "eastmoney") -> None:
+    if not config.sources.get(source, True):
+        raise SourceUnavailableError(f"{dataset}: {source} source disabled in config")
+
+
+def add_findings(result: dict, *findings: dict) -> dict:
+    """*result* with *findings* added to those it already reports."""
+    if findings:
+        updates = result.setdefault("context_updates", {})
+        updates["audit_findings"] = [*(updates.get("audit_findings") or []), *findings]
+    return result
+
+
 def write_simple(
     config: Config,
     run_id: str,
@@ -1352,9 +1365,7 @@ def walk_day_backfill(
         result["status"] = "warning"
         result["coverage_status"] = "partial"
         result["reason_code"] = "source_scope_incomplete"
-        result.setdefault("context_updates", {}).setdefault("audit_findings", []).append(
-            _fetch_failed_day_finding(dataset, failed_days)
-        )
+        add_findings(result, _fetch_failed_day_finding(dataset, failed_days))
     if deferred_days:
         result.update(
             status="warning", coverage_status="partial", reason_code="source_cooling_down"
@@ -1363,15 +1374,13 @@ def walk_day_backfill(
         from cnequity.quality.planned_coverage import answer_finding
 
         # Confirmed empty days go to the ledger, so the next backfill skips them.
-        result.setdefault("context_updates", {}).setdefault("audit_findings", []).append(
-            answer_finding(dataset, empty_days, datetime.now(UTC))
-        )
+        add_findings(result, answer_finding(dataset, empty_days, datetime.now(UTC)))
     from cnequity.quality.planned_coverage import clean_answer
 
     # A day an earlier answer left partial, fetched whole now, is settled.
     settled = clean_answer(config, dataset, fetched_rows, datetime.now(UTC))
     if settled is not None:
-        result.setdefault("context_updates", {}).setdefault("audit_findings", []).append(settled)
+        add_findings(result, settled)
     return result
 
 

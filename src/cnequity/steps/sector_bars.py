@@ -10,10 +10,10 @@ import uuid
 from datetime import date, timedelta
 
 from cnequity.config import Config
-from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, run_flags_of
+from cnequity.steps.common import require_source
 from cnequity.steps.http_common import write_fetched
 
 # Board kline history depth for `cne backfill sector_bars` (~1y+ slack).
@@ -42,8 +42,7 @@ def step_sector_bars(config: Config, trade_date: date, run_id: str, context: dic
 
     endpoint = backfill_of(config).end or trade_date
     _reject_unfinished_daily_bar_window(config, endpoint)
-    if not config.sources.get("ths", True):
-        raise SourceUnavailableError("sector_bars: ths source disabled in config")
+    require_source(config, "sector_bars", "ths")
     if backfill_of(config).active:
         return _backfill_sector_bars(config, trade_date, run_id)
     return _sweep_sector_bars(

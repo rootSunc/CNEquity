@@ -28,8 +28,9 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.quality.macro_checks import macro_revision_findings
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
-from cnequity.steps.common import BACKFILL_START, list_trading_dates
+from cnequity.steps.common import BACKFILL_START, add_findings, list_trading_dates, require_source
 from cnequity.steps.http_common import run_incremental_fetched
+from cnequity.steps.sync import run_daily
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +200,7 @@ def _recent_daily_rates(
 
 @register_step("macro_indicators", group="macro_risk")
 def step_macro_indicators(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError("macro_indicators: eastmoney source disabled in config")
+    require_source(config, "macro_indicators", "eastmoney")
     # Revisions have to be detected here, between fetch and write: compact keeps
     # only the newest row per (indicator_id, obs_date), so once the write lands
     # the previous published value is gone. The overwrite itself is deliberate —
@@ -255,16 +255,14 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
         allow_empty=False,
     )
     if revisions:
-        updates = result.setdefault("context_updates", {})
-        updates["audit_findings"] = [*(updates.get("audit_findings") or []), *revisions]
+        add_findings(result, *revisions)
     if daily_gaps:
         samples = [
             f"{day.isoformat()}: {', '.join(indicators)}"
             for day, indicators in sorted(daily_gaps.items())[:5]
         ]
-        updates = result.setdefault("context_updates", {})
-        updates["audit_findings"] = [
-            *(updates.get("audit_findings") or []),
+        add_findings(
+            result,
             {
                 "dataset": "macro_indicators",
                 "severity": "warning",
@@ -277,12 +275,11 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
                     day.isoformat(): indicators for day, indicators in sorted(daily_gaps.items())
                 },
             },
-        ]
+        )
         result["status"] = "warning"
     if daily_pending:
-        updates = result.setdefault("context_updates", {})
-        updates["audit_findings"] = [
-            *(updates.get("audit_findings") or []),
+        add_findings(
+            result,
             {
                 "dataset": "macro_indicators",
                 "severity": "info",
@@ -298,11 +295,10 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
                     day.isoformat(): indicators for day, indicators in sorted(daily_pending.items())
                 },
             },
-        ]
+        )
     if source_failures and result.get("rows_written", 0):
-        updates = result.setdefault("context_updates", {})
-        updates["audit_findings"] = [
-            *(updates.get("audit_findings") or []),
+        add_findings(
+            result,
             {
                 "dataset": "macro_indicators",
                 "severity": "error",
@@ -310,7 +306,7 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
                 "message": f"{len(source_failures)} source/indicator request(s) failed; successful units were staged",
                 "units": [{"unit": unit, "error": error} for unit, error in source_failures],
             },
-        ]
+        )
         result["status"] = "degraded"
         result["batch_settled"] = True
     return result
@@ -353,17 +349,15 @@ def step_market_breadth(config: Config, trade_date: date, run_id: str, context: 
 def step_share_unlock_schedule(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError("share_unlock_schedule: eastmoney source disabled in config")
+    require_source(config, "share_unlock_schedule")
     if backfill_of(config).active:
         return _backfill_share_unlock_schedule(config, trade_date, run_id)
-    return run_incremental_fetched(
+    return run_daily(
         config,
         trade_date,
         run_id,
         "share_unlock_schedule",
-        lambda d: fetch_share_unlock_schedule(d, config=config),
-        source="eastmoney",
+        fetch_share_unlock_schedule,
         allow_empty=True,
     )
 

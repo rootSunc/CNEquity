@@ -10,16 +10,25 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from cnequity.config import Config
-from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.run_scope import backfill_of
 from cnequity.sources.jin10 import SOURCE
-from cnequity.steps.common import SnapshotBackfillError
+from cnequity.steps.common import SnapshotBackfillError, require_source
 from cnequity.steps.http_common import (
     call_with_run_id,
     empty_ok,
     verify_raw_archive,
     write_fetched,
 )
+
+
+def window(trade_date: date) -> tuple[date, date]:
+    """The days one rolling read covers."""
+    return trade_date - timedelta(days=2), trade_date + timedelta(days=14)
+
+
+def rolling_scope(trade_date: date) -> str:
+    start, end = window(trade_date)
+    return f"rolling:{start.isoformat()}:{end.isoformat()}"
 
 
 def scan_stored(config: Config, dataset: str):
@@ -70,10 +79,10 @@ def with_withdrawn(config: Config, dataset: str, df, start: date, end: date):
 def jin10_snapshot(
     config: Config, trade_date: date, run_id: str, dataset: str, fetch, scope: str
 ) -> dict:
-    if not config.sources.get(SOURCE, True):
-        raise SourceUnavailableError(f"{dataset}: jin10 source disabled in config")
-    # Rolling live windows like the calendar: future dates are the point, so
-    # there is no by-date history to backfill through this step.
+    """Publish *fetch*'s rolling live window as the day's snapshot; it has no history."""
+    require_source(config, dataset, SOURCE)
+    # Future dates are the point of the window, so there is nothing to
+    # backfill by date through this step.
     if backfill_of(config).active:
         raise SnapshotBackfillError(
             f"{dataset}: backfill not supported — fetch semantics are snapshot "
@@ -88,10 +97,9 @@ def jin10_snapshot(
         config=config,
     )
     empty_ok(df, dataset, trade_date)
-    if dataset == "economic_events":
-        df = with_withdrawn(
-            config, dataset, df, trade_date - timedelta(days=2), trade_date + timedelta(days=14)
-        )
+    if dataset in {"economic_events", "economic_calendar"}:
+        start, end = window(trade_date)
+        df = with_withdrawn(config, dataset, df, start, end)
     return write_fetched(
         config,
         run_id,

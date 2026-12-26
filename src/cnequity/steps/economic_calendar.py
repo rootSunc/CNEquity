@@ -9,57 +9,27 @@ from cnequity.datasets.economic_calendar.jin10 import (
     fetch_economic_calendar,
     fetch_economic_calendar_window,
 )
-from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
 from cnequity.sources.jin10 import SOURCE
 from cnequity.steps import jin10_snapshot as shared
-from cnequity.steps.http_common import (
-    call_with_run_id,
-    empty_ok,
-    verify_raw_archive,
-    write_fetched,
-)
+from cnequity.steps.common import require_source
 
 
 @register_step("economic_calendar", group="macro_risk")
 def step_economic_calendar(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    if not config.sources.get(SOURCE, True):
-        raise SourceUnavailableError("economic_calendar: jin10 source disabled in config")
+    require_source(config, "economic_calendar", SOURCE)
     # The daily run is a rolling live window with future dates; a backfill
     # walks past days of the same endpoint instead.
     if backfill_of(config).active:
         return _backfill_economic_calendar(config, trade_date, run_id)
-    df = call_with_run_id(
-        fetch_economic_calendar,
-        trade_date,
-        pipeline_config=config,
-        dataset="economic_calendar",
-        run_id=run_id,
-        config=config,
-    )
-    empty_ok(df, "economic_calendar", trade_date)
-    window_start = trade_date - timedelta(days=2)
-    window_end = trade_date + timedelta(days=14)
-    df = shared.with_withdrawn(config, "economic_calendar", df, window_start, window_end)
-    return write_fetched(
+    return shared.jin10_snapshot(
         config,
+        trade_date,
         run_id,
         "economic_calendar",
-        df,
-        source=SOURCE,
-        raw_archive_evidence=(
-            verify_raw_archive(
-                config,
-                "economic_calendar",
-                run_id,
-                source=SOURCE,
-                request_scope=f"rolling:{window_start.isoformat()}:{window_end.isoformat()}",
-            )
-            if config.should_archive_raw("economic_calendar")
-            else None
-        ),
-        snapshot_date=trade_date,
+        fetch_economic_calendar,
+        shared.rolling_scope(trade_date),
     )
 
 

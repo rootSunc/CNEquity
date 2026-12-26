@@ -83,7 +83,7 @@ def test_a_daily_run_asks_for_the_quarters_the_lake_owes(tmp_path, monkeypatch):
     assert owed == ["2025Q1", "2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3"]
 
     monkeypatch.setattr(http_common, "owed_quarters", lambda config, dataset, day: ["2024Q2"])
-    monkeypatch.setattr("cnequity.steps.events.owed_quarters", http_common.owed_quarters)
+    monkeypatch.setattr("cnequity.steps.sync.owed_quarters", http_common.owed_quarters)
     asked: list = []
 
     def fetch(trade_date, *, backfill=False, config=None, owed=()):

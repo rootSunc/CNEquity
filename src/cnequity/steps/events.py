@@ -22,13 +22,11 @@ from cnequity.datasets.corporate_actions.source import (
 )
 from cnequity.datasets.corporate_actions.ths import fetch_corporate_actions_ths
 from cnequity.domain.datasets import get_dataset
-from cnequity.domain.quarters import quarter_end, quarter_label
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import filter_ingest_universe
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
-from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.progress import sweep_progress
 from cnequity.quality.ex_events import (
     EX_EVENT_LOOKBACK_SESSIONS,
@@ -47,20 +45,19 @@ from cnequity.steps.common import (
     incremental_trade_dates,
     instrument_metadata,
     load_symbols,
+    require_source,
 )
 from cnequity.steps.http_common import (
-    owed_quarters,
     run_incremental_fetched,
     verify_raw_archive,
-    with_empty_quarters,
     write_fetched,
 )
+from cnequity.steps.sync import run_quarters, thin_periods
 
 # TDX xdxr is per-symbol (backfill); EastMoney datacenter supports ex-date filter (daily).
 _CANONICAL_BACKFILL = "tdx_protocol"
 _CANONICAL_DAILY = "eastmoney"
 _CORPORATE_ACTIONS_CHUNK_TASK = "corporate_actions_chunk"
-_MIN_EARNINGS_SCHEDULE_SYMBOLS_PER_PERIOD = 100
 
 
 def _corporate_actions_chunk_id(symbols: list[str]) -> str:
@@ -389,37 +386,13 @@ def _delisted_bj_windows(
     )
 
 
-def _validate_earnings_schedule_snapshot(df: pl.DataFrame) -> pl.DataFrame:
-    """Reject a non-empty but obviously truncated report-period snapshot."""
-    if df.is_empty():
-        return df
-    required = {"symbol", "report_period"}
-    missing = sorted(required - set(df.columns))
-    if missing:
-        raise SourcePayloadError(
-            "earnings_disclosure_schedule: response is missing required column(s): "
-            + ", ".join(missing)
-        )
-    counts = (
-        df.unique(subset=["symbol", "report_period"])
-        .group_by("report_period")
-        .agg(pl.len().alias("_symbol_count"))
-        .filter(pl.col("_symbol_count") < _MIN_EARNINGS_SCHEDULE_SYMBOLS_PER_PERIOD)
-    )
-    if not counts.is_empty():
-        details = ", ".join(
-            f"{row['report_period']}={row['_symbol_count']}" for row in counts.iter_rows(named=True)
-        )
-        record_source_gap(
-            "earnings_disclosure_schedule",
-            (
-                "earnings_disclosure_schedule: incomplete report-period snapshot; each "
-                f"observed period needs at least {_MIN_EARNINGS_SCHEDULE_SYMBOLS_PER_PERIOD} "
-                f"unique symbol(s) ({details})"
-            ),
-            frame=df,
-        )
-    return df
+_accept_earnings_schedule = thin_periods(
+    "earnings_disclosure_schedule",
+    ("symbol",),
+    100,
+    whole="report-period snapshot",
+    rows="symbol(s)",
+)
 
 
 def _heal_unrecorded_ex_events(config: Config, trade_date: date, run_id: str, rate_limit) -> int:
@@ -1793,69 +1766,24 @@ def step_corporate_actions_sweep(
 def step_earnings_disclosure_schedule(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError(
-            "earnings_disclosure_schedule: eastmoney source disabled in config"
-        )
-    # Period-keyed like financial_statement_items (watermark=False): daily runs
-    # refresh the open disclosure windows; backfill walks every period 2016+.
-    backfill = backfill_of(config).active
-    owed = [] if backfill else owed_quarters(config, "earnings_disclosure_schedule", trade_date)
-    df = _validate_earnings_schedule_snapshot(
-        fetch_earnings_disclosure_schedule(
-            trade_date, backfill=backfill, config=config, owed=[quarter_end(q) for q in owed]
-        )
+    # Period-keyed like financial_statement_items: daily runs refresh the open
+    # disclosure windows; backfill walks every period 2016+.
+    return run_quarters(
+        config,
+        trade_date,
+        run_id,
+        "earnings_disclosure_schedule",
+        fetch_earnings_disclosure_schedule,
+        accept=_accept_earnings_schedule,
+        allow_empty=True,
+        check="backfill_missing_report_periods",
+        periods_are="report period(s)",
     )
-    missing_periods: set[str] = set()
-    if backfill:
-        periods = eastmoney_reports.quarters(
-            "earnings_disclosure_schedule", trade_date, backfill=True, config=config
-        )
-        expected = {quarter_label(period) for period in periods}
-        observed = (
-            set(df.get_column("report_period").drop_nulls().to_list())
-            if not df.is_empty() and "report_period" in df.columns
-            else set()
-        )
-        missing_periods = expected - observed
-    if backfill and missing_periods:
-        result: dict
-        if df.is_empty():
-            result = {"rows_read": 0, "rows_written": 0}
-        else:
-            result = write_fetched(
-                config, run_id, "earnings_disclosure_schedule", df, source="eastmoney"
-            )
-        result["status"] = "warning"
-        result["missing_periods"] = len(missing_periods)
-        result["context_updates"] = {
-            "audit_findings": [
-                {
-                    "dataset": "earnings_disclosure_schedule",
-                    "severity": "warning",
-                    "check": "backfill_missing_report_periods",
-                    "message": (
-                        f"earnings disclosure schedule missing {len(missing_periods)} "
-                        f"requested report period(s): {', '.join(sorted(missing_periods)[:8])}"
-                    ),
-                    "missing_periods": sorted(missing_periods),
-                }
-            ]
-        }
-        return result
-    if df.is_empty():
-        result = {"rows_read": 0, "rows_written": 0}
-    else:
-        result = write_fetched(
-            config, run_id, "earnings_disclosure_schedule", df, source="eastmoney"
-        )
-    return with_empty_quarters(result, "earnings_disclosure_schedule", owed, df)
 
 
 @register_step("announcement_index", group="capital", depends_on=["instruments"])
 def step_announcement_index(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    if not config.sources.get("cninfo", True):
-        raise SourceUnavailableError("announcement_index: cninfo source disabled in config")
+    require_source(config, "announcement_index", "cninfo")
     if backfill_of(config).active:
         return _cninfo_range_backfill(
             config,

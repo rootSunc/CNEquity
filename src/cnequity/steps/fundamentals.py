@@ -28,9 +28,11 @@ from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, run_flags_of
 from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 from cnequity.steps.common import (
+    add_findings,
     instrument_metadata,
     load_bar_universe,
     load_symbols,
+    require_source,
 )
 from cnequity.steps.http_common import run_incremental_fetched, verify_raw_archive, write_fetched
 from cnequity.storage import StagingWriter
@@ -93,8 +95,7 @@ def _validate_valuation_history_batch(
 def step_valuation_metrics(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if backfill_of(config).active:
         return _backfill_valuation_metrics(config, trade_date, run_id)
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError("valuation_metrics: eastmoney source disabled in config")
+    require_source(config, "valuation_metrics", "eastmoney")
     # The EastMoney clist snapshot returns delisted / non-tradable names that
     # never have a price bar (audit: valuation_bars_orphan_symbol). Pin the daily
     # snapshot to the same universe daily_bars actually realises so PE/PB rows are
@@ -643,8 +644,7 @@ def _with_units(result: dict, marks: _StagedUnits) -> dict:
     """*result*, naming the units its run staged for compact to record."""
     named = marks.findings()
     if named:
-        updates = result.setdefault("context_updates", {})
-        updates["audit_findings"] = [*(updates.get("audit_findings") or []), *named]
+        add_findings(result, *named)
     return result
 
 
@@ -1114,7 +1114,7 @@ def _daily_with_f10(
             "check": "f10_statements_unavailable",
             "message": f"F10 statements unavailable; read again tomorrow: {str(exc)[:300]}",
         }
-        result.setdefault("context_updates", {}).setdefault("audit_findings", []).append(finding)
+        add_findings(result, finding)
         return result
     findings = added.pop("f10_findings")
     result["rows_read"] = int(result.get("rows_read", 0)) + int(added.get("rows_read", 0))
@@ -1122,7 +1122,7 @@ def _daily_with_f10(
     if "f10_vintages" in added:
         result["f10_vintages"] = added["f10_vintages"]
     if findings:
-        result.setdefault("context_updates", {}).setdefault("audit_findings", []).extend(findings)
+        add_findings(result, *findings)
     return result
 
 
@@ -1475,8 +1475,7 @@ def _run_shareholder_step(
     daily_lookback_days: int,
 ) -> dict:
     """Persist complete date windows as they arrive and keep later failures scoped."""
-    if not config.sources.get("eastmoney", True):
-        raise SourceUnavailableError(f"{dataset}: eastmoney source disabled in config")
+    require_source(config, dataset, "eastmoney")
 
     symbols = backfill_of(config).symbol_list() if dataset == "share_structure" else None
     if backfill_of(config).active:

@@ -192,7 +192,7 @@ def test_fund_flow_falls_back_to_ths_and_still_reports_the_eastmoney_failure(tmp
     def _eastmoney(*a, **k):
         raise SourceUnavailableError("千股千评 unavailable")
 
-    monkeypatch.setattr(capital, "_run_capital_step", _eastmoney)
+    monkeypatch.setattr(capital, "run_daily", _eastmoney)
     monkeypatch.setattr(
         stocks,
         "fetch_fund_flow_ths",
@@ -240,7 +240,7 @@ def test_ths_fallback_archives_exact_pages_before_publishing(
 
         raise SourceUnavailableError("千股千评 unavailable")
 
-    monkeypatch.setattr(capital, "_run_capital_step", eastmoney)
+    monkeypatch.setattr(capital, "run_daily", eastmoney)
     monkeypatch.setattr(stocks, "require_closed_session", lambda day: None)
     monkeypatch.setattr("cnequity.sources.ths_hexin.hexin_v", lambda config: "test-token")
     monkeypatch.setattr(
@@ -294,7 +294,7 @@ def test_a_failed_ths_fallback_never_masks_the_push2_error(tmp_path, monkeypatch
     def _ths(*a, **k):
         raise ths.ThsFundFlowError("401")
 
-    monkeypatch.setattr(capital, "_run_capital_step", _push2)
+    monkeypatch.setattr(capital, "run_daily", _push2)
     monkeypatch.setattr(stocks, "fetch_fund_flow_ths", _ths)
     cfg = Config(data_root=tmp_path / "data", sources={"eastmoney": True, "ths": True})
     with pytest.raises(RuntimeError, match="push2 502"):
@@ -308,13 +308,13 @@ def test_no_fallback_on_a_backfill_or_when_push2_works(tmp_path, monkeypatch):
         stocks, "fetch_fund_flow_ths", lambda *a, **k: pytest.fail("同花顺 must not be asked")
     )
     cfg = Config(data_root=tmp_path / "data", sources={"eastmoney": True, "ths": True})
-    monkeypatch.setattr(capital, "_run_capital_step", lambda *a, **k: {"status": "success"})
+    monkeypatch.setattr(capital, "run_daily", lambda *a, **k: {"status": "success"})
     assert capital.step_fund_flow(cfg, _D, "run-1", {}) == {"status": "success"}
 
     def _push2(*a, **k):
         raise RuntimeError("push2 502")
 
-    monkeypatch.setattr(capital, "_run_capital_step", _push2)
+    monkeypatch.setattr(capital, "run_daily", _push2)
     set_backfill(cfg, active=True)
     with pytest.raises(RuntimeError, match="push2 502"):
         capital.step_fund_flow(cfg, _D, "run-1", {})
