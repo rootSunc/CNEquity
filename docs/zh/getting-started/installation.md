@@ -21,6 +21,7 @@ cne --version
 | 0.29.0 | 升级后运行一次 `cne upgrade --apply`，把严格研究口径用的退市证据发布进湖，成为数据集 `delisting_evidence`。`pip install -U cnequity` 会一并装上湖引擎 `equitylake-core`。`cne repair` 的 `status-traded`、`stock-listing-dates`、`fund-volume`、`corporate-action-gaps` 已删除，改由每日维护自动执行，脚本里调用它们的要删掉；`cne run daily`、`cne backfill` 照常可用，会提示改用 `cne sync`。维护会把结束超过 35 天的分区的小文件合并，第一次在已有湖上运行会比平时久。操作页启动按钮一直是灰的、提示「定时日更或收尾补抓正在运行」而实际没有任务的（#78），升级后自动恢复，不用手动删锁。 |
 | 0.30.0 | 本版没有要手动运行的湖迁移。`pip install -U cnequity` 会装上湖引擎 `equitylake-core` 0.3.3。升级前先等正在运行的 `cne`（包括旧定时器和旧 `cne serve` 发起的任务）结束，升级后重新运行 `cne schedule install`。不带名字的 `cne derive` 只列出可重算的目标，要发布必须给出名字；`cne derive` 的结果为 `degraded` 时退出码非 0。脚本里若依赖这两处，按新行为改。升级后第一次日更会把 `industry_index` 和 `market_breadth` 最近 45 天重算一遍。可选数据集 `quote_snapshots` 默认关闭，不打开就不写这张表。 |
 | 0.31.0 | 本版没有要手动运行的湖迁移。`pip install -U cnequity` 会装上湖引擎 `equitylake-core` 0.4.0。已经建好的湖若北交所日线只有最后一个交易日，运行 `cne backfill daily_bars --start <湖的起始日期>` 补上。日更和事件流有数据集没取到时退出码为 1；`cne status --datasets --gate` 默认只让核心数据集决定是否通过。脚本里若依赖旧的退出码或门槛，按新行为改。 |
+| 0.32.0 | 用 `pip install -U cnequity equitylake-core` 升级，把湖引擎一并升到 0.4.1；只写 `cnequity` 时 pip 会保留已装的 0.4.0。Windows 上升级后运行一次 `cne upgrade --apply`，目录库改记相对路径，不动数据文件；复制或移动过的湖，在新位置运行。引擎仍是 0.4.0 时这一步不会出现。Linux 和 macOS 没有要手动运行的湖迁移。已经建好的湖在下一次日更时补上北交所股票的上市日期，并自动补采近 45 天缺的北交所日线；更早的，或不想等到下一次日更，用 `cne sync --datasets daily_bars --outstanding`。 |
 | 其他版本 | 使用对应 Release 的说明。跨版本升级时检查中间各版的兼容性变更。 |
 
 ??? note "0.24.0–0.27.0"
