@@ -122,6 +122,7 @@ def _sweep_sector_bars(
     swept: set[str] = set()
     written = {"rows_read": 0, "rows_written": 0}
     batches = 0
+    newest: dict[str, date] = {}
     # A retry of this run sweeps again into the same staging directory; a
     # per-attempt token keeps it from replacing batches it skipped as done.
     attempt = uuid.uuid4().hex[:8]
@@ -140,6 +141,9 @@ def _sweep_sector_bars(
             written["rows_read"] += out["rows_read"]
             written["rows_written"] += out["rows_written"]
             batches += 1
+            for row in rows:
+                code, day = row["sector_code"], row["trade_date"]
+                newest[code] = max(day, newest.get(code, day))
         # Named only after the rows are durable; compact records them once
         # it has published this run, and a board with no rows along with them.
         if mark_completed:
@@ -178,6 +182,20 @@ def _sweep_sector_bars(
                 "message": (
                     f"同花顺 lists {len(retired)} board(s) with no bars at all "
                     f"({', '.join(sorted(retired))}); bars already in the lake are kept."
+                ),
+            }
+        )
+    tip = max(newest.values(), default=None)
+    behind = sorted(code for code, day in newest.items() if day != tip)
+    if behind:
+        findings.append(
+            {
+                "dataset": "sector_bars",
+                "severity": "warning",
+                "check": "sector_bars_behind",
+                "message": (
+                    f"{len(behind)}/{len(newest)} board(s) have no bar for {tip}, the newest "
+                    f"session the others hold: {', '.join(behind[:10])}"
                 ),
             }
         )

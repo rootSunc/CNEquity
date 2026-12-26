@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -169,6 +169,54 @@ def test_fetch_board_bars_uses_last_window(monkeypatch):
     assert len(rows) == 2
     assert rows[0]["change_pct"] is None
     assert rows[1]["change_pct"] is not None
+
+
+@pytest.mark.parametrize("cached_day", [None, "20261225,10,11,9,10.5,50,500"])
+def test_a_just_closed_session_never_comes_from_a_copy_the_source_cached(monkeypatch, cached_day):
+    """On 2026-12-25 at 18:00 ``last.js`` still held no bar, or a midday one."""
+    session = date(2026, 12, 25)
+    asked: list[str] = []
+
+    def fake_get(url, *, config):
+        asked.append(url.rsplit("/", 1)[1])
+        if url.endswith("today.js"):
+            bar = {
+                "1": "20261225",
+                "7": "10",
+                "8": "12",
+                "9": "9",
+                "11": "11",
+                "13": 100,
+                "19": "1000",
+            }
+            return f"cb({json.dumps({'bk_881101': bar})})"
+        lines = ["20261224,10,11,9,10,90,900", *([cached_day] if cached_day else [])]
+        return f"cb({json.dumps({'data': ';'.join(lines)})})"
+
+    monkeypatch.setattr(ths, "_get", fake_get)
+    monkeypatch.setattr(ths, "shanghai_today", lambda: session)
+    monkeypatch.setattr(ths, "_session_behind_cache", lambda: session)
+    board = {"sector_code": "881101", "sector_name": "x", "board_type": "industry"}
+    rows = ths.fetch_board_bars(board, date(2026, 12, 21), session)
+    assert asked == ["last.js", "today.js"]
+    assert [(r["trade_date"].day, r["close"], r["volume"]) for r in rows] == [
+        (24, 10.0, 90),
+        (25, 11.0, 100),
+    ]
+    assert rows[1]["change_pct"] == 10.0
+
+
+@pytest.mark.parametrize(
+    ("clock", "expected"),
+    [
+        (datetime(2026, 12, 25, 14, 0), None),
+        (datetime(2026, 12, 25, 18, 0), date(2026, 12, 25)),
+        (datetime(2026, 12, 26, 2, 0), date(2026, 12, 25)),
+        (datetime(2026, 12, 26, 11, 0), None),
+    ],
+)
+def test_a_cached_copy_can_predate_the_close_for_twelve_hours(clock, expected):
+    assert ths._session_behind_cache(clock.replace(tzinfo=ths.SHANGHAI_TZ)) == expected
 
 
 def test_fetch_board_bars_uses_year_file_for_an_old_short_window(monkeypatch):

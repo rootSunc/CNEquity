@@ -27,11 +27,17 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.market_time import (
+    A_SHARE_FINAL_AT,
+    SHANGHAI_TZ,
+    last_closed_session,
+    shanghai_now,
+    shanghai_today,
+)
 from cnequity.domain.numeric import finite_int64
 from cnequity.sources import ths as transport
 from cnequity.sources.ths import ThsError, ThsNotFoundError
@@ -60,6 +66,11 @@ _LAST_WINDOW_SESSIONS = 140
 # than 140 days. Only use it when the requested end is recent enough that the
 # requested window can actually be present in that payload.
 _LAST_WINDOW_CALENDAR_DAYS = 220
+# The source's cache keeps ``last.js`` and the year files for 12 hours, so for
+# that long after a close they can still be a copy made during the session or
+# before it (2026-12-25 18:00: 283 of 431 boards had no bar for the day and 24
+# stopped at midday). ``today.js`` is kept for one minute.
+_COPY_KEPT_FOR = timedelta(hours=12)
 _CATALOG_FILE = "ths_board_catalog.json"
 
 
@@ -326,6 +337,27 @@ def _year_rows(board: dict, part: str, *, config: Config | None) -> list[dict]:
     )
 
 
+def _session_behind_cache(now: datetime | None = None) -> date | None:
+    """The closed session a cached ``last.js`` may not hold in full yet, or None."""
+    session = last_closed_session(now)
+    if session is None:
+        return None
+    closed = datetime.combine(session, A_SHARE_FINAL_AT, tzinfo=SHANGHAI_TZ)
+    return session if shanghai_now(now) < closed + _COPY_KEPT_FOR else None
+
+
+def _session_row(board: dict, *, config: Config | None) -> list[dict]:
+    """The board's newest session, from ``today.js``."""
+    code = board["sector_code"]
+    payload = _unwrap_jsonp(_get(_KLINE_URL.format(code=code, part="today"), config=config))
+    bar = payload.get(f"bk_{code}")
+    if not isinstance(bar, dict):
+        raise ThsError(f"THS {code} today.js holds no bar")
+    # Date, open, high, low, close, volume, amount: a K-line file's own order.
+    line = ",".join(str(bar.get(field, "")) for field in ("1", "7", "8", "9", "11", "13", "19"))
+    return _parse_kline({"data": line}, board)
+
+
 def fetch_board_bars(
     board: dict,
     start: date,
@@ -337,7 +369,8 @@ def fetch_board_bars(
 
     Uses ``last.js`` (one request, ~140 sessions) when the window fits inside it,
     which is the daily and short-gap case; longer windows pull the per-year files
-    the source already splits history into.
+    the source already splits history into. The session that closed within the
+    last 12 hours comes from ``today.js`` (:data:`_COPY_KEPT_FOR`).
     """
     code = board["sector_code"]
     span_days = (end - start).days
@@ -383,6 +416,12 @@ def fetch_board_bars(
             if not (start <= row["trade_date"] <= end):
                 continue
             rows_by_date[row["trade_date"]] = row
+    session = _session_behind_cache()
+    if session is not None and start <= session <= end:
+        rows_by_date.pop(session, None)
+        for row in _session_row(board, config=config):
+            if row["trade_date"] == session:
+                rows_by_date[session] = row
     rows = list(rows_by_date.values())
     if parts == ["last"] and not rows:
         # A non-empty last.js payload can still be entirely newer than the
