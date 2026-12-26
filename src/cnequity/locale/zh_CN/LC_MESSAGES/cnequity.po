@@ -2182,8 +2182,8 @@ msgid "Comma-separated ex-dates, YYYY-MM-DD."
 msgstr "逗号分隔的除权日，YYYY-MM-DD。"
 
 #: cnequity/cli/repair_cmds.py
-msgid "Comma-separated indices; defaults to CSI 300, STAR 50, Shenzhen Component and ChiNext."
-msgstr "指数代码，逗号分隔；默认沪深300、科创50、深证成指、创业板指。"
+msgid "Comma-separated indices; defaults to every tracked index (SSE Composite, SSE 50, CSI 100/300/500/800/1000, STAR 50, Shenzhen Component, ChiNext)."
+msgstr "指数代码，逗号分隔；默认全部已跟踪指数（上证指数、上证50、中证100/300/500/800/1000、科创50、深证成指、创业板指）。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Comma-separated migration ids; runs them even when already recorded. Default: every migration this lake still owes."

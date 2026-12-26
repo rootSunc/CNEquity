@@ -566,7 +566,8 @@ def adj_factors(config_path, apply, refresh_sources, symbols, start, end, max_sy
     "--indices",
     default=None,
     help=N_(
-        "Comma-separated indices; defaults to CSI 300, STAR 50, Shenzhen Component and ChiNext."
+        "Comma-separated indices; defaults to every tracked index (SSE Composite, SSE 50, "
+        "CSI 100/300/500/800/1000, STAR 50, Shenzhen Component, ChiNext)."
     ),
 )
 @click.option(

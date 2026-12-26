@@ -15,8 +15,13 @@ pd = lazy_module("pandas")
 # shares included), so only a floor is checked.
 INDEX_COUNTS = {
     "000001.SH": None,
+    "000016.SH": 50,
     "000300.SH": 300,
     "000688.SH": 50,
+    "000852.SH": 1000,
+    "000903.SH": 100,
+    "000905.SH": 500,
+    "000906.SH": 800,
     "399001.SZ": 500,
     "399006.SZ": 100,
 }

@@ -764,6 +764,8 @@ and `actual_date` is filled in after actual disclosure (null before then).
 
 #### index_constituents
 
+Indices read daily from their publisher: SSE Composite, SSE 50, CSI 300, STAR 50, CSI 100, CSI 500, CSI 800 and CSI 1000 (China Securities Index), and Shenzhen Component and ChiNext (CNI). When the publisher cannot be read, EastMoney's membership for the day is used.
+
 | Column | Type | Description |
 |--------|------|-------|
 | index_symbol | string | e.g. ``000300.SH`` |

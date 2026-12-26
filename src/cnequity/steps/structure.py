@@ -173,7 +173,7 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
     adjustment spells and weight book for the CNI ones
     (``datasets/index_constituents/index_snapshots.fetch_official_books``). Measured
     2026-10-27: the official books matched EastMoney exactly for four of the
-    five indices; for the SSE Composite, EastMoney omitted the 40 B shares and
+    first five indices, and on 2026-12-25 for the five CSI ones added then; for the SSE Composite, EastMoney omitted the 40 B shares and
     two year-old listings and still carried three ST stocks the index had
     dropped. EastMoney is fetched once: as the backup for an index whose
     publisher cannot be read, and as a peer snapshot the audit compares against
@@ -377,7 +377,7 @@ def _backfill_index_constituents(config: Config, trade_date: date, run_id: str) 
                         "message": (
                             "CNI returned empty adjustment history for: "
                             + ", ".join(failed_indices)
-                            + ". (CSI 000300/000905 still EM-daily only)"
+                            + ". (CSI indices are kept from daily snapshots; no history to backfill)"
                         ),
                         "failed_indices": failed_indices,
                         "thin_snapshots": [],
@@ -437,7 +437,7 @@ def _backfill_index_constituents(config: Config, trade_date: date, run_id: str) 
                         if thin_details
                         else ""
                     )
-                    + " (CSI 000300/000905 still EM-daily only)"
+                    + " (CSI indices are kept from daily snapshots; no history to backfill)"
                 ),
                 "failed_indices": failed_indices,
                 "thin_snapshots": thin_details,

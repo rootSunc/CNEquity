@@ -7,7 +7,13 @@ import pytest
 from tests.catalog_seed import commit_tree, revision_rows
 
 from cnequity.config import Config
-from cnequity.datasets.index_constituents.index_snapshots import CSI_ROOT, parse_index_snapshot
+from cnequity.datasets.index_constituents.eastmoney import DEFAULT_INDICES
+from cnequity.datasets.index_constituents.index_snapshots import (
+    CSI_ROOT,
+    INDEX_COUNTS,
+    parse_index_snapshot,
+    snapshot_requests,
+)
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.index_snapshots import repair_index_snapshots
@@ -15,14 +21,23 @@ from cnequity.storage.revisions import RevisionStore
 from equitylake_core.files import write_json_atomic
 
 
-def workbook(*, weight=True, duplicate=False, wrong_index=False, count=50, total=100, offset=0):
+def workbook(
+    *,
+    weight=True,
+    duplicate=False,
+    wrong_index=False,
+    count=50,
+    total=100,
+    offset=0,
+    index_code=688,
+):
     codes = list(range(688001 + offset, 688001 + offset + count))
     if duplicate:
         codes[-1] = codes[0]
     rows = [
         {
             "日期Date": 20260930,
-            "指数代码 Index Code": 300 if wrong_index else 688,
+            "指数代码 Index Code": 300 if wrong_index else index_code,
             "成份券代码Constituent Code": code,
             "交易所Exchange": "上海证券交易所",
             **({"权重(%)weight": total / count} if weight else {}),
@@ -56,6 +71,35 @@ def test_source_date_and_percentage_conversion():
 def test_incomplete_or_misidentified_books_rejected(args):
     with pytest.raises(ValueError):
         parse_index_snapshot(workbook(**args), "000688.SH", weights=True)
+
+
+@pytest.mark.parametrize(
+    ("index_symbol", "count"),
+    [
+        ("000016.SH", 50),
+        ("000903.SH", 100),
+        ("000905.SH", 500),
+        ("000906.SH", 800),
+        ("000852.SH", 1000),
+    ],
+)
+def test_csi_size_indices_are_read_from_csi(index_symbol, count):
+    code = index_symbol[:6]
+    assert [url for url, *_ in snapshot_requests(index_symbol)] == [
+        f"{CSI_ROOT}/cons/{code}cons.xls",
+        f"{CSI_ROOT}/closeweight/{code}closeweight.xls",
+    ]
+    # 688000 to 688999 is exactly 1,000 valid STAR Market codes.
+    book = workbook(count=count, index_code=int(code), offset=-1)
+    assert parse_index_snapshot(book, index_symbol, weights=True).height == count
+    with pytest.raises(ValueError, match="incomplete membership"):
+        parse_index_snapshot(
+            workbook(count=count - 1, index_code=int(code)), index_symbol, weights=True
+        )
+
+
+def test_every_tracked_index_has_an_eastmoney_backup():
+    assert set(DEFAULT_INDICES) == set(INDEX_COUNTS)
 
 
 def test_replace_whole_book_and_keep_old_revision(tmp_path, monkeypatch, settle):

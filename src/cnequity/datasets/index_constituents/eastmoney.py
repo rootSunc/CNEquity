@@ -22,19 +22,18 @@ from cnequity.sources.eastmoney_common import exchange_from_datacenter, symbol_f
 
 DEFAULT_INDICES = [
     "000001.SH",
+    "000016.SH",
     "000300.SH",
     "000688.SH",
+    "000852.SH",
+    "000903.SH",
+    "000905.SH",
+    "000906.SH",
     "399001.SZ",
     "399006.SZ",
 ]
 
-_INDEX_CODE_MAP = {
-    "000001": "000001.SH",
-    "000300": "000300.SH",
-    "000688": "000688.SH",
-    "399001": "399001.SZ",
-    "399006": "399006.SZ",
-}
+_INDEX_CODE_MAP = {symbol.split(".")[0]: symbol for symbol in DEFAULT_INDICES}
 
 _REPORT = "RPT_INDEX_CONSTITUENT"
 _COLUMNS = "SECUCODE,INDEX_CODE,SECURITY_CODE,TRADE_DATE"
