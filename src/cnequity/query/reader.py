@@ -1175,11 +1175,16 @@ def list_datasets(
         except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             logger.warning("coverage of %s is unreadable: %s", name, exc)
             state_error = f"{type(exc).__name__}: {exc}"
-        has_data = has_dataset(cfg, name)
+        # `load` reads both tables of a `read_also` dataset, so both count here.
+        also = spec.read.read_also
+        stored = [n for n in (name, also and also.dataset) if n and has_dataset(cfg, n)]
+        has_data = bool(stored)
         first_part = last_part = None
         if has_data and spec.partition_col:
             try:
-                first_part, last_part = _catalog_coverage_bounds(cfg, name)
+                bounds = [_catalog_coverage_bounds(cfg, part) for part in stored]
+                first_part = min((first for first, _ in bounds if first), default=None)
+                last_part = max((last for _, last in bounds if last), default=None)
             except (OSError, pl.exceptions.PolarsError, ValueError) as exc:
                 # The quality audit owns the detailed unreadable-file finding.
                 # Keep the catalog endpoint usable and avoid presenting a
@@ -1229,7 +1234,7 @@ def list_datasets(
 
 #: Inventory kept for the catalog snapshot and the config flags that change it.
 _INVENTORY: dict[tuple, pl.DataFrame] = {}
-_INVENTORY_VERSION = 2
+_INVENTORY_VERSION = 3
 
 
 def _inventory_flags(cfg) -> tuple:

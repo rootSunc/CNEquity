@@ -206,6 +206,13 @@ def test_corrupt_canonical_staging_is_not_treated_as_completed_news(tmp_path, mo
         news_feed.stage_news(cfg, date(2026, 9, 27), "run-bad", "flash_news_wire")
 
 
+def _covered(cfg) -> tuple:
+    from cnequity.query.reader import list_datasets
+
+    row = list_datasets(config=cfg).filter(pl.col("dataset") == "flash_news_wire")
+    return row.select("has_data", "coverage_start", "coverage_end").row(0)
+
+
 def test_flash_wire_reads_canonical_news_and_legacy_rows(tmp_path):
     import duckdb
 
@@ -238,6 +245,12 @@ def test_flash_wire_reads_canonical_news_and_legacy_rows(tmp_path):
     legacy = cfg.curated_root / "flash_news_wire" / "publish_date=2026-09"
     legacy.mkdir(parents=True)
     flash_rows_from_news(news_row("old")).write_parquet(legacy / "part-0.parquet")
+
+    assert _covered(cfg) == (True, date(2026, 9, 27), date(2026, 9, 27))
+    # Items since are only in the canonical table; the listed end follows them.
+    later = news_row("new").with_columns(publish_date=pl.lit(date(2026, 9, 30)))
+    later.write_parquet(canonical / "part-0.parquet")
+    assert _covered(cfg) == (True, date(2026, 9, 27), date(2026, 9, 30))
 
     frame = load("flash_news_wire", config=cfg)
     assert set(frame["wire_id"]) == {"eastmoney:new", "eastmoney:old"}
