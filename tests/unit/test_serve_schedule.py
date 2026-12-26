@@ -217,6 +217,16 @@ def test_time_edits_preserve_semantics_and_comments(text):
     assert "# keep this" in result if "# keep this" in text else True
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_time_edits_leave_every_other_byte_alone(newline):
+    text = newline.join(
+        ["[job.daily]", 'run_at = "17:30"', "", "[job.stale]", 'run_at = "21:00"  # late', ""]
+    )
+    result = edit_times(text, "18:10", "21:30")
+    assert result == text.replace("17:30", "18:10").replace("21:00", "21:30")
+    assert edit_times(result, "18:10", "21:30") == result
+
+
 @pytest.mark.usefixtures("chinese_output")
 def test_invalid_or_inline_times_refused(scheduler):
     with pytest.raises(OpsError, match="HH:MM"):

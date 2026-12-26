@@ -177,10 +177,10 @@ def _edit_config(
     import shutil
 
     from cnequity.config import load_config
-    from cnequity.config.upgrade import _table_span, tomllib
+    from cnequity.config.upgrade import _table_span, assignment, set_assignment, tomllib
     from cnequity.ops.catalog import OpsError
     from cnequity.ops.scheduler import replace_config, state_dir
-    from cnequity.ops.settings import _assignment, _backup, _read, _set_assignment
+    from cnequity.ops.settings import _backup, _read
     from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
 
     path = Path(config_path)
@@ -194,7 +194,7 @@ def _edit_config(
         with exclusive_lock(lock_root / "control.lock", blocking=False, level=LockLevel.JOB):
             text = _read(path)
             if literal is not None:
-                edited = _set_assignment(text, table, name, literal)
+                edited = set_assignment(text, table, name, literal)
             else:
                 current = (tomllib.loads(text).get("sources") or {}).get(keyed.id) or {}
                 if not current.get(name) or (
@@ -203,7 +203,7 @@ def _edit_config(
                     return
                 lines = text.splitlines(keepends=True)
                 span = _table_span(lines, table)
-                pattern = _assignment(name)
+                pattern = assignment(name)
                 edited = text
                 if span is not None:
                     start, end = span

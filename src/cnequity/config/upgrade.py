@@ -99,6 +99,44 @@ def _block_end(lines: list[str], start: int) -> int:
     return next((i for i in range(start + 1, len(lines)) if _HEADER.match(lines[i])), len(lines))
 
 
+#: A scalar written on one line.
+_VALUE = (
+    r"(?:true|false|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|"
+    r"[+-]?\d+(?:\.\d+)?|[A-Za-z_][\w-]*)"
+)
+
+
+def assignment(key: str) -> re.Pattern[str]:
+    """A one-line ``key = scalar``, with its comment and its line ending apart."""
+    ident = rf'(?:{re.escape(key)}|"{re.escape(key)}"|\'{re.escape(key)}\')'
+    return re.compile(rf"^(\s*{ident}\s*=\s*)({_VALUE})([ \t]*(?:#.*)?)(\r?\n)?$")
+
+
+def set_assignment(text: str, table: str, key: str, literal: str) -> str:
+    """*text* with ``[table] key = literal``, every other byte left as it was."""
+    lines = text.splitlines(keepends=True)
+    span = _table_span(lines, table)
+    pattern = assignment(key)
+    if span is None:
+        newline = "\r\n" if "\r\n" in text else "\n"
+        return (
+            text.rstrip("\r\n") + f"{newline}{newline}[{table}]{newline}{key} = {literal}{newline}"
+        )
+    start, end = span
+    for index in range(start + 1, end):
+        match = pattern.match(lines[index])
+        if match is None:
+            continue
+        ending = match.group(4)
+        if ending is None:
+            ending = "" if index == len(lines) - 1 else "\n"
+        lines[index] = f"{match.group(1)}{literal}{match.group(3)}{ending}"
+        return "".join(lines)
+    newline = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    lines.insert(start + 1, f"{key} = {literal}{newline}")
+    return "".join(lines)
+
+
 def _append_to_steps(text: str, table: str, steps: list[str]) -> str | None:
     """Append *steps* to ``steps = [...]`` in *table*; None when it cannot be found."""
     lines = text.splitlines(keepends=True)

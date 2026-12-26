@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from cnequity.config import load_config
-from cnequity.config.upgrade import _table_span, tomllib
+from cnequity.config.upgrade import set_assignment, tomllib
 from cnequity.i18n import _, current_language, normalize_language
 from cnequity.meta_layout import SCHEDULER_SETTINGS, WEB_SCHEDULER
 from cnequity.ops import scheduler_backend
@@ -109,23 +109,7 @@ def edit_times(text: str, daily: str, stale: str) -> str:
     expected = copy.deepcopy(original)
     for name, value in (("daily", daily), ("stale", stale)):
         expected.setdefault("job", {}).setdefault(name, {})["run_at"] = value
-        lines = text.splitlines(keepends=True)
-        span = _table_span(lines, f"job.{name}")
-        if span is None:
-            text = text.rstrip() + f'\n\n[job.{name}]\nrun_at = "{value}"\n'
-            continue
-        start, end = span
-        for index in range(start + 1, end):
-            match = re.match(
-                r"""^(\s*(?:run_at|"run_at"|'run_at')\s*=\s*)(["'])([^"']*)\2(\s*(?:#.*)?)(\r?\n)?$""",
-                lines[index],
-            )
-            if match:
-                lines[index] = f'{match[1]}"{value}"{match[4]}{match[5] or chr(10)}'
-                break
-        else:
-            lines.insert(start + 1, f'run_at = "{value}"\n')
-        text = "".join(lines)
+        text = set_assignment(text, f"job.{name}", "run_at", f'"{value}"')
     try:
         parsed = tomllib.loads(text)
     except ValueError as exc:

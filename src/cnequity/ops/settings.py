@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import re
 import secrets
 import shutil
 import time
@@ -22,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.config import load_config
-from cnequity.config.upgrade import _table_span, tomllib
+from cnequity.config.upgrade import set_assignment, tomllib
 from cnequity.i18n import N_, _, use_language
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.scheduler import replace_config, state_dir
@@ -44,10 +43,6 @@ STRUCTURE = N_(
 )
 
 _PREVIEW_TTL = 600
-_VALUE = (
-    r"(?:true|false|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|"
-    r"[+-]?\d+(?:\.\d+)?|[A-Za-z_][\w-]*)"
-)
 
 
 @dataclass(frozen=True)
@@ -379,11 +374,6 @@ def _literal(spec: Setting, value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _assignment(key: str) -> re.Pattern[str]:
-    ident = rf'(?:{re.escape(key)}|"{re.escape(key)}"|\'{re.escape(key)}\')'
-    return re.compile(rf"^(\s*{ident}\s*=\s*)({_VALUE})(\s*(?:#.*)?)(\r?\n)?$")
-
-
 def _assign_expected(tree: dict, spec: Setting, value: Any) -> None:
     node = tree
     parts = spec.table.split(".")
@@ -403,30 +393,6 @@ def _assign_expected(tree: dict, spec: Setting, value: Any) -> None:
     if not isinstance(leaf, dict):
         raise OpsError(_(STRUCTURE))
     leaf[spec.key] = value
-
-
-def _set_assignment(text: str, table: str, key: str, literal: str) -> str:
-    lines = text.splitlines(keepends=True)
-    span = _table_span(lines, table)
-    pattern = _assignment(key)
-    if span is None:
-        newline = "\r\n" if "\r\n" in text else "\n"
-        return (
-            text.rstrip("\r\n") + f"{newline}{newline}[{table}]{newline}{key} = {literal}{newline}"
-        )
-    start, end = span
-    for index in range(start + 1, end):
-        match = pattern.match(lines[index])
-        if match is None:
-            continue
-        ending = match.group(4)
-        if ending is None:
-            ending = "" if index == len(lines) - 1 else "\n"
-        lines[index] = f"{match.group(1)}{literal}{match.group(3)}{ending}"
-        return "".join(lines)
-    newline = "\r\n" if lines[start].endswith("\r\n") else "\n"
-    lines.insert(start + 1, f"{key} = {literal}{newline}")
-    return "".join(lines)
 
 
 def revise(text: str, desired: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
@@ -458,7 +424,7 @@ def revise(text: str, desired: dict[str, Any]) -> tuple[str, list[dict[str, Any]
     for spec in SETTINGS:
         if current[spec.id] == desired[spec.id]:
             continue
-        edited = _set_assignment(edited, spec.table, spec.key, _literal(spec, desired[spec.id]))
+        edited = set_assignment(edited, spec.table, spec.key, _literal(spec, desired[spec.id]))
     try:
         parsed = tomllib.loads(edited)
     except ValueError as exc:
