@@ -645,7 +645,7 @@ The exchange sources collect Shanghai and Shenzhen separately. When one exchange
 
 #### etf_shares
 
-Daily total shares of every Shanghai and Shenzhen ETF, from both exchanges' fund size tables, including the money-market ETFs that SSE lists separately. Shanghai starts on 2012-01-04, Shenzhen on 2016-12-27.
+Daily total shares of every Shanghai and Shenzhen ETF, from both exchanges' fund size tables, including the money-market ETFs that SSE lists separately. Shanghai starts on 2012-01-04, Shenzhen on 2016-12-28.
 
 - **Usable the next day**: these are the figures after the day's clearing, and SZSE publishes its final version the next business morning, so each session is filled by the following daily update. In a backtest, use them from the next trading day. A day is written once both exchanges have final figures; SZSE's same-evening provisional version is not stored.
 - **Unadjusted**: a share split or merger makes the figure jump, which is not a creation or redemption. The jump lands on the session **before** the ex-date, while the price adjusts on the ex-date, so shares × close is off by the split ratio on that session. Handle the `unit_split` rows of `corporate_actions` when computing fund size or net creations.

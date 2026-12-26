@@ -2188,7 +2188,7 @@ _SPECS = [
         support="extended",
         unit_contract={"total_shares": "share"},
         coverage=Coverage("session", column="trade_date", settle=timedelta(days=5)),
-        # Shanghai's first published session; Shenzhen's is 2016-12-27.
+        # Shanghai's first published session; Shenzhen's is 2016-12-28.
         history_floor_date=date(2012, 1, 4),
         session_rows=True,
         value_rules=ValueRules(non_null=("total_shares",)),

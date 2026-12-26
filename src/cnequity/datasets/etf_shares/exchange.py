@@ -41,7 +41,7 @@ _SZSE_COLUMNS = ("日期", "基金代码", "基金规模(份)")
 STARTS = {
     "sse_etf": date(2012, 1, 4),
     "sse_money": date(2013, 1, 28),
-    "szse": date(2016, 12, 27),
+    "szse": date(2016, 12, 28),
 }
 #: How long a missing or provisional list may still be on its way: the next
 #: business day, with a long weekend in between.
