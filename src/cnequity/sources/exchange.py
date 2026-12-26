@@ -14,8 +14,8 @@ from collections.abc import Mapping
 
 import httpx
 
-from cnequity.sources.network import resending
-from equitylake_core.source import Policy, Response
+from cnequity.sources import leased
+from equitylake_core.source import Policy
 
 #: The core policy name of exchange requests, and their pacing lane.
 SOURCE = "exchange"
@@ -36,21 +36,14 @@ def policy(
     *source* names the pacing lane: ``exchange``, or another official
     publisher's (``cni``, ``sw``), which share this transport.
     """
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
-
-    sent = {**(headers or {}), **({"Referer": referer} if referer else {})} or None
-
-    def transport(url: str, _headers: Mapping[str, str], timeout: float) -> Response:
-        with source_request(config, source):
-            try:
-                reply = client.get(url, headers=sent)
-            except httpx.TransportError as exc:
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, source, reply)
-        return Response(int(reply.status_code), bytes(reply.content))
-
-    return Policy(source, attempts=ATTEMPTS, timeout=60.0, transport=resending(transport))
+    sent = {**(headers or {}), **({"Referer": referer} if referer else {})}
+    return leased.policy(
+        config,
+        source,
+        leased.over_httpx(client, headers=sent),
+        attempts=ATTEMPTS,
+        lost=httpx.TransportError,
+    )
 
 
 def full_url(url: str, params: Mapping[str, str] | None = None) -> str:
@@ -108,29 +101,12 @@ def impersonated_get(
     ``requests`` module) the caller holds across pages; sent once unless
     *attempts* says otherwise. A refusal raises ``FetchError``.
     """
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
     from equitylake_core.source import Fetcher, Request
 
-    if session is None:
-        from curl_cffi import requests as session
-
-    def transport(target: str, _headers: Mapping[str, str], _timeout: float) -> Response:
-        with source_request(config, source):
-            try:
-                reply = session.get(
-                    target, headers=dict(headers), impersonate="chrome", timeout=timeout
-                )
-            except Exception as exc:  # noqa: BLE001 — no answer: the policy decides on retrying
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, source, reply)
-        return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content or b""))
-
+    send = leased.over_chrome(session, headers=headers, timeout=timeout)
+    asked = leased.policy(config, source, send, attempts=attempts, timeout=timeout, lost=Exception)
     target = full_url(url, params)
-    fetcher = Fetcher(
-        {source: Policy(source, attempts=attempts, timeout=timeout, transport=resending(transport))}
-    )
-    return fetcher.fetch(Request(source, target, target))
+    return Fetcher({source: asked}).fetch(Request(source, target, target))
 
 
 class Body:

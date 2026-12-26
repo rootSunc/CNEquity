@@ -21,8 +21,9 @@ from typing import TypeVar
 
 import httpx
 
+from cnequity.sources import leased
 from cnequity.sources.network import resending
-from equitylake_core import rate_limit
+from equitylake_core import http_policy, rate_limit
 from equitylake_core.source import Policy, Response
 
 logger = logging.getLogger(__name__)
@@ -114,31 +115,25 @@ def sina_retry(
 def policy(
     config, client: httpx.Client | None = None, *, headers: Mapping[str, str] | None = None
 ) -> Policy:
-    extra = headers
-    """Sina requests under *config*'s shared pacing; *client* for tests."""
-    from equitylake_core.http_policy import record_http_response
+    """Sina requests under *config*'s shared pacing, on *client* or one each."""
+    send = leased.over_httpx(
+        client, headers=headers or HEADERS, timeout=30.0, follow_redirects=True
+    )
 
-    def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-        own = client is None
-        http = client or httpx.Client(timeout=30.0, follow_redirects=True, headers=HEADERS)
+    def transport(url: str, sent: Mapping[str, str], _timeout: float) -> Response:
+        def get() -> httpx.Response:
+            reply = send(url, sent, None)
+            http_policy.record_http_response(config, SOURCE, reply)
+            reply.raise_for_status()
+            return reply
+
         try:
-
-            def get() -> httpx.Response:
-                reply = http.get(url) if extra is None else http.get(url, headers=dict(extra))
-                record_http_response(config, SOURCE, reply)
-                reply.raise_for_status()
-                return reply
-
-            try:
-                reply = sina_retry(config, SOURCE, get, describe=url.split("?")[0])
-            except httpx.HTTPStatusError as exc:
-                return Response(exc.response.status_code, bytes(exc.response.content))
-            except httpx.HTTPError as exc:
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            return Response(reply.status_code, bytes(reply.content))
-        finally:
-            if own:
-                http.close()
+            # Each try of the retry takes the lease itself.
+            return leased.response_of(sina_retry(config, SOURCE, get, describe=url.split("?")[0]))
+        except httpx.HTTPStatusError as exc:
+            return leased.response_of(exc.response)
+        except httpx.HTTPError as exc:
+            raise OSError(f"{type(exc).__name__}: {exc}") from exc
 
     return Policy(SOURCE, attempts=1, transport=resending(transport))
 
@@ -147,23 +142,4 @@ def bars_policy(
     config, client: httpx.Client, *, headers: Mapping[str, str] | None = None
 ) -> Policy:
     """K-line requests on the ``BARS`` lane, sent once on *client*; the caller retries."""
-    extra = dict(headers or HEADERS)
-    from equitylake_core.http_policy import record_http_response
-
-    def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-        with rate_limit.source_request(config, BARS):
-            try:
-                reply = client.get(url, headers=extra)
-            except httpx.HTTPError as exc:
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, BARS, reply)
-        return Response(int(getattr(reply, "status_code", 200)), _body(reply))
-
-    return Policy(BARS, attempts=1, transport=resending(transport))
-
-
-def _body(reply) -> bytes:
-    content = getattr(reply, "content", None)
-    if isinstance(content, bytes | bytearray):
-        return bytes(content)
-    return str(getattr(reply, "text", "") or "").encode("utf-8")
+    return leased.policy(config, BARS, leased.over_httpx(client, headers=headers or HEADERS))

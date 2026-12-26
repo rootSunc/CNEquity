@@ -34,13 +34,14 @@ from __future__ import annotations
 
 import logging
 import time
+from functools import partial
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from cnequity.sources import leased
 from equitylake_core.http_policy import record_http_response
-from equitylake_core.rate_limit import source_request
 
 if TYPE_CHECKING:
     from cnequity.config import Config
@@ -206,9 +207,8 @@ class ThsOfficialClient:
         last_transport_error: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
             try:
-                with source_request(self._config, SOURCE):
-                    response = self._http.get(path, params=_clean(params))
-                    record_http_response(self._config, SOURCE, response)
+                get = partial(self._http.get, path, params=_clean(params))
+                response = leased.ask(self._config, SOURCE, get)
             except httpx.HTTPError as exc:
                 last_transport_error = exc
                 if attempt == _MAX_ATTEMPTS - 1:

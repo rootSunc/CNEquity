@@ -14,12 +14,11 @@ ledger.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
 from datetime import date
 from urllib.parse import urlencode
 
-from cnequity.sources.network import resending
-from equitylake_core.source import FetchError, Policy, Request, Response
+from cnequity.sources import leased
+from equitylake_core.source import FetchError, Policy, Request
 
 #: The core policy name and pacing lane of SAFE requests.
 SOURCE = "safe"
@@ -61,18 +60,5 @@ def parse_table(request: Request, body: bytes) -> list[dict[str, str]]:
 
 def policy(config) -> Policy:
     """SAFE requests: one attempt each; a failed window is asked on the next run."""
-    import httpx
-
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
-
-    def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-        try:
-            with source_request(config, SOURCE):
-                reply = httpx.get(url, timeout=TIMEOUT_SECONDS, follow_redirects=True)
-                record_http_response(config, SOURCE, reply)
-        except httpx.HTTPError as exc:
-            raise OSError(f"{type(exc).__name__}: {exc}") from exc
-        return Response(reply.status_code, bytes(reply.content))
-
-    return Policy(SOURCE, attempts=1, transport=resending(transport))
+    send = leased.over_httpx(timeout=TIMEOUT_SECONDS, follow_redirects=True)
+    return leased.policy(config, SOURCE, send)

@@ -26,6 +26,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -33,7 +34,7 @@ import httpx
 
 from cnequity.domain.request_meter import count_request
 from cnequity.sources import eastmoney_host_guard as host_guard
-from cnequity.sources import network
+from cnequity.sources import leased, network
 from cnequity.sources.eastmoney_host_guard import (  # noqa: F401 — re-exported
     DatacenterBlockedError,
     DatacenterBreakerOpenError,
@@ -102,9 +103,8 @@ def fetch_nid(client: httpx.Client | None = None, *, config: Config | None = Non
     if own:
         client = httpx.Client(timeout=10.0)
     try:
-        with source_request(config, _NID_SOURCE):
-            resp = client.post(url, json=payload)
-            record_http_response(config, _NID_SOURCE, resp, expected_json=True)
+        post = partial(client.post, url, json=payload)
+        resp = leased.ask(config, _NID_SOURCE, post, expected_json=True)
         for cookie in resp.cookies.jar:
             if cookie.name == "nid":
                 return cookie.value or ""

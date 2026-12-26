@@ -40,8 +40,7 @@ import polars as pl
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.source_gaps import record_source_gap
-from equitylake_core.http_policy import record_http_response
-from equitylake_core.rate_limit import source_request
+from cnequity.sources import leased
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +113,11 @@ def _client():
     return cr
 
 
+def _get(config, url: str, headers):
+    send = leased.over_chrome(_client(), headers=headers, timeout=_TIMEOUT_SECONDS)
+    return leased.ask(config, _SOURCE, lambda: send(url, {}, None))
+
+
 def _keep_symbol(code: str, exchange: str) -> bool:
     """Marginable securities include ETFs, which the dataset already carries."""
     return is_all_a_symbol(code, exchange) or is_etf_symbol(code, exchange)
@@ -154,11 +158,7 @@ def fetch_sse_margin_trading(trade_date: date, *, config=None) -> pl.DataFrame:
             url = SSE_URL.format(
                 day=trade_date.strftime("%Y%m%d"), page_size=page_size, page_no=page_no
             )
-            with source_request(config, _SOURCE):
-                resp = _client().get(
-                    url, headers=_SSE_HEADERS, impersonate="chrome", timeout=_TIMEOUT_SECONDS
-                )
-                record_http_response(config, _SOURCE, resp)
+            resp = _get(config, url, _SSE_HEADERS)
             resp.raise_for_status()
             page = (resp.json() or {}).get("pageHelp") or {}
             batch = page.get("data") or []
@@ -230,14 +230,7 @@ def fetch_szse_margin_trading(trade_date: date, *, config=None) -> pl.DataFrame:
     try:
         import pandas as pd
 
-        with source_request(config, _SOURCE):
-            resp = _client().get(
-                SZSE_URL.format(day=trade_date.isoformat()),
-                headers=_SZSE_HEADERS,
-                impersonate="chrome",
-                timeout=_TIMEOUT_SECONDS,
-            )
-            record_http_response(config, _SOURCE, resp)
+        resp = _get(config, SZSE_URL.format(day=trade_date.isoformat()), _SZSE_HEADERS)
         resp.raise_for_status()
         if not resp.content:
             logger.info("SZSE published no margin detail for %s", trade_date)

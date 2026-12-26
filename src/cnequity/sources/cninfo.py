@@ -9,45 +9,22 @@ with its backoff.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 import httpx
 
-from cnequity.sources.network import resending
-from equitylake_core.source import Policy, Response
+from cnequity.sources import leased
+from equitylake_core.source import Policy
 
 #: The core policy name of CNINFO requests, and its pacing lane.
 SOURCE = "cninfo"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
-_FORM = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
 #: Attempts per request: deep pages of a dense day time out (504) often
 #: enough that three tries lost a 16-hour walk; six have held.
 ATTEMPTS = 6
 
 
 def policy(config, client: httpx.Client | None = None) -> Policy:
-    """CNINFO requests under *config*'s shared lease; *client* for tests."""
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
-
-    def transport(
-        url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
-    ) -> Response:
-        own = client is None
-        http = client or httpx.Client(timeout=30.0, headers=HEADERS)
-        try:
-            with source_request(config, SOURCE):
-                try:
-                    if body is None:
-                        reply = http.get(url)
-                    else:
-                        reply = http.post(url, content=body, headers=_FORM)
-                except httpx.HTTPError as exc:
-                    raise OSError(f"{type(exc).__name__}: {exc}") from exc
-                record_http_response(config, SOURCE, reply, expected_json=True)
-            return Response(reply.status_code, bytes(reply.content))
-        finally:
-            if own:
-                http.close()
-
-    return Policy(SOURCE, attempts=ATTEMPTS, timeout=30.0, transport=resending(transport))
+    """CNINFO requests under *config*'s shared lease, on *client* or one each."""
+    send = leased.over_httpx(client, headers=HEADERS, timeout=30.0)
+    return leased.policy(
+        config, SOURCE, send, attempts=ATTEMPTS, timeout=30.0, expected_json=lambda _body: True
+    )

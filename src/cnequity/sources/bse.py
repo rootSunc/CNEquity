@@ -36,9 +36,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from cnequity.domain.symbols import is_all_a_symbol
-from cnequity.sources import exchange_boards
-from cnequity.sources.network import resending
-from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
+from cnequity.sources import exchange_boards, leased
+from equitylake_core.source import Fetcher, FetchError, Policy, Request
 
 logger = logging.getLogger(__name__)
 
@@ -155,28 +154,24 @@ def policy(config, client) -> Policy:
     *client* is a :func:`session`, or anything with its ``get(url)`` and
     ``post(url, data=...)`` (an offline test's transport).
     """
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
 
-    def transport(
-        url: str, headers: Mapping[str, str], timeout: float, body: bytes | None = None
-    ) -> Response:
+    def send(url: str, _headers: Mapping[str, str], body: bytes | None):
         # The page parameter travels in the form body; the archive's copy in
         # the URL is only a label.
         url = url.split("?", 1)[0]
-        with source_request(config, SOURCE):
-            try:
-                if body is None:
-                    reply = client.get(url)
-                else:
-                    form = dict(urllib.parse.parse_qsl(body.decode(), keep_blank_values=True))
-                    reply = client.post(url, data=form)
-            except Exception as exc:  # noqa: BLE001 — no answer: the fetcher decides
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, SOURCE, reply, expected_json=body is not None)
-        return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content))
+        if body is None:
+            return client.get(url)
+        form = dict(urllib.parse.parse_qsl(body.decode(), keep_blank_values=True))
+        return client.post(url, data=form)
 
-    return Policy(SOURCE, attempts=1, timeout=20.0, transport=resending(transport))
+    return leased.policy(
+        config,
+        SOURCE,
+        send,
+        timeout=20.0,
+        lost=Exception,
+        expected_json=lambda body: body is not None,
+    )
 
 
 def _distinct_securities(rows: list[dict[str, Any]]) -> bool:

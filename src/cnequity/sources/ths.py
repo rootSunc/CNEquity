@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx
 
+from cnequity.sources import leased
 from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
 
@@ -63,8 +64,7 @@ def lane_of(url: str) -> str:
 
 def policy(config, lane: str, *, client: httpx.Client | None = None) -> Policy:
     """Requests on *lane* under *config*'s pacing; *client* for tests."""
-    from equitylake_core.http_policy import record_business_refusal, record_http_response
-    from equitylake_core.rate_limit import source_request
+    from equitylake_core.http_policy import record_business_refusal
 
     def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
         sent = dict(headers)
@@ -83,26 +83,25 @@ def policy(config, lane: str, *, client: httpx.Client | None = None) -> Policy:
             }
         elif lane == BONUS:
             sent["Referer"] = f"https://{_BONUS_HOST}/"
-        own = client is None
-        http = client or httpx.Client(
+        send = leased.over_httpx(
+            client,
+            headers=sent,
             timeout=TIMEOUT_SECONDS,
             follow_redirects=True,
             # The money-flow pages always went direct, never via an env proxy.
             trust_env=lane != DATA,
         )
-        try:
-            with source_request(config, lane):
-                try:
-                    reply = http.get(url, headers=sent)
-                except httpx.HTTPError as exc:
-                    raise OSError(f"{type(exc).__name__}: {exc}") from exc
-                record_http_response(config, lane, reply)
-        finally:
-            if own:
-                http.close()
+
+        def once() -> httpx.Response:
+            try:
+                return send(url, headers, None)
+            except httpx.HTTPError as exc:
+                raise OSError(f"{type(exc).__name__}: {exc}") from exc
+
+        reply = leased.ask(config, lane, once)
         if reply.status_code == 401:
             record_business_refusal(config, lane, kind="public_token_gate")
-        return Response(reply.status_code, bytes(reply.content))
+        return leased.response_of(reply)
 
     return Policy(
         lane,

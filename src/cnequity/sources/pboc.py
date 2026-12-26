@@ -27,11 +27,10 @@ import hashlib
 import io
 import math
 import re
-from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
 
-from cnequity.sources.network import resending
+from cnequity.sources import leased
 from equitylake_core.source import FetchError, Policy, Request, Response
 
 #: The core policy name and pacing lane of PBOC requests.
@@ -234,19 +233,16 @@ def parse_item_row(content: bytes, item_label: str, *, unit: str = "亿元") -> 
 
 
 def policy(config) -> Policy:
-    """PBOC requests: one attempt each, as before; a failed year is asked on the next run."""
-    from curl_cffi import requests as cr
+    """PBOC requests: one attempt each; a failed year is asked on the next run."""
+    asked = leased.policy(
+        config, SOURCE, leased.over_chrome(timeout=TIMEOUT_SECONDS), lost=Exception
+    )
 
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
-
-    def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
+    def transport(*request) -> Response:
+        assert asked.transport is not None
         try:
-            with source_request(config, SOURCE):
-                reply = cr.get(url, impersonate="chrome", timeout=TIMEOUT_SECONDS)
-                record_http_response(config, SOURCE, reply)
-        except Exception as exc:  # curl_cffi's errors are not OSErrors
-            raise OSError(f"{type(exc).__name__}: {exc}") from exc
-        return Response(reply.status_code, bytes(reply.content))
+            return asked.transport(*request)
+        except RuntimeError as exc:  # cooling or switched off: this year is lost, not the series
+            raise OSError(str(exc)) from exc
 
-    return Policy(SOURCE, attempts=1, transport=resending(transport))
+    return replace(asked, transport=transport)

@@ -30,13 +30,12 @@ from cnequity.datasets.index_constituents.index_notices import (
 )
 from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.publish import PartitionRewrite
 from cnequity.storage.revisions import RevisionStore
-from equitylake_core.http_policy import record_http_response
 from equitylake_core.partitions import partition_value
-from equitylake_core.rate_limit import source_request
 
 pd = lazy_module("pandas")
 
@@ -86,9 +85,9 @@ def _payload(config, archive, client, spec, *, refresh, run_id):
     if refresh:
         if not config.sources.get(spec["source"], True):
             raise ValueError(f"{spec['source']} source disabled")
-        with source_request(config, spec["source"]):
-            response = client.get(spec["url"], params=spec["request_params"])
-            record_http_response(config, spec["source"], response)
+        response = leased.ask(
+            config, spec["source"], lambda: client.get(spec["url"], params=spec["request_params"])
+        )
         response.raise_for_status()
         payload = response.content
         # Archive changed responses too; they are evidence of a source change,

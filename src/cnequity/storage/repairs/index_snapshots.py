@@ -3,6 +3,7 @@
 import json
 from contextlib import nullcontext
 from datetime import datetime
+from functools import partial
 from uuid import uuid4
 
 import httpx
@@ -16,14 +17,13 @@ from cnequity.datasets.index_constituents.index_snapshots import (
 from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.domain.market_time import last_closed_session, shanghai_now
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.repairs.publish import PartitionRewrite
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.files import write_json_atomic
-from equitylake_core.http_policy import record_http_response
 from equitylake_core.partitions import partition_value
-from equitylake_core.rate_limit import source_request
 
 
 def repair_index_snapshots(config, *, indices=None, apply=False, refresh_sources=False):
@@ -47,9 +47,8 @@ def repair_index_snapshots(config, *, indices=None, apply=False, refresh_sources
                     if refresh_sources:
                         if not config.sources.get(lane, True):
                             raise ValueError(f"{lane} source disabled")
-                        with source_request(config, lane):
-                            response = client.get(url, params=params)
-                            record_http_response(config, lane, response)
+                        get = partial(client.get, url, params=params)
+                        response = leased.ask(config, lane, get)
                         response.raise_for_status()
                         frame = parse_index_snapshot(response.content, symbol, weights=weights)
                         record = archive.archive(

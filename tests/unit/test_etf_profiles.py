@@ -43,7 +43,7 @@ def test_official_directory_retries_transport_failure_under_source_guard(tmp_pat
     monkeypatch.setattr("equitylake_core.rate_limit.source_request", guard)
     monkeypatch.setattr(
         "equitylake_core.http_policy.record_http_response",
-        lambda _cfg, source, response: recorded.append((source, response.status_code)),
+        lambda _cfg, source, response, **_: recorded.append((source, response.status_code)),
     )
     monkeypatch.setattr("time.sleep", lambda _: None)
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
@@ -63,7 +63,7 @@ def test_official_directory_does_not_retry_http_rejection(tmp_path, monkeypatch)
         return httpx.Response(403, request=request)
 
     monkeypatch.setattr("equitylake_core.rate_limit.source_request", lambda *_: nullcontext())
-    monkeypatch.setattr("equitylake_core.http_policy.record_http_response", lambda *_: None)
+    monkeypatch.setattr("equitylake_core.http_policy.record_http_response", lambda *_, **__: None)
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(FetchError, match="HTTP 403"):
             _get_official_response(cfg, client, "https://exchange.test/directory")
@@ -470,7 +470,7 @@ def publisher(tmp_path, monkeypatch):
         lambda **_kw: real_client(transport=httpx.MockTransport(handle)),
     )
     monkeypatch.setattr("equitylake_core.rate_limit.source_request", lambda *_: nullcontext())
-    monkeypatch.setattr("equitylake_core.http_policy.record_http_response", lambda *_: None)
+    monkeypatch.setattr("equitylake_core.http_policy.record_http_response", lambda *_, **__: None)
 
     def run(day):
         monkeypatch.setattr("cnequity.steps.etf_profiles.shanghai_today", lambda: day)

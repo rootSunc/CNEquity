@@ -3,6 +3,7 @@
 import json
 from contextlib import nullcontext
 from datetime import date, datetime, timezone
+from functools import partial
 from uuid import uuid4
 
 import httpx
@@ -11,14 +12,13 @@ import polars as pl
 from cnequity.datasets.instruments.cninfo_listings import IPO_CALENDAR_URL, parse_listing_calendar
 from cnequity.datasets.instruments.list_dates import _fill_list_dates
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
+from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
 from cnequity.storage.read_context import ReadContext
 from cnequity.storage.repairs.publish import publish_staged
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.files import write_json_atomic
-from equitylake_core.http_policy import record_http_response
-from equitylake_core.rate_limit import source_request
 
 
 def _unknown_traded(config, context):
@@ -67,9 +67,8 @@ def repair_stock_listing_dates(
             path = cache / f"{day}.json"
             try:
                 if refresh_sources:
-                    with source_request(config, "cninfo"):
-                        response = client.get(IPO_CALENDAR_URL, params=params)
-                        record_http_response(config, "cninfo", response)
+                    get = partial(client.get, IPO_CALENDAR_URL, params=params)
+                    response = leased.ask(config, "cninfo", get)
                     response.raise_for_status()
                     confirmed = parse_listing_calendar(response.content, day)
                     record = archive.archive(

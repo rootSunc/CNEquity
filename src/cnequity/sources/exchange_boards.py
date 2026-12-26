@@ -32,8 +32,8 @@ from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from cnequity.sources.network import resending
-from equitylake_core.source import Fetcher, Policy, Request, Response
+from cnequity.sources import leased
+from equitylake_core.source import Fetcher, Policy, Request
 
 logger = logging.getLogger(__name__)
 
@@ -98,25 +98,15 @@ def _headers_for(url: str) -> Mapping[str, str]:
 
 def policy(config, client_factory: Callable[[], object]) -> Policy:
     """Exchange requests under *config*'s shared lease, sent by *client_factory*'s client."""
-    from equitylake_core.http_policy import record_http_response
-    from equitylake_core.rate_limit import source_request
 
-    def transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-        with source_request(config, SOURCE):
-            try:
-                reply = client_factory().get(
-                    url,
-                    headers=dict(_headers_for(url)),
-                    impersonate="chrome",
-                    timeout=_TIMEOUT_SECONDS,
-                )
-            except Exception as exc:  # noqa: BLE001 — no answer: the fetcher asks again
-                raise OSError(f"{type(exc).__name__}: {exc}") from exc
-            record_http_response(config, SOURCE, reply)
-        return Response(int(getattr(reply, "status_code", 200)), bytes(reply.content or b""))
+    def send(url: str, headers: Mapping[str, str], body: bytes | None):
+        chrome = leased.over_chrome(
+            client_factory(), headers=_headers_for, timeout=_TIMEOUT_SECONDS
+        )
+        return chrome(url, headers, body)
 
-    return Policy(
-        SOURCE, attempts=ATTEMPTS, timeout=_TIMEOUT_SECONDS, transport=resending(transport)
+    return leased.policy(
+        config, SOURCE, send, attempts=ATTEMPTS, timeout=_TIMEOUT_SECONDS, lost=Exception
     )
 
 

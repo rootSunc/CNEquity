@@ -9,8 +9,7 @@ import httpx
 import polars as pl
 
 from cnequity.domain.symbols import parse_symbol
-from equitylake_core.http_policy import record_http_response
-from equitylake_core.rate_limit import source_request
+from cnequity.sources import leased
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +106,7 @@ def fetch_adj_factor_series(
         client = httpx.Client(timeout=20.0)
 
     try:
-        with source_request(config, "sina"):
-            response = client.get(url)
-            record_http_response(config, "sina", response)
+        response = leased.ask(config, "sina", lambda: client.get(url))
         response.raise_for_status()
         rows = _parse_sina_factor_payload(response.text)
         fund_mode = any(row.get("_factor_mode") == "fund" for row in rows)

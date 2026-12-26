@@ -42,12 +42,14 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+from functools import partial
 
 from cnequity.config import Config
 from cnequity.domain.market_time import shanghai_today
 from cnequity.i18n import N_, Message, _
+from cnequity.sources import leased
 from equitylake_core.files import write_json_atomic
-from equitylake_core.http_policy import SourceCoolingDown, record_http_response
+from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.rate_limit import source_request
 
 logger = logging.getLogger(__name__)
@@ -397,18 +399,14 @@ def _probe_cninfo(config: Config) -> str:
 
     day = _recent_weekday()
     with httpx.Client(timeout=TIMEOUT_SECONDS, headers={"User-Agent": "Mozilla/5.0"}) as client:
-        with source_request(config, "cninfo"):
-            resp = client.post(
-                _CNINFO_URL,
-                data={
-                    "pageNum": 1,
-                    "pageSize": 5,
-                    "column": "szse",
-                    "tabName": "fulltext",
-                    "seDate": f"{day.isoformat()}~{day.isoformat()}",
-                },
-            )
-            record_http_response(config, "cninfo", resp)
+        form = {
+            "pageNum": 1,
+            "pageSize": 5,
+            "column": "szse",
+            "tabName": "fulltext",
+            "seDate": f"{day.isoformat()}~{day.isoformat()}",
+        }
+        resp = leased.ask(config, "cninfo", lambda: client.post(_CNINFO_URL, data=form))
         resp.raise_for_status()
         payload = resp.json()
     total = int(payload.get("totalAnnouncement") or 0)
@@ -503,14 +501,11 @@ def _probe_bse(config: Config) -> str:
     # python TLS client with 403, so a probe without it reports an outage the
     # real fetch does not have.
     with session() as client:
-        with source_request(config, "bse"):
-            landing = client.get(_QUOTATION_PAGE)
-            record_http_response(config, "bse", landing)
+        landing = leased.ask(config, "bse", lambda: client.get(_QUOTATION_PAGE))
         if landing.status_code not in (301, 302, 307, 308):
             landing.raise_for_status()
-        with source_request(config, "bse"):
-            response = client.post(_QUOTATION_API, data=_request_data(0))
-            record_http_response(config, "bse", response, expected_json=True)
+        post = partial(client.post, _QUOTATION_API, data=_request_data(0))
+        response = leased.ask(config, "bse", post, expected_json=True)
         response.raise_for_status()
         rows, total = _parse_page(response.text)
     if not rows or total <= 0:
@@ -530,11 +525,8 @@ def _probe_sse(config: Config) -> str:
     # Chrome impersonation, exactly as the adapter does it: the exchange serves
     # a plain httpx request an interstitial, so a probe without it would report
     # an outage that the real fetch does not have.
-    with source_request(config, "exchange"):
-        resp = _client().get(
-            SSE_URL, headers=_SSE_HEADERS, impersonate="chrome", timeout=TIMEOUT_SECONDS
-        )
-        record_http_response(config, "exchange", resp)
+    send = leased.over_chrome(_client(), headers=_SSE_HEADERS, timeout=TIMEOUT_SECONDS)
+    resp = leased.ask(config, "exchange", lambda: send(SSE_URL, {}, None))
     resp.raise_for_status()
     text = resp.content.decode("gbk", "ignore")
     rows = [ln for ln in text.splitlines()[1:] if ln.split("\t")[0].strip().isdigit()]
@@ -546,11 +538,8 @@ def _probe_sse(config: Config) -> str:
 def _probe_szse(config: Config) -> str:
     from cnequity.datasets.trading_status.exchange_names import _SZSE_HEADERS, SZSE_URL, _client
 
-    with source_request(config, "exchange"):
-        resp = _client().get(
-            SZSE_URL, headers=_SZSE_HEADERS, impersonate="chrome", timeout=TIMEOUT_SECONDS
-        )
-        record_http_response(config, "exchange", resp)
+    send = leased.over_chrome(_client(), headers=_SZSE_HEADERS, timeout=TIMEOUT_SECONDS)
+    resp = leased.ask(config, "exchange", lambda: send(SZSE_URL, {}, None))
     resp.raise_for_status()
     payload = resp.content
     # An xlsx is a zip; a WAF page is HTML. Length alone would pass either.
@@ -611,9 +600,8 @@ def _probe_sw(config: Config) -> str:
     )
 
     with sw_client(timeout=TIMEOUT_SECONDS) as client:
-        with source_request(config, "sw"):
-            resp = client.get(SW_INDUSTRY_XLS_URL, headers=_HEADERS)
-            record_http_response(config, "sw", resp)
+        get = partial(client.get, SW_INDUSTRY_XLS_URL, headers=_HEADERS)
+        resp = leased.ask(config, "sw", get)
         resp.raise_for_status()
         body = resp.content
     # An XLS starts with the OLE2 magic; a WAF page starts with '<'.
