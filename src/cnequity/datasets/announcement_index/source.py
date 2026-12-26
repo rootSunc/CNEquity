@@ -51,6 +51,7 @@ from cnequity.datasets.announcement_index.cninfo_query import (
 )
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.sources import cninfo
+from cnequity.sources.archive import captured_archive
 from equitylake_core.source import (
     Fetcher,
     FetchError,
@@ -688,17 +689,8 @@ def archive_for(config, run_id: str, request_scope: str):
     Every day fetched under *request_scope* lands in the same capture, which
     the publish seals (``verify_raw_archive`` on that scope).
     """
-    from cnequity.sources.raw_capture import configured_archive
-
-    kept = configured_archive(
-        config, DATASET, run_id=run_id, request_scope=request_scope, source=cninfo.SOURCE
-    )
-    if kept is None:
-        return None
-    from cnequity.sources.archive import PayloadArchive
-
-    return PayloadArchive(
-        kept, DATASET, source=cninfo.SOURCE, run_id=run_id, request_scope=request_scope
+    return captured_archive(
+        config, DATASET, source=cninfo.SOURCE, run_id=run_id, request_scope=request_scope
     )
 
 

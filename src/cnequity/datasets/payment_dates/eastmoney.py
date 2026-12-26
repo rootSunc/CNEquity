@@ -13,9 +13,8 @@ import polars as pl
 
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -177,24 +176,8 @@ def repair_reviewed_notices(
                 )
             else:
                 scope = f"reviewed-payment-notice:{old['symbol']}:{old['ex_date']}"
-                nonce = begin_capture(
-                    config,
-                    "corporate_actions",
-                    run_id,
-                    source=source,
-                    request_scope=scope,
-                )
-                archive = RawPayloadArchive(
-                    config.meta_root,
-                    enabled=True,
-                    datasets=["corporate_actions"],
-                    compression=config.raw_archive_compression,
-                    max_payload_bytes=config.raw_archive_max_payload_bytes,
-                    capture_owner=config,
-                    capture_run_id=run_id,
-                    capture_source=source,
-                    capture_scope=scope,
-                    capture_nonce=nonce,
+                archive = run_archive(
+                    config, "corporate_actions", run_id, source=source, request_scope=scope
                 )
                 records = []
                 for document, payload in zip(documents, payloads, strict=True):

@@ -20,9 +20,8 @@ from cnequity._lazy import lazy_attribute
 from cnequity.datasets.announcement_index.cninfo_query import post_with_retry
 from cnequity.datasets.payment_dates.cninfo import _get, _source_date
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -219,20 +218,8 @@ def repair_fund_payment_notices(
             ):
                 year = int(year[0] if isinstance(year, tuple) else year)
                 scope = f"cninfo-fund-payment:{symbol}:{year}"
-                nonce = begin_capture(
+                archive = run_archive(
                     config, "corporate_actions", run_id, source="cninfo", request_scope=scope
-                )
-                archive = RawPayloadArchive(
-                    config.meta_root,
-                    enabled=True,
-                    datasets=["corporate_actions"],
-                    compression=config.raw_archive_compression,
-                    max_payload_bytes=config.raw_archive_max_payload_bytes,
-                    capture_owner=config,
-                    capture_run_id=run_id,
-                    capture_source="cninfo",
-                    capture_scope=scope,
-                    capture_nonce=nonce,
                 )
                 records = []
 

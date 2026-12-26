@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from cnequity.sources import leased
+from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, Policy, Request
 
 logger = logging.getLogger(__name__)
@@ -112,19 +113,7 @@ def policy(config, client_factory: Callable[[], object]) -> Policy:
 
 def archive_for(config, source: str = SOURCE):
     """The kept board answers of *source*, or ``None`` without a lake (tests, a bare probe)."""
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[ARCHIVE],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, ARCHIVE, source=source)
+    return kept_archive(config, ARCHIVE, source=source, when="always")
 
 
 def board(config, client_factory, request: Request, read: Callable[[bytes], object], label: str):

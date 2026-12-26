@@ -107,7 +107,7 @@ def test_daily_window_reads_one_page_and_keeps_tdx_volume(server):
 
 
 def test_a_window_deeper_than_a_page_walks_back_in_order(server, monkeypatch):
-    monkeypatch.setattr(source, "PAGE_SIZE", 20)
+    monkeypatch.setattr(source.tdx_bars, "PAGE_SIZE", 20)
     frame = source.fetch_index_bars(date(2026, 9, 1), date(2026, 11, 26))
     expected = sessions(date(2026, 9, 1), date(2026, 11, 26))
     one = frame.filter(pl.col("symbol") == "000001.SH")
@@ -117,7 +117,7 @@ def test_a_window_deeper_than_a_page_walks_back_in_order(server, monkeypatch):
 
 
 def test_a_backfill_seeks_its_window_and_checks_the_tip_again(server, monkeypatch):
-    monkeypatch.setattr(source, "PAGE_SIZE", 10)
+    monkeypatch.setattr(source.tdx_bars, "PAGE_SIZE", 10)
     start, end = date(2026, 2, 2), date(2026, 2, 13)
     frame = source.fetch_index_bars(start, end, backfill=True)
     one = frame.filter(pl.col("symbol") == "000905.SH")
@@ -154,7 +154,7 @@ def test_no_rows_at_all_raises(server):
 
 
 def test_a_tip_that_moves_during_a_seek_fails_the_symbol(server, monkeypatch):
-    monkeypatch.setattr(source, "PAGE_SIZE", 10)
+    monkeypatch.setattr(source.tdx_bars, "PAGE_SIZE", 10)
     days = list(server.history["000016.SH"])
     first_asks = {"n": 0}
     send = server.send
@@ -205,4 +205,4 @@ def test_answers_are_archived_when_configured(server, tmp_path):
 
     off = Config(data_root=tmp_path / "off")
     off.raw_archive_datasets = ["corporate_actions"]
-    assert source.archive_for(off) is None
+    assert source.kept_archive(off, "index_bars", source="tdx_protocol", when="listed") is None

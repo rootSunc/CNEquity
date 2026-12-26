@@ -24,9 +24,8 @@ from cnequity.datasets.payment_dates.cninfo_reviewed_cash import reviewed_cash_c
 from cnequity.datasets.payment_dates.cninfo_reviewed_holders import reviewed_holder_notice
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -496,24 +495,8 @@ def repair_cninfo_payment_notices(
                 diagnostics.append({"symbol": symbol, "reason": "cninfo_org_id_missing"})
                 continue
             scope = f"cninfo-payment-notices:{symbol}:2016-2024"
-            nonce = begin_capture(
-                config,
-                "corporate_actions",
-                run_id,
-                source="cninfo",
-                request_scope=scope,
-            )
-            archive = RawPayloadArchive(
-                config.meta_root,
-                enabled=True,
-                datasets=["corporate_actions"],
-                compression=config.raw_archive_compression,
-                max_payload_bytes=config.raw_archive_max_payload_bytes,
-                capture_owner=config,
-                capture_run_id=run_id,
-                capture_source="cninfo",
-                capture_scope=scope,
-                capture_nonce=nonce,
+            archive = run_archive(
+                config, "corporate_actions", run_id, source="cninfo", request_scope=scope
             )
             records = []
 

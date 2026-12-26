@@ -119,14 +119,14 @@ def test_duplicate_symbols_give_one_row_each(server):
 
 
 def test_a_window_deeper_than_a_page_walks_back(server, monkeypatch):
-    monkeypatch.setattr(daily, "PAGE_SIZE", 20)
+    monkeypatch.setattr(daily.tdx_bars, "PAGE_SIZE", 20)
     frame = daily.fetch_daily_bars(["600519.SH"], date(2026, 9, 1), DAY)
     assert sorted(frame["trade_date"]) == sessions(date(2026, 9, 1), DAY)
     assert [start for *_, start in server.asked] == [0, 20, 40, 60]
 
 
 def test_a_backfill_seeks_and_checks_the_tip_again(server, monkeypatch):
-    monkeypatch.setattr(daily, "PAGE_SIZE", 10)
+    monkeypatch.setattr(daily.tdx_bars, "PAGE_SIZE", 10)
     start, end = date(2026, 2, 2), date(2026, 2, 13)
     frame = daily.fetch_daily_bars(["600519.SH"], start, end, backfill=True)
     assert sorted(frame["trade_date"]) == sessions(start, end)
@@ -272,7 +272,7 @@ def test_answers_are_archived_only_when_configured(server, tmp_path):
     assert len(kept.sidecars("daily_bars", "tdx_protocol")) == 2
     off = Config(data_root=tmp_path / "off")
     off.raw_archive_datasets = ["corporate_actions"]
-    assert daily.archive_for(off) is None
+    assert daily._kept(off) is None
 
 
 def test_the_fake_client_shim_reads_the_same_rows(monkeypatch):

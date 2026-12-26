@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, run_archive
 
 
 def configured_archive(
@@ -34,25 +34,7 @@ def configured_archive(
     if not enabled:
         return None
     scope = str(request_scope or f"dataset:{dataset}")
-    nonce = begin_capture(
-        config,
-        dataset,
-        run_id,
-        source=source,
-        request_scope=scope,
-    )
-    return RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source=source,
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
+    return run_archive(config, dataset, run_id, source=source, request_scope=scope)
 
 
 def exact_response_bytes(response: Any) -> bytes:

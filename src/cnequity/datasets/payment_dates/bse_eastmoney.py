@@ -20,9 +20,8 @@ from cnequity._lazy import lazy_attribute
 from cnequity.domain.bse_codes import current_to_legacy
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -220,20 +219,8 @@ def repair_bj_payment_notices(
             ):
                 year = int(year[0] if isinstance(year, tuple) else year)
                 scope = f"bj-issuer-payment:{symbol}:{year}"
-                nonce = begin_capture(
+                archive = run_archive(
                     config, "corporate_actions", run_id, source="eastmoney", request_scope=scope
-                )
-                archive = RawPayloadArchive(
-                    config.meta_root,
-                    enabled=True,
-                    datasets=["corporate_actions"],
-                    compression=config.raw_archive_compression,
-                    max_payload_bytes=config.raw_archive_max_payload_bytes,
-                    capture_owner=config,
-                    capture_run_id=run_id,
-                    capture_source="eastmoney",
-                    capture_scope=scope,
-                    capture_nonce=nonce,
                 )
                 items, records = [], []
                 query_codes = _notice_query_codes(code, year)

@@ -67,25 +67,37 @@ class PayloadArchive:
         return self.archive.latest_answer(self.dataset, self.source, key, since=since, until=until)
 
 
-def kept_archive(config, dataset: str, *, source: str) -> PayloadArchive | None:
-    """Keep *dataset*'s answers when ``[raw_archive]`` is on; ``None`` without a lake.
+def kept_archive(
+    config, dataset: str, *, source: str, when: str = "enabled", run_id: str | None = None
+) -> PayloadArchive | None:
+    """Keep *dataset*'s answers beside the publish, not as its sealed evidence.
 
-    For a source that serves only its current state (a weight book, a forward
-    schedule): the kept answers are the only record of what it said before.
-    They sit beside the publish, not as its sealed evidence, so the dataset
-    needs no place in ``should_archive_raw``.
+    ``None`` without a lake. *when* says what switches it on: ``"enabled"``, the
+    raw archive as a whole, for a source that serves only its current state, so
+    the kept answers are the only record of what it said before; ``"listed"``,
+    ``[raw_archive]`` naming the dataset, for bulk that can be asked again; or
+    ``"always"``, for answers a later run reuses instead of asking.
     """
     if config is None or not hasattr(config, "meta_root"):
         return None
-    if not getattr(config, "raw_archive_enabled", True):
+    if when == "enabled" and not getattr(config, "raw_archive_enabled", True):
         return None
-    from cnequity.storage.raw_archive import RawPayloadArchive
+    if when == "listed" and not config.should_archive_raw(dataset):
+        return None
+    from cnequity.storage.raw_archive import raw_archive
 
-    raw = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
+    return PayloadArchive(raw_archive(config, dataset), dataset, source=source, run_id=run_id)
+
+
+def captured_archive(
+    config, dataset: str, *, source: str, run_id: str | None, request_scope: str
+) -> PayloadArchive | None:
+    """The run's capture of *dataset*'s answers, which its publish seals; ``None`` when off."""
+    from cnequity.sources.raw_capture import configured_archive
+
+    kept = configured_archive(
+        config, dataset, run_id=run_id, request_scope=request_scope, source=source
     )
-    return PayloadArchive(raw, dataset, source=source)
+    if kept is None:
+        return None
+    return PayloadArchive(kept, dataset, source=source, run_id=run_id, request_scope=request_scope)

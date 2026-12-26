@@ -24,14 +24,15 @@ guess would only move the break.
 from __future__ import annotations
 
 import logging
-import struct
 from collections.abc import Mapping, Sequence
 from datetime import date
 
 import polars as pl
 
-from cnequity.sources import tdx
-from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, gather
+from cnequity.sources import tdx, tdx_bars
+from cnequity.sources.archive import kept_archive
+from cnequity.sources.tdx_bars import MARKETS, MAX_PAGES, symbol_of
+from equitylake_core.source import Fetcher, ReplayFetcher, Request, gather
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +49,8 @@ INDEX_SYMBOLS = [
     ("000852", "SH"),
 ]
 
-#: Bars per page: the most the command returns.
-PAGE_SIZE = 800
-#: How deep a walk may go, in pages; the wire's 16-bit offset stops it sooner.
-MAX_PAGES = 1000
 #: Rounds over the symbols still missing, each on a newly chosen server.
 ROTATIONS = 3
-_DAILY = 9
-_MARKETS = {"SH": 1, "SZ": 0}
 
 
 def symbols() -> list[str]:
@@ -64,40 +59,15 @@ def symbols() -> list[str]:
 
 def page_request(symbol: str, offset: int) -> Request:
     """The page of *symbol*'s daily bars that starts *offset* bars back from the newest."""
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
-
-    code, _, exch = symbol.partition(".")
-    market = _MARKETS[exch]
-    command = GetIndexBarsCmd(None)
-    command.setParams(_DAILY, market, code, offset, PAGE_SIZE)
-    return Request(
-        tdx.SOURCE,
-        f"{DATASET}:{symbol}:{offset}",
-        f"tdx://index_bars/{market}/{code}?start={offset}",
-        params=(("symbol", symbol), ("start", str(offset))),
-        body=bytes(command.send_pkg),
+    market = MARKETS[symbol.partition(".")[2]]
+    return tdx_bars.page_request(
+        f"{DATASET}:{symbol}", "index_bars", symbol, offset, market=market, index=True
     )
-
-
-def symbol_of(request: Request) -> str:
-    return dict(request.params)["symbol"]
 
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_index_bars import GetIndexBarsCmd
-
-    body = tdx.body_of(request, frame)
-    command = GetIndexBarsCmd(None)
-    command.category = _DAILY
-    try:
-        return list(command.parseResponse(body) or [])
-    except (struct.error, IndexError, ValueError) as exc:
-        raise FetchError(request, f"unreadable index bars body: {exc}") from None
-
-
-class _WalkError(RuntimeError):
-    """``window_pages`` refused the walk (out of order, repeated, moved tip)."""
+    return tdx_bars.records(request, frame, index=True)
 
 
 class IndexBars:
@@ -112,7 +82,6 @@ class IndexBars:
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
         from cnequity.datasets.daily_bars.tdx import _page_dates
-        from cnequity.sources.tdx_protocol.history_window import window_pages
 
         symbol = symbol_of(request)
 
@@ -121,25 +90,16 @@ class IndexBars:
             frame = fetcher.fetch(page)
             return page, frame, pl.DataFrame(records(page, frame))
 
-        try:
-            pages = list(
-                window_pages(
-                    fetch,
-                    lambda page: _page_dates(page[2]),
-                    self.start,
-                    self.end,
-                    page_size=PAGE_SIZE,
-                    page_limit=MAX_PAGES,
-                    seek=self.backfill,
-                    strict_limit=True,
-                    detect_repeats=True,
-                    error=_WalkError,
-                    label=f"TDX bars for {symbol}",
-                    limit_message=f"TDX bars pagination exceeded {MAX_PAGES} pages for {symbol}",
-                )
-            )
-        except _WalkError as exc:
-            raise FetchError(request, str(exc)) from None
+        pages = tdx_bars.walk(
+            request,
+            fetch,
+            lambda page: _page_dates(page[2]),
+            self.start,
+            self.end,
+            seek=self.backfill,
+            label=f"TDX bars for {symbol}",
+            limit_message=f"TDX bars pagination exceeded {MAX_PAGES} pages for {symbol}",
+        )
         return [(page, frame) for page, frame, _ in pages]
 
     def parse(self, request: Request, frame: bytes) -> pl.DataFrame:
@@ -154,29 +114,6 @@ class IndexBars:
             pl.DataFrame(rows), symbol_of(request), self.start, self.end, volume_in_lots=False
         )
         return pl.DataFrame(parsed) if parsed else pl.DataFrame()
-
-
-def archive_for(config):
-    """Where answers are kept: the raw archive, without a run capture, when configured.
-
-    Off unless ``[raw_archive]`` names the dataset; on, a daily run keeps about
-    eight frames (some 150 KB), a backfill a few per index and year.
-    """
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    if not config.should_archive_raw(DATASET):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[DATASET],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, DATASET, source=tdx.SOURCE)
 
 
 def _finish(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
@@ -220,7 +157,7 @@ def fetch_index_bars(
 
     if allow_mock:
         return _fail_or_mock(DATASET, _MOCK_SHORT_CIRCUIT, True, mock())
-    archive = archive_for(config)
+    archive = kept_archive(config, DATASET, source=tdx.SOURCE, when="listed")
     frames: list[pl.DataFrame] = []
     pending = list(names)
     reason = "TDX returned no index bars"

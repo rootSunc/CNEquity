@@ -15,6 +15,7 @@ from collections.abc import Mapping
 import httpx
 
 from cnequity.sources import leased
+from cnequity.sources.archive import captured_archive
 from equitylake_core.source import FetchError, Policy, Request
 
 #: The core policy name and pacing lane of Jin10 requests.
@@ -61,14 +62,7 @@ def read(fetcher, request: Request) -> list[dict]:
 
 def fetcher(config, dataset: str, *, run_id: str | None, scope: str, client=None):
     """A fetcher whose answers go into *dataset*'s run capture under *scope*, when archived."""
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.sources.raw_capture import configured_archive
     from equitylake_core.source import Fetcher
 
-    kept = configured_archive(config, dataset, run_id=run_id, request_scope=scope, source=SOURCE)
-    archive = (
-        None
-        if kept is None
-        else PayloadArchive(kept, dataset, source=SOURCE, run_id=run_id, request_scope=scope)
-    )
+    archive = captured_archive(config, dataset, source=SOURCE, run_id=run_id, request_scope=scope)
     return Fetcher({SOURCE: policy(config, client)}, archive=archive)

@@ -20,9 +20,8 @@ from cnequity.domain.action_evidence import REVIEWED_BJ_CORRECTION_CHAIN, REVIEW
 from cnequity.query.reader import load
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -178,20 +177,8 @@ def repair_reviewed_bj_stock_terms(
             ).to_dicts()
             if rows and any(r["action_type"] == "bonus" and r["bonus_ratio"] > 0 for r in rows):
                 scope = f"bj-reviewed-stock-terms:{symbol}:{day}"
-                nonce = begin_capture(
+                archive = run_archive(
                     config, "corporate_actions", run_id, source="eastmoney", request_scope=scope
-                )
-                archive = RawPayloadArchive(
-                    config.meta_root,
-                    enabled=True,
-                    datasets=["corporate_actions"],
-                    compression=config.raw_archive_compression,
-                    max_payload_bytes=config.raw_archive_max_payload_bytes,
-                    capture_owner=config,
-                    capture_run_id=run_id,
-                    capture_source="eastmoney",
-                    capture_scope=scope,
-                    capture_nonce=nonce,
                 )
                 payloads, records = [], []
                 for role in ("correction", "final"):

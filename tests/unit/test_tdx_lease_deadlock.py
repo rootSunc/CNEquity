@@ -141,7 +141,7 @@ def test_a_dead_cached_server_is_replaced_by_discovery(cap_one_config, monkeypat
 
 
 def test_the_probe_asks_for_a_whole_daily_bars_page():
-    from cnequity.datasets.daily_bars.tdx import PAGE_SIZE
+    from cnequity.sources.tdx_bars import PAGE_SIZE
 
     assert tdx_client._TDX_PROBE_BARS == PAGE_SIZE
 
@@ -163,7 +163,7 @@ def test_an_unreadable_bars_page_is_asked_again_on_a_new_server(monkeypatch):
 
     def send(quotes, packet, *_):
         if quotes.name == "degraded":
-            return tdx.frame(struct.pack("<H", daily.PAGE_SIZE))
+            return tdx.frame(struct.pack("<H", daily.tdx_bars.PAGE_SIZE))
         return tdx.frame(struct.pack("<H", 0))
 
     monkeypatch.setattr(tdx, "send", send)

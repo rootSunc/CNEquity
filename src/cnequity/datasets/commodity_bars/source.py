@@ -43,6 +43,7 @@ import polars as pl
 
 from cnequity.domain.numeric import finite_int64
 from cnequity.sources import sina
+from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -259,27 +260,6 @@ class CommodityBars:
         return pl.DataFrame(rows, schema=_ROW_SCHEMA)
 
 
-def archive_for(config):
-    """Where answers are kept and reused from: the raw archive, without a run capture.
-
-    Always kept, whatever ``[raw_archive]`` says: reuse is what keeps a run to
-    one download per contract. About 1 MB gzipped per run (sixteen histories).
-    """
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[DATASET],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, DATASET, source=sina.SOURCE)
-
-
 def _finish(rows: pl.DataFrame) -> pl.DataFrame:
     if rows.is_empty():
         return pl.DataFrame()
@@ -304,7 +284,10 @@ def fetch_bars(
     if start > end or not any(contracts.values()):
         return pl.DataFrame()
     source = CommodityBars(start, end, contracts, now=now)
-    fetcher = Fetcher({sina.SOURCE: sina.policy(config, client)}, archive=archive_for(config))
+    fetcher = Fetcher(
+        {sina.SOURCE: sina.policy(config, client)},
+        archive=kept_archive(config, DATASET, source=sina.SOURCE, when="always"),
+    )
     got = gather(fetcher, source, pl.DataFrame())
     for failure in got.failed:
         symbol = source.symbol_of(failure.request)

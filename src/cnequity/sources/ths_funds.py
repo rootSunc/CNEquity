@@ -145,24 +145,12 @@ def _reject_placeholder(rows: list, info: tuple[int, int] | None, kind: str) -> 
 def _wire_recorder(config, dataset: str, trade_date: date, run_id: str | None):
     if config is None or not config.should_archive_raw(dataset):
         return None
-    from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+    from cnequity.storage.raw_archive import RawArchiveError, run_archive
 
     if not run_id:
         raise RawArchiveError(f"{dataset}: exact wire capture requires run_id")
     scope = f"daily:{trade_date.isoformat()}"
-    nonce = begin_capture(config, dataset, run_id, source=SOURCE, request_scope=scope)
-    archive = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=config.raw_archive_compression,
-        max_payload_bytes=config.raw_archive_max_payload_bytes,
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source=SOURCE,
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
+    archive = run_archive(config, dataset, run_id, source=SOURCE, request_scope=scope)
 
     def record(url: str, payload: bytes, kind: str, page: int) -> None:
         archive.archive(

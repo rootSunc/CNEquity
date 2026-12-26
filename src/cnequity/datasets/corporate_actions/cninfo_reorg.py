@@ -29,7 +29,7 @@ from cnequity.datasets.payment_dates.cninfo import (
     _source_date,
     _stock_directory,
 )
-from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
+from cnequity.storage.raw_archive import run_archive
 
 _DATE = r"(\d{4})年(\d{1,2})月(\d{1,2})日"
 # "每10股转增约9.71919股": an issuer may round the per-10 ratio and say so.
@@ -134,19 +134,8 @@ def fetch_reorg_notices(
                 )
                 continue
             scope = f"cninfo-reorg-notices:{symbol}:{step.isoformat()}"
-            archive = RawPayloadArchive(
-                config.meta_root,
-                enabled=True,
-                datasets=["corporate_actions"],
-                compression=config.raw_archive_compression,
-                max_payload_bytes=config.raw_archive_max_payload_bytes,
-                capture_owner=config,
-                capture_run_id=run_id,
-                capture_source="cninfo",
-                capture_scope=scope,
-                capture_nonce=begin_capture(
-                    config, "corporate_actions", run_id, source="cninfo", request_scope=scope
-                ),
+            archive = run_archive(
+                config, "corporate_actions", run_id, source="cninfo", request_scope=scope
             )
             body = {
                 "pageNum": 1,

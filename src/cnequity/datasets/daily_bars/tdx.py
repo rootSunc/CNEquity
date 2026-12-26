@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import logging
 import math
-import struct
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import TimeoutError as _FutureTimeout
@@ -39,21 +38,17 @@ import polars as pl
 from cnequity.domain.numeric import finite_int64
 from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 from cnequity.domain.units import lots_to_shares
-from cnequity.sources import tdx
+from cnequity.sources import tdx, tdx_bars
+from cnequity.sources.archive import kept_archive
+from cnequity.sources.tdx_bars import MARKETS, MAX_PAGES, symbol_of
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, Retry
 
 logger = logging.getLogger(__name__)
 
 DATASET = "daily_bars"
-#: Bars per page: the most the command returns.
-PAGE_SIZE = 800
-#: How deep a walk may go, in pages; the wire's 16-bit offset stops it sooner.
-MAX_PAGES = 1000
 #: All the time one symbol's walk may take before its batch gives up on the connection.
 SYMBOL_TIMEOUT_SECONDS = 30.0
-_DAILY = 9
-_MARKETS = {"SH": 1, "SZ": 0}
 
 
 def _date_column(pdf: pl.DataFrame) -> str:
@@ -181,44 +176,13 @@ def page_request(symbol: str, offset: int) -> Request:
     The market comes from the exchange suffix; anything but SH and SZ is asked
     as Beijing (market 2), which the protocol serves daily bars under.
     """
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
-        GetSecurityBarsCmd,
-    )
-
-    code, _, exch = symbol.partition(".")
-    market = _MARKETS.get(exch, 2)
-    command = GetSecurityBarsCmd(None)
-    command.setParams(_DAILY, market, code, offset, PAGE_SIZE)
-    return Request(
-        tdx.SOURCE,
-        f"{DATASET}:{symbol}:{offset}",
-        f"tdx://bars/1d/{market}/{code}?start={offset}",
-        params=(("symbol", symbol), ("start", str(offset))),
-        body=bytes(command.send_pkg),
-    )
-
-
-def symbol_of(request: Request) -> str:
-    return dict(request.params)["symbol"]
+    market = MARKETS.get(symbol.partition(".")[2], MARKETS["BJ"])
+    return tdx_bars.page_request(f"{DATASET}:{symbol}", "bars/1d", symbol, offset, market=market)
 
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
-        GetSecurityBarsCmd,
-    )
-
-    body = tdx.body_of(request, frame)
-    command = GetSecurityBarsCmd(None)
-    command.category = _DAILY
-    try:
-        return list(command.parseResponse(body) or [])
-    except (struct.error, IndexError, ValueError) as exc:
-        raise FetchError(request, f"unreadable bars body: {exc}") from None
-
-
-class _WalkError(RuntimeError):
-    """``window_pages`` refused the walk (out of order, repeated, moved tip, too deep)."""
+    return tdx_bars.records(request, frame)
 
 
 class DailyBars:
@@ -243,8 +207,6 @@ class DailyBars:
     def _walk_pages(
         self, fetcher: Fetcher, request: Request
     ) -> list[tuple[Request, bytes, list[dict]]]:
-        from cnequity.sources.tdx_protocol.history_window import window_pages
-
         symbol = symbol_of(request)
 
         def fetch(offset: int) -> tuple[Request, bytes, list[dict]]:
@@ -273,26 +235,17 @@ class DailyBars:
                 decoded = records(page, frame)
             return page, frame, decoded
 
-        try:
-            return list(
-                window_pages(
-                    fetch,
-                    lambda page: _record_dates(page[2]),
-                    self.start,
-                    self.end,
-                    page_size=PAGE_SIZE,
-                    page_limit=MAX_PAGES,
-                    seek=self.backfill,
-                    strict_limit=True,
-                    detect_repeats=True,
-                    error=_WalkError,
-                    label=f"TDX bars for {symbol}",
-                    limit_message=f"TDX bars pagination exceeded {MAX_PAGES} pages for {symbol}",
-                    on_page=self.on_page,
-                )
-            )
-        except _WalkError as exc:
-            raise FetchError(request, str(exc)) from None
+        return tdx_bars.walk(
+            request,
+            fetch,
+            lambda page: _record_dates(page[2]),
+            self.start,
+            self.end,
+            seek=self.backfill,
+            label=f"TDX bars for {symbol}",
+            limit_message=f"TDX bars pagination exceeded {MAX_PAGES} pages for {symbol}",
+            on_page=self.on_page,
+        )
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
         return [(page, frame) for page, frame, _ in self._walk_pages(fetcher, request)]
@@ -313,27 +266,9 @@ class DailyBars:
         return _parse_bar_records(rows, symbol_of(request), self.start, self.end)
 
 
-def archive_for(config):
-    """Where answers are kept: the raw archive, without a run capture, when configured.
-
-    Off unless ``[raw_archive]`` names ``daily_bars``: a daily sweep is a few
-    hundred frames (about 8 MB), a backfill one or more per symbol and year.
-    """
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    if not config.should_archive_raw(DATASET):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[DATASET],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, DATASET, source=tdx.SOURCE)
+def _kept(config):
+    """Where answers are kept, when ``[raw_archive]`` names the dataset."""
+    return kept_archive(config, DATASET, source=tdx.SOURCE, when="listed")
 
 
 def _quiet_closes(rows: list[dict], wanted: set[date]) -> dict[date, float]:
@@ -374,7 +309,7 @@ def confirm_quiet_funds(config, candidates: dict[str, dict[date, float]]) -> set
     if not candidates or config.tdx_allow_mock or not config.sources.get("tdx_protocol", True):
         return confirmed
     with tdx.Session(config) as session:
-        fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive_for(config))
+        fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=_kept(config))
         for symbol, closes in candidates.items():
             request = page_request(symbol, 0)
             try:
@@ -436,7 +371,7 @@ def fetch_daily_bars(
         metrics=metrics,
         on_unreadable=session.replace_server,
     )
-    fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=archive_for(config))
+    fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=_kept(config))
     lanes = config.tdx_daily_worker_count() if config is not None else 1
     share = max(1, session.in_flight // lanes)
     rows: list[dict] = []

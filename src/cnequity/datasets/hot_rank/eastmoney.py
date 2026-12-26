@@ -14,10 +14,9 @@ import polars as pl
 
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol
 from cnequity.sources import eastmoney_app
-from cnequity.sources.archive import PayloadArchive
+from cnequity.sources.archive import captured_archive
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.sources.eastmoney_common import _to_int
-from cnequity.sources.raw_capture import configured_archive
 from equitylake_core.source import Fetcher
 
 logger = logging.getLogger(__name__)
@@ -83,13 +82,8 @@ def fetch_hot_rank(
     page = 1
     seen_pages: set[str] = set()
     scope = f"snapshot:{trade_date.isoformat()}"
-    kept = configured_archive(config, "hot_rank", run_id=run_id, request_scope=scope)
-    archive = (
-        None
-        if kept is None
-        else PayloadArchive(
-            kept, "hot_rank", source="eastmoney", run_id=run_id, request_scope=scope
-        )
+    archive = captured_archive(
+        config, "hot_rank", source="eastmoney", run_id=run_id, request_scope=scope
     )
     client_kwargs = {"config": config} if config is not None else {}
     with EastMoneyClient(**client_kwargs) as client:

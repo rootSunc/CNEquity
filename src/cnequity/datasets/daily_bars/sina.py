@@ -57,6 +57,7 @@ from cnequity.datasets.adj_factors.sina import to_sina_symbol
 from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.numeric import finite_int64
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA
+from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Request
 
 logger = logging.getLogger(__name__)
@@ -156,31 +157,14 @@ def _request(
         # each takes the lease itself, so a long probe cannot occupy a slot
         # while it performs its second call.
         policy = sina_source.bars_policy(config, client, headers=_HEADERS)
-        fetcher = Fetcher({sina_source.BARS: policy}, archive=archive_for(config))
+        fetcher = Fetcher(
+            {sina_source.BARS: policy},
+            archive=kept_archive(config, "daily_bars", source=sina_source.BARS, when="listed"),
+        )
         return _parse_payload(fetcher.fetch(request).decode("utf-8", "replace"))
     finally:
         if owns:
             client.close()
-
-
-def archive_for(config):
-    """Where K-line answers are kept: the raw archive, when ``[raw_archive]`` names ``daily_bars``."""
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    if not config.should_archive_raw("daily_bars"):
-        return None
-    from cnequity.sources import sina as sina_source
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=["daily_bars"],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, "daily_bars", source=sina_source.BARS)
 
 
 def _row_date(row: dict) -> date | None:

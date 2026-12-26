@@ -1800,7 +1800,7 @@ def backfill_statement_gap_ths_official(
     from cnequity.datasets.financial_statement_items.ths_official import fetch_statements
     from cnequity.sources.ths_official import SOURCE as THS_SOURCE
     from cnequity.sources.ths_official import ThsOfficialClient
-    from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
+    from cnequity.storage.raw_archive import RawPayloadArchive, run_archive
 
     dataset = "financial_statement_items"
     if not getattr(config, "ths_official_backfill_enabled", False):
@@ -1821,19 +1821,7 @@ def backfill_statement_gap_ths_official(
         scope = f"ths_gap:{start.isoformat()}:{end.isoformat()}:{offset:06d}"
         if not archives_raw:
             return scope, None
-        nonce = begin_capture(config, dataset, run_id, source=THS_SOURCE, request_scope=scope)
-        return scope, RawPayloadArchive(
-            config.meta_root,
-            enabled=True,
-            datasets=[dataset],
-            compression=getattr(config, "raw_archive_compression", "gzip"),
-            max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-            capture_owner=config,
-            capture_run_id=run_id,
-            capture_source=THS_SOURCE,
-            capture_scope=scope,
-            capture_nonce=nonce,
-        )
+        return scope, run_archive(config, dataset, run_id, source=THS_SOURCE, request_scope=scope)
 
     # The announce-date scan below needs no archive; the per-chunk clients do.
     client = ThsOfficialClient(api_key, config=config, archive=None, run_id=run_id)
@@ -1919,24 +1907,12 @@ def backfill_statement_gap_ths_official(
 def _tdx_fin_archive(config: Config, run_id: str, scope: str):
     """A raw archive bound to one package capture, or None when not archived."""
     from cnequity.datasets.financial_statement_items.tdx_fin import SOURCE as TDX_FIN
-    from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
+    from cnequity.storage.raw_archive import run_archive
 
     dataset = "financial_statement_items"
     if not config.should_archive_raw(dataset):
         return None
-    nonce = begin_capture(config, dataset, run_id, source=TDX_FIN, request_scope=scope)
-    return RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source=TDX_FIN,
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
+    return run_archive(config, dataset, run_id, source=TDX_FIN, request_scope=scope)
 
 
 def _without_held_keys(config: Config, frame: pl.DataFrame, period: str) -> pl.DataFrame:

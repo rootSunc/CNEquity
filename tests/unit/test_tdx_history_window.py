@@ -62,7 +62,7 @@ def history(request, monkeypatch):
     # the real wire page size, with multiple pages per date window.
     page_size = 3 if kind != "minute" else 800
     if kind != "minute":
-        monkeypatch.setattr("cnequity.datasets.daily_bars.tdx.PAGE_SIZE", page_size)
+        monkeypatch.setattr("cnequity.sources.tdx_bars.PAGE_SIZE", page_size)
 
     def fetch(start, end, **kwargs):
         if kind == "minute":
@@ -213,7 +213,7 @@ def test_daily_seek_accounts_and_paces_every_actual_request(monkeypatch, tmp_pat
     from equitylake_core import rate_limit
 
     server = OffsetServer("daily")
-    monkeypatch.setattr(daily, "PAGE_SIZE", 3)
+    monkeypatch.setattr(daily.tdx_bars, "PAGE_SIZE", 3)
     install_bars_client(monkeypatch, lambda config: server)
     paced, slots, heartbeats = [], [], []
 

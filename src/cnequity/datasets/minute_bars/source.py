@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import logging
 import math
-import struct
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time
@@ -50,16 +49,13 @@ import polars as pl
 from cnequity.domain.market_profile import EXCHANGES, serves
 from cnequity.domain.market_time import CONTINUOUS_SESSION_MINUTES
 from cnequity.domain.numeric import finite_int64
-from cnequity.sources import tdx
+from cnequity.sources import tdx, tdx_bars
+from cnequity.sources.archive import kept_archive
+from cnequity.sources.tdx_bars import MARKETS, MAX_PAGES, PAGE_SIZE
 from cnequity.sources.tdx_protocol._decode import decoded_quantity_or_none
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request, gather
 
 logger = logging.getLogger(__name__)
-
-#: Bars per page: the most the command returns.
-PAGE_SIZE = 800
-#: How deep an unbounded walk may go, in pages.
-MAX_PAGES = 1000
 
 # frequency → (category, bars per full session). The label is what lands in
 # the ``frequency`` column and what the CLI accepts.
@@ -95,7 +91,6 @@ EMPTY_SCHEMA = {
     "volume": pl.Int64,
     "amount": pl.Float64,
 }
-_MARKETS = {"SH": 1, "SZ": 0, "BJ": 2}
 
 
 def bars_per_session(frequency: str) -> int:
@@ -129,20 +124,14 @@ def pages_for_window(frequency: str, trading_days: int) -> int:
 
 def page_request(dataset: str, symbol: str, frequency: str, offset: int) -> Request:
     """The page of *symbol*'s *frequency* bars that starts *offset* bars back from the newest."""
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
-        GetSecurityBarsCmd,
-    )
-
-    code, _, exch = symbol.partition(".")
-    market = _MARKETS.get(exch, 0)
-    command = GetSecurityBarsCmd(None)
-    command.setParams(category_for(frequency), market, code, offset, PAGE_SIZE)
-    return Request(
-        tdx.SOURCE,
-        f"{dataset}:{frequency}:{symbol}:{offset}",
-        f"tdx://bars/{frequency}/{market}/{code}?start={offset}",
-        params=(("symbol", symbol), ("frequency", frequency), ("start", str(offset))),
-        body=bytes(command.send_pkg),
+    return tdx_bars.page_request(
+        f"{dataset}:{frequency}:{symbol}",
+        f"bars/{frequency}",
+        symbol,
+        offset,
+        category=category_for(frequency),
+        market=MARKETS.get(symbol.partition(".")[2], MARKETS["SZ"]),
+        params=(("frequency", frequency),),
     )
 
 
@@ -152,17 +141,8 @@ def _param(request: Request, name: str) -> str:
 
 def records(request: Request, frame: bytes) -> list[dict]:
     """The bars a response *frame* holds; :class:`FetchError` if it cannot be read."""
-    from cnequity.sources.tdx_protocol._wire.parser.std.get_security_bars import (
-        GetSecurityBarsCmd,
-    )
-
-    body = tdx.body_of(request, frame)
-    command = GetSecurityBarsCmd(None)
-    command.category = category_for(_param(request, "frequency"))
-    try:
-        return list(command.parseResponse(body) or [])
-    except (struct.error, IndexError, ValueError) as exc:
-        raise FetchError(request, f"unreadable bars body: {exc}") from None
+    category = category_for(_param(request, "frequency"))
+    return tdx_bars.records(request, frame, category=category)
 
 
 def _parse_stamp(row: dict) -> datetime | None:
@@ -253,10 +233,6 @@ def _rows_to_dicts(
     return out, off_session
 
 
-class _WalkError(RuntimeError):
-    """``window_pages`` refused the walk (limit, repeat, order, moved tip)."""
-
-
 class MinuteBars:
     """The core ``Source`` for *symbols*' *frequency* bars in [*start*, *end*].
 
@@ -291,8 +267,6 @@ class MinuteBars:
         return [page_request(self.dataset, s, self.frequency, 0) for s in self.symbols]
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
-        from cnequity.sources.tdx_protocol.history_window import window_pages
-
         symbol, frequency = _param(request, "symbol"), self.frequency
         exch = symbol.partition(".")[2]
         if exch in EXCHANGES and not serves("tdx_intraday", symbol):
@@ -316,25 +290,19 @@ class MinuteBars:
             if bounded
             else f"TDX {frequency} pagination exceeded {MAX_PAGES} pages for {symbol}"
         )
-        try:
-            pages = list(
-                window_pages(
-                    fetch,
-                    lambda page: [_parse_stamp(row) for row in page[2]],
-                    self.start,
-                    self.end,
-                    page_size=PAGE_SIZE,
-                    page_limit=self.max_pages if bounded else MAX_PAGES,
-                    seek=self.backfill,
-                    strict_limit=not bounded or self.require_complete,
-                    detect_repeats=not bounded,
-                    error=_WalkError,
-                    label=f"TDX {frequency} for {symbol}",
-                    limit_message=limit,
-                )
-            )
-        except _WalkError as exc:
-            raise FetchError(request, str(exc)) from None
+        pages = tdx_bars.walk(
+            request,
+            fetch,
+            lambda page: [_parse_stamp(row) for row in page[2]],
+            self.start,
+            self.end,
+            page_limit=self.max_pages if self.max_pages is not None else MAX_PAGES,
+            seek=self.backfill,
+            strict_limit=not bounded or self.require_complete,
+            detect_repeats=not bounded,
+            label=f"TDX {frequency} for {symbol}",
+            limit_message=limit,
+        )
         return [(page, frame) for page, frame, _ in pages]
 
     def parse(self, request: Request, frame: bytes) -> pl.DataFrame:
@@ -345,29 +313,6 @@ class MinuteBars:
         if off:
             self.off_session[symbol] = self.off_session.get(symbol, 0) + off
         return pl.DataFrame(rows, schema=EMPTY_SCHEMA) if rows else pl.DataFrame()
-
-
-def archive_for(config, dataset: str):
-    """Where answers are kept: the raw archive, without a run capture, when configured.
-
-    Off unless ``[raw_archive]`` names the dataset: a weekly full-market sweep
-    is about 44,000 frames (~450 MB), and TDX frames are already compressed.
-    """
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    if not config.should_archive_raw(dataset):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, dataset, source=tdx.SOURCE)
 
 
 def _finish(source: MinuteBars, rows: pl.DataFrame) -> pl.DataFrame:
@@ -440,7 +385,8 @@ def fetch_minute_bars(
             reset_tdx_server_cache()
             raise TdxSourceError(f"{dataset}: TDX connection failed: {exc}") from exc
         fetcher = Fetcher(
-            {tdx.SOURCE: session.policy(concurrency=workers)}, archive=archive_for(config, dataset)
+            {tdx.SOURCE: session.policy(concurrency=workers)},
+            archive=kept_archive(config, dataset, source=tdx.SOURCE, when="listed"),
         )
         got = gather(fetcher, source, pl.DataFrame())
     failed = []

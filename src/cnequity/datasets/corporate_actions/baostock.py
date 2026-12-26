@@ -25,7 +25,8 @@ from cnequity.sources.baostock.session import (
     fetch_per_symbol,
     to_baostock_symbol,
 )
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from cnequity.sources.raw_capture import configured_archive
+from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from equitylake_core.http_policy import SourceCoolingDown
 from equitylake_core.rate_limit import source_request
 
@@ -36,36 +37,6 @@ __all__ = ["fetch_corporate_actions_baostock"]
 
 class DividendConflict(ValueError):
     """Deterministic source contradiction; retrying cannot resolve it."""
-
-
-def _configured_archive(
-    config,
-    dataset: str,
-    *,
-    run_id: str | None = None,
-    request_scope: str | None = None,
-) -> RawPayloadArchive | None:
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    should_archive = getattr(config, "should_archive_raw", None)
-    if callable(should_archive) and not should_archive(dataset):
-        return None
-    if not bool(getattr(config, "raw_archive_enabled", True)):
-        return None
-    scope = str(request_scope or f"dataset:{dataset}")
-    nonce = begin_capture(config, dataset, run_id, source="baostock", request_scope=scope)
-    return RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source="baostock",
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
 
 
 def _result_wire(result) -> bytes | None:
@@ -396,11 +367,8 @@ def fetch_corporate_actions_baostock(
 
     if archive is None:
         scope = request_scope or f"repair:baostock:{start.isoformat()}:{end.isoformat()}"
-        archive = _configured_archive(
-            config,
-            "corporate_actions",
-            run_id=run_id,
-            request_scope=scope,
+        archive = configured_archive(
+            config, "corporate_actions", run_id=run_id, request_scope=scope, source="baostock"
         )
     if archive is not None and archive.enabled and not run_id:
         raise RawArchiveError("Baostock corporate_actions archive requires a non-empty run_id")

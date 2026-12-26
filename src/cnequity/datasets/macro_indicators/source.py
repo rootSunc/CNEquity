@@ -39,6 +39,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.sources import eastmoney_dc, pboc, safe, sina
+from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 logger = logging.getLogger(__name__)
@@ -766,28 +767,6 @@ class _PBOCWalk:
         return pl.DataFrame([{"year": year, **row} for row in rows], schema=schema)
 
 
-def _pboc_archive(config):
-    """Where PBOC answers are kept and reused from: the raw archive, without a run capture.
-
-    Always kept, whatever ``[raw_archive]`` says: these pages and workbooks
-    are what the old ``meta/source_cache/pboc`` held, and without them every
-    run would walk the site again.
-    """
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[DATASET],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-    )
-    return PayloadArchive(kept, DATASET, source=pboc.SOURCE)
-
-
 def fetch_social_financing(*, start_year: int = SOCIAL_FINANCING_START_YEAR, **kwargs):
     """社融增量 as ``[{"obs_date", "value"}, ...]``; see :func:`fetch_pboc_series`."""
     return fetch_pboc_series(PBOC_SERIES["social_financing"], start_year=start_year, **kwargs)
@@ -816,7 +795,10 @@ def fetch_pboc_series(
     (``0`` for the index) and skipped, so a later run fills it. ``strict``
     raises instead, for paths that must not advance on a partial series.
     """
-    fetcher = Fetcher({pboc.SOURCE: pboc.policy(config)}, archive=_pboc_archive(config))
+    fetcher = Fetcher(
+        {pboc.SOURCE: pboc.policy(config)},
+        archive=kept_archive(config, DATASET, source=pboc.SOURCE, when="always"),
+    )
     try:
         sections = pboc.year_sections(fetcher.fetch(pboc.index_request()))
     except FetchError as exc:

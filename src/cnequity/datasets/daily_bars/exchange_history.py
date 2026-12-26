@@ -29,6 +29,7 @@ from cnequity.datasets.daily_bars.exchange import SZSE_URL
 from cnequity.datasets.etf_profiles.exchange import _workbook_records
 from cnequity.domain.symbols import is_all_a_symbol, is_etf_symbol
 from cnequity.sources import exchange
+from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, Request
 
 URL_ROOT = "http://yunhq.sse.com.cn:32041/v1/sh1/dayk/"
@@ -150,15 +151,8 @@ def parse_szse_history_prices(payload: bytes, day: date, symbols: set[str]) -> p
 
 
 def _archive(config, *, run_id: str | None, always: bool):
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    if not always and not config.should_archive_raw("daily_bars"):
-        return None
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
-
-    kept = RawPayloadArchive(config.meta_root, enabled=True, datasets=["daily_bars"])
-    return PayloadArchive(kept, "daily_bars", source=exchange.SOURCE, run_id=run_id)
+    when = "always" if always else "listed"
+    return kept_archive(config, "daily_bars", source=exchange.SOURCE, when=when, run_id=run_id)
 
 
 def dayk_request(symbol: str) -> Request:

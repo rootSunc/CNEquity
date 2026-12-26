@@ -23,6 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal
 import polars as pl
 
 from cnequity.sources import tdx
+from cnequity.sources.archive import captured_archive
 from equitylake_core.source import Fetcher, FetchError, ReplayFetcher, Request
 
 logger = logging.getLogger(__name__)
@@ -291,19 +292,13 @@ def events(symbol: str, rows: list[dict], *, on_date: date | None = None) -> pl.
 
 def _archive(config, dataset: str, run_id: str | None, request_scope: str | None):
     """The run's capture of *dataset*'s TDX answers, or ``None`` when not archived."""
-    from cnequity.sources.archive import PayloadArchive
-    from cnequity.sources.raw_capture import configured_archive
     from cnequity.storage.raw_archive import RawArchiveError
 
     scope = request_scope or f"dataset:{dataset}"
-    kept = configured_archive(
-        config, dataset, run_id=run_id, request_scope=scope, source=tdx.SOURCE
-    )
-    if kept is None or not kept.enabled:
-        return None
-    if not run_id:
+    kept = captured_archive(config, dataset, source=tdx.SOURCE, run_id=run_id, request_scope=scope)
+    if kept is not None and not run_id:
         raise RawArchiveError(f"TDX {dataset} archive requires a non-empty run_id")
-    return PayloadArchive(kept, dataset, source=tdx.SOURCE, run_id=run_id, request_scope=scope)
+    return kept
 
 
 def _checked_policy(session: tdx.Session):

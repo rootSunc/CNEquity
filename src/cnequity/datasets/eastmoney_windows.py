@@ -151,19 +151,15 @@ def capture_archive(config, capture: ShareholderCapture | None):
     if config is None:
         raise ValueError("shareholder archive capture requires config")
     from cnequity.sources.archive import PayloadArchive
-    from cnequity.storage.raw_archive import RawPayloadArchive
+    from cnequity.storage.raw_archive import run_archive
 
-    kept = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[capture.dataset],
-        compression=config.raw_archive_compression,
-        max_payload_bytes=config.raw_archive_max_payload_bytes,
-        capture_owner=config,
-        capture_run_id=capture.run_id,
-        capture_source=capture.source,
-        capture_scope=capture.request_scope,
-        capture_nonce=capture.nonce,
+    kept = run_archive(
+        config,
+        capture.dataset,
+        capture.run_id,
+        source=capture.source,
+        request_scope=capture.request_scope,
+        nonce=capture.nonce,
     )
     return PayloadArchive(
         kept,

@@ -24,7 +24,8 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.market_profile import serves
 from cnequity.domain.symbols import parse_symbol
-from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive, begin_capture
+from cnequity.sources.raw_capture import configured_archive
+from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import (
     record_cache_reuse,
@@ -60,36 +61,6 @@ _ALLOTMENT_PRICE_RE = re.compile(r"配股(?:价|价格)\s*([0-9]+(?:\.[0-9]+)?)\
 
 class ThsCorporateActionsError(RuntimeError):
     """同花顺企业行动页面无法读取或无法识别。"""
-
-
-def _configured_archive(
-    config,
-    dataset: str,
-    *,
-    run_id: str | None = None,
-    request_scope: str | None = None,
-) -> RawPayloadArchive | None:
-    if config is None or not hasattr(config, "meta_root"):
-        return None
-    should_archive = getattr(config, "should_archive_raw", None)
-    if callable(should_archive) and not should_archive(dataset):
-        return None
-    if not bool(getattr(config, "raw_archive_enabled", True)):
-        return None
-    scope = str(request_scope or f"dataset:{dataset}")
-    nonce = begin_capture(config, dataset, run_id, source="ths", request_scope=scope)
-    return RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=[dataset],
-        compression=getattr(config, "raw_archive_compression", "gzip"),
-        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source="ths",
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
 
 
 def _page_wire(value: object) -> bytes | None:
@@ -431,11 +402,8 @@ def fetch_corporate_actions_ths(
     """
     if archive is None:
         scope = request_scope or f"repair:ths:{start.isoformat()}:{end.isoformat()}"
-        archive = _configured_archive(
-            config,
-            "corporate_actions",
-            run_id=run_id,
-            request_scope=scope,
+        archive = configured_archive(
+            config, "corporate_actions", run_id=run_id, request_scope=scope, source="ths"
         )
     if archive is not None and archive.enabled and not run_id:
         raise RawArchiveError("THS corporate_actions archive requires a non-empty run_id")

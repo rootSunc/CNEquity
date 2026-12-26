@@ -670,6 +670,7 @@ def test_the_request_carries_category_market_and_offset():
 
 def test_answers_are_archived_only_when_configured(monkeypatch, tmp_path):
     from cnequity.config import Config
+    from cnequity.sources.archive import kept_archive
     from cnequity.storage.raw_archive import RawPayloadArchive
 
     _patch_client(monkeypatch)
@@ -680,4 +681,4 @@ def test_answers_are_archived_only_when_configured(monkeypatch, tmp_path):
     )
     kept = RawPayloadArchive(config.meta_root, enabled=True, datasets=["minute_bars"])
     assert len(kept.sidecars("minute_bars", "tdx_protocol")) == 2
-    assert source.archive_for(config, "minute_bars_5m") is None
+    assert kept_archive(config, "minute_bars_5m", source="tdx_protocol", when="listed") is None

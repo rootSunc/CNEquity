@@ -1028,24 +1028,6 @@
                 }
             }
         ],
-        "./src/cnequity/storage/repairs/status_listing_window.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 14,
-                    "endColumn": 20,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 14,
-                    "endColumn": 20,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/cnequity/storage/repairs/stock_listing_dates.py": [
             {
                 "code": "reportOptionalMemberAccess",

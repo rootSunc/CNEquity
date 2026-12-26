@@ -227,7 +227,7 @@ def _enrich_fund_list_dates_from_exchange(
 ) -> tuple[pl.DataFrame, list[dict]]:
     from cnequity.datasets.instruments.exchange_funds import fetch_exchange_fund_listings
     from cnequity.datasets.instruments.list_dates import _fill_list_dates
-    from cnequity.storage.raw_archive import RawPayloadArchive
+    from cnequity.storage.raw_archive import raw_archive
 
     missing = instruments.filter((pl.col("asset_type") == "etf") & pl.col("list_date").is_null())
     if missing.is_empty():
@@ -235,13 +235,7 @@ def _enrich_fund_list_dates_from_exchange(
     exchanges = {symbol.rsplit(".", 1)[1] for symbol in missing["symbol"].to_list()}
     try:
         dates, wire = fetch_exchange_fund_listings(config, exchanges=exchanges)
-        archive = RawPayloadArchive(
-            config.meta_root,
-            enabled=True,
-            datasets=["instruments"],
-            compression=config.raw_archive_compression,
-            max_payload_bytes=config.raw_archive_max_payload_bytes,
-        )
+        archive = raw_archive(config, "instruments")
         for url, payload, params, kind in wire:
             archive.archive(
                 "instruments",

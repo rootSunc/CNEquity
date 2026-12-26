@@ -443,14 +443,36 @@ class RawArchiveEvidence:
         )
 
 
-def _raw_archive(config, dataset: str) -> RawPayloadArchive:
-    """Construct the strict archive view used for receipt validation."""
+def raw_archive(config, dataset: str, **capture) -> RawPayloadArchive:
+    """*dataset*'s raw archive under *config*'s settings."""
     return RawPayloadArchive(
         config.meta_root,
         enabled=True,
         datasets=[dataset],
-        compression=config.raw_archive_compression,
-        max_payload_bytes=config.raw_archive_max_payload_bytes,
+        compression=getattr(config, "raw_archive_compression", "gzip"),
+        max_payload_bytes=getattr(config, "raw_archive_max_payload_bytes", None),
+        **capture,
+    )
+
+
+def run_archive(
+    config, dataset: str, run_id: str | None, *, source: str, request_scope: str, nonce=None
+) -> RawPayloadArchive:
+    """*dataset*'s raw archive, writing into one capture of *run_id*.
+
+    The publish seals that capture (:func:`verify_raw_archive`). It is begun
+    here unless its *nonce* is given.
+    """
+    if nonce is None:
+        nonce = begin_capture(config, dataset, run_id, source=source, request_scope=request_scope)
+    return raw_archive(
+        config,
+        dataset,
+        capture_owner=config,
+        capture_run_id=run_id,
+        capture_source=source,
+        capture_scope=request_scope,
+        capture_nonce=nonce,
     )
 
 
@@ -494,7 +516,7 @@ def verify_raw_archive(
         nonce=nonce,
     ):
         raise RawArchiveError(f"{dataset}: archive capture was already consumed")
-    archive = _raw_archive(config, dataset)
+    archive = raw_archive(config, dataset)
     current = captured_records(
         config,
         dataset,

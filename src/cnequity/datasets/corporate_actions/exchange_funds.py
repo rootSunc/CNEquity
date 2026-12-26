@@ -12,9 +12,8 @@ import polars as pl
 
 from cnequity.datasets.payment_dates.cninfo_funds import parse_fund_payment_pdf
 from cnequity.storage.raw_archive import (
-    RawPayloadArchive,
     StageWrite,
-    begin_capture,
+    run_archive,
     verify_raw_archive,
 )
 
@@ -114,20 +113,8 @@ def repair_sse_fund_payment_notices(
             ):
                 year = int(year[0] if isinstance(year, tuple) else year)
                 scope = f"sse-fund-payment:{symbol}:{year}"
-                nonce = begin_capture(
+                archive = run_archive(
                     config, "corporate_actions", run_id, source="exchange", request_scope=scope
-                )
-                archive = RawPayloadArchive(
-                    config.meta_root,
-                    enabled=True,
-                    datasets=["corporate_actions"],
-                    compression=config.raw_archive_compression,
-                    max_payload_bytes=config.raw_archive_max_payload_bytes,
-                    capture_owner=config,
-                    capture_run_id=run_id,
-                    capture_source="exchange",
-                    capture_scope=scope,
-                    capture_nonce=nonce,
                 )
                 notices, records = _query_symbol(
                     client, config, code, year, archive, run_id, scope, metrics

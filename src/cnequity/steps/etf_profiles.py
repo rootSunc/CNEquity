@@ -12,7 +12,7 @@ from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import SnapshotBackfillError
 from cnequity.steps.http_common import verify_raw_archive, write_fetched
-from cnequity.storage.raw_archive import RawPayloadArchive, begin_capture
+from cnequity.storage.raw_archive import run_archive
 
 
 @register_step("etf_profiles", group="research", requires_workers=False)
@@ -32,19 +32,7 @@ def step_etf_profiles(config: Config, trade_date: date, run_id: str, context: di
     observed = shanghai_today()
     frame, wire, findings = fetch_exchange_etf_profiles(config, observed)
     scope = f"exchange-etf-directories:{observed.isoformat()}"
-    nonce = begin_capture(config, "etf_profiles", run_id, source="exchange", request_scope=scope)
-    archive = RawPayloadArchive(
-        config.meta_root,
-        enabled=True,
-        datasets=["etf_profiles"],
-        compression=config.raw_archive_compression,
-        max_payload_bytes=config.raw_archive_max_payload_bytes,
-        capture_owner=config,
-        capture_run_id=run_id,
-        capture_source="exchange",
-        capture_scope=scope,
-        capture_nonce=nonce,
-    )
+    archive = run_archive(config, "etf_profiles", run_id, source="exchange", request_scope=scope)
     records = [
         archive.archive(
             "etf_profiles",
