@@ -583,10 +583,10 @@ def run_here(
             jobs.request_cancel(job_id, by="submitter")
             raise
         jobs.started(job_id, os.getpid())
-        stop = threading.Event()
+        stop, cancelling = threading.Event(), threading.Event()
         threading.Thread(
             target=_watch_job,
-            args=(jobs, job_id, min(poll, 1.0), stop, threading.Event()),
+            args=(jobs, job_id, min(poll, 1.0), stop, threading.Event(), cancelling),
             name="job-watch",
             daemon=True,
         ).start()
@@ -594,7 +594,8 @@ def run_here(
         try:
             job = jobs.get(job_id)
             assert job is not None
-            yield job
+            with _cancel_heard(cancelling):
+                yield job
         except BaseException as exc:
             error = exc
             raise
@@ -603,6 +604,30 @@ def run_here(
             _close_own(jobs, job_id, error)
     with contextlib.suppress(OSError):
         path.unlink()
+
+
+@contextlib.contextmanager
+def _cancel_heard(cancelling: threading.Event) -> Iterator[None]:
+    """Let a cancel through where SIGINT is ignored; a Ctrl-C stays ignored.
+
+    A shell starts a script's ``command &`` with SIGINT ignored, so that Ctrl-C
+    ends only what runs in the foreground. The cancel arrives by that signal
+    too, and was ignored with it.
+    """
+    main = threading.current_thread() is threading.main_thread()
+    if not main or signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:
+        yield
+        return
+
+    def handler(_signum: int, _frame: object) -> None:
+        if cancelling.is_set():
+            raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def _wait_turn(
@@ -668,7 +693,7 @@ def job_session(
     """
     path = job_lock_path(lock_dir, job_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    stop = threading.Event()
+    stop, cancelling = threading.Event(), threading.Event()
     with exclusive_lock(path, blocking=False, record_holder=True, level=LockLevel.EXECUTOR):
         path.with_suffix(".started").write_text("", encoding="utf-8")
         parent_gone = threading.Event()
@@ -682,12 +707,13 @@ def job_session(
             ).start()
         threading.Thread(
             target=_watch_job,
-            args=(jobs, job_id, poll, stop, parent_gone),
+            args=(jobs, job_id, poll, stop, parent_gone, cancelling),
             name="job-watch",
             daemon=True,
         ).start()
         try:
-            yield
+            with _cancel_heard(cancelling):
+                yield
         finally:
             stop.set()
     with contextlib.suppress(OSError):
@@ -728,11 +754,17 @@ def _watch_parent(gone: threading.Event, fd: int = 0) -> None:
 
 
 def _watch_job(
-    jobs: Jobs, job_id: str, poll: float, stop: threading.Event, parent_gone: threading.Event
+    jobs: Jobs,
+    job_id: str,
+    poll: float,
+    stop: threading.Event,
+    parent_gone: threading.Event,
+    cancelling: threading.Event,
 ) -> None:
     while not stop.wait(poll):
         if parent_gone.is_set():
             logger.warning("job %s: its executor is gone; stopping", job_id)
+            cancelling.set()
             _interrupt_main()
             if not stop.wait(ORPHAN_GRACE_SECONDS):
                 os._exit(130)
@@ -743,6 +775,7 @@ def _watch_job(
             continue
         if job is not None and job.cancel_requested:
             logger.info("job %s: cancel requested by %s", job_id, job.cancel_requested_by or "?")
+            cancelling.set()
             _interrupt_main()
             return
 

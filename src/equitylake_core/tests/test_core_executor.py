@@ -601,6 +601,31 @@ def test_a_cancel_request_interrupts_a_job_run_here(lake):
     assert ended.state is JobState.INTERRUPTED and ended.outcome == {"reason": "cancelled"}
 
 
+IGNORING = """
+import os, signal, sys, time
+from equitylake_core.app.executor import run_here
+from equitylake_core.app.jobs import Jobs
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+jobs = Jobs(sys.argv[1])
+try:
+    with run_here(jobs, sys.argv[2], "k", conflicts=lambda a, b: False, poll=0.05) as job:
+        signal.raise_signal(signal.SIGINT)  # Ctrl-C at the script's terminal
+        jobs.request_cancel(job.job_id, by="console")
+        time.sleep(30)
+except KeyboardInterrupt:
+    print(jobs.get(job.job_id).outcome, signal.getsignal(signal.SIGINT) is signal.SIG_IGN)
+"""
+
+
+def test_a_job_a_script_started_in_the_background_hears_a_cancel_but_no_ctrl_c(lake):
+    jobs, lock_dir, _market = lake
+    done = subprocess.run(
+        [sys.executable, "-c", IGNORING, str(jobs.path), str(lock_dir)],
+        capture_output=True, text=True, timeout=25,
+    )  # fmt: skip
+    assert done.stdout.strip() == "{'reason': 'cancelled'} True", done.stderr
+
+
 RUN_HERE = """
 import sys, time
 from equitylake_core.app.executor import run_here

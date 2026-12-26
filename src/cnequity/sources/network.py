@@ -288,8 +288,11 @@ def _cancelled_by_interrupt(cancelled: threading.Event) -> Iterator[None]:
         return
 
     def handler(signum: int, frame: Any) -> None:
-        cancelled.set()
-        previous(signum, frame)
+        try:
+            previous(signum, frame)
+        except BaseException:
+            cancelled.set()  # a handler that ignored it cancels nothing
+            raise
 
     signal.signal(signal.SIGINT, handler)
     try:

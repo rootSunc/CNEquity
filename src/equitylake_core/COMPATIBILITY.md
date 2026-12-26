@@ -31,6 +31,8 @@ multiple tables are read, avoids redundant `fsync` on ephemeral rate-limit
 state, and moves raw archiving out of `Fetcher`'s lock with faster gzip and
 single-pass hit verification. A launchd timer it installs is no longer
 throttled; one installed earlier stays valid and changes when reinstalled.
+A cancel request reaches a job started with SIGINT ignored (a script's
+`command &`); its Ctrl-C stays ignored.
 
 CNEquity 0.30.0 stays on its exact 0.3.3 pin. CNEquity 0.31.0 requires
 `>=0.4.0,<0.5`. Two market packages install together when their core ranges

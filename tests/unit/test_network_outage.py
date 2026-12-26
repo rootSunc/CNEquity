@@ -269,6 +269,17 @@ def test_ctrl_c_ends_the_wait_of_every_thread(monkeypatch):
     assert signal.getsignal(signal.SIGINT) is before
 
 
+def test_an_interrupt_the_caller_ignores_does_not_end_the_wait():
+    before = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        cancelled = threading.Event()
+        with network._cancelled_by_interrupt(cancelled):
+            signal.raise_signal(signal.SIGINT)
+        assert not cancelled.is_set()
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 # ---- sending again --------------------------------------------------------------------
 
 
