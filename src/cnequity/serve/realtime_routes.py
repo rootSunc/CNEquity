@@ -1,4 +1,5 @@
-"""``cne serve``'s realtime endpoints: quotes, a board, the minute line, trades, futures, a stream.
+"""``cne serve``'s realtime endpoints: quotes, a board, sectors, the limit pool, the minute
+line, trades, futures, a stream.
 
 They answer what the MCP tools answer (same payloads, same limits), fetched
 from the vendors on request and never written to the lake. The stream polls
@@ -68,6 +69,32 @@ def install_realtime_routes(app: FastAPI) -> None:
             descending=descending,
             top=top,
         )
+
+    @app.get("/api/realtime/sectors")
+    def realtime_sectors(
+        request: Request,
+        kind: str = "industry",
+        sort: str = "pct_change",
+        descending: bool = True,
+        top: Annotated[int, Query(ge=1, le=rt.MAX_TOP)] = rt.DEFAULT_TOP,
+    ) -> dict:
+        return _call(
+            rt.get_sectors,
+            _config(request),
+            kind=kind,
+            sort=sort,
+            descending=descending,
+            top=top,
+        )
+
+    @app.get("/api/realtime/limit-pool")
+    def realtime_limit_pool(
+        request: Request,
+        state: str = "up",
+        board: str = "all",
+        top: Annotated[int, Query(ge=1, le=rt.MAX_TOP)] = rt.DEFAULT_TOP,
+    ) -> dict:
+        return _call(rt.get_limit_pool, _config(request), state=state, board=board, top=top)
 
     @app.get("/api/realtime/intraday/{symbol}")
     def realtime_intraday(request: Request, symbol: str, every: int = 1) -> dict:

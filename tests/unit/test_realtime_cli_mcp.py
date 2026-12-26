@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime
 
 import polars as pl
@@ -99,6 +100,12 @@ class FakeClient:
 
     def ticks_with_receipt(self, symbol, **kwargs):
         return self._give("ticks", symbol=symbol, **kwargs)
+
+    def sectors_with_receipt(self, kind, **kwargs):
+        return self._give("sectors", kind=kind, **kwargs)
+
+    def limit_pool_with_receipt(self, state, **kwargs):
+        return self._give("limit_pool", state=state, **kwargs)
 
     def futures_quote_with_receipt(self, symbols, **kwargs):
         return self._give("futures_quote", symbols=list(symbols), **kwargs)
@@ -425,6 +432,8 @@ def test_mcp_lists_every_realtime_tool():
         "get_intraday",
         "get_ticks",
         "get_futures_quote",
+        "get_sectors",
+        "get_limit_pool",
     ):
         assert HANDLERS[name] is getattr(mcp_realtime, name)
 
@@ -573,3 +582,113 @@ def test_serve_futures(served, fake):
     body = served.get("/api/realtime/futures", params={"board": "dce", "top": 3}).json()
     assert body["board"] == "dce"
     assert served.get("/api/realtime/futures").status_code == 400
+
+
+# --- sectors and the limit pool ------------------------------------------------
+
+
+def sectors() -> RealtimeResult:
+    row = {name: None for name in mcp_realtime.SECTOR_COLUMNS}
+    row |= {"code": "801780", "name": "银行", "pct_change": 0.75, "amount": 27432090000.4}
+    row["est_main_net_inflow"] = -731185500.0
+    receipt = replace(result([], []).receipt, warnings=("1 of 3 boards moved",))
+    return RealtimeResult(pl.DataFrame([{**row, "source": "tencent"}]), receipt)
+
+
+def pool() -> RealtimeResult:
+    row = {name: None for name in mcp_realtime.POOL_COLUMNS}
+    rows = [
+        {**row, "symbol": f"60000{i}.SH", "state": state, "source": "tencent"}
+        for i, state in enumerate(("up", "up", "broken"))
+    ]
+    return RealtimeResult(pl.DataFrame(rows), result([], []).receipt)
+
+
+def test_cli_ranks_sectors_and_says_what_the_ranking_misses(fake):
+    fake.answer = sectors()
+    out = run("--sectors", "concept", "--asc", "--top", "5")
+    assert out.exit_code == 0, out.output
+    assert fake.calls == [
+        ("sectors", {"kind": "concept", "sort": "pct_change", "descending": False, "top": 5})
+    ]
+    assert "27,432,090,000" in out.output and "银行" in out.output
+    assert "1 of 3 boards moved" in out.output
+
+
+def test_cli_lists_the_limit_pool(fake):
+    fake.answer = pool()
+    out = run("--limit-pool", "all", "--board", "main", "--sort", "symbol", "--format", "csv")
+    assert out.exit_code == 0, out.output
+    assert fake.calls == [("limit_pool", {"state": "all", "board": "main"})]
+    assert out.stdout.splitlines()[1].startswith("600002.SH")
+    assert len(run("--limit-pool", "up", "--top", "1", "--format", "csv").stdout.splitlines()) == 2
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("600519", "--limit-pool", "up"),
+        ("--sectors", "industry", "--limit-pool", "up"),
+        ("--sectors", "industry", "--board", "star"),
+        ("--limit-pool", "up", "--watch", "3"),
+        ("--limit-pool", "up", "--board", "etf"),
+        ("--limit-pool", "up", "--source", "sina"),
+    ],
+)
+def test_cli_sectors_and_pool_stand_alone(fake, args):
+    assert run(*args).exit_code == 2
+    assert fake.calls == []
+
+
+def test_mcp_sectors_and_limit_pool(fake):
+    fake.answer = sectors()
+    body = mcp_realtime.get_sectors(object(), kind="industry_l2", sort="amount", top=999)
+    assert fake.calls[-1] == (
+        "sectors",
+        {"kind": "industry_l2", "sort": "amount", "descending": True, "top": 200},
+    )
+    assert body["kind"] == "industry_l2" and body["notes"] == ["1 of 3 boards moved"]
+    fake.answer = pool()
+    body = mcp_realtime.get_limit_pool(object(), state="all", top=1)
+    assert fake.calls[-1] == ("limit_pool", {"state": "all", "board": "all"})
+    # The cut leaves one row; the counts still cover the pool.
+    assert body["returned"] == 1 and body["counts"] == {"up": 2, "broken": 1, "down": 0}
+    assert mcp_realtime.get_limit_pool(object(), state="up")["counts"] == {"up": 2}
+
+
+@pytest.mark.parametrize(
+    ("tool", "kwargs"),
+    [
+        ("get_sectors", {"kind": "moon"}),
+        ("get_sectors", {"sort": "leader_name"}),
+        ("get_sectors", {"top": "many"}),
+        ("get_limit_pool", {"state": "sealed"}),
+        ("get_limit_pool", {"board": "cb"}),
+    ],
+)
+def test_mcp_sectors_and_limit_pool_refusals(fake, tool, kwargs):
+    with pytest.raises(ToolError):
+        getattr(mcp_realtime, tool)(object(), **kwargs)
+    assert fake.calls == []
+
+
+def test_the_surfaces_offer_what_the_functions_take():
+    from cnequity.realtime import price_limit_pool, sector_ranking
+
+    kinds, states = tuple(sector_ranking.KINDS), (*price_limit_pool.STATES, "all")
+    assert mcp_realtime.SECTOR_KINDS == realtime_cmds.SECTOR_CHOICES == kinds
+    assert mcp_realtime.POOL_STATES == realtime_cmds.POOL_CHOICES == states
+    assert mcp_realtime.POOL_BOARDS == price_limit_pool.BOARDS
+    assert set(mcp_realtime.SECTOR_COLUMNS) <= set(sector_ranking.SCHEMA)
+    assert set(realtime_cmds.SECTOR_COLUMNS) <= set(sector_ranking.SCHEMA)
+    assert set(mcp_realtime.POOL_COLUMNS) <= set(price_limit_pool.COLUMNS)
+    assert set(realtime_cmds.POOL_COLUMNS) <= set(price_limit_pool.COLUMNS)
+
+
+def test_serve_sectors_and_limit_pool(served, fake):
+    fake.answer = sectors()
+    assert served.get("/api/realtime/sectors", params={"kind": "region"}).json()["kind"] == "region"
+    assert served.get("/api/realtime/sectors", params={"kind": "moon"}).status_code == 400
+    fake.answer = pool()
+    body = served.get("/api/realtime/limit-pool", params={"state": "broken"}).json()
+    assert body["state"] == "broken" and body["counts"] == {"broken": 1}

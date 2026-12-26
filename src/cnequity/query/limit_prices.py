@@ -70,7 +70,8 @@ def _with_reference(config: Config, bars: pl.DataFrame, day: date) -> pl.DataFra
     last = _last_bars(config, asked, day) if asked else pl.DataFrame()
     if last.is_empty():
         return bars.with_columns(reference=pl.when("published").then(pl.col("pre_close")))
-    factors = _read_factors(config, last["last_day"].min(), day)
+    since = min(last["last_day"].to_list())
+    factors = _read_factors(config, since, day)
     if not factors.is_empty():
         hfq = factors.filter(
             (pl.col("adjust_type") == "hfq")

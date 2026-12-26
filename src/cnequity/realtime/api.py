@@ -13,6 +13,9 @@
     cne.ticks("600519", last=50)                         # the latest 50 trades
     cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
     cne.bars("600519", start="2026-12-14", freq="5m", include_now=True)     # minute bars too
+    cne.sectors(top=10)                                  # Shenwan industries, best first
+    cne.sectors(kind="concept", sort="est_main_net_inflow", top=10)
+    cne.limit_pool()                                     # limit-up stocks, with their streaks
     cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures, any spelling
     cne.futures_market(board="shf", sort="volume", top=10)
 
@@ -34,19 +37,23 @@ from __future__ import annotations
 
 import atexit
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
+from cnequity.realtime import price_limit_pool as pools
+from cnequity.realtime import sector_ranking as boards
 from cnequity.realtime.futures import FuturesMarket, SinaFuturesSource, listed_contracts
 from cnequity.realtime.market import AShareMarket, live_bond_listing, live_listing
 from cnequity.realtime.minutes import check_every, merge_minutes
 from cnequity.realtime.search import Search
 from cnequity.realtime.sources import ORDER, QuoteSources
-from equitylake_core.realtime import Limits, RealtimeClient, RealtimeResult
+from equitylake_core.realtime import Limits, RealtimeClient, RealtimeLimitError, RealtimeResult
 from equitylake_core.source import Fetcher
 
 __all__ = [
@@ -60,10 +67,14 @@ __all__ = [
     "futures_watch",
     "intraday",
     "intraday_with_receipt",
+    "limit_pool",
+    "limit_pool_with_receipt",
     "market",
     "market_with_receipt",
     "quote",
     "quote_with_receipt",
+    "sectors",
+    "sectors_with_receipt",
     "ticks",
     "ticks_with_receipt",
     "watch",
@@ -85,6 +96,11 @@ def check_output(output: str) -> str:
 def as_output(frame: pl.DataFrame, output: str):
     """*frame* as *output* asks: itself, or a ``pandas.DataFrame`` (timestamps keep their zone)."""
     return frame.to_pandas() if check_output(output) == "pandas" else frame
+
+
+def _check_top(top: int | None) -> None:
+    if top is not None and top < 1:
+        raise RealtimeLimitError(f"top must be at least 1, got {top}")
 
 
 def _config(config):
@@ -137,6 +153,10 @@ class Client:
         self._client = RealtimeClient(
             self._market, self._sources.sources, self._sources.fetcher, limits=limits
         )
+        self._sector_fetcher = Fetcher({tencent.SOURCE: self._sources.tencent_policy})
+        #: Kind of board -> (monotonic time fetched, every board of it).
+        self._sectors: dict[str, tuple[float, RealtimeResult]] = {}
+        self._streaks = pools.Streaks(self.config)
 
     def quote(self, symbols: Symbols, *, depth: bool = False, source: str = "auto") -> Frame:
         """The current quote of each symbol, in the order asked."""
@@ -193,6 +213,75 @@ class Client:
             depth=depth,
             source=source,
         )
+
+    def sectors(
+        self,
+        kind: str = "industry",
+        *,
+        sort: str = "pct_change",
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+    ) -> Frame:
+        """Sectors ranked now: *kind* ``industry`` (Shenwan level 1), ``industry_l2``,
+        ``concept`` (styles included) or ``region`` (see :mod:`cnequity.realtime.sector_ranking`)."""
+        result = self.sectors_with_receipt(
+            kind, sort=sort, descending=descending, top=top, where=where
+        )
+        return as_output(result.frame, self.output)
+
+    def sectors_with_receipt(
+        self,
+        kind: str = "industry",
+        *,
+        sort: str = "pct_change",
+        descending: bool = True,
+        top: int | None = None,
+        where: pl.Expr | None = None,
+    ) -> RealtimeResult:
+        boards.check_kind(kind)
+        _check_top(top)
+        if sort not in boards.SCHEMA:
+            raise ValueError(f"cannot sort by {sort!r}: no such column")
+        limits = self._limits or Limits()
+        kept = self._sectors.get(kind)
+        age = 0.0 if kept is None else time.monotonic() - kept[0]
+        if kept is None or age >= limits.market_every:
+            now = datetime.now(UTC)
+            result, age = (
+                boards.fetch(
+                    self._sector_fetcher,
+                    kind,
+                    self._market.session(now),
+                    lambda: datetime.now(UTC),
+                ),
+                0.0,
+            )
+            self._sectors[kind] = (time.monotonic(), result)
+        else:
+            result = kept[1]
+        frame = result.frame if where is None else result.frame.filter(where)
+        frame = frame.sort(sort, descending=descending, nulls_last=True)
+        return RealtimeResult(
+            frame if top is None else frame.head(top), replace(result.receipt, age=round(age, 3))
+        )
+
+    def limit_pool(
+        self, state: str = "up", *, board: str | None = None, top: int | None = None
+    ) -> Frame:
+        """The stocks at their price limits: *state* ``up``, ``broken`` (was at the upper
+        limit today, is not now), ``down`` or ``all`` (see :mod:`cnequity.realtime.price_limit_pool`)."""
+        return as_output(
+            self.limit_pool_with_receipt(state, board=board, top=top).frame, self.output
+        )
+
+    def limit_pool_with_receipt(
+        self, state: str = "up", *, board: str | None = None, top: int | None = None
+    ) -> RealtimeResult:
+        state, board = pools.check(state, board)
+        _check_top(top)
+        found = pools.pool(self._client.market(board=board, depth=True), state, self._streaks)
+        return found if top is None else RealtimeResult(found.frame.head(top), found.receipt)
 
     def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> Frame:
         """The session's minute line, in bars of *every* minutes (1, 5, 15, 30 or 60),
@@ -455,6 +544,54 @@ def market_with_receipt(
         depth=depth,
         source=source,
     )
+
+
+def sectors(
+    kind: str = "industry",
+    *,
+    sort: str = "pct_change",
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    output: str = "polars",
+    config=None,
+) -> Frame:
+    """Sectors ranked now (see :meth:`Client.sectors`)."""
+    return _shared_client(config, output).sectors(
+        kind, sort=sort, descending=descending, top=top, where=where
+    )
+
+
+def sectors_with_receipt(
+    kind: str = "industry",
+    *,
+    sort: str = "pct_change",
+    descending: bool = True,
+    top: int | None = None,
+    where: pl.Expr | None = None,
+    config=None,
+) -> RealtimeResult:
+    return _shared_client(config).sectors_with_receipt(
+        kind, sort=sort, descending=descending, top=top, where=where
+    )
+
+
+def limit_pool(
+    state: str = "up",
+    *,
+    board: str | None = None,
+    top: int | None = None,
+    output: str = "polars",
+    config=None,
+) -> Frame:
+    """The stocks at their price limits (see :meth:`Client.limit_pool`)."""
+    return _shared_client(config, output).limit_pool(state, board=board, top=top)
+
+
+def limit_pool_with_receipt(
+    state: str = "up", *, board: str | None = None, top: int | None = None, config=None
+) -> RealtimeResult:
+    return _shared_client(config).limit_pool_with_receipt(state, board=board, top=top)
 
 
 def bars(

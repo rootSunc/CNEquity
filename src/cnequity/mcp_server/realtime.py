@@ -1,5 +1,5 @@
 """Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``,
-``get_ticks``, and ``get_futures_quote``.
+``get_ticks``, ``get_futures_quote``, ``get_sectors``, and ``get_limit_pool``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -19,6 +19,7 @@ from typing import Any
 
 from cnequity.config import Config
 from cnequity.mcp_server.tools import ToolError, _scalar, _symbols
+from cnequity.realtime import sector_ranking
 from cnequity.realtime.minutes import EVERY
 from equitylake_core.realtime import (
     DEPTH_COLUMNS,
@@ -122,6 +123,70 @@ FUTURES_UNITS = (
     "belongs to the next trading day."
 )
 FUTURES_BOARDS = ("all", "shf", "ine", "dce", "czc", "cfe", "gfe")
+SECTOR_KINDS = ("industry", "industry_l2", "concept", "region")
+SECTOR_COLUMNS = (
+    "code",
+    "name",
+    "kind",
+    "pct_change",
+    "last",
+    "speed",
+    "amount",
+    "turnover_rate",
+    "volume_ratio",
+    "up_count",
+    "member_count",
+    "est_main_net_inflow",
+    "est_main_net_inflow_5d",
+    "pct_change_5d",
+    "pct_change_20d",
+    "pct_change_ytd",
+    "total_mcap",
+    "leader_symbol",
+    "leader_name",
+    "leader_pct_change",
+    "session_date",
+    "is_stale",
+)
+SECTOR_UNITS = (
+    "Fetched from Tencent just now; not stored in the lake. last is the level of Tencent's own "
+    "index for the sector. pct_change (and _5d, _20d, _ytd), speed and turnover_rate in percent, "
+    "amount and total_mcap in yuan. up_count of member_count stocks are up. "
+    "est_main_net_inflow is the vendor's estimate from order sizes, in yuan, not a "
+    "disclosed figure: call it an estimate. code is the Shenwan index code for an industry and "
+    "Tencent's own code for a concept, style or region."
+)
+POOL_STATES = ("up", "broken", "down", "all")
+POOL_BOARDS = ("all", "sh", "sz", "bj", "main", "chinext", "star")
+POOL_COLUMNS = (
+    "symbol",
+    "name",
+    "name_flag",
+    "state",
+    "last",
+    "pct_change",
+    "limit_up",
+    "limit_down",
+    "sealed",
+    "seal_volume",
+    "seal_amount",
+    "limit_up_streak",
+    "high",
+    "amount",
+    "turnover_rate",
+    "float_mcap",
+    "quote_time",
+    "is_stale",
+)
+POOL_UNITS = (
+    "Worked out just now from the whole board's quotes; not stored in the lake. state: up (at "
+    "the upper limit now), broken (touched it today, below it now), down (at the lower limit "
+    "now). sealed: no order on the other side of the book. seal_volume (shares) and "
+    "seal_amount (yuan) are the orders queued at the limit. limit_up_streak counts sessions "
+    "in a row closed at the upper limit, today included for up; null when the lake cannot tell. "
+    "The time a stock first reached its limit is not known. Prices in yuan, pct_change and "
+    "turnover_rate in percent."
+)
 #: The most trades one ``get_ticks`` call returns.
 MAX_TICKS = 2000
 
@@ -166,10 +231,7 @@ def get_market_snapshot(
         raise ToolError(f"board must be one of {', '.join(BOARDS)}, got {board!r}")
     if sort not in COLUMNS or sort in ("symbol", "name", "name_flag", "status", "source"):
         raise ToolError(f"sort must be a numeric column such as pct_change or amount, got {sort!r}")
-    try:
-        cut = DEFAULT_TOP if top is None else max(1, min(int(top), MAX_TOP))
-    except (TypeError, ValueError):
-        raise ToolError(f"top must be an integer, got {top!r}") from None
+    cut = _top(top)
 
     def ask() -> RealtimeResult:
         return _client(config).market_with_receipt(
@@ -252,10 +314,7 @@ def get_futures_quote(
         raise ToolError(f"board must be one of {', '.join(FUTURES_BOARDS)} or a product code")
     if sort not in FUTURES_COLUMNS or sort in ("symbol", "name", "session_state", "is_stale"):
         raise ToolError(f"sort must be a numeric column such as volume or pct_change, got {sort!r}")
-    try:
-        cut = DEFAULT_TOP if top is None else max(1, min(int(top), MAX_TOP))
-    except (TypeError, ValueError):
-        raise ToolError(f"top must be an integer, got {top!r}") from None
+    cut = _top(top)
     out = _answer(
         lambda: client.futures_market_with_receipt(
             board=key, sort=sort, descending=bool(descending), top=cut
@@ -267,6 +326,67 @@ def get_futures_quote(
     out["board"] = key
     out["sort"] = {"column": sort, "descending": bool(descending)}
     return out
+
+
+def get_sectors(
+    config: Config,
+    *,
+    kind: str = "industry",
+    sort: str = "pct_change",
+    descending: bool = True,
+    top: int | None = None,
+) -> dict:
+    """Sectors ranked by one column, the first *top* rows."""
+    if kind not in SECTOR_KINDS:
+        raise ToolError(f"kind must be one of {', '.join(SECTOR_KINDS)}, got {kind!r}")
+    unranked = ("code", "name", "kind", "session_date", "is_stale")
+    if sort not in SECTOR_COLUMNS or sort in unranked or sort.startswith("leader_"):
+        raise ToolError(f"sort must be a numeric column such as pct_change or amount, got {sort!r}")
+    cut = _top(top)
+    out = _answer(
+        lambda: _client(config).sectors_with_receipt(
+            kind, sort=sort, descending=bool(descending), top=cut
+        ),
+        False,
+        columns=SECTOR_COLUMNS,
+        units=SECTOR_UNITS,
+    )
+    out["kind"] = kind
+    out["sort"] = {"column": sort, "descending": bool(descending)}
+    return out
+
+
+def get_limit_pool(
+    config: Config, *, state: str = "up", board: str | None = None, top: int | None = None
+) -> dict:
+    """The stocks at their price limits, and how many there are of each kind."""
+    if state not in POOL_STATES:
+        raise ToolError(f"state must be one of {', '.join(POOL_STATES)}, got {state!r}")
+    key = board or "all"
+    if key not in POOL_BOARDS:
+        raise ToolError(f"board must be one of {', '.join(POOL_BOARDS)}, got {board!r}")
+    cut = _top(top)
+    counts: dict[str, int] = {}
+
+    def ask() -> RealtimeResult:
+        whole = _client(config).limit_pool_with_receipt(state, board=key)
+        counts.update(whole.frame["state"].value_counts().iter_rows())
+        return RealtimeResult(whole.frame.head(cut), whole.receipt)
+
+    out = _answer(ask, False, columns=POOL_COLUMNS, units=POOL_UNITS)
+    out["board"], out["state"] = key, state
+    # The cut must not pass for the number of limit-up stocks.
+    out["counts"] = {
+        name: counts.get(name, 0) for name in POOL_STATES[:-1] if state in (name, "all")
+    }
+    return out
+
+
+def _top(top: Any) -> int:
+    try:
+        return DEFAULT_TOP if top is None else max(1, min(int(top), MAX_TOP))
+    except (TypeError, ValueError):
+        raise ToolError(f"top must be an integer, got {top!r}") from None
 
 
 def _answer(ask, depth: bool, *, columns=COLUMNS, units: str = UNITS) -> dict:
@@ -308,6 +428,8 @@ def payload(result: RealtimeResult, *, depth: bool, columns=COLUMNS, units: str 
         out["missing"] = dict(receipt.missing)
     if receipt.precision:
         out["precision"] = {column: dict(by) for column, by in receipt.precision.items()}
+    if notes := sector_ranking.notes(receipt):
+        out["notes"] = notes
     if not session.live:
         out["warning"] = (
             f"The session of {session.date.isoformat()} is {session.state}: these are that "

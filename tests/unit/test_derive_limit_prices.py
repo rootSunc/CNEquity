@@ -8,9 +8,9 @@ from tests.catalog_seed import publish_rows
 
 import cnequity.steps  # noqa: F401 — registers the steps
 from cnequity.config import Config
-from cnequity.derive.limit_prices import compute_limit_prices
 from cnequity.domain.schemas import DATASET_SCHEMAS, frame_from_rows
 from cnequity.orchestrator.registry import get_step
+from cnequity.query.limit_prices import compute_limit_prices
 from cnequity.run_scope import set_backfill
 
 #: Thursday to the next Friday.

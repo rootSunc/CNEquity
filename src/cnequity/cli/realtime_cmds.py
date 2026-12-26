@@ -22,6 +22,9 @@ from cnequity.i18n import N_, _
 BOARD_CHOICES = ("all", "sh", "sz", "bj", "main", "chinext", "star", "etf", "cb")
 #: Futures exchanges `--board` also takes; each implies --futures.
 FUTURES_BOARDS = ("shf", "ine", "dce", "czc", "cfe", "gfe")
+#: What `--sectors` and `--limit-pool` take; :mod:`cnequity.realtime` holds their meaning.
+SECTOR_CHOICES = ("industry", "industry_l2", "concept", "region")
+POOL_CHOICES = ("up", "broken", "down", "all")
 SOURCE_CHOICES = ("auto", "tencent", "sina", "tdx_protocol")
 #: The table's columns; csv and json carry every column.
 TABLE_COLUMNS = (
@@ -45,6 +48,32 @@ DEFAULT_TICKS = 30
 #: The table's columns for a minute line and for trades.
 INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume", "amount")
 TICK_COLUMNS = ("time", "price", "volume", "amount", "side")
+SECTOR_COLUMNS = (
+    "code",
+    "name",
+    "pct_change",
+    "speed",
+    "up_count",
+    "member_count",
+    "amount",
+    "turnover_rate",
+    "est_main_net_inflow",
+    "pct_change_5d",
+    "leader_name",
+    "leader_pct_change",
+)
+POOL_COLUMNS = (
+    "symbol",
+    "name",
+    "state",
+    "last",
+    "pct_change",
+    "sealed",
+    "seal_amount",
+    "limit_up_streak",
+    "amount",
+    "turnover_rate",
+)
 
 _STATES = {
     "pre_open": N_("before the open"),
@@ -80,6 +109,22 @@ _STATES = {
     help=N_(
         "Quote futures contracts (RB2705, rb2705, SA705); implied when every symbol is "
         "one, or by an exchange board (shf, ine, dce, czc, cfe, gfe)."
+    ),
+)
+@click.option(
+    "--sectors",
+    type=click.Choice(SECTOR_CHOICES),
+    default=None,
+    help=N_("Rank sectors instead: Shenwan industries (level 1 or 2), concepts or regions."),
+)
+@click.option(
+    "--limit-pool",
+    "pool",
+    type=click.Choice(POOL_CHOICES),
+    default=None,
+    help=N_(
+        "List the stocks at the upper limit (up), fallen back from it (broken) or at the "
+        "lower limit (down); --board narrows it."
     ),
 )
 @click.option(
@@ -141,6 +186,8 @@ def quote_cmd(
     symbol_file: str | None,
     board: str | None,
     futures: bool,
+    sectors: str | None,
+    pool: str | None,
     sort: str | None,
     asc: bool,
     top: int | None,
@@ -169,6 +216,8 @@ def quote_cmd(
       cne quote 600519 --ticks --top 50
       cne quote rb2705 IF2701 SA705
       cne quote --board shf --sort volume --top 10
+      cne quote --sectors concept --top 10
+      cne quote --limit-pool up
     """
     from cnequity.realtime import Client
     from cnequity.realtime.futures import is_future
@@ -183,7 +232,15 @@ def quote_cmd(
         wanted += _symbols_in(Path(symbol_file))
     if board and wanted:
         raise click.UsageError(_("give symbols or --board, not both"))
-    if not board and not wanted:
+    if sectors or pool:
+        mixed = wanted or futures or interval is not None or intraday or ticks or every or depth
+        if mixed or (sectors and (pool or board)) or source != "auto":
+            raise click.UsageError(
+                _("--sectors and --limit-pool stand alone, with --top, --sort and --format")
+            )
+        if board in ("etf", "cb", *FUTURES_BOARDS):
+            raise click.UsageError(_("--limit-pool covers boards of stocks only"))
+    elif not board and not wanted:
         raise click.UsageError(_("give at least one symbol, or --board"))
     if board and interval is not None:
         raise click.UsageError(_("--watch follows symbols, not a whole board"))
@@ -209,12 +266,32 @@ def quote_cmd(
 
     try:
         with Client(config) as client:
+            if sectors or pool:
+                if sectors:
+                    result = client.sectors_with_receipt(
+                        sectors,
+                        sort=sort or "pct_change",
+                        descending=not asc,
+                        top=top or DEFAULT_BOARD_TOP,
+                    )
+                else:
+                    result = client.limit_pool_with_receipt(pool, board=board)
+                    frame = result.frame
+                    if sort:
+                        _require_column(frame, sort)
+                        frame = frame.sort(sort, descending=not asc, nulls_last=True)
+                    result = type(result)(frame if top is None else frame.head(top), result.receipt)
+                columns = SECTOR_COLUMNS if sectors else POOL_COLUMNS
+                _emit(result.frame, result.receipt, fmt=fmt, depth=False, columns=columns)
+                return
             if futures:
                 result = _futures(
                     client, wanted, board, sort, asc, top, depth, interval=interval, fmt=fmt
                 )
                 if result is not None:
-                    _emit(result.frame, result.receipt, fmt=fmt, depth=depth, futures=True)
+                    _emit(
+                        result.frame, result.receipt, fmt=fmt, depth=depth, columns=FUTURES_COLUMNS
+                    )
                 return
             if interval is not None:
                 _watch(client.watch, wanted, interval, depth=depth, fmt=fmt, source=source)
@@ -310,13 +387,18 @@ def _session_line(receipt) -> str:
 
 
 def _notes(receipt) -> list[str]:
-    return [
+    from cnequity.realtime.sector_ranking import notes
+
+    missing = [
         _("No quote for {symbol}: {reason}").format(symbol=symbol, reason=reason)
         for symbol, reason in receipt.missing.items()
     ]
+    return [*missing, *notes(receipt)]
 
 
-def _emit(frame, receipt, *, fmt: str, depth: bool, futures: bool = False) -> None:
+def _emit(
+    frame, receipt, *, fmt: str, depth: bool, columns: tuple[str, ...] = TABLE_COLUMNS
+) -> None:
     if fmt == "json":
         click.echo(json.dumps(_json_payload(frame, receipt), ensure_ascii=False, default=str))
         for note in _notes(receipt):
@@ -328,7 +410,7 @@ def _emit(frame, receipt, *, fmt: str, depth: bool, futures: bool = False) -> No
             click.echo(note, err=True)
         return
     click.echo(_session_line(receipt))
-    click.echo(_table(frame, columns=FUTURES_COLUMNS if futures else TABLE_COLUMNS))
+    click.echo(_table(frame, columns=columns))
     if depth:
         for row in frame.head(10).iter_rows(named=True):
             click.echo(_book(row))
@@ -379,9 +461,9 @@ def _table(frame, *, columns: tuple[str, ...] = TABLE_COLUMNS) -> str:
     import polars as pl
 
     shown = frame.select([name for name in columns if name in frame.columns])
-    if "amount" in shown.columns:
-        # Turnover to the yuan; the fen only add width.
-        shown = shown.with_columns(pl.col("amount").round(0).cast(pl.Int64, strict=False))
+    # Money to the yuan; the fen only add width.
+    money = [n for n in ("amount", "seal_amount", "est_main_net_inflow") if n in shown.columns]
+    shown = shown.with_columns(pl.col(money).round(0).cast(pl.Int64, strict=False))
     with pl.Config(
         tbl_rows=max(shown.height, 1),
         tbl_cols=len(shown.columns),

@@ -7,8 +7,8 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.derive.limit_prices import START, compute_limit_prices
 from cnequity.orchestrator.registry import register_step
+from cnequity.query.limit_prices import START, compute_limit_prices
 from cnequity.run_scope import backfill_of, backfill_override
 from cnequity.sources.tushare import SOURCE, tushare_enabled
 from cnequity.steps.common import load_symbols, walk_day_backfill

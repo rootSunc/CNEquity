@@ -173,6 +173,8 @@ cne quote --file
 cne quote --format
 cne quote --futures
 cne quote --intraday
+cne quote --limit-pool
+cne quote --sectors
 cne quote --sort
 cne quote --source
 cne quote --ticks

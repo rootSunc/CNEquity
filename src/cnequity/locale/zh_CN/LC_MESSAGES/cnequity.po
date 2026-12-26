@@ -1248,6 +1248,10 @@ msgstr "--intraday 和 --ticks 不能与 --watch、--depth 或 --sort 一起用"
 msgid "--intraday and --ticks take exactly one symbol"
 msgstr "--intraday 和 --ticks 只接受一个代码"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--limit-pool covers boards of stocks only"
+msgstr "--limit-pool 只支持股票板块"
+
 #: cnequity/cli/run_cmds.py
 msgid "--no-events only applies to a full daily update without --group / --all-groups / --stale-only / --core-only."
 msgstr "--no-events 只用于不带 --group / --all-groups / --stale-only / --core-only 的完整日更。"
@@ -1316,6 +1320,10 @@ msgstr "--research-start 需要配合 --full"
 #: cnequity/cli/demo.py
 msgid "--sample cannot be combined with --intraday or --research"
 msgstr "--sample 不能和 --intraday 或 --research 一起用"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "--sectors and --limit-pool stand alone, with --top, --sort and --format"
+msgstr "--sectors 和 --limit-pool 须单独使用，可加 --top、--sort 和 --format"
 
 #: cnequity/cli/run_cmds.py
 msgid "--snapshots-only only works with --stale-only"
@@ -3849,6 +3857,10 @@ msgstr ""
 msgid "List the steps and schedule groups this version would add to the config. Writes no files."
 msgstr "列出当前版本要补进配置的 step 和调度组，不写文件。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "List the stocks at the upper limit (up), fallen back from it (broken) or at the lower limit (down); --board narrows it."
+msgstr "列出涨停（up）、炸板（broken）或跌停（down）的股票；可用 --board 限定板块。"
+
 #: cnequity/cli/storage_cmds.py
 msgid "List versions and their retention reasons, read-only."
 msgstr "只读列出版本及其保留原因。"
@@ -4873,6 +4885,10 @@ msgstr "查询整个板块而不是指定代码，按 --sort 排序。"
 msgid "Quote futures contracts (RB2705, rb2705, SA705); implied when every symbol is one, or by an exchange board (shf, ine, dce, czc, cfe, gfe)."
 msgstr "查询期货合约（RB2705、rb2705、SA705）；所有代码都是期货合约，或板块是交易所（shf、ine、dce、czc、cfe、gfe）时自动启用。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Rank sectors instead: Shenwan industries (level 1 or 2), concepts or regions."
+msgstr "改为板块排行：申万行业（一级或二级）、概念或地域。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
 msgstr "原文存档备份"
@@ -5851,16 +5867,18 @@ msgid ""
 "  cne quote 600519 --intraday --every 5\n"
 "  cne quote 600519 --ticks --top 50\n"
 "  cne quote rb2705 IF2701 SA705\n"
-"  cne quote --board shf --sort volume --top 10"
+"  cne quote --board shf --sort volume --top 10\n"
+"  cne quote --sectors concept --top 10\n"
+"  cne quote --limit-pool up"
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
-"\n"
+"\n"
 "代码可用任意写法：600519、600519.SH、sh600519、贵州茅台、茅台、gzmt。\n"
 "指数需带后缀：000300.SH。没有湖也能用；有湖时由湖补充名称、涨跌停价、\n"
 "市值和换手率。\n"
 "\n"
-"\n"
+"\n"
 "  cne quote 600519 000001 茅台\n"
 "  cne quote 600519 --depth\n"
 "  cne quote 600519 000001 --watch 3\n"
@@ -5869,7 +5887,9 @@ msgstr ""
 "  cne quote 600519 --intraday --every 5\n"
 "  cne quote 600519 --ticks --top 50\n"
 "  cne quote rb2705 IF2701 SA705\n"
-"  cne quote --board shf --sort volume --top 10"
+"  cne quote --board shf --sort volume --top 10\n"
+"  cne quote --sectors concept --top 10\n"
+"  cne quote --limit-pool up"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Show shared cooldowns, egress budgets, recent request telemetry and debt-resume entry points, offline."

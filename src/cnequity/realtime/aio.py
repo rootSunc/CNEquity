@@ -44,8 +44,10 @@ __all__ = [
     "afutures_quote",
     "afutures_watch",
     "aintraday",
+    "alimit_pool",
     "amarket",
     "aquote",
+    "asectors",
     "aticks",
     "awatch",
 ]
@@ -101,6 +103,20 @@ class AsyncClient:
 
     async def market_with_receipt(self, **options) -> RealtimeResult:
         return await _run(self.sync.market_with_receipt, **options)
+
+    async def sectors(self, kind: str = "industry", **options) -> Frame:
+        """See :meth:`Client.sectors` for *options* (sort, descending, top, where)."""
+        return await _run(self.sync.sectors, kind, **options)
+
+    async def sectors_with_receipt(self, kind: str = "industry", **options) -> RealtimeResult:
+        return await _run(self.sync.sectors_with_receipt, kind, **options)
+
+    async def limit_pool(self, state: str = "up", **options) -> Frame:
+        """See :meth:`Client.limit_pool` for *options* (board, top)."""
+        return await _run(self.sync.limit_pool, state, **options)
+
+    async def limit_pool_with_receipt(self, state: str = "up", **options) -> RealtimeResult:
+        return await _run(self.sync.limit_pool_with_receipt, state, **options)
 
     async def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> Frame:
         return await _run(self.sync.intraday, symbol, every=every, source=source)
@@ -195,6 +211,20 @@ async def aquote(
 async def amarket(*, output: str = "polars", config=None, **options) -> Frame:
     """:func:`cnequity.realtime.market`, awaited."""
     return await _run(_shared_client(config, output).market, **options)
+
+
+async def asectors(
+    kind: str = "industry", *, output: str = "polars", config=None, **options
+) -> Frame:
+    """:func:`cnequity.realtime.sectors`, awaited."""
+    return await _run(_shared_client(config, output).sectors, kind, **options)
+
+
+async def alimit_pool(
+    state: str = "up", *, output: str = "polars", config=None, **options
+) -> Frame:
+    """:func:`cnequity.realtime.limit_pool`, awaited."""
+    return await _run(_shared_client(config, output).limit_pool, state, **options)
 
 
 async def aintraday(

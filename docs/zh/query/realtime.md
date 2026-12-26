@@ -1,6 +1,6 @@
 # 实时行情
 
-用 `cne.quote()` 查几只证券现在的价格，用 `cne.market()` 看整个板块的排行，用 `cne.watch()` 盯盘，用 `cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔。数据当场从腾讯、新浪、通达信取，不写入湖；不建湖也能用。
+用 `cne.quote()` 查几只证券现在的价格，用 `cne.market()` 看整个板块的排行，用 `cne.sectors()` 看板块排行，用 `cne.limit_pool()` 看涨停、炸板和跌停，用 `cne.watch()` 盯盘，用 `cne.intraday()` 和 `cne.ticks()` 看当天的分时和逐笔。数据当场从腾讯、新浪、通达信取，不写入湖；不建湖也能用。
 
 ```python
 import cnequity as cne
@@ -9,6 +9,8 @@ cne.quote("600519")                                  # 一只
 cne.quote(["茅台", "000001.SZ", "sz300750", "gzmt"])  # 写法随意，名称、拼音都行
 cne.quote("600519", depth=True)                      # 加五档盘口
 cne.market(board="star", sort="pct_change", top=20)  # 科创板涨幅前 20
+cne.sectors(top=10)                                  # 申万一级行业涨幅前 10
+cne.limit_pool()                                     # 涨停池，带封单和连板数
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # 第一次是全部行，之后只给有变化的行
 cne.intraday("600519")                               # 当天分时，240 根一分钟线
@@ -19,7 +21,7 @@ cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # 有湖
 cne.futures_quote(["rb2705", "IF2701", "SA705"])    # 期货合约
 ```
 
-`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。期货另有一组调用，见[期货](#futures)。
+`quote()`、`market()`、`intraday()`、`ticks()` 返回 `polars.DataFrame`，`watch()` 每一轮给出一个，列见[返回的列](#columns)、[分时](#intraday)和[逐笔](#ticks)。命令行的同等写法是 `cne quote`（`--intraday`、`--ticks` 看分时和逐笔），AI agent 用 MCP 工具 `get_quote`、`get_market_snapshot`、`get_sectors`、`get_limit_pool`、`get_intraday` 和 `get_ticks`，见 [MCP](mcp.md#tools)。期货另有一组调用，见[期货](#futures)。
 
 !!! warning "休市时拿到的是最后一个交易日的价格"
 
@@ -84,6 +86,84 @@ cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # 换手�
 整个板块的快照取一次复用 10 秒，这期间换排序、换筛选不再请求。为了不给数据源添压力，请求按固定间隔发出：全市场约 5,500 只，腾讯要 4 秒左右，新浪 2 秒左右，通达信 3 秒左右（不含北交所）。每个源同时在途的请求数取自配置的 `source_concurrency`，没有湖时用同样的默认值。
 
 板块名单优先读湖里的证券主数据。没有湖时从通达信（沪、深）和北交所行情板取名单，按交易日缓存在 `~/.cache/cnequity/realtime/`：每个交易日第一次调用多花约 20 秒，周末和节假日沿用上一个交易日的名单。北交所名单取不到时，`all` 不含北交所股票（日志里有警告），`bj` 抛 `RealtimeUnavailable`。
+
+## sectors() {#sectors}
+
+```python
+cne.sectors(
+    kind="industry", *, sort="pct_change", descending=True,
+    top=None, where=None, config=None,
+) -> polars.DataFrame
+```
+
+板块的实时排行，来自腾讯，每个板块一行。`sort`、`top`、`where` 的用法同 `market()`，整张排行同样复用 10 秒。
+
+| `kind` | 范围 |
+|---|---|
+| `industry`（默认） | 申万一级行业，31 个 |
+| `industry_l2` | 申万二级行业，约 120 个 |
+| `concept` | 概念和风格，约 800 个；风格（如昨日涨停、红利股）的 `kind` 列是 `style` |
+| `region` | 地域，31 个 |
+
+```python
+cne.sectors("concept", sort="est_main_net_inflow", top=10)          # 主力净流入估算最多的概念
+cne.sectors("industry_l2", descending=False, top=10)                # 跌幅最大的二级行业
+cne.sectors("concept", where=pl.col("kind") == "concept", top=20)   # 不要风格板块
+```
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `code`、`name`、`kind` | str | 行业用申万指数代码（银行是 `801780`），其余用腾讯自己的编号 |
+| `last`、`change`、`pct_change` | float | 腾讯编制的板块指数的点位、涨跌点数和涨跌幅（%） |
+| `speed` | float | 涨速，%；腾讯没有说明按几分钟计算 |
+| `volume`、`amount` | int / float | 成分股合计成交量（股）、成交额（元） |
+| `turnover_rate`、`volume_ratio` | float | 换手率（%）、量比 |
+| `up_count`、`member_count` | int | 上涨家数、成分股数 |
+| `float_mcap`、`total_mcap` | float | 流通市值、总市值，元 |
+| `est_main_net_inflow`、`_5d`、`_20d` | float | 主力净流入，元：当天、近 5 日、近 20 日 |
+| `pct_change_5d`、`_20d`、`_60d`、`_ytd`、`_52w` | float | 近 5、20、60 日，今年以来，近 52 周的涨跌幅，% |
+| `leader_symbol`、`leader_name`、`leader_last`、`leader_pct_change` | | 领涨股的代码、名称、最新价和涨跌幅 |
+| `session_date`、`is_stale` | date / bool | 排行所属的交易日，以及是否早于当前交易日；腾讯的排行不带时间，由同时取的银行指数行情确定，取不到时为空 |
+| `fetched_at`、`source`、`origin` | | 同[返回的列](#columns) |
+
+- **主力净流入是估算**：腾讯按单笔成交大小划分主力和散户，不是披露的数据，各家口径不同，所以列名带 `est_`。
+- 腾讯的成分股比湖里的申万分类略少。2026-12-25 收盘后与湖逐个核对 31 个一级行业的成交额：30 个相差不到 2%，美容护理差 4%；银行的成交额、成交量、上涨家数和成分股数都一致。
+- 只有腾讯一个源，取不到就抛 `RealtimeUnavailable`；`Client(sources=...)` 不影响它。
+- 历史上的行业涨跌查湖里的 `industry_index`，概念板块查 `sector_bars`。
+
+## limit_pool() {#limit-pool}
+
+```python
+cne.limit_pool(state="up", *, board=None, top=None, config=None) -> polars.DataFrame
+```
+
+此刻在涨跌停价上的股票。没有单独的数据源，由整个板块带盘口的行情推出，所以耗时与 `market()` 相当，10 秒内重复调用不再请求。有湖时，当天第一次调用另需一两秒读连板数。
+
+| `state` | 股票 |
+|---|---|
+| `up`（默认） | 最新价等于涨停价 |
+| `broken` | 炸板：当天最高价到过涨停价，现在低于它 |
+| `down` | 最新价等于跌停价 |
+| `all` | 以上全部 |
+
+`board` 可以是 `all`、`sh`、`sz`、`bj`、`main`、`chinext`、`star`。结果按封单金额从大到小排列。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `state` | str | `up`、`broken` 或 `down` |
+| `sealed` | bool | 是否封住：涨停时没有卖盘、跌停时没有买盘；炸板为空 |
+| `seal_volume`、`seal_amount` | int / float | 封单：封住时排在涨停价（跌停价）上的一档委托，股和元 |
+| `limit_up_streak` | int | 连板数，见下文 |
+| 其余 | | `symbol`、`name`、`name_flag`、`last`、`pct_change`、`limit_up`、`limit_down`、`open`、`high`、`low`、`volume`、`amount`、`turnover_rate`、`float_mcap`、`total_mcap`、`quote_time`、`session_date`、`is_stale`、`source`、`origin`，同[返回的列](#columns) |
+
+- **连板数来自湖**：连续以涨停价收盘的交易日数，停牌日跳过。`up` 把当天算在内，`broken` 只算到上一个交易日，`down` 为空。没有湖，或湖里还没有上一个交易日的日线时为空。
+- **没有首次封板时间和炸板次数**：一次快照里看不出来，所以不给。
+- 涨跌停价由腾讯给出。腾讯没应答、改由新浪或通达信给出行情时，要靠湖里当天的 `limit_prices`；整个板块都没有涨跌停价时抛 `RealtimeUnavailable`，个别股票没有时列在凭证的 `missing` 里。
+- 上市初期不设涨跌幅限制的新股不会出现。
+
+2026-12-25 收盘后实测：涨停 29 只、炸板 22 只、跌停 94 只，涨停和跌停名单与用湖里日线算出的完全相同。
+
+命令行是 `cne quote --sectors concept --top 10` 和 `cne quote --limit-pool up`；AI agent 用 `get_sectors` 和 `get_limit_pool`。
 
 ## watch() {#watch}
 
@@ -256,7 +336,7 @@ cne.futures_watch(symbols, *, interval=None, until=None, rounds=None, depth=Fals
 
 ## 取数凭证 {#receipt}
 
-`quote_with_receipt()`、`market_with_receipt()`、`intraday_with_receipt()`、`ticks_with_receipt()` 参数与对应函数相同，返回 `RealtimeResult`：`frame` 是同样的表，`receipt` 记录这次取数的情况。
+`quote_with_receipt()`、`market_with_receipt()`、`sectors_with_receipt()`、`limit_pool_with_receipt()`、`intraday_with_receipt()`、`ticks_with_receipt()` 参数与对应函数相同，返回 `RealtimeResult`：`frame` 是同样的表，`receipt` 记录这次取数的情况。
 
 ```python
 result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
@@ -302,7 +382,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client` 的 `quote`、`market`、`watch`、`intraday`、`ticks`、`bars`、`futures_*` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config` 和 `output`。
+`Client` 的 `quote`、`market`、`sectors`、`limit_pool`、`watch`、`intraday`、`ticks`、`bars`、`futures_*` 及各自的 `_with_receipt` 写法与模块函数参数相同，只是没有 `config` 和 `output`。
 
 | `Limits` 字段 | 默认 | 说明 |
 |---|---|---|
@@ -336,7 +416,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`aquote`、`amarket`、`aintraday`、`aticks`、`abars`、`afutures_quote`、`afutures_market` 是模块函数的 await 版本，参数相同；`awatch`、`afutures_watch` 返回异步迭代器。`AsyncClient` 的方法与 `Client` 一一对应（`async with AsyncClient() as client: await client.quote(...)`）。每次调用都在工作线程里运行同步客户端（`asyncio.to_thread`）：并发调用的等待相互重叠，但共用同一套连接和限速，不会给数据源增加压力。一个 watch 运行期间占用一个线程，取消后在当前这一轮结束时停止。
+`aquote`、`amarket`、`asectors`、`alimit_pool`、`aintraday`、`aticks`、`abars`、`afutures_quote`、`afutures_market` 是模块函数的 await 版本，参数相同；`awatch`、`afutures_watch` 返回异步迭代器。`AsyncClient` 的方法与 `Client` 一一对应（`async with AsyncClient() as client: await client.quote(...)`）。每次调用都在工作线程里运行同步客户端（`asyncio.to_thread`）：并发调用的等待相互重叠，但共用同一套连接和限速，不会给数据源增加压力。一个 watch 运行期间占用一个线程，取消后在当前这一轮结束时停止。
 
 ## 录制到湖里 {#record}
 
@@ -362,6 +442,8 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 |---|---|
 | `GET /api/realtime/quote?symbols=600519,茅台&depth=false` | 行情，最多 80 只 |
 | `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | 板块排行，`top` 最多 200 |
+| `GET /api/realtime/sectors?kind=concept&sort=pct_change&descending=true&top=20` | 行业、概念或地域排行，`top` 最多 200 |
+| `GET /api/realtime/limit-pool?state=up&board=all&top=20` | 涨停、炸板或跌停的股票，`counts` 是总数 |
 | `GET /api/realtime/intraday/{symbol}?every=1` | 分时，`every` 为 1、5、15、30、60 分钟 |
 | `GET /api/realtime/ticks/{symbol}?last=100` | 最新逐笔，最多 2000 笔 |
 | `GET /api/realtime/futures?symbols=RB2705,IF2701` 或 `?board=shf&sort=volume&top=20` | 期货行情：最多 80 个合约，或一个板块的排行 |

@@ -1,6 +1,6 @@
 # Realtime quotes
 
-Use `cne.quote()` for what a few securities trade at now, `cne.market()` to rank a whole board, `cne.watch()` to follow quotes as they move, and `cne.intraday()` and `cne.ticks()` for the session's minute line and trades. Quotes are fetched on the spot from Tencent, Sina, and TDX and never written to the lake; no lake is needed.
+Use `cne.quote()` for what a few securities trade at now, `cne.market()` to rank a whole board, `cne.sectors()` to rank sectors, `cne.limit_pool()` for the stocks at their price limits, `cne.watch()` to follow quotes as they move, and `cne.intraday()` and `cne.ticks()` for the session's minute line and trades. Quotes are fetched on the spot from Tencent, Sina, and TDX and never written to the lake; no lake is needed.
 
 ```python
 import cnequity as cne
@@ -9,6 +9,8 @@ cne.quote("600519")                                  # one security
 cne.quote(["茅台", "000001.SZ", "sz300750", "gzmt"])  # any spelling, names and pinyin too
 cne.quote("600519", depth=True)                      # with the five-level order book
 cne.market(board="star", sort="pct_change", top=20)  # the STAR Market's top 20 gainers
+cne.sectors(top=10)                                  # the 10 best Shenwan level-1 industries
+cne.limit_pool()                                     # limit-up stocks, with queues and streaks
 for frame in cne.watch(["600519", "000001"], interval=3):
     print(frame)                                     # every row first, then only rows that moved
 cne.intraday("600519")                               # the session's minute line, 240 one-minute bars
@@ -19,7 +21,7 @@ cne.bars("600519", start="2026-01-01", adjust="qfq", include_now=True)  # lake: 
 cne.futures_quote(["rb2705", "IF2701", "SA705"])    # futures contracts
 ```
 
-`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools). Futures have their own calls, see [Futures](#futures).
+`quote()`, `market()`, `intraday()`, and `ticks()` return a `polars.DataFrame`, and `watch()` yields one per round; see [Columns](#columns), [the minute line](#intraday), and [trades](#ticks). The command-line equivalent is `cne quote` (`--intraday` and `--ticks` for the minute line and trades); AI agents use the MCP tools `get_quote`, `get_market_snapshot`, `get_sectors`, `get_limit_pool`, `get_intraday`, and `get_ticks`, see [MCP](mcp.md#tools). Futures have their own calls, see [Futures](#futures).
 
 !!! warning "Outside trading hours you get the last session's prices"
 
@@ -84,6 +86,84 @@ cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # turnover
 A board's snapshot is reused for 10 seconds, so another sort or filter in that time costs no request. Requests go out at a fixed pace to spare the vendors: the whole market's ~5,500 securities take about 4 seconds from Tencent, 2 from Sina and 3 from TDX (which has no Beijing). How many requests to a source overlap comes from `source_concurrency` in the config, with the same defaults when there is no lake.
 
 The board's members come from the lake's security master when there is one. Without a lake, the listings come from TDX (Shanghai and Shenzhen) and the Beijing exchange's quotation board and are cached per session in `~/.cache/cnequity/realtime/`: the first call of each session takes about 20 seconds more, and weekends and holidays reuse the last session's listing. When the Beijing listing cannot be fetched, `all` leaves Beijing stocks out (with a warning in the log) and `bj` raises `RealtimeUnavailable`.
+
+## sectors() {#sectors}
+
+```python
+cne.sectors(
+    kind="industry", *, sort="pct_change", descending=True,
+    top=None, where=None, config=None,
+) -> polars.DataFrame
+```
+
+Sectors ranked right now, from Tencent, one row each. `sort`, `top`, and `where` work as in `market()`, and the whole ranking is likewise reused for 10 seconds.
+
+| `kind` | Covers |
+|---|---|
+| `industry` (default) | The 31 Shenwan level-1 industries |
+| `industry_l2` | The Shenwan level-2 industries, about 120 |
+| `concept` | Concepts and styles, about 800; a style, such as yesterday's limit-up stocks, has `style` in the `kind` column |
+| `region` | 31 regions |
+
+```python
+cne.sectors("concept", sort="est_main_net_inflow", top=10)          # largest estimated main-force inflow
+cne.sectors("industry_l2", descending=False, top=10)                # the weakest level-2 industries
+cne.sectors("concept", where=pl.col("kind") == "concept", top=20)   # without the styles
+```
+
+| Column | Type | Meaning |
+|---|---|---|
+| `code`, `name`, `kind` | str | The Shenwan index code for an industry (banks are `801780`), Tencent's own code otherwise |
+| `last`, `change`, `pct_change` | float | Level, change in points, and percent change of Tencent's index for the sector |
+| `speed` | float | Recent rate of rise, %; Tencent does not say over how many minutes |
+| `volume`, `amount` | int / float | The members' volume (shares) and turnover (yuan) |
+| `turnover_rate`, `volume_ratio` | float | Turnover rate (%) and volume ratio |
+| `up_count`, `member_count` | int | Members up today, and all members |
+| `float_mcap`, `total_mcap` | float | Float and total market cap, yuan |
+| `est_main_net_inflow`, `_5d`, `_20d` | float | Main-force net inflow in yuan: today, over 5 sessions, over 20 |
+| `pct_change_5d`, `_20d`, `_60d`, `_ytd`, `_52w` | float | Percent change over 5, 20, and 60 sessions, the year to date, and 52 weeks |
+| `leader_symbol`, `leader_name`, `leader_last`, `leader_pct_change` | | The leading stock's code, name, last price, and percent change |
+| `session_date`, `is_stale` | date / bool | The trading day of the ranking, and whether it is behind the current one. The ranking carries no time, so an index quote fetched beside it (banks) dates it; null when that quote is missing |
+| `fetched_at`, `source`, `origin` | | As in [Columns](#columns) |
+
+- **Main-force inflow is an estimate.** Tencent splits trades into main-force and retail by size; nothing of the kind is disclosed and vendors differ, hence the `est_` prefix.
+- Tencent leaves out a few of the lake's Shenwan members. Checked against the lake after the 2026-12-25 close, turnover was within 2% for 30 of the 31 level-1 industries and 4% off for beauty care (美容护理); for banks, turnover, volume, risers, and members all agreed.
+- Tencent is the only source: when it does not answer, `RealtimeUnavailable` is raised. `Client(sources=...)` does not affect it.
+- For past industry returns, read the lake's `industry_index`; for concept boards, `sector_bars`.
+
+## limit_pool() {#limit-pool}
+
+```python
+cne.limit_pool(state="up", *, board=None, top=None, config=None) -> polars.DataFrame
+```
+
+The stocks at their price limits right now. There is no source of its own: the pool is read off the whole board's quotes and order books, so it takes about as long as `market()`, and asking again within 10 seconds costs no request. With a lake, the day's first call spends another second or two reading the streaks.
+
+| `state` | The stock |
+|---|---|
+| `up` (default) | Last price equals the upper limit |
+| `broken` | Reached the upper limit today and is below it now (炸板) |
+| `down` | Last price equals the lower limit |
+| `all` | All of the above |
+
+`board` is one of `all`, `sh`, `sz`, `bj`, `main`, `chinext`, and `star`. Rows come with the largest queue at the limit first.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `state` | str | `up`, `broken`, or `down` |
+| `sealed` | bool | Whether the limit holds: no sellers at the upper limit, no buyers at the lower; null for `broken` |
+| `seal_volume`, `seal_amount` | int / float | The orders queued at the limit while it holds, in shares and yuan |
+| `limit_up_streak` | int | Limit-up sessions in a row, see below |
+| the rest | | `symbol`, `name`, `name_flag`, `last`, `pct_change`, `limit_up`, `limit_down`, `open`, `high`, `low`, `volume`, `amount`, `turnover_rate`, `float_mcap`, `total_mcap`, `quote_time`, `session_date`, `is_stale`, `source`, and `origin`, as in [Columns](#columns) |
+
+- **The streak comes from the lake**: the sessions in a row that closed at the upper limit, skipping suspended days. For `up` it includes today, for `broken` it stops at the previous session, and for `down` it is null. It is also null without a lake, or when the lake does not hold the previous session's bars yet.
+- **The time a stock first reached its limit, and how often it broke, are not given**: one snapshot cannot show them.
+- Tencent supplies the limits. When Sina or TDX answers instead, they come from the day's `limit_prices` in the lake. If nothing on the board has limits, `RealtimeUnavailable` is raised; single stocks without them are named in the receipt's `missing`.
+- New listings in their days without limits do not appear.
+
+After the 2026-12-25 close the pool held 29 limit-up, 22 broken, and 94 limit-down stocks; the limit-up and limit-down lists were identical to those worked out from the lake's daily bars.
+
+On the command line, use `cne quote --sectors concept --top 10` and `cne quote --limit-pool up`; AI agents use `get_sectors` and `get_limit_pool`.
 
 ## watch() {#watch}
 
@@ -256,7 +336,7 @@ Only Tencent offers minute lines; trades are asked of Tencent first, then TDX. S
 
 ## Receipts {#receipt}
 
-`quote_with_receipt()`, `market_with_receipt()`, `intraday_with_receipt()`, and `ticks_with_receipt()` take the same parameters as their plain forms and return a `RealtimeResult`: `frame` is the same table, and `receipt` records how it was fetched.
+`quote_with_receipt()`, `market_with_receipt()`, `sectors_with_receipt()`, `limit_pool_with_receipt()`, `intraday_with_receipt()`, and `ticks_with_receipt()` take the same parameters as their plain forms and return a `RealtimeResult`: `frame` is the same table, and `receipt` records how it was fetched.
 
 ```python
 result = cne.quote_with_receipt(["600519", "000300.SH", "999999"])
@@ -302,7 +382,7 @@ with Client(config=False, sources=("tencent", "sina"), limits=Limits(max_symbols
     board = client.market(board="sz", sort="amount", top=50)
 ```
 
-`Client`'s `quote`, `market`, `watch`, `intraday`, `ticks`, `bars`, the `futures_*` calls, and their `_with_receipt` forms take the module functions' parameters, without `config` or `output`.
+`Client`'s `quote`, `market`, `sectors`, `limit_pool`, `watch`, `intraday`, `ticks`, `bars`, the `futures_*` calls, and their `_with_receipt` forms take the module functions' parameters, without `config` or `output`.
 
 | `Limits` field | Default | Meaning |
 |---|---|---|
@@ -336,7 +416,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`aquote`, `amarket`, `aintraday`, `aticks`, `abars`, `afutures_quote`, and `afutures_market` are awaitable versions of the module functions, with the same parameters. `awatch` and `afutures_watch` return async iterators. `AsyncClient` has the same methods as `Client` (`async with AsyncClient() as client: await client.quote(...)`). Each call runs the synchronous client in a worker thread (`asyncio.to_thread`). Concurrent calls overlap their waits but share the same connections and pacing, so they do not add load on the vendors. A watch occupies one thread while it runs; when cancelled, it stops once the current round ends.
+`aquote`, `amarket`, `asectors`, `alimit_pool`, `aintraday`, `aticks`, `abars`, `afutures_quote`, and `afutures_market` are awaitable versions of the module functions, with the same parameters. `awatch` and `afutures_watch` return async iterators. `AsyncClient` has the same methods as `Client` (`async with AsyncClient() as client: await client.quote(...)`). Each call runs the synchronous client in a worker thread (`asyncio.to_thread`). Concurrent calls overlap their waits but share the same connections and pacing, so they do not add load on the vendors. A watch occupies one thread while it runs; when cancelled, it stops once the current round ends.
 
 ## Recording into the lake {#record}
 
@@ -362,6 +442,8 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 |---|---|
 | `GET /api/realtime/quote?symbols=600519,茅台&depth=false` | Quotes, up to 80 symbols |
 | `GET /api/realtime/market?board=star&sort=pct_change&descending=true&top=20` | A board ranking, `top` up to 200 |
+| `GET /api/realtime/sectors?kind=concept&sort=pct_change&descending=true&top=20` | An industry, concept, or region ranking, `top` up to 200 |
+| `GET /api/realtime/limit-pool?state=up&board=all&top=20` | Limit-up, broken, or limit-down stocks; `counts` has the totals |
 | `GET /api/realtime/intraday/{symbol}?every=1` | The minute line, `every` 1, 5, 15, 30 or 60 minutes |
 | `GET /api/realtime/ticks/{symbol}?last=100` | The latest trades, up to 2,000 |
 | `GET /api/realtime/futures?symbols=RB2705,IF2701` or `?board=shf&sort=volume&top=20` | Futures quotes: up to 80 contracts, or a board ranking |

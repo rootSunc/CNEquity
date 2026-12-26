@@ -50,17 +50,14 @@ class QuoteSources:
             headers=SINA_HEADERS,
             concurrency=in_flight(config, sina.SOURCE),
         )
+        #: Tencent's policy, also what the sector ranking is asked under.
+        self.tencent_policy = tencent.policy(
+            config, self._tencent_http, concurrency=in_flight(config, tencent.SOURCE)
+        )
         built: dict[str, tuple[QuoteSource, Policy]] = {
             tdx.SOURCE: (TdxQuoteSource(), self.tdx_policy),
             sina.SOURCE: (SinaQuoteSource(), self.sina_policy),
-            tencent.SOURCE: (
-                TencentQuoteSource(),
-                tencent.policy(
-                    config,
-                    self._tencent_http,
-                    concurrency=in_flight(config, tencent.SOURCE),
-                ),
-            ),
+            tencent.SOURCE: (TencentQuoteSource(), self.tencent_policy),
         }
         self.sources: list[QuoteSource] = [built[name][0] for name in names]
         self.fetcher = Fetcher({name: built[name][1] for name in names})

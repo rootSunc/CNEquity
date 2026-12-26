@@ -53,7 +53,8 @@ TOOLS: list[dict] = [
             "Then pick a tool: resolve_symbol for names, query_bars for prices, "
             "query_fundamentals for financials, query_dataset for everything else, "
             "run_sql for aggregation, and get_quote / get_market_snapshot / "
-            "get_intraday / get_ticks / get_futures_quote for what is trading right now (no "
+            "get_intraday / get_ticks / get_futures_quote / get_sectors / get_limit_pool "
+            "for what is trading right now (no "
             "lake holds that)."
         ),
         "inputSchema": {
@@ -429,6 +430,58 @@ TOOLS += [
             },
         },
         "handler": realtime.get_futures_quote,
+    },
+    {
+        "name": "get_sectors",
+        "description": (
+            "Sectors ranked right now, from Tencent, not stored: which industries or concepts "
+            "lead or lag today, how many of their stocks are up, turnover, estimated "
+            "main-force net inflow, 5/20-day and year-to-date moves, and the leading stock. "
+            "kind: industry (31 Shenwan level-1 industries, default), industry_l2 (level 2), "
+            "concept (some 800 concepts and styles), region. Reused for 10 seconds. For "
+            "history use run_sql on industry_index or sector_bars."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": list(realtime.SECTOR_KINDS)},
+                "sort": {
+                    "type": "string",
+                    "description": "Column to rank by: pct_change (default), amount, "
+                    "est_main_net_inflow, up_count, turnover_rate, pct_change_5d...",
+                },
+                "descending": {
+                    "type": "boolean",
+                    "description": "Largest first (default); false for the weakest.",
+                },
+                "top": {"type": "integer", "description": "Rows to return, default 20, cap 200."},
+            },
+        },
+        "handler": realtime.get_sectors,
+    },
+    {
+        "name": "get_limit_pool",
+        "description": (
+            "The stocks at their daily price limits right now (涨停池 / 炸板 / 跌停池), worked "
+            "out from the whole board's quotes, not stored: state up (at the upper limit, "
+            "default), broken (touched it today and fell back), down (at the lower limit), "
+            "or all. Each row has the orders queued at the limit and the limit-up streak "
+            "(连板数), largest queue first. `counts` is the whole number of stocks; the rows "
+            "are cut to `top`. The first call of a session can take several seconds."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "state": {"type": "string", "enum": list(realtime.POOL_STATES)},
+                "board": {
+                    "type": "string",
+                    "enum": list(realtime.POOL_BOARDS),
+                    "description": "Default all.",
+                },
+                "top": {"type": "integer", "description": "Rows to return, default 20, cap 200."},
+            },
+        },
+        "handler": realtime.get_limit_pool,
     },
 ]
 
