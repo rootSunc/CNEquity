@@ -12,8 +12,8 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 |---|---|---|
 | 0.3.3 | 0.30.0 | not released |
 | 0.3.4 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
-| 0.4.0 | 0.31.0 | checked on the unreleased 0.2.0 tree |
-| 0.4.1 | checked on the unreleased tree; package version still 0.31.0 | pending wheel check before `core-v0.4.1` tag |
+| 0.4.0 | 0.31.0 | 1.0.0 (unreleased) |
+| 0.4.1 | checked on the unreleased tree; package version still 0.31.0 | 1.0.0 (unreleased; full 777-test wheel check passed) |
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake
 written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`
