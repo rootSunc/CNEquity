@@ -67,6 +67,10 @@ def test_etf_symbol():
     assert is_etf_symbol("508000", "SH")  # REIT codes end in any digit too
     assert is_etf_symbol("508603", "SH")
     assert not is_etf_symbol("508000", "SZ")
+    assert is_etf_symbol("180101", "SZ")
+    assert is_etf_symbol("181001", "SZ")
+    assert not is_etf_symbol("180101", "SH")
+    assert not is_etf_symbol("184688", "SZ")  # retired closed-end funds
     assert not is_etf_symbol("515473", "SH")
     assert not is_etf_symbol("589493", "SH")
     assert not is_etf_symbol("510301", "SH")
@@ -88,3 +92,17 @@ def test_shanghai_lof_is_not_an_etf_subscription_code():
     assert is_subscription_placeholder("某 ETF", "515473.SH")
     assert is_subscription_placeholder("科创债ETF博时", "551003.SH")
     assert not is_subscription_placeholder("科创债ETF博时", "551000.SH")
+
+
+def test_reits_are_told_apart_from_other_funds():
+    from cnequity.domain.symbols import is_reit_symbol
+
+    assert all(is_reit_symbol(s) for s in ("508000.SH", "180101.SZ", "181001.SZ"))
+    assert not any(is_reit_symbol(s) for s in ("508000.SZ", "180101.SH", "159915.SZ", "600519.SH"))
+    assert not is_reit_symbol("180101") and not is_reit_symbol("180101.BJ")
+
+
+def test_tdx_prices_shenzhen_reits_with_fund_precision():
+    from cnequity.sources.tdx_protocol._wire.helper import get_security_type
+
+    assert get_security_type(0, "180101") == "SZ_FUND"

@@ -33,17 +33,17 @@ CDR_PREFIXES = ("689",)
 # non-zero volume for every genuine prefix beside it.
 SH_LOF_PREFIXES = ("501", "502", "506")
 
-# Shanghai's listed infrastructure REITs. They trade and distribute like the
-# funds above and are typed ``etf`` with them.
-SH_REIT_PREFIXES = ("508",)
+# Listed REITs. They trade and distribute like the funds above and are typed
+# ``etf`` with them.
+REIT_PREFIXES = {"SH": ("508",), "SZ": ("180", "181")}
 
 # Funds whose trading codes may end in any digit.
-_SH_ANY_ENDING = SH_LOF_PREFIXES + SH_REIT_PREFIXES
+_SH_ANY_ENDING = SH_LOF_PREFIXES + REIT_PREFIXES["SH"]
 
 ETF_PREFIXES = {
     "SH": (
         *SH_LOF_PREFIXES,
-        *SH_REIT_PREFIXES,
+        *REIT_PREFIXES["SH"],
         "510",
         "511",
         "512",
@@ -59,7 +59,7 @@ ETF_PREFIXES = {
         "56",
         "58",
     ),
-    "SZ": ("15", "16"),
+    "SZ": ("15", "16", *REIT_PREFIXES["SZ"]),
 }
 
 # Temporary ETF subscription / allotment placeholders that TDX lists as if they
@@ -326,7 +326,7 @@ def is_cdr_symbol(code: str, exchange: str) -> bool:
 
 
 def is_etf_symbol(code: str, exchange: str) -> bool:
-    """Whether *code* is an exchange-traded fund, LOF or Shanghai REIT."""
+    """Whether *code* is an exchange-traded fund, LOF or REIT on SH/SZ."""
     if not isinstance(code, str) or len(code) != 6 or not code.isdigit():
         return False
     prefixes = ETF_PREFIXES.get(exchange.upper(), ())
@@ -335,14 +335,14 @@ def is_etf_symbol(code: str, exchange: str) -> bool:
     # SSE ETF secondary-market codes end in 0. Codes ending in 1 and 3
     # identify creation/redemption and subscription respectively, even when
     # TDX gives them the fund's normal name and a padded quote series.
-    # This rule does not apply to Shanghai LOFs and REITs or Shenzhen ETF/LOF codes.
+    # This rule does not apply to Shanghai LOFs and REITs or to Shenzhen funds.
     return exchange.upper() != "SH" or code.startswith(_SH_ANY_ENDING) or code.endswith("0")
 
 
 def is_reit_symbol(symbol: str) -> bool:
-    """Whether *symbol* is a REIT the lake carries (Shanghai's 508xxx)."""
+    """Whether *symbol* is a listed REIT."""
     code, _, exchange = symbol.partition(".")
-    return exchange == "SH" and code.startswith(SH_REIT_PREFIXES) and is_etf_symbol(code, "SH")
+    return code.startswith(REIT_PREFIXES.get(exchange, ())) and is_etf_symbol(code, exchange)
 
 
 def is_subscription_placeholder(name: str | None, symbol: str | None = None) -> bool:

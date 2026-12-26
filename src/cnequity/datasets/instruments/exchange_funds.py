@@ -1,4 +1,4 @@
-"""Factual ETF, LOF and Shanghai REIT listing dates, independent of research eligibility."""
+"""Factual ETF, LOF and REIT listing dates, independent of research eligibility."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def parse_szse_fund_listings(payload: bytes) -> dict[str, date]:
     out = {}
     seen = set()
     for item in rows:
-        if _text(item.get("基金类别")) not in {"ETF", "LOF"}:
+        if _text(item.get("基金类别")) not in {"ETF", "LOF", "不动产基金"}:
             continue
         symbol = f"{_code(item.get('基金代码'))}.SZ"
         if symbol in seen:
@@ -96,6 +96,15 @@ def fetch_exchange_fund_listings(
             SZSE_URL,
             SZSE_FUNDS_REFERER,
             {"SHOWTYPE": "xlsx", "CATALOGID": "1000_lf", "TABKEY": "tab1"},
+            parse_szse_fund_listings,
+            "xlsx",
+        ),
+        (
+            # The fund directory above leaves the REITs out.
+            "SZ",
+            SZSE_URL,
+            SZSE_FUNDS_REFERER,
+            {"SHOWTYPE": "xlsx", "CATALOGID": "reits_fund_list", "TABKEY": "tab1"},
             parse_szse_fund_listings,
             "xlsx",
         ),

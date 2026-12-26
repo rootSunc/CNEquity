@@ -205,7 +205,8 @@ def get_security_type(market, code):
         if code_head in ["39"]:
             return "SZ_INDEX"
 
-        if code_head in ["15", "16"]:
+        # 18 (REITs) checked 2026-12-27: TDX lists them with 3 decimals.
+        if code_head in ["15", "16", "18"]:
             return "SZ_FUND"
 
         if code_head in ["10", "11", "12", "13", "14"]:
