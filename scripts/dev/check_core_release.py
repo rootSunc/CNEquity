@@ -1,7 +1,7 @@
 """Check the engine distribution a release ships next to cnequity.
 
 ``cnequity`` requires ``equitylake-core>=FLOOR,<NEXT``: FLOOR is the oldest
-engine it is tested on (the CI job ``tests (engine floor)``), NEXT the next
+engine it is tested on (the CI jobs ``tests (engine floor, N/3)``), NEXT the next
 breaking line (the next minor while the engine is 0.x). The release uploads the
 engine with ``skip-existing``. Three things can go wrong, and this script stops
 them:

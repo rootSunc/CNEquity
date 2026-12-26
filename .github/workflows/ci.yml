@@ -264,12 +264,20 @@ jobs:
   # floor. While the tree's engine is newer than the floor, cnequity's tests run
   # once more on the floor wheel from PyPI. A failure means cnequity needs the
   # newer engine: raise the floor (and publish it before main moves).
+  # Three shards, like the other unit jobs: whenever the engine is ahead of its
+  # floor this is the whole unit suite, which does not fit one runner in 45 minutes.
   test-core-floor:
-    name: tests (engine floor)
+    name: tests (engine floor, ${{ matrix.shard }}/3)
     needs: gate
     if: needs.gate.outputs.run == 'true' && (github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","linux"]'), inputs.only))
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      CNE_TEST_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
