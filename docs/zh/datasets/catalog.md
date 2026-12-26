@@ -34,7 +34,7 @@ cne contract diff old-contract.json dataset-contract.json
 |---|---|---|---|---|---|
 | instruments | core | tdx_protocol | by_date | baostock | — |
 | name_history | extended | tushare | by_date | — | — |
-| convertible_bonds | best_effort | tushare | by_date | — | — |
+| convertible_bonds | extended | eastmoney | by_date | — | — |
 | convertible_bond_coupons | best_effort | tushare | by_date | — | — |
 | executives | best_effort | tushare | by_date | — | 1990-01-01 |
 | etf_profiles | extended | exchange | snapshot_only | — | — |
@@ -66,8 +66,8 @@ cne contract diff old-contract.json dataset-contract.json
 | 数据集 | 支持 | 主来源 | 历史类型 | 回填来源 | 目录请求边界 |
 |---|---|---|---|---|---|
 | holder_trades | best_effort | tushare | by_date | — | 2006-01-01 |
-| share_repurchases | best_effort | tushare | by_date | — | 2005-01-01 |
-| earnings_forecasts | best_effort | tushare | by_date | — | 2004-01-01 |
+| share_repurchases | extended | eastmoney | by_date | — | 2005-01-01 |
+| earnings_forecasts | extended | eastmoney | by_date | — | 2004-01-01 |
 | investor_visits | best_effort | tushare | by_date | — | 2021-08-01 |
 | convertible_bond_calls | best_effort | tushare | by_date | — | — |
 | convertible_bond_conversions | best_effort | tushare | by_date | — | 2000-01-01 |
@@ -150,7 +150,7 @@ cne contract diff old-contract.json dataset-contract.json
 
 | 数据集 | 支持 | 主来源 | 历史类型 | 回填来源 | 目录请求边界 |
 |---|---|---|---|---|---|
-| pledge_stats | best_effort | tushare | by_date | — | 2014-03-07 |
+| pledge_stats | extended | eastmoney | by_date | — | 2014-03-07 |
 | share_unlock_schedule | extended | eastmoney | snapshot_with_backfill | eastmoney | — |
 | regulatory_events | extended | cninfo | by_date | — | — |
 

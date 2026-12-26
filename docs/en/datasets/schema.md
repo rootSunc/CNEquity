@@ -1299,7 +1299,7 @@ Tushare's own `moneyflow` measure; needs your own Tushare token in `[sources.tus
 
 #### convertible_bonds
 
-Tushare `cb_basic` + `cb_issue` convertible and exchangeable bond terms, one row per bond. Needs your own Tushare token in `[sources.tushare]`. Privately placed bonds have no public offering and no listing date.
+Convertible bond terms, one row per bond, from EastMoney without a token. For a bond already in the lake only the listing date, delisting date, current coupon and conversion price are updated, and other fields are filled where empty; a new bond is written whole. EastMoney has no remaining size, full name, conversion suspension date, offering announcement date or offering method, and no exchangeable or privately placed bonds. With a Tushare token, `cne backfill convertible_bonds` reads `cb_basic` + `cb_issue` for those. Privately placed bonds have no public offering and no listing date.
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -1312,7 +1312,7 @@ Tushare `cb_basic` + `cb_issue` convertible and exchangeable bond terms, one row
 | par_value | float64 | Par value (yuan) |
 | issue_price | float64 | Issue price (yuan) |
 | issue_size | float64 | Issue size (yuan) |
-| remaining_size | float64 | Remaining size (yuan) |
+| remaining_size | float64 | Remaining size (yuan); updated only by a Tushare backfill |
 | term_years | float64 | Term (years) |
 | coupon_rate | float64 | Current coupon rate (%) |
 | coupon_schedule | string | Coupon schedule by year, as given |
@@ -1329,7 +1329,7 @@ Tushare `cb_basic` + `cb_issue` convertible and exchangeable bond terms, one row
 | issue_method | string | Offering method, as given |
 | subscription_date | date | Online subscription date |
 | holder_allotment_record_date | date | Record date for the shareholder allotment |
-| source | string | Provenance (tushare) |
+| source | string | Provenance (eastmoney, tushare) |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |
 
@@ -1375,38 +1375,38 @@ Tushare `stk_holdertrade` announced trades by major holders and executives, from
 
 #### share_repurchases
 
-Tushare `repurchase` buyback progress announcements, from 2005. Needs your own Tushare token in `[sources.tushare]`.
+Buyback proposals and progress announcements. The daily update reads EastMoney, without a token. EastMoney keeps only the latest state of each plan, so a plan gives at most three rows: the proposal, the shareholder approval and the latest notice. A notice replaced between two updates is not available. With a Tushare token, `cne backfill share_repurchases` reads `repurchase`, which has every announcement from 2005; EastMoney rows are not written inside the dates Tushare already covers.
 
 | Column | Type | Description |
 |--------|------|-------|
-| event_id | string | Hash of every field |
+| event_id | string | Event identifier: a hash of every field for Tushare rows, of the plan, stage and announcement date for EastMoney rows |
 | symbol | string | Legacy Beijing codes are stored under the 920 code |
 | ann_date | date | Announcement date; availability date |
-| progress_date | date | Progress as of |
+| progress_date | date | Progress as of; empty in EastMoney rows |
 | stage | string | `plan`, `approved`, `in_progress`, `completed` or `stopped` |
-| expiry_date | date | Buyback deadline |
-| shares | float64 | Shares bought back (or planned) |
-| amount | float64 | Amount bought back (or planned, yuan) |
-| price_high | float64 | Price cap (yuan/share) |
-| price_low | float64 | Price floor (yuan/share) |
-| source | string | Provenance (tushare) |
+| expiry_date | date | Buyback deadline; empty in EastMoney rows |
+| shares | float64 | Shares bought back (or planned); empty in EastMoney `plan` and `approved` rows |
+| amount | float64 | Amount bought back (or the planned maximum, yuan); empty in EastMoney `approved` rows |
+| price_high | float64 | Price cap; the highest price paid in progress and completion notices (yuan/share) |
+| price_low | float64 | Price floor; the lowest price paid in progress and completion notices (yuan/share) |
+| source | string | Provenance (eastmoney, tushare) |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |
 
 #### pledge_stats
 
-Tushare `pledge_stat` weekly share-pledge totals, from 2014-03-07. Needs your own Tushare token in `[sources.tushare]`. The source lists a few dozen stocks twice each week; one row is kept.
+ChinaClear weekly share-pledge totals, from 2014-03-07, read from EastMoney without a token. With a Tushare token, a backfill reads `pledge_stat`.
 
 | Column | Type | Description |
 |--------|------|-------|
 | symbol | string | Legacy Beijing codes are stored under the 920 code |
-| end_date | date | Week end (Friday) |
+| end_date | date | Last trading session of the week |
 | pledge_count | int64 | Number of pledges |
 | unrestricted_pledged_shares | float64 | Pledged unrestricted shares |
 | restricted_pledged_shares | float64 | Pledged restricted shares |
-| total_shares | float64 | Total shares |
+| total_shares | float64 | Total shares; empty in EastMoney rows |
 | pledge_ratio | float64 | Pledge ratio (%) |
-| source | string | Provenance (tushare) |
+| source | string | Provenance (eastmoney, tushare) |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |
 
@@ -1502,7 +1502,7 @@ Tushare `fut_holding` futures member volume and long/short open-interest ranking
 
 #### earnings_forecasts
 
-Tushare `forecast` company earnings forecasts (业绩预告), from 2004. Needs your own Tushare token in `[sources.tushare]`.
+Company forecasts of net profit attributable to the parent (业绩预告), read from EastMoney without a token. With a Tushare token, a backfill reads `forecast`, from 2004.
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -1510,15 +1510,15 @@ Tushare `forecast` company earnings forecasts (业绩预告), from 2004. Needs y
 | ann_date | date | Announcement date |
 | period_end | date | Report period end |
 | forecast_type | string | `increase` / `slight_increase` / `continued_profit` / `turnaround` / `decrease` / `slight_decrease` / `first_loss` / `continued_loss` / `loss_narrowed` / `loss_widened` / `uncertain` / `other` |
-| change_min_pct | float64 | Lower bound of the profit change (%) |
-| change_max_pct | float64 | Upper bound of the profit change (%) |
+| change_min_pct | float64 | Lower bound of the profit change (%); two decimals from EastMoney |
+| change_max_pct | float64 | Upper bound of the profit change (%); two decimals from EastMoney |
 | net_profit_min | float64 | Forecast net profit, lower bound (yuan) |
 | net_profit_max | float64 | Forecast net profit, upper bound (yuan) |
 | prior_net_profit | float64 | Prior-year net profit attributable to the parent (yuan) |
-| first_ann_date | date | First announcement date |
+| first_ann_date | date | First announcement date; empty in EastMoney rows |
 | summary | string | Forecast summary |
 | change_reason | string | Reason for the change |
-| source | string | Provenance (tushare) |
+| source | string | Provenance (eastmoney, tushare) |
 | data_version | string | Provenance |
 | fetched_at | timestamp | Provenance |
 

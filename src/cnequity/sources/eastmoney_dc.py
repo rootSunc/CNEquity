@@ -89,6 +89,7 @@ def report_request(
     trust_page_size: bool = False,
     sort_columns: str | None = None,
     sort_types: str | None = None,
+    quote_columns: str = "",
     cells: tuple[tuple[str, str], ...] = (),
 ) -> Request:
     """Page 1 of *report*; :func:`following` names the pages after it.
@@ -112,6 +113,8 @@ def report_request(
         query += f"&filter={quote(filter_expr, safe='()=')}"
     if sort_columns:
         query += f"&sortColumns={sort_columns}&sortTypes={sort_types or '-1'}"
+    if quote_columns:
+        query += f"&quoteColumns={quote_columns}"
     return Request(SOURCE, f"{key}:p1", f"{DATACENTER_BASE}?{query}", cells=cells)
 
 
@@ -414,6 +417,7 @@ def walk_anchored(
     page_size: int | None = None,
     resumes: int = RESUMES,
     trust_order: bool = False,
+    quote_columns: str = "",
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -441,6 +445,8 @@ def walk_anchored(
 
     *page_size* asks for pages past :data:`MAX_PAGE_SIZE`, for a report
     measured to honour them (``report_request``'s *trust_page_size*).
+
+    *quote_columns* asks the report to fill columns from its own quote service.
 
     A timeout after the walk has read a page is resumed up to *resumes* times,
     after :data:`RESUME_PAUSE_SECONDS`: the rows of the last key read may be
@@ -497,6 +503,7 @@ def walk_anchored(
             filter_expr=filter_expr,
             sort_columns=sort_columns,
             sort_types=sort_types,
+            quote_columns=quote_columns,
             **sizing,
         )
         shard = _Shard(allow_count_overrun=allow_count_overrun)
@@ -546,6 +553,7 @@ def walk_anchored(
             filter_expr=base_filter + f"({keyset_column}={_string_literal(anchor)})",
             sort_columns=sort_columns,
             sort_types=sort_types,
+            quote_columns=quote_columns,
             **sizing,
         )
         group_pages, group_failure = walk_kept(

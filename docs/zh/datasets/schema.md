@@ -1292,7 +1292,7 @@ Tushare `moneyflow` 自算口径的个股资金流，需在 `[sources.tushare]` 
 
 #### convertible_bonds
 
-Tushare `cb_basic` + `cb_issue` 可转债与可交换债条款，每只债一行；需在 `[sources.tushare]` 配置自己的 Tushare 令牌。定向发行的债没有公开发行信息和上市日。
+可转债条款，每只债一行，来自东方财富，不需要令牌。湖里已有的债只更新上市日、摘牌日、当前票面利率和转股价，其他字段只补空值；新发的债整行写入。东方财富不提供剩余规模、债券全称、暂停转股日、发行公告日和发行方式，也没有可交换债和定向发行的债；配了 Tushare 令牌时，`cne backfill convertible_bonds` 读 `cb_basic` + `cb_issue` 补齐这些。定向发行的债没有公开发行信息和上市日。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
@@ -1305,7 +1305,7 @@ Tushare `cb_basic` + `cb_issue` 可转债与可交换债条款，每只债一行
 | par_value | float64 | 面值（元） |
 | issue_price | float64 | 发行价（元） |
 | issue_size | float64 | 发行规模（元） |
-| remaining_size | float64 | 剩余规模（元） |
+| remaining_size | float64 | 剩余规模（元）；只在 Tushare 回填时更新 |
 | term_years | float64 | 期限（年） |
 | coupon_rate | float64 | 当前票面利率（%） |
 | coupon_schedule | string | 分年票息条款，原文 |
@@ -1322,7 +1322,7 @@ Tushare `cb_basic` + `cb_issue` 可转债与可交换债条款，每只债一行
 | issue_method | string | 发行方式，原文 |
 | subscription_date | date | 网上申购日 |
 | holder_allotment_record_date | date | 老股东配售股权登记日 |
-| source | string | 溯源（tushare） |
+| source | string | 溯源（eastmoney、tushare） |
 | data_version | string | 溯源 |
 | fetched_at | timestamp | 溯源 |
 
@@ -1368,38 +1368,38 @@ Tushare `stk_holdertrade` 重要股东与高管增减持公告，2006 起；需�
 
 #### share_repurchases
 
-Tushare `repurchase` 回购进展公告，2005 起；需在 `[sources.tushare]` 配置自己的 Tushare 令牌。
+回购方案和进展公告。日更来自东方财富，不需要令牌。它对每个方案只保留最新状态，所以每个方案最多写预案、股东大会通过和最新一次进展三条；两次更新之间被覆盖的进展公告取不到。配了 Tushare 令牌时，`cne backfill share_repurchases` 读 `repurchase`，有 2005 年以来的逐条公告；东方财富的行不写入 Tushare 已覆盖的日期范围。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
-| event_id | string | 全部字段的哈希 |
+| event_id | string | 事件标识。Tushare 行是全部字段的哈希，东方财富行是方案、阶段和公告日的哈希 |
 | symbol | string | 北交所旧代码记在 920 代码下 |
 | ann_date | date | 公告日，可用日期 |
-| progress_date | date | 进展截止日 |
+| progress_date | date | 进展截止日；东方财富行为空 |
 | stage | string | `plan`、`approved`、`in_progress`、`completed`、`stopped` |
-| expiry_date | date | 回购期限截止日 |
-| shares | float64 | 已回购（或计划）股数 |
-| amount | float64 | 已回购（或计划）金额（元） |
-| price_high | float64 | 回购价格上限（元/股） |
-| price_low | float64 | 回购价格下限（元/股） |
-| source | string | 溯源（tushare） |
+| expiry_date | date | 回购期限截止日；东方财富行为空 |
+| shares | float64 | 已回购（或计划）股数；东方财富的预案和股东大会通过两类为空 |
+| amount | float64 | 已回购（或计划，取上限）金额（元）；东方财富的股东大会通过一类为空 |
+| price_high | float64 | 回购价格上限；进展和完成公告为已成交的最高价（元/股） |
+| price_low | float64 | 回购价格下限；进展和完成公告为已成交的最低价（元/股） |
+| source | string | 溯源（eastmoney、tushare） |
 | data_version | string | 溯源 |
 | fetched_at | timestamp | 溯源 |
 
 #### pledge_stats
 
-Tushare `pledge_stat` 每周股权质押统计，2014-03-07 起；需在 `[sources.tushare]` 配置自己的 Tushare 令牌。源本身每周约有几十只股票重复出现，只留一行。
+中国结算每周股权质押统计，2014-03-07 起，来自东方财富，不需要令牌。配了 Tushare 令牌时，回填读 `pledge_stat`。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
 | symbol | string | 北交所旧代码记在 920 代码下 |
-| end_date | date | 统计截止日（周五） |
+| end_date | date | 统计截止日，当周最后一个交易日 |
 | pledge_count | int64 | 质押笔数 |
 | unrestricted_pledged_shares | float64 | 无限售股质押数（股） |
 | restricted_pledged_shares | float64 | 限售股质押数（股） |
-| total_shares | float64 | 总股本（股） |
+| total_shares | float64 | 总股本（股）；东方财富行为空 |
 | pledge_ratio | float64 | 质押比例（%） |
-| source | string | 溯源（tushare） |
+| source | string | 溯源（eastmoney、tushare） |
 | data_version | string | 溯源 |
 | fetched_at | timestamp | 溯源 |
 
@@ -1495,7 +1495,7 @@ Tushare `fut_holding` 期货会员成交量与多空持仓排名，2010-01-04 �
 
 #### earnings_forecasts
 
-Tushare `forecast` 业绩预告，2004 起；需在 `[sources.tushare]` 配置自己的 Tushare 令牌。
+业绩预告中的归母净利润预测，来自东方财富，不需要令牌。配了 Tushare 令牌时，回填读 `forecast`，2004 起。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
@@ -1503,15 +1503,15 @@ Tushare `forecast` 业绩预告，2004 起；需在 `[sources.tushare]` 配置�
 | ann_date | date | 公告日 |
 | period_end | date | 报告期末 |
 | forecast_type | string | `increase`（预增）/ `slight_increase`（略增）/ `continued_profit`（续盈）/ `turnaround`（扭亏）/ `decrease`（预减）/ `slight_decrease`（略减）/ `first_loss`（首亏）/ `continued_loss`（续亏）/ `loss_narrowed`（减亏）/ `loss_widened`（增亏）/ `uncertain`（不确定）/ `other`（其他） |
-| change_min_pct | float64 | 净利润变动幅度下限（%） |
-| change_max_pct | float64 | 净利润变动幅度上限（%） |
+| change_min_pct | float64 | 净利润变动幅度下限（%）；东方财富保留两位小数 |
+| change_max_pct | float64 | 净利润变动幅度上限（%）；东方财富保留两位小数 |
 | net_profit_min | float64 | 预计净利润下限（元） |
 | net_profit_max | float64 | 预计净利润上限（元） |
 | prior_net_profit | float64 | 上年同期归母净利润（元） |
-| first_ann_date | date | 首次公告日 |
+| first_ann_date | date | 首次公告日；东方财富行为空 |
 | summary | string | 业绩预告摘要 |
 | change_reason | string | 业绩变动原因 |
-| source | string | 溯源（tushare） |
+| source | string | 溯源（eastmoney、tushare） |
 | data_version | string | 溯源 |
 | fetched_at | timestamp | 溯源 |
 

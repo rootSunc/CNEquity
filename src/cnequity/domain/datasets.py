@@ -793,11 +793,11 @@ _SPECS = [
         empty_severity="info",
         history_floor_date=date(2010, 1, 4),
     ),
-    # Convertible and exchangeable bonds (Tushare cb_basic + cb_issue, optional
-    # token): one row per bond, re-read whole; conversion_price is the current one.
+    # Convertible bonds (EastMoney; Tushare's history adds exchangeable ones): one
+    # row per bond, re-read whole; conversion_price is the current one.
     DatasetSpec(
         "convertible_bonds",
-        support="best_effort",
+        support="extended",
         unit_contract={
             "par_value": "CNY",
             "issue_price": "CNY",
@@ -807,7 +807,7 @@ _SPECS = [
             "first_conversion_price": "CNY/share",
             "conversion_price": "CNY/share",
         },
-        sources=Sources(primary_source="tushare"),
+        sources=Sources(primary_source="eastmoney", supplementary_sources=("tushare",)),
         tier="L0",
         partition_col=None,
         date_col="value_date",
@@ -865,10 +865,12 @@ _SPECS = [
         empty_severity="info",
         history_floor_date=date(2006, 1, 1),
     ),
-    # Share buyback progress announcements (Tushare repurchase), from 2005.
+    # Share buyback announcements (EastMoney; Tushare repurchase history from 2005).
     DatasetSpec(
         "share_repurchases",
-        support="best_effort",
+        # Announcements are also dated to Saturdays.
+        coverage=Coverage("day", column="ann_date"),
+        support="extended",
         value_rules=ValueRules(zero_is_missing=("price_high", "price_low")),
         unit_contract={
             "shares": "share",
@@ -876,29 +878,32 @@ _SPECS = [
             "price_high": "CNY/share",
             "price_low": "CNY/share",
         },
-        sources=Sources(primary_source="tushare"),
+        sources=Sources(primary_source="eastmoney", supplementary_sources=("tushare",)),
         tier="L2",
         partition_col="ann_date",
         partition_granularity="year",
+        # Notices are added to days already read.
+        reconcile=Reconcile(reconciliation_lookback_days=5),
         required=False,
         empty_severity="info",
         history_floor_date=date(2005, 1, 1),
     ),
-    # Weekly share-pledge totals per stock (Tushare pledge_stat), from 2014-03-07.
+    # Weekly share-pledge totals per stock (EastMoney), from 2014-03-07.
     DatasetSpec(
         "pledge_stats",
-        # Tushare dates each week's statistics to its Friday.
+        # Each week's statistics are dated to its last session.
         coverage=Coverage("week", column="end_date"),
-        support="best_effort",
+        support="extended",
         unit_contract={
             "unrestricted_pledged_shares": "share",
             "restricted_pledged_shares": "share",
             "total_shares": "share",
             "pledge_ratio": "percent",
         },
-        sources=Sources(primary_source="tushare"),
+        sources=Sources(primary_source="eastmoney", supplementary_sources=("tushare",)),
         tier="L8",
         partition_col="end_date",
+        reconcile=Reconcile(reconciliation_lookback_days=1),
         required=False,
         empty_severity="info",
         history_floor_date=date(2014, 3, 7),
@@ -1004,12 +1009,12 @@ _SPECS = [
         empty_severity="info",
         history_floor_date=date(2010, 1, 4),
     ),
-    # Company earnings forecasts (Tushare forecast) by announcement date, from 2004.
+    # Company earnings forecasts (EastMoney) by announcement date, from 2004.
     DatasetSpec(
         "earnings_forecasts",
         # Announcements are also dated to Saturdays.
         coverage=Coverage("day", column="ann_date"),
-        support="best_effort",
+        support="extended",
         unit_contract={
             "change_min_pct": "percent",
             "change_max_pct": "percent",
@@ -1017,10 +1022,12 @@ _SPECS = [
             "net_profit_max": "CNY",
             "prior_net_profit": "CNY",
         },
-        sources=Sources(primary_source="tushare"),
+        sources=Sources(primary_source="eastmoney", supplementary_sources=("tushare",)),
         tier="L2",
         partition_col="ann_date",
         partition_granularity="year",
+        # Notices are added to days already read.
+        reconcile=Reconcile(reconciliation_lookback_days=5),
         required=False,
         empty_severity="info",
         history_floor_date=date(2004, 1, 1),

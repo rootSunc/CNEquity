@@ -56,15 +56,6 @@ _DAILY = {
     "holder_trades": _announced(
         "fundamentals", "Announced major-holder and executive trades (Tushare)"
     ),
-    "share_repurchases": _announced(
-        "fundamentals", "Share buyback progress announcements (Tushare)"
-    ),
-    "pledge_stats": _listed(
-        "macro_risk",
-        "Weekly share-pledge totals per stock (Tushare)",
-        date_col="end_date",
-        sparse=True,
-    ),
     "chip_distribution": _listed(
         "capital", "Holding-cost distribution estimate per stock (Tushare)"
     ),
@@ -76,10 +67,6 @@ _DAILY = {
     ),
     "futures_member_positions": _Daily(
         "research", "Daily futures member volume and open-interest rankings (Tushare)"
-    ),
-    "earnings_forecasts": _announced(
-        "fundamentals",
-        "Company earnings forecasts (业绩预告) by announcement date (Tushare)",
     ),
     "investor_visits": _announced(
         "fundamentals",
@@ -119,7 +106,6 @@ _WHOLE = {
         "core",
         "Security name history, the ST labels on halted sessions included (Tushare)",
     ),
-    "convertible_bonds": ("research", "Convertible and exchangeable bond terms (Tushare)"),
     "hot_money_traders": ("capital", "Hot-money trader roster with the seats they use (Tushare)"),
 }
 
@@ -192,12 +178,7 @@ def _daily_run(dataset: str, spec: _Daily) -> Callable[[Config, date, str], dict
 
 def _whole_run(dataset: str) -> Callable[[Config, date, str], dict]:
     def run(config: Config, trade_date: date, run_id: str) -> dict:
-        if dataset == "convertible_bonds":
-            from cnequity.datasets.tushare.convertible_bonds import fetch_bonds
-
-            df = fetch_bonds(config)
-        else:
-            df = tables.fetch(dataset, config=config)
+        df = tables.fetch(dataset, config=config)
         if df.is_empty():
             raise SourceUnavailableError(f"{dataset}: tushare returned no rows")
         return write_fetched(config, run_id, dataset, df, source=SOURCE)

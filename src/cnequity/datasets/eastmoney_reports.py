@@ -19,7 +19,9 @@ is a function on the entry, not more syntax.
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -39,6 +41,7 @@ from cnequity.datasets.eastmoney_windows import (
 from cnequity.domain.industry_levels import em_member_levels
 from cnequity.domain.numeric import leading_date
 from cnequity.domain.quarters import quarter_ends
+from cnequity.domain.symbols import infer_exchange_from_code
 from cnequity.domain.valuation import MV_VENDOR_REPORTED
 from cnequity.domain.value_rules import apply_value_rules
 from cnequity.run_scope import backfill_of
@@ -110,6 +113,8 @@ class Report:
     #: Orders rows that share a ``SECUCODE``, and pages larger than 500 where honoured.
     tiebreak: str | None = None
     page_size: int | None = None
+    #: Columns the report fills from its quote service, null unless asked for.
+    quotes: str = ""
     finish: Callable[[pl.DataFrame], pl.DataFrame] | None = None
     #: Raises when the asked day cannot be read yet.
     ready: Callable[[date], None] | None = None
@@ -229,6 +234,144 @@ def _industry_chain(rows: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+# i18n-ignore-start: source values
+_FORECAST_TYPES = {
+    "预增": "increase",
+    "略增": "slight_increase",
+    "续盈": "continued_profit",
+    "扭亏": "turnaround",
+    "预减": "decrease",
+    "略减": "slight_decrease",
+    "首亏": "first_loss",
+    "续亏": "continued_loss",
+    "减亏": "loss_narrowed",
+    "增亏": "loss_widened",
+    "不确定": "uncertain",
+}
+_YEARS = "一二三四五六七八九十"
+_COUPON = re.compile(
+    r"第?([一二三四五六七八九十])年[^0-9一二三四五六七八九十]{0,12}?(\d+(?:\.\d+)?)\s*%"
+)
+# i18n-ignore-end
+
+
+def _forecast_type(row: Row) -> str | None:
+    name = str(row.get("PREDICT_TYPE") or "").strip()
+    return _FORECAST_TYPES.get(name, "other") if name else None
+
+
+def _times(name: str, factor: float) -> Column:
+    def read(row: Row) -> float | None:
+        value = _to_float(row.get(name))
+        return None if value is None else round(value * factor, 2)
+
+    return of(pl.Float64, read)
+
+
+#: What a buyback plan's latest notice says; the other codes are still proposals.
+_REPURCHASE_STAGES = {"004": "in_progress", "005": "stopped", "006": "completed"}
+
+
+def _repurchase_events(plans: pl.DataFrame) -> pl.DataFrame:
+    """Up to three announcements per plan: proposed, approved by the meeting, latest notice.
+
+    The report keeps one row per plan, so a progress notice is seen only while
+    it is the latest. The id is the plan, stage and day: a corrected amount
+    replaces the row instead of adding one.
+    """
+    nothing = pl.lit(None, pl.Float64)
+
+    def events(stage: pl.Expr, day: str, shares, amount, high, low) -> pl.DataFrame:
+        return plans.select(
+            "plan",
+            "symbol",
+            pl.col(day).alias("ann_date"),
+            pl.lit(None, pl.Date).alias("progress_date"),
+            stage.alias("stage"),
+            pl.lit(None, pl.Date).alias("expiry_date"),
+            shares.alias("shares"),
+            amount.alias("amount"),
+            high.alias("price_high"),
+            low.alias("price_low"),
+        ).filter(pl.col("ann_date").is_not_null() & pl.col("stage").is_not_null())
+
+    cap, floor = pl.col("price_cap"), pl.col("price_floor")
+    rows = pl.concat(
+        [
+            events(pl.lit("plan"), "proposed", nothing, pl.col("amount_cap"), cap, floor),
+            events(pl.lit("approved"), "approved", nothing, nothing, cap, floor),
+            events(
+                pl.col("progress").replace_strict(_REPURCHASE_STAGES, default=None),
+                "noticed",
+                pl.col("bought_shares"),
+                pl.col("bought_amount"),
+                pl.col("bought_high"),
+                pl.col("bought_low"),
+            ),
+        ]
+    )
+    names = [
+        hashlib.sha1("\x1f".join(("eastmoney", plan, stage, day.isoformat())).encode()).hexdigest()
+        for plan, stage, day in rows.select("plan", "stage", "ann_date").iter_rows()
+    ]
+    ids = pl.Series("event_id", [name[:20] for name in names], dtype=pl.Utf8)
+    return apply_value_rules(rows.select(ids, pl.exclude("plan")), "share_repurchases")
+
+
+def _anniversary(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29 February
+        return date(day.year + years, 2, 28)
+
+
+def _coupons(row: Row) -> list[float]:
+    """The coupon of each interest year, or nothing when the clause is not a plain list."""
+    found = _COUPON.findall(str(row.get("INTEREST_RATE_EXPLAIN") or ""))
+    in_order = [_YEARS.index(year) for year, _ in found] == list(range(len(found)))
+    return [float(rate) for _, rate in found] if in_order else []
+
+
+def _coupon_schedule(row: Row) -> str | None:
+    """In the form the stored history uses: ``20260104-20270103,票面利率:0.30%;…``."""
+    begins, rates = leading_date(row.get("VALUE_DATE")), _coupons(row)
+    if begins is None or not rates:
+        return None
+    return ";".join(
+        f"{_anniversary(begins, n):%Y%m%d}-"
+        f"{_anniversary(begins, n + 1) - timedelta(days=1):%Y%m%d},"
+        f"票面利率:{rate:.2f}%"  # i18n-ignore
+        for n, rate in enumerate(rates)
+    )
+
+
+def _maturity(row: Row) -> date | None:
+    """Issue date plus the term: a redeemed bond's own date is moved to its last day."""
+    begins, rates = leading_date(row.get("VALUE_DATE")), _coupons(row)
+    return _anniversary(begins, len(rates)) if begins is not None and rates else None
+
+
+def _conversion_end(row: Row) -> date | None:
+    """Also moved once a bond is redeemed, so only a bond still listed states it."""
+    return None if row.get("DELIST_DATE") else leading_date(row.get("TRANSFER_END_DATE"))
+
+
+def _bond_symbol(row: Row) -> str | None:
+    """Leaves out NEEQ codes and the bond half of 2006-2009 warrant bonds, which do not convert."""
+    code = str(row.get("SECUCODE") or "").strip()
+    known = re.fullmatch(r"1\d{5}\.(SH|SZ|BJ)", code) and not code.startswith(("115", "126"))
+    return code if known else None
+
+
+def _bond_stock(row: Row) -> str | None:
+    code = str(row.get("CONVERT_STOCK_CODE") or "").strip()
+    return f"{code}.{infer_exchange_from_code(code)}" if re.fullmatch(r"\d{6}", code) else None
+
+
+def _bond_exchange(row: Row) -> str | None:
+    return (_bond_symbol(row) or "")[-2:] or None
+
+
 # --- quarters -----------------------------------------------------------------------
 
 
@@ -249,6 +392,7 @@ def _open_timetables(trade_date: date) -> list[date]:
 # --- the reports --------------------------------------------------------------------
 
 _CHANGES = {CHANGE_DATE: "END_DATE", NOTICE_DATE: "NOTICE_DATE"}
+_WAN = 10_000.0
 _BOARD_FIELDS = "SECUCODE,SECURITY_CODE,BOARD_CODE,BOARD_NAME,BOARD_TYPE_NEW"
 
 REPORTS: dict[str, Report] = {
@@ -438,6 +582,118 @@ REPORTS: dict[str, Report] = {
         first_year=2006,
         recent=_open_timetables,
     ),
+    # One row per notice and forecast metric; 004 is the parent's net profit, in
+    # CNY. Types, amounts and texts equal Tushare's on 1,885 shared notices
+    # (2026-12-26); percentages come with two decimals instead of four.
+    "earnings_forecasts": Report(
+        "RPT_PUBLIC_OP_NEWPREDICT",
+        "SECUCODE,NOTICE_DATE,REPORT_DATE,PREDICT_FINANCE_CODE,PREDICT_TYPE,ADD_AMP_LOWER,"
+        "ADD_AMP_UPPER,PREDICT_AMT_LOWER,PREDICT_AMT_UPPER,PREYEAR_SAME_PERIOD,"
+        "PREDICT_CONTENT,CHANGE_REASON_EXPLAIN",
+        {
+            "symbol": SYMBOL,
+            "ann_date": day("NOTICE_DATE"),
+            "period_end": day("REPORT_DATE"),
+            "forecast_type": of(pl.Utf8, _forecast_type),
+            "change_min_pct": num("ADD_AMP_LOWER"),
+            "change_max_pct": num("ADD_AMP_UPPER"),
+            "net_profit_min": num("PREDICT_AMT_LOWER"),
+            "net_profit_max": num("PREDICT_AMT_UPPER"),
+            "prior_net_profit": num("PREYEAR_SAME_PERIOD"),
+            "first_ann_date": of(pl.Date, lambda _: None),
+            "summary": text("PREDICT_CONTENT"),
+            "change_reason": text("CHANGE_REASON_EXPLAIN"),
+        },
+        key=("symbol", "ann_date", "period_end"),
+        dates={CHANGE_DATE: "NOTICE_DATE"},
+        where='(PREDICT_FINANCE_CODE="004")',
+        tiebreak="NOTICE_DATE,REPORT_DATE",
+    ),
+    # ChinaClear's weekly totals, dated to the week's last session, in 10k shares.
+    # 2,214 of 2,214 rows equal Tushare's for 2026-10-30. No total share count.
+    "pledge_stats": Report(
+        "RPT_CSDC_LIST",
+        "SECUCODE,TRADE_DATE,PLEDGE_DEAL_NUM,REPURCHASE_UNLIMITED_BALANCE,"
+        "REPURCHASE_LIMITED_BALANCE,PLEDGE_RATIO",
+        {
+            "symbol": SYMBOL,
+            "end_date": day("TRADE_DATE"),
+            "pledge_count": of(
+                pl.Int64, lambda row: _to_int(row.get("PLEDGE_DEAL_NUM"), minimum=0)
+            ),
+            "unrestricted_pledged_shares": _times("REPURCHASE_UNLIMITED_BALANCE", _WAN),
+            "restricted_pledged_shares": _times("REPURCHASE_LIMITED_BALANCE", _WAN),
+            "total_shares": of(pl.Float64, lambda _: None),
+            "pledge_ratio": num("PLEDGE_RATIO"),
+        },
+        key=("symbol", "end_date"),
+        dates={CHANGE_DATE: "TRADE_DATE"},
+        tiebreak="TRADE_DATE",
+    ),
+    # One row per plan with its latest state (6,100 plans on 2026-12-26).
+    "share_repurchases": Report(
+        "RPTA_WEB_GETHGLIST_NEW",
+        "SECUCODE,REPURCODE,REPURPROGRESS,DIM_DATE,SHMRSLTNOTICEDATE,NOTICEDATE,"
+        "REPURAMOUNTLIMIT,REPURPRICECAP,REPURPRICELOWER,REPURNUM,REPURAMOUNT,"
+        "REPURPRICECAP1,REPURPRICELOWER1",
+        {
+            "symbol": SYMBOL,
+            "plan": text("REPURCODE"),
+            "progress": text("REPURPROGRESS"),
+            "proposed": day("DIM_DATE"),
+            "approved": day("SHMRSLTNOTICEDATE"),
+            "noticed": day("NOTICEDATE"),
+            "amount_cap": num("REPURAMOUNTLIMIT"),
+            "price_cap": num("REPURPRICECAP"),
+            "price_floor": num("REPURPRICELOWER"),
+            "bought_shares": num("REPURNUM"),
+            "bought_amount": num("REPURAMOUNT"),
+            "bought_high": num("REPURPRICECAP1"),
+            "bought_low": num("REPURPRICELOWER1"),
+        },
+        key=("symbol", "plan"),
+        tiebreak="REPURCODE",
+        finish=_repurchase_events,
+    ),
+    # Current terms of every bond. The conversion price is a quote column, given
+    # only for bonds still trading; no outstanding amount, no exchangeable bonds.
+    "convertible_bonds": Report(
+        "RPT_BOND_CB_LIST",
+        "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,CONVERT_STOCK_CODE,PAR_VALUE,ISSUE_PRICE,"
+        "ACTUAL_ISSUE_SCALE,COUPON_IR,INTEREST_RATE_EXPLAIN,VALUE_DATE,LISTING_DATE,"
+        "DELIST_DATE,TRANSFER_START_DATE,TRANSFER_END_DATE,INITIAL_TRANSFER_PRICE,"
+        "TRANSFER_PRICE,PUBLIC_START_DATE,SECURITY_START_DATE",
+        {
+            "symbol": of(pl.Utf8, _bond_symbol),
+            "name": text("SECURITY_NAME_ABBR"),
+            "full_name": of(pl.Utf8, lambda _: None),
+            "bond_type": constant("convertible"),
+            "stock_symbol": of(pl.Utf8, _bond_stock),
+            "exchange": of(pl.Utf8, _bond_exchange),
+            "par_value": num("PAR_VALUE"),
+            "issue_price": num("ISSUE_PRICE"),
+            "issue_size": _times("ACTUAL_ISSUE_SCALE", 1e8),
+            "remaining_size": of(pl.Float64, lambda _: None),
+            "term_years": of(pl.Float64, lambda row: float(len(_coupons(row))) or None),
+            "coupon_rate": num("COUPON_IR"),
+            "coupon_schedule": of(pl.Utf8, _coupon_schedule),
+            "value_date": day("VALUE_DATE"),
+            "maturity_date": of(pl.Date, _maturity),
+            "list_date": day("LISTING_DATE"),
+            "delist_date": day("DELIST_DATE"),
+            "conversion_start_date": day("TRANSFER_START_DATE"),
+            "conversion_end_date": of(pl.Date, _conversion_end),
+            "conversion_stop_date": of(pl.Date, lambda _: None),
+            "first_conversion_price": num("INITIAL_TRANSFER_PRICE"),
+            "conversion_price": num("TRANSFER_PRICE"),
+            "issue_announce_date": of(pl.Date, lambda _: None),
+            "issue_method": of(pl.Utf8, lambda _: None),
+            "subscription_date": day("PUBLIC_START_DATE"),
+            "holder_allotment_record_date": day("SECURITY_START_DATE"),
+        },
+        key=("symbol",),
+        quotes="f235~10~SECURITY_CODE~TRANSFER_PRICE",
+    ),
     # A live snapshot: the dated consensus report was retired. It has no forward
     # P/E, which stays unknown rather than zero.
     "analyst_consensus": Report(
@@ -531,7 +787,7 @@ def _query(name: str, start: date, end: date, by: str, symbols: Iterable[str]) -
         return _Query(f"({column}='{start.isoformat()}')", f"{name}:{start.isoformat()}", column)
     column = spec.dates[by]
     label = f"{column.lower()}:{start.isoformat()}..{end.isoformat()}"
-    where = _range_filter(column, start, end)
+    where = _range_filter(column, start, end) + spec.where
     if named := sorted(set(symbols)):  # a refresh after the audit names a stale row
         quoted = ",".join(f'"{symbol}"' for symbol in named)
         where += f"(SECUCODE in ({quoted}))"
@@ -595,6 +851,7 @@ def fetch(
             progress=progress,
             tiebreak=spec.tiebreak,
             page_size=spec.page_size,
+            quote_columns=spec.quotes,
         )
         return parse(name, _rows(raw, query.column, start, end), start)
     finally:
@@ -613,6 +870,7 @@ def replay(name: str, asked: date, answers) -> pl.DataFrame:
         key=query.key,
         tiebreak=spec.tiebreak,
         page_size=spec.page_size,
+        quote_columns=spec.quotes,
     )
     return parse(name, _rows(raw, query.column, asked, asked), asked)
 

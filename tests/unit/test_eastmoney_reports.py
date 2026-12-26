@@ -183,6 +183,115 @@ SAMPLES: dict[str, tuple[dict, dict]] = {
             "actual_date": None,
         },
     ),
+    "earnings_forecasts": (
+        {
+            "NOTICE_DATE": "2025-01-02 00:00:00",
+            "REPORT_DATE": "2024-12-31 00:00:00",
+            "PREDICT_FINANCE_CODE": "004",
+            "PREDICT_TYPE": "预增",
+            "ADD_AMP_LOWER": 13.71,
+            "ADD_AMP_UPPER": None,
+            "PREDICT_AMT_LOWER": 857000000,
+            "PREDICT_CONTENT": "预计盈利",
+        },
+        {
+            "ann_date": DAY,
+            "period_end": date(2024, 12, 31),
+            "forecast_type": "increase",
+            "change_min_pct": 13.71,
+            "change_max_pct": None,
+            "net_profit_min": 857000000.0,
+            "net_profit_max": None,
+            "prior_net_profit": None,
+            "first_ann_date": None,
+            "summary": "预计盈利",
+            "change_reason": None,
+        },
+    ),
+    "pledge_stats": (
+        {
+            "TRADE_DATE": "2025-01-02 00:00:00",
+            "PLEDGE_DEAL_NUM": 9,
+            "REPURCHASE_UNLIMITED_BALANCE": 2438.48,
+            "REPURCHASE_LIMITED_BALANCE": 0,
+            "PLEDGE_RATIO": 0.13,
+        },
+        {
+            "end_date": DAY,
+            "pledge_count": 9,
+            "unrestricted_pledged_shares": 24384800.0,
+            "restricted_pledged_shares": 0.0,
+            "total_shares": None,
+            "pledge_ratio": 0.13,
+        },
+    ),
+    "share_repurchases": (
+        {
+            "REPURCODE": "R1",
+            "REPURPROGRESS": "001",
+            "DIM_DATE": "2026-12-23 00:00:00",
+            "REPURAMOUNTLIMIT": 150000000,
+            "REPURPRICECAP": 22.8,
+            "REPURPRICELOWER": 0,
+        },
+        {
+            "event_id": "c869ca3c98780f2fd9ea",
+            "ann_date": date(2026, 12, 23),
+            "progress_date": None,
+            "stage": "plan",
+            "expiry_date": None,
+            "shares": None,
+            "amount": 150000000.0,
+            "price_high": 22.8,
+            "price_low": None,
+        },
+    ),
+    "convertible_bonds": (
+        {
+            "SECURITY_NAME_ABBR": "圣晖转债",
+            "CONVERT_STOCK_CODE": "603163",
+            "PAR_VALUE": 100,
+            "ISSUE_PRICE": 100,
+            "ACTUAL_ISSUE_SCALE": 5.5,
+            "COUPON_IR": 0.2,
+            "INTEREST_RATE_EXPLAIN": "第一年0.20%、第二年0.40%。",
+            "VALUE_DATE": "2026-11-23 00:00:00",
+            "LISTING_DATE": "2026-12-14 00:00:00",
+            "TRANSFER_START_DATE": "2027-05-28 00:00:00",
+            "TRANSFER_END_DATE": "2028-11-22 00:00:00",
+            "INITIAL_TRANSFER_PRICE": 66.46,
+            "TRANSFER_PRICE": 66.4,
+            "PUBLIC_START_DATE": "2026-11-23 00:00:00",
+            "SECURITY_START_DATE": "2026-11-20 00:00:00",
+        },
+        {
+            "name": "圣晖转债",
+            "full_name": None,
+            "bond_type": "convertible",
+            "stock_symbol": "603163.SH",
+            "exchange": "SH",
+            "par_value": 100.0,
+            "issue_price": 100.0,
+            "issue_size": 550000000.0,
+            "remaining_size": None,
+            "term_years": 2.0,
+            "coupon_rate": 0.2,
+            "coupon_schedule": "20261123-20271122,票面利率:0.20%;20271123-20281122,票面利率:0.40%",
+            "value_date": date(2026, 11, 23),
+            "maturity_date": date(2028, 11, 23),
+            "list_date": date(2026, 12, 14),
+            "delist_date": None,
+            "conversion_start_date": date(2027, 5, 28),
+            "conversion_end_date": date(2028, 11, 22),
+            "conversion_stop_date": None,
+            "first_conversion_price": 66.46,
+            "conversion_price": 66.4,
+            "issue_announce_date": None,
+            "issue_method": None,
+            "subscription_date": date(2026, 11, 23),
+            "holder_allotment_record_date": date(2026, 11, 20),
+        },
+    ),
     "analyst_consensus": (
         {
             "YEAR1": 2024,
@@ -232,6 +341,10 @@ ASKED = {
 }
 
 
+#: The one security of a sample; every other dataset is about stocks.
+CODES = {"convertible_bonds": "113712.SH"}
+
+
 def _row(name: str, code: str = "600519.SH", **more) -> dict:
     return {"SECUCODE": code, "SECURITY_CODE": code[:6], **SAMPLES[name][0], **more}
 
@@ -252,13 +365,12 @@ def test_every_report_has_a_sample():
 @pytest.mark.parametrize("name", sorted(em.REPORTS))
 def test_a_row_is_mapped_missing_values_stay_null_and_other_securities_are_dropped(name):
     # A B share, a fund and an NEEQ name are listed too; the last row repeats the first.
-    rows = [
-        _row(name, code)
-        for code in ("510050.SH", "600519.SH", "600519.SH", "834948.NQ", "900901.SH")
-    ]
+    own = CODES.get(name, "600519.SH")
+    codes = sorted(["510050.SH", own, own, "834948.NQ", "900901.SH"])
+    rows = [_row(name, code) for code in codes]
     client = Datacenter(rows)
     frame = em.fetch(name, *_asked(name), client=client)
-    assert frame.to_dicts() == [{"symbol": "600519.SH", **SAMPLES[name][1]}]
+    assert frame.to_dicts() == [{"symbol": own, **SAMPLES[name][1]}]
     assert f"reportName={em.REPORTS[name].report}&" in client.urls[0]
 
 
@@ -308,6 +420,65 @@ def test_a_window_is_swept_by_change_date_or_notice_date():
     assert changed == "(END_DATE>='2025-01-01')(END_DATE<='2025-12-31')"
     assert noticed == "(NOTICE_DATE>='2025-01-01')(NOTICE_DATE<='2025-12-31')"
     assert named == changed + '(SECUCODE in ("600601.SH","603014.SH"))'
+
+
+def test_forecasts_ask_for_the_parents_net_profit_alone():
+    client = Datacenter([])
+    em.fetch("earnings_forecasts", *YEAR, client=client)
+    assert client.filters()[0].endswith("(NOTICE_DATE<='2025-12-31')(PREDICT_FINANCE_CODE=\"004\")")
+
+
+def test_a_plan_becomes_its_proposal_approval_and_latest_notice():
+    done = {
+        "REPURPROGRESS": "006",
+        "SHMRSLTNOTICEDATE": "2026-12-24",
+        "NOTICEDATE": "2026-12-25",
+        "REPURNUM": 500,
+        "REPURAMOUNT": 9000,
+        "REPURPRICECAP1": 19.0,
+        "REPURPRICELOWER1": 17.5,
+    }
+
+    def events(**more):
+        client = Datacenter([_row("share_repurchases", **{**done, **more})])
+        return em.fetch("share_repurchases", DAY, client=client)
+
+    kept = ["stage", "ann_date", "shares", "amount", "price_high", "price_low"]
+    assert events().select(kept).rows() == [
+        ("plan", date(2026, 12, 23), None, 150000000.0, 22.8, None),
+        # The meeting's own amount is not in the report.
+        ("approved", date(2026, 12, 24), None, None, 22.8, None),
+        ("completed", date(2026, 12, 25), 500.0, 9000.0, 19.0, 17.5),
+    ]
+    # A corrected amount is the same event; a later notice is another one.
+    first, corrected = events(), events(REPURAMOUNT=9001)
+    assert first["event_id"].to_list() == corrected["event_id"].to_list()
+    later = events(NOTICEDATE="2026-12-26")
+    assert set(first["event_id"]) & set(later["event_id"]) == set(first["event_id"][:2])
+
+
+def test_a_bonds_rewritten_dates_are_not_taken_and_its_price_is_asked_as_a_quote():
+    rows = [
+        # Redeemed early: the report moves the last conversion day; the term stays.
+        _row(
+            "convertible_bonds",
+            "113042.SH",
+            DELIST_DATE="2027-01-25",
+            TRANSFER_END_DATE="2027-01-20",
+            TRANSFER_PRICE=None,
+        ),
+        _row("convertible_bonds", "113714.SH", INTEREST_RATE_EXPLAIN="见公告"),
+        _row("convertible_bonds", "115003.SZ"),
+        _row("convertible_bonds", "126006.SH"),
+    ]
+    client = Datacenter(rows)
+    bonds = em.fetch("convertible_bonds", DAY, client=client)
+    kept = ["symbol", "term_years", "maturity_date", "conversion_end_date"]
+    assert bonds.select(kept).rows() == [
+        ("113042.SH", 2.0, date(2028, 11, 23), None),
+        ("113714.SH", None, None, date(2028, 11, 22)),
+    ]
+    assert "&quoteColumns=f235~10~SECURITY_CODE~TRANSFER_PRICE" in client.urls[0]
 
 
 def test_undated_holder_counts_are_dropped_from_pit_data():

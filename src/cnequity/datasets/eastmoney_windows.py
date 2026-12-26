@@ -164,6 +164,7 @@ def read_window(
     allow_count_overrun: bool = False,
     tiebreak: str | None = None,
     page_size: int | None = None,
+    quote_columns: str = "",
 ) -> list[dict]:
     """Every row of *report* under *filter_expr* (raw datacenter rows); *label* logs progress.
 
@@ -196,6 +197,7 @@ def read_window(
         keyset_column=KEYSET_COLUMN,
         tiebreak=tiebreak,
         page_size=page_size,
+        quote_columns=quote_columns,
         on_page=on_page,
         allow_count_overrun=allow_count_overrun,
     )
@@ -238,6 +240,7 @@ def replay_window(
     key: str,
     tiebreak: str | None = None,
     page_size: int | None = None,
+    quote_columns: str = "",
 ) -> list[dict]:
     """:func:`read_window` over saved answers (request key → bodies), offline.
 
@@ -253,6 +256,7 @@ def replay_window(
         keyset_column=KEYSET_COLUMN,
         tiebreak=tiebreak,
         page_size=page_size,
+        quote_columns=quote_columns,
         trust_order=True,
     )
     if failure is not None:

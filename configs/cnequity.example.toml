@@ -648,6 +648,7 @@ parallel = true
 steps = [
   "fund_flow", "northbound_holdings", "margin_trading",
   "valuation_metrics", "sector_members", "limit_prices", "etf_shares",
+  "share_repurchases",
   "compact",
 ]
 
@@ -667,12 +668,13 @@ parallel = true
 steps = [
   "earnings_disclosure_schedule",
   "index_constituents", "industry_members",
-  "shareholder_counts", "compact",
+  "shareholder_counts", "earnings_forecasts", "compact",
 ]
 
 [job.daily.groups.macro_risk]
 parallel = true
-steps = ["macro_indicators", "market_breadth", "share_unlock_schedule", "commodity_bars", "compact"]
+steps = ["macro_indicators", "market_breadth", "share_unlock_schedule", "commodity_bars",
+  "pledge_stats", "compact"]
 
 [job.daily.groups.research]
 parallel = true
@@ -682,7 +684,7 @@ parallel = true
 # are ingested by [job.events.groups] on their own calendar-day cadence.
 steps = ["etf_profiles", "institutional_holdings", "analyst_consensus",
   "hot_rank", "sector_bars", "sector_fund_flow_ths",
-  "sentiment_scores", "compact"]
+  "convertible_bonds", "sentiment_scores", "compact"]
 
 # Futures and options. Every step returns without a request unless [futures]
 # enabled = true, so the group is harmless on a lake that has not opted in.

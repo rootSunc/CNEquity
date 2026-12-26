@@ -5,6 +5,7 @@ from cnequity.steps import (  # noqa: F401
     bars,
     capital,
     commodity,
+    company_events,
     derivatives,
     economic_calendar,
     economic_events,
