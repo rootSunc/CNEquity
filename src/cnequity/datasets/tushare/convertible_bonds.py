@@ -1,36 +1,18 @@
-"""Convertible and exchangeable bonds from Tushare (``cb_basic``, ``cb_issue``, ``cb_daily``).
+"""Convertible and exchangeable bond terms from Tushare (``cb_basic``, ``cb_issue``).
 
-``convertible_bonds`` holds one row per bond: terms from ``cb_basic`` and the
-public offering from ``cb_issue`` (privately placed bonds have no offering and
-no listing date). ``conversion_price`` is the price in force when the list was
-read, not a history; ``first_conversion_price`` is the price at issue.
-
-``convertible_bond_bars`` holds daily bars from 2004-01-02. Prices are per 100
-of face value; volume arrives in lots of 10 bonds and is stored in bonds;
-amount arrives in 万元 and is stored in CNY (on 2026-11-04 amount / volume /
-close lay between 0.90 and 1.02 for every traded bond).
+One row per bond: terms from ``cb_basic`` and the public offering from
+``cb_issue`` (privately placed bonds have no offering and no listing date).
+``conversion_price`` is the price in force when the list was read, not a
+history; ``first_conversion_price`` is the price at issue.
 """
 
 from __future__ import annotations
 
-from datetime import date
-
 import polars as pl
 
-from cnequity.domain.datasets import get_dataset
 from cnequity.sources.tushare import SOURCE, TushareClient
 
-__all__ = [
-    "CONVERTIBLE_BOND_BARS_FLOOR",
-    "SOURCE",
-    "bonds_from_source",
-    "fetch_bars",
-    "fetch_bonds",
-    "normalize_bars",
-]
-
-#: First session ``cb_daily`` serves.
-CONVERTIBLE_BOND_BARS_FLOOR = get_dataset("convertible_bond_bars").history_floor_date
+__all__ = ["SOURCE", "bonds_from_source", "fetch_bonds"]
 
 _PAGE_SIZE = 2000
 _BOND_TYPES = {"CB": "convertible", "EB": "exchangeable"}
@@ -62,18 +44,6 @@ BONDS_SCHEMA = {
     "issue_method": pl.Utf8,
     "subscription_date": pl.Date,
     "holder_allotment_record_date": pl.Date,
-}
-
-BARS_SCHEMA = {
-    "symbol": pl.Utf8,
-    "trade_date": pl.Date,
-    "open": pl.Float64,
-    "high": pl.Float64,
-    "low": pl.Float64,
-    "close": pl.Float64,
-    "pre_close": pl.Float64,
-    "volume": pl.Int64,
-    "amount": pl.Float64,
 }
 
 
@@ -130,32 +100,6 @@ def bonds_from_source(basic: pl.DataFrame, issue: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def normalize_bars(names: list[str], items: list[list]) -> pl.DataFrame:
-    """``cb_daily`` rows as ``convertible_bond_bars`` columns, minus provenance."""
-    if not items:
-        return pl.DataFrame(schema=BARS_SCHEMA)
-    frame = pl.DataFrame(items, schema=names, orient="row")
-    return (
-        frame.select(
-            pl.col("ts_code").cast(pl.Utf8).alias("symbol"),
-            _day("trade_date").alias("trade_date"),
-            *[
-                pl.col(c).cast(pl.Float64, strict=False)
-                for c in ("open", "high", "low", "close", "pre_close")
-            ],
-            (pl.col("vol").cast(pl.Float64, strict=False) * 10).round(0).alias("volume"),
-            (pl.col("amount").cast(pl.Float64, strict=False) * 10_000.0).alias("amount"),
-        )
-        .filter(
-            pl.col("symbol").is_not_null()
-            & pl.col("trade_date").is_not_null()
-            & pl.col("close").is_not_null()
-        )
-        .unique(["symbol", "trade_date"], keep="last", maintain_order=True)
-        .cast(BARS_SCHEMA)
-    )
-
-
 def fetch_bonds(config, *, client: TushareClient | None = None) -> pl.DataFrame:
     """Every listed, delisted and privately placed bond. Raises without a token."""
 
@@ -168,12 +112,3 @@ def fetch_bonds(config, *, client: TushareClient | None = None) -> pl.DataFrame:
         return run(client)
     with TushareClient(config) as own:
         return run(own)
-
-
-def fetch_bars(trade_date: date, *, config, client: TushareClient | None = None) -> pl.DataFrame:
-    """One session's bars. Raises ``TushareNotConfigured`` without a token."""
-    params = {"trade_date": trade_date.strftime("%Y%m%d")}
-    if client is not None:
-        return normalize_bars(*client.all_rows("cb_daily", params, "", page_size=_PAGE_SIZE))
-    with TushareClient(config) as own:
-        return normalize_bars(*own.all_rows("cb_daily", params, "", page_size=_PAGE_SIZE))

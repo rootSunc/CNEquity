@@ -7,11 +7,11 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.datasets.tushare import fund_flow as tff
+from cnequity.datasets.tushare import tables
 from cnequity.run_scope import set_backfill
 from cnequity.storage.parquet import StagingWriter
 
-FIELDS = tff._FIELDS.split(",")
+FIELDS = tables.TABLES["fund_flow"].fields.split(",")
 
 
 def _row(code, day="20260703", main=1.5, elg=1.0, lg=0.5, md=-0.7, sm=-0.8):
@@ -19,7 +19,8 @@ def _row(code, day="20260703", main=1.5, elg=1.0, lg=0.5, md=-0.7, sm=-0.8):
 
 
 def test_normalize_converts_to_cny_and_drops_untraded_codes():
-    frame = tff.normalize(
+    frame = tables.normalize(
+        "fund_flow",
         FIELDS,
         [
             _row("600519.SH"),
@@ -36,7 +37,7 @@ def test_normalize_converts_to_cny_and_drops_untraded_codes():
 
 
 def test_legacy_beijing_codes_are_stored_under_the_current_code():
-    frame = tff.normalize(FIELDS, [_row("430017.BJ", "20240603")])
+    frame = tables.normalize("fund_flow", FIELDS, [_row("430017.BJ", "20240603")])
     assert frame["symbol"].to_list() == ["920017.BJ"]
 
 
@@ -100,15 +101,17 @@ def test_backfill_adds_only_missing_stocks_and_never_replaces_eastmoney(tmp_path
     set_backfill(cfg, active=True, start=date(2026, 7, 2), end=date(2026, 7, 3))
     asked: list[date] = []
 
-    def fake(day, *, config, client=None):
+    def fake(dataset, day, *, config, client=None):
+        assert dataset == "fund_flow"
         asked.append(day)
         stamp = day.strftime("%Y%m%d")
-        return tff.normalize(
+        return tables.normalize(
+            "fund_flow",
             FIELDS,
             [_row("600519.SH", stamp), _row("000001.SZ", stamp), _row("200429.SZ", stamp)],
         )
 
-    monkeypatch.setattr(tff, "fetch_fund_flow", fake)
+    monkeypatch.setattr(tables, "fetch", fake)
     result = capital.step_fund_flow(cfg, date(2026, 7, 3), "run-bf", {})
 
     assert asked == [date(2026, 7, 2), date(2026, 7, 3)]

@@ -7,6 +7,7 @@ from cnequity.domain.schemas import (
     FETCHED_AT_DTYPE,
     SchemaValidationError,
     validate_dataframe,
+    with_provenance,
 )
 
 
@@ -296,3 +297,42 @@ def test_a_float_truncated_by_an_integer_column_is_logged_and_left_as_before(cap
         "integer-cast-loss dataset=daily_bars column=volume rows=3 fractional=1 noise=1 "
         "truncated=2 samples=[12344.999999999998, 1.5]"
     ]
+
+
+def test_exchange_reference_rows_carry_a_reference_price_and_nothing_else_may():
+    from cnequity.domain.schemas import SchemaValidationError
+
+    row = {
+        "symbol": "600080.SH",
+        "ex_date": date(2006, 6, 14),
+        "action_type": "exchange_reference",
+        "cash_dividend": 0.0,
+        "bonus_ratio": 0.0,
+        "transfer_ratio": 0.0,
+        "allotment_ratio": None,
+        "allotment_price": None,
+        "reference_price": 3.63,
+    }
+    validate_dataframe(
+        with_provenance(
+            pl.DataFrame(
+                [row],
+                schema_overrides={"allotment_ratio": pl.Float64, "allotment_price": pl.Float64},
+            ),
+            source="tushare",
+            data_version="v1",
+        ),
+        "corporate_actions",
+    )
+    with pytest.raises(SchemaValidationError):
+        validate_dataframe(
+            with_provenance(
+                pl.DataFrame(
+                    [{**row, "action_type": "cash_dividend"}],
+                    schema_overrides={"allotment_ratio": pl.Float64, "allotment_price": pl.Float64},
+                ),
+                source="tushare",
+                data_version="v1",
+            ),
+            "corporate_actions",
+        )

@@ -117,59 +117,17 @@ def _backfill_fund_flow_tushare(config: Config, trade_date: date, run_id: str) -
     Codes outside ``instruments`` (B shares) are left out; on the 千股千评
     fallback the lake lacks about 800 stocks a day, many of them recent listings.
     """
-    from cnequity.datasets.tushare.fund_flow import MONEYFLOW_DC_FLOOR
-    from cnequity.datasets.tushare.fund_flow import fetch_fund_flow as fetch_tushare
+    from cnequity.datasets.tushare import tables
     from cnequity.steps.common import load_symbols
     from cnequity.steps.tushare_fill import backfill_missing_keys
 
     universe = sorted(set(load_symbols(config)))
 
     def fetch_day(day: date) -> pl.DataFrame:
-        return fetch_tushare(day, config=config).filter(pl.col("symbol").is_in(universe))
+        rows = tables.fetch("fund_flow", day, config=config)
+        return rows.filter(pl.col("symbol").is_in(universe))
 
-    return backfill_missing_keys(
-        config, trade_date, run_id, "fund_flow", fetch_day, key="symbol", floor=MONEYFLOW_DC_FLOOR
-    )
-
-
-@register_step(
-    "fund_flow_tushare",
-    group="capital",
-    depends_on=["instruments"],
-    description="Tushare's own order-size money flow per stock",
-)
-def step_fund_flow_tushare(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """Tushare ``moneyflow``; no default schedule runs this. Skipped without a token."""
-    from cnequity.datasets.tushare.fund_flow_measure import (
-        FUND_FLOW_TUSHARE_FLOOR,
-        SOURCE,
-        fetch_fund_flow_measure,
-    )
-    from cnequity.sources.tushare import tushare_enabled
-    from cnequity.steps.common import load_symbols, walk_day_backfill
-
-    if not tushare_enabled(config):
-        return {"rows_written": 0, "status": "skipped", "reason": "tushare not configured"}
-    universe = sorted(set(load_symbols(config)))
-
-    def fetch_day(day: date) -> pl.DataFrame:
-        frame = fetch_fund_flow_measure(day, config=config)
-        return frame.filter(pl.col("symbol").is_in(universe))
-
-    if backfill_of(config).active:
-        return walk_day_backfill(
-            config,
-            trade_date,
-            run_id,
-            "fund_flow_tushare",
-            fetch_day,
-            source=SOURCE,
-            floor=FUND_FLOW_TUSHARE_FLOOR,
-        )
-    df = fetch_day(trade_date)
-    if df.is_empty():
-        raise SourceUnavailableError(f"fund_flow_tushare: tushare has no rows for {trade_date}")
-    return write_fetched(config, run_id, "fund_flow_tushare", df, source=SOURCE)
+    return backfill_missing_keys(config, trade_date, run_id, "fund_flow", fetch_day, key="symbol")
 
 
 @register_step("northbound_holdings", group="capital", depends_on=["instruments"])
@@ -180,7 +138,6 @@ def step_northbound_holdings(config: Config, trade_date: date, run_id: str, cont
     # walks all quarter-ends from 2016 but the EM report only serves the most
     # recent quarter(s) — historical TRADE_DATE filters return 0 rows (verified
     # 2026-07), so history accrues forward only, one quarter per disclosure.
-    from cnequity.steps.http_common import write_fetched
 
     backfill = backfill_of(config).active
     df = _validate_northbound_holdings_snapshot(

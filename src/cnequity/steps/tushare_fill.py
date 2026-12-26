@@ -20,6 +20,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.datasets import get_dataset
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of, set_backfill
 from cnequity.sources.tushare import SOURCE
@@ -34,9 +35,10 @@ def backfill_missing_keys(
     fetch_day: Callable[[date], pl.DataFrame],
     *,
     key: str,
-    floor: date,
 ) -> dict:
-    """Walk ``[start, end]`` from *floor*, staging Tushare rows whose *key* the day lacks."""
+    """Walk the window from the route's first day, staging Tushare rows whose *key* a day lacks."""
+    floor = get_dataset(dataset).sources.keyed_backfill_floor
+    assert floor is not None
     start = backfill_of(config).start
     if start is not None and start < floor:
         # The endpoint answers nothing earlier; asking for every older session

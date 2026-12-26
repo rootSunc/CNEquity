@@ -32,10 +32,7 @@ def _backfill_sector_fund_flow_tushare(config: Config, trade_date: date, run_id:
     and would fail the daily completeness check, so history is not validated
     against it; each board is stored as published.
     """
-    from cnequity.datasets.tushare.sector_fund_flow import (
-        MONEYFLOW_IND_DC_FLOOR,
-        fetch_sector_fund_flow,
-    )
+    from cnequity.datasets.tushare import tables
     from cnequity.steps.tushare_fill import backfill_missing_keys
 
     return backfill_missing_keys(
@@ -43,7 +40,6 @@ def _backfill_sector_fund_flow_tushare(config: Config, trade_date: date, run_id:
         trade_date,
         run_id,
         "sector_fund_flow",
-        lambda d: fetch_sector_fund_flow(d, config=config),
+        lambda day: tables.fetch("sector_fund_flow", day, config=config),
         key="sector_code",
-        floor=MONEYFLOW_IND_DC_FLOOR,
     )

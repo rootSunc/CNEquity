@@ -8,11 +8,11 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.datasets.tushare import sector_fund_flow as tsf
+from cnequity.datasets.tushare import tables
 from cnequity.run_scope import set_backfill
 from cnequity.storage.parquet import StagingWriter
 
-FIELDS = tsf._FIELDS.split(",")
+FIELDS = tables.TABLES["sector_fund_flow"].fields.split(",")
 
 
 def _row(code, kind="行业", day="20260703", name="板块", pct=1.2, net=3.5e8):
@@ -20,7 +20,8 @@ def _row(code, kind="行业", day="20260703", name="板块", pct=1.2, net=3.5e8)
 
 
 def test_normalize_maps_board_types_and_keeps_yuan():
-    frame = tsf.normalize(
+    frame = tables.normalize(
+        "sector_fund_flow",
         FIELDS,
         [
             _row("BK0475.DC", "行业", name="银行"),
@@ -65,7 +66,7 @@ def _session(day: date, industries=500, concepts=500):
     stamp = day.strftime("%Y%m%d")
     rows = [_row(f"BK{i:04d}.DC", "行业", stamp) for i in range(industries)]
     rows += [_row(f"BK{5000 + i:04d}.DC", "概念", stamp) for i in range(concepts)]
-    return tsf.normalize(FIELDS, rows)
+    return tables.normalize("sector_fund_flow", FIELDS, rows)
 
 
 def test_backfill_adds_only_boards_the_day_lacks(tmp_path, monkeypatch):
@@ -91,7 +92,7 @@ def test_backfill_adds_only_boards_the_day_lacks(tmp_path, monkeypatch):
     ).write_parquet(held / "part-merged.parquet")
     set_backfill(cfg, active=True, start=date(2026, 7, 2), end=date(2026, 7, 3))
     monkeypatch.setattr(
-        tsf, "fetch_sector_fund_flow", lambda d, *, config, client=None: _session(d, 2, 1)
+        tables, "fetch", lambda dataset, d, *, config, client=None: _session(d, 2, 1)
     )
 
     rotation.step_sector_fund_flow(cfg, date(2026, 7, 3), "run-bf", {})
@@ -118,6 +119,6 @@ def test_a_daily_run_never_reads_tushare(tmp_path, monkeypatch):
     def tushare(*_args, **_kwargs):
         raise AssertionError("a daily run asked Tushare")
 
-    monkeypatch.setattr(tsf, "fetch_sector_fund_flow", tushare)
+    monkeypatch.setattr(tables, "fetch", tushare)
     with pytest.raises(SourceUnavailableError, match="no daily source"):
         rotation.step_sector_fund_flow(cfg, date(2026, 7, 3), "run-d", {})

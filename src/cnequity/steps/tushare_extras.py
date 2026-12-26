@@ -2,356 +2,261 @@
 
 No schedule group lists these steps; they run through ``cne backfill <name>``
 or an explicit ``cne run step``. Without a Tushare token each one sends nothing
-and reports skipped.
+and reports skipped. How a dataset is read is declared in
+``datasets.tushare.tables``; this module declares how each one is walked.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import date
 
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.datasets.tushare import tables
 from cnequity.domain.datasets import BACKFILL_START, get_dataset
 from cnequity.domain.quarters import quarter_ends
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
+from cnequity.sources.tushare import SOURCE, TushareClient, tushare_enabled
+from cnequity.steps.common import instrument_metadata, load_symbols, walk_day_backfill
 from cnequity.steps.http_common import write_fetched
 
-_SKIPPED = {"rows_written": 0, "status": "skipped", "reason": "tushare not configured"}
+
+@dataclass(frozen=True)
+class _Daily:
+    """A dataset asked one day at a time."""
+
+    group: str
+    description: str
+    date_col: str = "trade_date"
+    #: Drop codes outside ``instruments`` (B shares, delisted before the lake).
+    listed_only: bool = False
+    #: Days without rows are normal (announcements, weekly totals, Connect holidays).
+    sparse: bool = False
+    #: Visit non-trading days too, for what is announced on them.
+    calendar_days: bool = False
+    depends_on: tuple[str, ...] = ()
 
 
-def _by_day(
-    config: Config,
-    trade_date: date,
-    run_id: str,
-    dataset: str,
-    fetch_one: Callable[[date], pl.DataFrame],
-    *,
-    date_col: str = "trade_date",
-    sparse: bool = False,
-    calendar_days: bool | None = None,
-) -> dict:
-    """Backfill walks the window; a plain run fetches *trade_date* alone.
-
-    *sparse* datasets (announcements, weekly pledge totals) have days without
-    rows, so an empty day is normal for them; by default the walk then visits
-    calendar days, since announcements also fall on non-trading days.
-    """
-    from cnequity.sources.tushare import SOURCE
-    from cnequity.steps.common import walk_day_backfill
-
-    if backfill_of(config).active:
-        return walk_day_backfill(
-            config,
-            trade_date,
-            run_id,
-            dataset,
-            fetch_one,
-            source=SOURCE,
-            date_col=date_col,
-            floor=None,
-            calendar_days=sparse if calendar_days is None else calendar_days,
-            allow_empty_days=sparse,
-        )
-    df = fetch_one(trade_date)
-    if df.is_empty():
-        if sparse:
-            return {"rows_written": 0, "status": "success", "reason": "no rows for the day"}
-        raise SourceUnavailableError(f"{dataset}: tushare has no rows for {trade_date}")
-    return write_fetched(config, run_id, dataset, df, source=SOURCE)
+def _listed(group: str, description: str, **more) -> _Daily:
+    return _Daily(group, description, listed_only=True, depends_on=("instruments",), **more)
 
 
-def _enabled(config: Config) -> bool:
-    from cnequity.sources.tushare import tushare_enabled
-
-    return tushare_enabled(config)
+def _announced(group: str, description: str, date_col: str = "ann_date") -> _Daily:
+    return _listed(group, description, date_col=date_col, sparse=True, calendar_days=True)
 
 
-@register_step(
-    "convertible_bonds",
-    group="research",
-    description="Convertible and exchangeable bond terms (Tushare)",
-)
-def step_convertible_bonds(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """Re-read every bond's terms and offering from ``cb_basic`` and ``cb_issue``."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.convertible_bonds import SOURCE, fetch_bonds
-
-    df = fetch_bonds(config)
-    if df.is_empty():
-        raise SourceUnavailableError("convertible_bonds: tushare returned no rows")
-    return write_fetched(config, run_id, "convertible_bonds", df, source=SOURCE)
-
-
-@register_step(
-    "convertible_bond_bars",
-    group="research",
-    description="Daily convertible bond bars (Tushare)",
-)
-def step_convertible_bond_bars(
-    config: Config, trade_date: date, run_id: str, context: dict
-) -> dict:
-    """``cb_daily``, one session at a time."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.convertible_bonds import fetch_bars
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "convertible_bond_bars",
-        lambda day: fetch_bars(day, config=config),
-    )
-
-
-@register_step(
-    "holder_trades",
-    group="fundamentals",
-    depends_on=["instruments"],
-    description="Announced major-holder and executive trades (Tushare)",
-)
-def step_holder_trades(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``stk_holdertrade`` by announcement date; codes outside ``instruments`` are dropped."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.holder_events import fetch_holder_trades
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "holder_trades",
-        lambda day: fetch_holder_trades(day, config=config).filter(
-            pl.col("symbol").is_in(universe)
-        ),
-        date_col="ann_date",
-        sparse=True,
-    )
-
-
-@register_step(
-    "share_repurchases",
-    group="fundamentals",
-    depends_on=["instruments"],
-    description="Share buyback progress announcements (Tushare)",
-)
-def step_share_repurchases(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``repurchase`` by announcement date; codes outside ``instruments`` are dropped."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.holder_events import fetch_share_repurchases
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "share_repurchases",
-        lambda day: fetch_share_repurchases(day, config=config).filter(
-            pl.col("symbol").is_in(universe)
-        ),
-        date_col="ann_date",
-        sparse=True,
-    )
-
-
-@register_step(
-    "pledge_stats",
-    group="macro_risk",
-    depends_on=["instruments"],
-    description="Weekly share-pledge totals per stock (Tushare)",
-)
-def step_pledge_stats(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``pledge_stat`` by week-end date; other days are empty."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.holder_events import fetch_pledge_stats
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "pledge_stats",
-        lambda day: fetch_pledge_stats(day, config=config).filter(pl.col("symbol").is_in(universe)),
+_DAILY = {
+    "limit_prices": _listed("core", "Exchange limit-up / limit-down prices per stock (Tushare)"),
+    "fund_flow_tushare": _listed("capital", "Tushare's own order-size money flow per stock"),
+    "convertible_bond_bars": _Daily("research", "Daily convertible bond bars (Tushare)"),
+    "holder_trades": _announced(
+        "fundamentals", "Announced major-holder and executive trades (Tushare)"
+    ),
+    "share_repurchases": _announced(
+        "fundamentals", "Share buyback progress announcements (Tushare)"
+    ),
+    "pledge_stats": _listed(
+        "macro_risk",
+        "Weekly share-pledge totals per stock (Tushare)",
         date_col="end_date",
         sparse=True,
-        calendar_days=False,
-    )
-
-
-@register_step(
-    "chip_distribution",
-    group="capital",
-    depends_on=["instruments"],
-    description="Holding-cost distribution estimate per stock (Tushare)",
-)
-def step_chip_distribution(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``cyq_perf``, one session at a time."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.market_stats import fetch_chip_distribution
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "chip_distribution",
-        lambda day: fetch_chip_distribution(day, config=config).filter(
-            pl.col("symbol").is_in(universe)
-        ),
-    )
-
-
-@register_step(
-    "northbound_top10",
-    group="capital",
-    description="Ten most traded Connect stocks per channel (Tushare)",
-)
-def step_northbound_top10(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``hsgt_top10``; Connect is closed on some A-share sessions, so empty days are normal."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.market_stats import fetch_northbound_top10
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "northbound_top10",
-        lambda day: fetch_northbound_top10(day, config=config),
-        sparse=True,
-        calendar_days=False,
-    )
-
-
-@register_step(
-    "limit_events",
-    group="capital",
-    description="Stocks at the price limit each session, with seal times (Tushare)",
-)
-def step_limit_events(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``limit_list_d``, one session at a time; a quiet session can be empty."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.market_stats import fetch_limit_events
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "limit_events",
-        lambda day: fetch_limit_events(day, config=config),
-        sparse=True,
-        calendar_days=False,
-    )
-
-
-@register_step(
-    "futures_member_positions",
-    group="research",
-    description="Daily futures member volume and open-interest rankings (Tushare)",
-)
-def step_futures_member_positions(
-    config: Config, trade_date: date, run_id: str, context: dict
-) -> dict:
-    """``fut_holding``, one session at a time, every exchange."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.futures_positions import fetch_futures_member_positions
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "futures_member_positions",
-        lambda day: fetch_futures_member_positions(day, config=config),
-    )
-
-
-@register_step(
-    "earnings_forecasts",
-    group="fundamentals",
-    depends_on=["instruments"],
-    description="Company earnings forecasts (业绩预告) by announcement date (Tushare)",
-)
-def step_earnings_forecasts(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``forecast`` by announcement date; codes outside ``instruments`` are dropped."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.disclosures import fetch_earnings_forecasts
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "earnings_forecasts",
-        lambda day: fetch_earnings_forecasts(day, config=config).filter(
-            pl.col("symbol").is_in(universe)
-        ),
-        date_col="ann_date",
-        sparse=True,
-    )
-
-
-@register_step(
-    "investor_visits",
-    group="fundamentals",
-    depends_on=["instruments"],
-    description="Institutional investor visits to listed companies (Tushare)",
-)
-def step_investor_visits(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``stk_surv`` by visit date; codes outside ``instruments`` are dropped."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.disclosures import fetch_investor_visits
-    from cnequity.steps.common import load_symbols
-
-    universe = sorted(set(load_symbols(config)))
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "investor_visits",
-        lambda day: fetch_investor_visits(day, config=config).filter(
-            pl.col("symbol").is_in(universe)
-        ),
+    ),
+    "chip_distribution": _listed(
+        "capital", "Holding-cost distribution estimate per stock (Tushare)"
+    ),
+    "northbound_top10": _Daily(
+        "capital", "Ten most traded Connect stocks per channel (Tushare)", sparse=True
+    ),
+    "limit_events": _Daily(
+        "capital", "Stocks at the price limit each session, with seal times (Tushare)", sparse=True
+    ),
+    "futures_member_positions": _Daily(
+        "research", "Daily futures member volume and open-interest rankings (Tushare)"
+    ),
+    "earnings_forecasts": _announced(
+        "fundamentals",
+        "Company earnings forecasts (业绩预告) by announcement date (Tushare)",
+    ),
+    "investor_visits": _announced(
+        "fundamentals",
+        "Institutional investor visits to listed companies (Tushare)",
         date_col="visit_date",
+    ),
+    "hot_money_trades": _Daily(
+        "capital", "Hot-money traders' dragon-tiger trades per session (Tushare)", sparse=True
+    ),
+    "popularity_ranks": _Daily(
+        "research", "THS and EastMoney popularity lists (Tushare)", sparse=True
+    ),
+    "limit_ladder": _Daily(
+        "capital", "Consecutive limit-up runs per session (Tushare)", sparse=True
+    ),
+    "strongest_sectors": _Daily(
+        "research", "THS concept boards ranked by limit-ups (Tushare)", sparse=True
+    ),
+    "kpl_limit_ups": _Daily(
+        "capital", "开盘啦 limit-up list with seal times and reasons (Tushare)", sparse=True
+    ),
+    "fund_flow_ths_tushare": _Daily(
+        "capital", "THS net flow per stock by order size (Tushare)", sparse=True
+    ),
+    "investor_qa": _Daily(
+        "research",
+        "Investor questions and company answers on SSE/SZSE platforms (Tushare)",
         sparse=True,
-    )
+        calendar_days=True,
+        depends_on=("instruments",),
+    ),
+}
+
+#: Read whole on every run: (group, description).
+_WHOLE = {
+    "name_history": (
+        "core",
+        "Security name history, the ST labels on halted sessions included (Tushare)",
+    ),
+    "convertible_bonds": ("research", "Convertible and exchangeable bond terms (Tushare)"),
+    "hot_money_traders": ("capital", "Hot-money trader roster with the seats they use (Tushare)"),
+}
+
+#: Each bond's whole history, one bond per request.
+_BY_BOND = {
+    "convertible_bond_calls": "Convertible bond redemption announcements (Tushare)",
+    "convertible_bond_conversions": "Convertible bond conversion reports (Tushare)",
+    "convertible_bond_coupons": "Convertible bond coupon rates per interest year (Tushare)",
+}
+
+#: Each stock's whole history, one stock per request.
+_BY_STOCK = {
+    "executives": "Announced board members, supervisors and executives (Tushare)",
+    "executive_compensation": "Executive pay and shareholdings per report period (Tushare)",
+}
+
+#: Codes per staged file of a one-request-per-code read.
+_FLUSH_CODES = 200
 
 
-@register_step(
-    "business_segments",
-    group="fundamentals",
-    depends_on=["instruments"],
-    description="Revenue, cost and gross profit by product, region and industry (Tushare)",
-)
-def step_business_segments(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
+def _register(
+    dataset: str,
+    run: Callable[[Config, date, str], dict],
+    group: str,
+    description: str,
+    depends_on: Iterable[str] = (),
+) -> None:
+    def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
+        if not tushare_enabled(config):
+            return {"rows_written": 0, "status": "skipped", "reason": "tushare not configured"}
+        return run(config, trade_date, run_id)
+
+    step.__name__ = step.__qualname__ = f"step_{dataset}"
+    step.__doc__ = f"{description}. Skipped without a token."
+    register_step(dataset, group=group, depends_on=list(depends_on), description=description)(step)
+
+
+def _daily_run(dataset: str, spec: _Daily) -> Callable[[Config, date, str], dict]:
+    """A backfill walks the window; a plain run fetches the trade date alone."""
+
+    def run(config: Config, trade_date: date, run_id: str) -> dict:
+        universe = sorted(set(load_symbols(config))) if spec.listed_only else None
+
+        def fetch_day(day: date) -> pl.DataFrame:
+            frame = tables.fetch(dataset, day, config=config)
+            return frame if universe is None else frame.filter(pl.col("symbol").is_in(universe))
+
+        if backfill_of(config).active:
+            return walk_day_backfill(
+                config,
+                trade_date,
+                run_id,
+                dataset,
+                fetch_day,
+                source=SOURCE,
+                date_col=spec.date_col,
+                floor=None,
+                calendar_days=spec.calendar_days,
+                allow_empty_days=spec.sparse,
+            )
+        df = fetch_day(trade_date)
+        if df.is_empty():
+            if spec.sparse:
+                return {"rows_written": 0, "status": "success", "reason": "no rows for the day"}
+            raise SourceUnavailableError(f"{dataset}: tushare has no rows for {trade_date}")
+        return write_fetched(config, run_id, dataset, df, source=SOURCE)
+
+    return run
+
+
+def _whole_run(dataset: str) -> Callable[[Config, date, str], dict]:
+    def run(config: Config, trade_date: date, run_id: str) -> dict:
+        if dataset == "convertible_bonds":
+            from cnequity.datasets.tushare.convertible_bonds import fetch_bonds
+
+            df = fetch_bonds(config)
+        else:
+            df = tables.fetch(dataset, config=config)
+        if df.is_empty():
+            raise SourceUnavailableError(f"{dataset}: tushare returned no rows")
+        return write_fetched(config, run_id, dataset, df, source=SOURCE)
+
+    return run
+
+
+def _bond_codes(config: Config, client: TushareClient) -> list[str]:
+    from cnequity.datasets.tushare.convertible_bonds import fetch_bonds
+
+    return sorted(fetch_bonds(config, client=client)["symbol"].to_list())
+
+
+def _stock_codes(config: Config, client: TushareClient) -> list[str]:
+    asked = backfill_of(config).symbol_list()
+    if asked:
+        return asked
+    meta = instrument_metadata(config)
+    return sorted(meta.filter(pl.col("asset_type") == "stock")["symbol"].unique().to_list())
+
+
+def _by_code_run(
+    dataset: str, codes_of: Callable[[Config, TushareClient], list[str]]
+) -> Callable[[Config, date, str], dict]:
+    """Fetch each code's whole history and stage it in chunks; for date-blind APIs."""
+
+    def run(config: Config, trade_date: date, run_id: str) -> dict:
+        written = 0
+        with TushareClient(config) as client:
+            codes = codes_of(config, client)
+            for start in range(0, len(codes), _FLUSH_CODES):
+                frames = [
+                    frame
+                    for code in codes[start : start + _FLUSH_CODES]
+                    if (frame := tables.fetch(dataset, code, config=config, client=client)).height
+                ]
+                if frames:
+                    result = write_fetched(
+                        config,
+                        run_id,
+                        dataset,
+                        pl.concat(frames),
+                        source=SOURCE,
+                        # Its own file: a shared name keeps only the last chunk.
+                        batch_id=f"codes-{start:06d}",
+                    )
+                    written += int(result.get("rows_written", 0))
+        return {"rows_written": written, "status": "success", "codes": len(codes)}
+
+    return run
+
+
+def _business_segments(config: Config, trade_date: date, run_id: str) -> dict:
     """``fina_mainbz_vip`` per report period.
 
     A plain run re-reads the two latest period ends, which reports are still
     arriving for; a backfill walks every period end in its window.
     """
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.disclosures import fetch_business_segments
-    from cnequity.sources.tushare import SOURCE, TushareClient
-    from cnequity.steps.common import load_symbols
-
     window = backfill_of(config)
     if window.active:
         earliest, latest = get_dataset("business_segments").history_bounds(trade_date, config)
@@ -364,223 +269,35 @@ def step_business_segments(config: Config, trade_date: date, run_id: str, contex
     written = 0
     with TushareClient(config) as client:
         for period in periods:
-            df = fetch_business_segments(period, config=config, client=client).filter(
-                pl.col("symbol").is_in(universe)
-            )
+            df = tables.fetch("business_segments", period, config=config, client=client)
+            df = df.filter(pl.col("symbol").is_in(universe))
             if df.height:
-                result = write_fetched(config, run_id, "business_segments", df, source=SOURCE)
+                result = write_fetched(
+                    config,
+                    run_id,
+                    "business_segments",
+                    df,
+                    source=SOURCE,
+                    batch_id=f"period-{period}",
+                )
                 written += int(result.get("rows_written", 0))
     return {"rows_written": written, "status": "success", "periods": len(periods)}
 
 
-def _per_code(
-    config: Config,
-    run_id: str,
-    dataset: str,
-    codes: list[str],
-    fetch_one: Callable[[str], pl.DataFrame],
-    *,
-    flush_every: int = 200,
-) -> dict:
-    """Fetch each code's whole history and stage it in chunks; for date-blind APIs."""
-    from cnequity.sources.tushare import SOURCE
-
-    written, buffer = 0, []
-    for i, code in enumerate(codes, 1):
-        frame = fetch_one(code)
-        if frame.height:
-            buffer.append(frame)
-        if buffer and (i % flush_every == 0 or i == len(codes)):
-            result = write_fetched(config, run_id, dataset, pl.concat(buffer), source=SOURCE)
-            written += int(result.get("rows_written", 0))
-            buffer = []
-    return {"rows_written": written, "status": "success", "codes": len(codes)}
-
-
-def _stock_codes(config: Config) -> list[str]:
-    from cnequity.steps.common import instrument_metadata
-
-    meta = instrument_metadata(config)
-    return sorted(meta.filter(pl.col("asset_type") == "stock")["symbol"].unique().to_list())
-
-
-@register_step(
-    "hot_money_traders",
-    group="capital",
-    description="Hot-money trader roster with the seats they use (Tushare)",
-)
-def step_hot_money_traders(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """Re-read the whole ``hm_list`` roster."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.hot_money import SOURCE, fetch_hot_money_traders
-
-    df = fetch_hot_money_traders(config=config)
-    if df.is_empty():
-        raise SourceUnavailableError("hot_money_traders: tushare returned no rows")
-    return write_fetched(config, run_id, "hot_money_traders", df, source=SOURCE)
-
-
-@register_step(
-    "hot_money_trades",
-    group="capital",
-    description="Hot-money traders' dragon-tiger trades per session (Tushare)",
-)
-def step_hot_money_trades(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``hm_detail``, one session at a time."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.hot_money import fetch_hot_money_trades
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "hot_money_trades",
-        lambda day: fetch_hot_money_trades(day, config=config),
-        sparse=True,
-        calendar_days=False,
+for _name, _spec in _DAILY.items():
+    _register(_name, _daily_run(_name, _spec), _spec.group, _spec.description, _spec.depends_on)
+for _name, (_group, _description) in _WHOLE.items():
+    _register(_name, _whole_run(_name), _group, _description)
+for _name, _description in _BY_BOND.items():
+    _register(_name, _by_code_run(_name, _bond_codes), "research", _description)
+for _name, _description in _BY_STOCK.items():
+    _register(
+        _name, _by_code_run(_name, _stock_codes), "fundamentals", _description, ["instruments"]
     )
-
-
-def _bond_events_step(dataset: str):
-    def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-        if not _enabled(config):
-            return dict(_SKIPPED)
-        from cnequity.datasets.tushare.convertible_bond_events import fetch_bond_events
-        from cnequity.datasets.tushare.convertible_bonds import fetch_bonds
-        from cnequity.sources.tushare import TushareClient
-
-        with TushareClient(config) as client:
-            codes = sorted(fetch_bonds(config, client=client)["symbol"].to_list())
-            return _per_code(
-                config,
-                run_id,
-                dataset,
-                codes,
-                lambda code: fetch_bond_events(dataset, code, config=config, client=client),
-            )
-
-    step.__doc__ = f"Every bond's whole ``{dataset}`` history, one bond per request."
-    return step
-
-
-for _name, _description in (
-    ("convertible_bond_calls", "Convertible bond redemption announcements (Tushare)"),
-    ("convertible_bond_conversions", "Convertible bond conversion reports (Tushare)"),
-    ("convertible_bond_coupons", "Convertible bond coupon rates per interest year (Tushare)"),
-):
-    register_step(_name, group="research", description=_description)(_bond_events_step(_name))
-
-
-def _sentiment_day_step(dataset: str):
-    def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-        if not _enabled(config):
-            return dict(_SKIPPED)
-        from cnequity.datasets.tushare import sentiment_lists
-
-        return _by_day(
-            config,
-            trade_date,
-            run_id,
-            dataset,
-            lambda day: sentiment_lists.fetch_day(dataset, day, config=config),
-            sparse=True,
-            calendar_days=False,
-        )
-
-    step.__doc__ = f"``{dataset}``, one session at a time."
-    return step
-
-
-for _name, _group, _description in (
-    (
-        "popularity_ranks",
-        "research",
-        "THS and EastMoney popularity lists (Tushare)",
-    ),
-    (
-        "limit_ladder",
-        "capital",
-        "Consecutive limit-up runs per session (Tushare)",
-    ),
-    (
-        "strongest_sectors",
-        "research",
-        "THS concept boards ranked by limit-ups (Tushare)",
-    ),
-    (
-        "kpl_limit_ups",
-        "capital",
-        "开盘啦 limit-up list with seal times and reasons (Tushare)",
-    ),
-    (
-        "fund_flow_ths_tushare",
-        "capital",
-        "THS net flow per stock by order size (Tushare)",
-    ),
-):
-    register_step(_name, group=_group, description=_description)(_sentiment_day_step(_name))
-
-
-@register_step(
-    "investor_qa",
-    group="research",
-    depends_on=["instruments"],
-    description="Investor questions and company answers on SSE/SZSE platforms (Tushare)",
+_register(
+    "business_segments",
+    _business_segments,
+    "fundamentals",
+    "Revenue, cost and gross profit by product, region and industry (Tushare)",
+    ["instruments"],
 )
-def step_investor_qa(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    """``irm_qa_sh`` and ``irm_qa_sz`` by publication day, calendar days included."""
-    if not _enabled(config):
-        return dict(_SKIPPED)
-    from cnequity.datasets.tushare.company_people import fetch_investor_qa
-
-    return _by_day(
-        config,
-        trade_date,
-        run_id,
-        "investor_qa",
-        lambda day: fetch_investor_qa(day, config=config),
-        sparse=True,
-    )
-
-
-def _people_step(dataset: str, fetch_name: str):
-    def step(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-        if not _enabled(config):
-            return dict(_SKIPPED)
-        from cnequity.datasets.tushare import company_people
-        from cnequity.sources.tushare import TushareClient
-
-        fetch = getattr(company_people, fetch_name)
-        codes = backfill_of(config).symbol_list() or _stock_codes(config)
-        with TushareClient(config) as client:
-            return _per_code(
-                config,
-                run_id,
-                dataset,
-                codes,
-                lambda code: fetch(code, config=config, client=client),
-            )
-
-    step.__doc__ = f"Every stock's whole ``{dataset}`` history, one stock per request."
-    return step
-
-
-for _name, _fetch, _group, _description in (
-    (
-        "executives",
-        "fetch_executives",
-        "fundamentals",
-        "Announced board members, supervisors and executives (Tushare)",
-    ),
-    (
-        "executive_compensation",
-        "fetch_executive_compensation",
-        "fundamentals",
-        "Executive pay and shareholdings per report period (Tushare)",
-    ),
-):
-    register_step(_name, group=_group, depends_on=["instruments"], description=_description)(
-        _people_step(_name, _fetch)
-    )
