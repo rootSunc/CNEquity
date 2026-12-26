@@ -573,6 +573,17 @@ MARGIN_TRADING_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
+# An ETF's total shares after the session's clearing, as the exchanges publish
+# them the next morning: raw, not restated for later splits.
+ETF_SHARES_SCHEMA = {
+    "symbol": pl.Utf8,
+    "trade_date": pl.Date,
+    "total_shares": pl.Float64,
+    "source": pl.Utf8,
+    "data_version": pl.Utf8,
+    "fetched_at": FETCHED_AT_DTYPE,
+}
+
 NORTHBOUND_HOLDINGS_SCHEMA = {
     "symbol": pl.Utf8,
     "trade_date": pl.Date,
@@ -1533,6 +1544,7 @@ DATASET_SCHEMAS = {
     "top_holders": TOP_HOLDERS_SCHEMA,
     "fund_flow": FUND_FLOW_SCHEMA,
     "margin_trading": MARGIN_TRADING_SCHEMA,
+    "etf_shares": ETF_SHARES_SCHEMA,
     "northbound_holdings": NORTHBOUND_HOLDINGS_SCHEMA,
     "northbound_flows": NORTHBOUND_FLOWS_SCHEMA,
     "valuation_metrics": VALUATION_METRICS_SCHEMA,
@@ -1656,6 +1668,7 @@ PRIMARY_KEYS = {
     ],
     "fund_flow": ["symbol", "trade_date"],
     "margin_trading": ["symbol", "trade_date"],
+    "etf_shares": ["symbol", "trade_date"],
     "northbound_holdings": ["symbol", "trade_date", "channel"],
     "northbound_flows": ["trade_date", "channel"],
     "valuation_metrics": ["symbol", "trade_date"],

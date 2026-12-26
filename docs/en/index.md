@@ -173,7 +173,7 @@ Every row carries `source`, `data_version`, and `fetched_at`. Each publication i
 <div class="cne-head" markdown>
 <span class="cne-kicker">Data</span>
 
-## 88 datasets, tiered by research use {#coverage}
+## 89 datasets, tiered by research use {#coverage}
 
 Minutes, trade snapshots, futures and options, and best-effort datasets are off by default; turn them on in the config. Click a tier to jump to it in the [dataset catalog](datasets/catalog.md).
 </div>
@@ -184,7 +184,7 @@ Minutes, trade snapshots, futures and options, and best-effort datasets are off 
 | [L1](datasets/catalog.md#l1-prices) | Market data | <span class="cne-bar" style="--n:13"></span>13 | `daily_bars` `adj_factors` `index_bars` `minute_bars` `delisting_events` |
 | [L2](datasets/catalog.md#l2-corporate-events) | Corporate events | <span class="cne-bar" style="--n:9"></span>9 | `corporate_actions` `announcement_index` `earnings_forecasts` `holder_trades` |
 | [L3](datasets/catalog.md#l3-fundamentals) | Fundamentals | <span class="cne-bar" style="--n:9"></span>9 | `financial_statement_items` `valuation_metrics` `share_structure` `top_holders` |
-| [L4](datasets/catalog.md#l4-capital-flows) | Capital and flows | <span class="cne-bar" style="--n:17"></span>17 | `northbound_holdings` `margin_trading` `dragon_tiger` `block_trades` `fund_flow` |
+| [L4](datasets/catalog.md#l4-capital-flows) | Capital and flows | <span class="cne-bar" style="--n:18"></span>18 | `northbound_holdings` `margin_trading` `dragon_tiger` `block_trades` `fund_flow` |
 | [L5](datasets/catalog.md#l5-industry-structure) | Industry structure | <span class="cne-bar" style="--n:4"></span>4 | `index_constituents` `industry_members` `sector_members` |
 | [L6](datasets/catalog.md#l6-macro) | Macro | <span class="cne-bar" style="--n:2"></span>2 | `macro_indicators` `market_breadth` |
 | [L7](datasets/catalog.md#l7-sentiment--rotation) | News and rotation | <span class="cne-bar" style="--n:13"></span>13 | `news_headlines` `investor_qa` `popularity_ranks` `sector_bars` |

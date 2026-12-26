@@ -2172,6 +2172,26 @@ _SPECS = [
         partition_granularity="month",
         max_staleness_days=2,
     ),
+    # Both exchanges' ETF share totals after clearing. A session's final figures
+    # are out by the next business morning, so the run of the day itself gets an
+    # empty answer. That one is asked again until the reader stops waiting
+    # (``datasets.etf_shares.exchange.GRACE_DAYS``).
+    DatasetSpec(
+        "etf_shares",
+        support="extended",
+        unit_contract={"total_shares": "share"},
+        coverage=Coverage("session", column="trade_date", settle=timedelta(days=5)),
+        # Shanghai's first published session; Shenzhen's is 2016-12-27.
+        history_floor_date=date(2012, 1, 4),
+        session_rows=True,
+        value_rules=ValueRules(non_null=("total_shares",)),
+        sources=Sources(primary_source="exchange"),
+        tier="L4",
+        partition_col="trade_date",
+        partition_granularity="month",
+        max_staleness_days=2,
+        required=False,
+    ),
     # Per-stock northbound holdings are quarterly since Aug 2024; tolerate the
     # gap to the next quarter-end before flagging stale.
     DatasetSpec(

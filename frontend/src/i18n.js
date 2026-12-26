@@ -101,6 +101,7 @@ const DATASETS = {
   fund_flow: ["资金流向", "Fund flow"],
   fund_flow_ths: ["同花顺资金流", "THS fund flow"],
   margin_trading: ["融资融券", "Margin trading"],
+  etf_shares: ["ETF 份额", "ETF shares"],
   northbound_holdings: ["北向持股", "Northbound holdings"],
   northbound_flows: ["北向资金", "Northbound flows"],
   dragon_tiger: ["龙虎榜", "Dragon-tiger list"],

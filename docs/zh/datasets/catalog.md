@@ -104,6 +104,7 @@ cne contract diff old-contract.json dataset-contract.json
 | fund_flow_ths_tushare | best_effort | tushare | by_date | — | 2024-10-01 |
 | fund_flow | best_effort | eastmoney | snapshot_only | tushare (API key) | 2023-09-11 |
 | margin_trading | extended | exchange | by_date | — | 2010-03-31 |
+| etf_shares | extended | exchange | by_date | — | 2012-01-04 |
 | northbound_holdings | best_effort | eastmoney | by_date | — | — |
 | northbound_flows | best_effort | eastmoney | by_date | — | 2014-11-17 至 2024-08-16（来源已停更） |
 | dragon_tiger | extended | eastmoney | by_date | — | — |

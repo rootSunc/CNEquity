@@ -9,6 +9,7 @@ from cnequity.steps import (  # noqa: F401
     economic_calendar,
     economic_events,
     etf_profiles,
+    etf_shares,
     events,
     finalize,
     fsi_peer,

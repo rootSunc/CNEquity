@@ -173,7 +173,7 @@ hide:
 <div class="cne-head" markdown>
 <span class="cne-kicker">数据</span>
 
-## 88 个数据集，按研究用途分层 {#coverage}
+## 89 个数据集，按研究用途分层 {#coverage}
 
 分钟线、分笔、期货期权和尽力而为数据集默认关闭，需要时在配置中打开。点层次跳到[数据集目录](datasets/catalog.md)对应位置。
 </div>
@@ -184,7 +184,7 @@ hide:
 | [L1](datasets/catalog.md#l1-行情) | 行情 | <span class="cne-bar" style="--n:13"></span>13 | `daily_bars` `adj_factors` `index_bars` `minute_bars` `delisting_events` |
 | [L2](datasets/catalog.md#l2-公司事件) | 公司事件 | <span class="cne-bar" style="--n:9"></span>9 | `corporate_actions` `announcement_index` `earnings_forecasts` `holder_trades` |
 | [L3](datasets/catalog.md#l3-基本面) | 基本面 | <span class="cne-bar" style="--n:9"></span>9 | `financial_statement_items` `valuation_metrics` `share_structure` `top_holders` |
-| [L4](datasets/catalog.md#l4-资金面) | 资金面 | <span class="cne-bar" style="--n:17"></span>17 | `northbound_holdings` `margin_trading` `dragon_tiger` `block_trades` `fund_flow` |
+| [L4](datasets/catalog.md#l4-资金面) | 资金面 | <span class="cne-bar" style="--n:18"></span>18 | `northbound_holdings` `margin_trading` `dragon_tiger` `block_trades` `fund_flow` |
 | [L5](datasets/catalog.md#l5-结构行业) | 结构行业 | <span class="cne-bar" style="--n:4"></span>4 | `index_constituents` `industry_members` `sector_members` |
 | [L6](datasets/catalog.md#l6-宏观) | 宏观 | <span class="cne-bar" style="--n:2"></span>2 | `macro_indicators` `market_breadth` |
 | [L7](datasets/catalog.md#l7-舆情--轮动) | 舆情与轮动 | <span class="cne-bar" style="--n:13"></span>13 | `news_headlines` `investor_qa` `popularity_ranks` `sector_bars` |

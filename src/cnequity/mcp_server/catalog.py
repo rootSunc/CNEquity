@@ -206,7 +206,7 @@ TOOLS: list[dict] = [
         "name": "query_dataset",
         "description": (
             "Read any other dataset by date window and symbol — fund_flow, "
-            "margin_trading, dragon_tiger, block_trades, northbound_holdings, "
+            "margin_trading, etf_shares, dragon_tiger, block_trades, northbound_holdings, "
             "share_unlock_schedule, corporate_actions, valuation_metrics, "
             "index_constituents and the rest. Call describe_lake for the full "
             "list and each one's coverage. Bars go through query_bars and "
