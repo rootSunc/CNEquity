@@ -28,9 +28,11 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import polars as pl
+
+from cnequity.domain.numeric import finite_float
 
 if TYPE_CHECKING:
     from cnequity.sources.ths_official import ThsOfficialClient
@@ -61,16 +63,6 @@ _OUTPUT_SCHEMA = {
     "total_mv": pl.Float64,
     "float_mv": pl.Float64,
 }
-
-
-def _finite(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def fetch_valuation_snapshot(
@@ -126,7 +118,7 @@ def fetch_valuation_snapshot(
             if not symbol:
                 continue
             values = {
-                column: _finite(item.get(field)) for column, field in VALUATION_FIELDS.items()
+                column: finite_float(item.get(field)) for column, field in VALUATION_FIELDS.items()
             }
             if all(value is None for value in values.values()):
                 continue

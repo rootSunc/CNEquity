@@ -18,6 +18,7 @@ from datetime import date
 
 import polars as pl
 
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.symbols import parse_symbol
 from cnequity.sources.baostock.session import (
     capture_wire,
@@ -116,16 +117,6 @@ def _value(row: list[str], positions: dict[str, int], name: str) -> str:
     return row[index]
 
 
-def _parse_date(raw: object) -> date | None:
-    text = str(raw or "").strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
 def _action_rows(
     symbol: str,
     row: list[str],
@@ -143,7 +134,7 @@ def _action_rows(
         )
         return []
 
-    ex_date = _parse_date(_value(row, positions, "dividOperateDate"))
+    ex_date = leading_date(_value(row, positions, "dividOperateDate"))
     if ex_date is None or not (start <= ex_date <= end):
         return []
 
@@ -210,9 +201,9 @@ def _action_rows(
                 **common,
                 "action_type": "cash_dividend",
                 "cash_dividend": values["dividCashPsBeforeTax"],
-                "payment_date": _parse_date(_value(row, positions, "dividPayDate")),
+                "payment_date": leading_date(_value(row, positions, "dividPayDate")),
                 "payment_source": "baostock:dividPayDate"
-                if _parse_date(_value(row, positions, "dividPayDate"))
+                if leading_date(_value(row, positions, "dividPayDate"))
                 else None,
             }
         )

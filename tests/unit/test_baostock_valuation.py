@@ -8,11 +8,11 @@ import polars as pl
 import pytest
 
 from cnequity.datasets.valuation_metrics.baostock import (
-    _to_float,
     fetch_valuation_history,
     to_baostock_symbol,
 )
 from cnequity.domain.datasets import get_dataset
+from cnequity.domain.numeric import finite_float
 from cnequity.domain.schemas import VALUATION_METRICS_SCHEMA
 
 
@@ -23,8 +23,8 @@ def test_to_baostock_symbol():
 
 
 def test_valuation_numeric_parser_rejects_nonfinite_values():
-    assert _to_float("nan") is None
-    assert _to_float("inf") is None
+    assert finite_float("nan") is None
+    assert finite_float("inf") is None
 
 
 class _FakeResultSet:

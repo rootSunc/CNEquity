@@ -1,8 +1,9 @@
-"""Numeric parsing helpers shared by source adapters."""
+"""Number and date parsing shared by source adapters."""
 
 from __future__ import annotations
 
 import math
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from numbers import Integral
 
@@ -35,3 +36,25 @@ def finite_int64(
     if numeric < minimum or numeric > maximum:
         raise ValueError(f"integer outside Int64 range: {value!r}")
     return int(numeric)
+
+
+def finite_float(value: object) -> float | None:
+    """A vendor's number, or ``None`` when it is absent, unreadable or not finite."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def leading_date(value: object) -> date | None:
+    """The date a vendor's ``YYYY-MM-DD[ time]`` text opens with, or ``None``."""
+    text = str(value or "").strip()
+    if len(text) < 10:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None

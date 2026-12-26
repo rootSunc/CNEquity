@@ -31,13 +31,13 @@ from cnequity.datasets.eastmoney_windows import (
     NOTICE_DATE,
     ShareholderCapture,
     ShareholderProgress,
-    _em_date,
     _range_filter,
     _rows_in_date_window,
     read_window,
     replay_window,
 )
 from cnequity.domain.industry_levels import em_member_levels
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.quarters import quarter_ends
 from cnequity.domain.valuation import MV_VENDOR_REPORTED
 from cnequity.domain.value_rules import apply_value_rules
@@ -71,7 +71,7 @@ def num(name: str) -> Column:
 
 
 def day(name: str) -> Column:
-    return Column(pl.Date, lambda row, _: _em_date(row.get(name)))
+    return Column(pl.Date, lambda row, _: leading_date(row.get(name)))
 
 
 def text(name: str, missing: str | None = None) -> Column:
@@ -193,7 +193,9 @@ def _target_price(row: Row) -> float | None:
 
 def _first_date(*names: str) -> Column:
     """The first of *names* that carries a date."""
-    return of(pl.Date, lambda row: next(filter(None, (_em_date(row.get(n)) for n in names)), None))
+    return of(
+        pl.Date, lambda row: next(filter(None, (leading_date(row.get(n)) for n in names)), None)
+    )
 
 
 def _sector_code(row: Row) -> str | None:

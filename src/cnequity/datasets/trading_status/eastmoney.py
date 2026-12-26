@@ -10,6 +10,7 @@ from datetime import date
 
 import polars as pl
 
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.symbols import format_symbol, infer_exchange_from_code, is_all_a_symbol
 from cnequity.domain.trading_status import STATUS_NORMAL, STATUS_SUSPENDED
 from cnequity.sources.eastmoney_client import EastMoneyClient
@@ -27,18 +28,8 @@ def _exchange_from_code(code: str) -> str:
     return infer_exchange_from_code(code)
 
 
-def _em_date(value: object) -> date | None:
-    text = str(value or "").strip()
-    if len(text) < 10:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
 def _suspension_covers(item: dict, trade_date: date) -> bool:
-    stop_date = _em_date(
+    stop_date = leading_date(
         item.get("STOP_DATE") or item.get("SUSPEND_START_DATE") or item.get("SUSPEND_START_TIME")
     )
     if stop_date is None or stop_date > trade_date:
@@ -47,7 +38,7 @@ def _suspension_covers(item: dict, trade_date: date) -> bool:
     resume_raw = str(item.get("RESUME_DATE") or item.get("SUSPEND_END_TIME") or "").strip().lower()
     if not resume_raw or resume_raw == "null":
         return True
-    resume_date = _em_date(resume_raw)
+    resume_date = leading_date(resume_raw)
     return resume_date is not None and resume_date >= trade_date
 
 

@@ -7,7 +7,6 @@ daily row. Importing them is an operator choice, not the normal backfill route.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import uuid
@@ -19,6 +18,7 @@ import polars as pl
 from cnequity.datasets.derivatives.shfe_archive import iter_archive
 from cnequity.query.parquet_scan import dataset_files, scan_parquet_files
 from cnequity.steps.common import write_simple
+from cnequity.storage.revisions import sha256_file
 from equitylake_core.files import replace_with_retry, write_json_atomic
 
 _MAX_ARCHIVE_BYTES = 1_000_000_000
@@ -34,18 +34,10 @@ _MISSING_FIELDS = {
 }
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def _retain_archive(config, path: Path, digest: str) -> Path:
     target = config.meta_root / "derivatives" / "annual_archives" / f"{digest}.zip"
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_file() and _sha256(target) == digest:
+    if target.is_file() and sha256_file(target) == digest:
         return target
     temporary = target.with_name(f"{target.name}.tmp-{uuid.uuid4().hex}")
     try:
@@ -53,7 +45,7 @@ def _retain_archive(config, path: Path, digest: str) -> Path:
             shutil.copyfileobj(source, sink, 1024 * 1024)
             sink.flush()
             os.fsync(sink.fileno())
-        if _sha256(temporary) != digest:
+        if sha256_file(temporary) != digest:
             raise OSError("annual archive changed while it was being copied")
         replace_with_retry(temporary, target)
     finally:
@@ -106,7 +98,7 @@ def import_shfe_annual(
     if not first <= start <= end <= last:
         raise ValueError("annual import range must be within the archive year")
 
-    digest = _sha256(path)
+    digest = sha256_file(path)
     retained = _retain_archive(config, path, digest)
     existing = _curated_keys(config, dataset, year)
     seen: set[tuple[str, date]] = set()

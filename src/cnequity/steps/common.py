@@ -22,7 +22,6 @@ from cnequity.domain.datasets import (
 from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.market_time import last_closed_session, live_feed_ends, shanghai_today
 from cnequity.domain.schemas import data_version_for, with_provenance
-from cnequity.domain.symbols import is_subscription_placeholder
 from cnequity.orchestrator.outcomes import (
     CapabilityLimitError,
     SourcePayloadError,
@@ -38,6 +37,7 @@ from cnequity.storage.instrument_catalog import load_curated_instruments as load
 from cnequity.storage.instrument_catalog import (
     load_curated_trading_status as load_curated_trading_status,
 )
+from cnequity.storage.instruments import without_subscription_placeholders
 
 logger = logging.getLogger(__name__)
 
@@ -273,19 +273,6 @@ def _load_staged_instruments(config: Config) -> pl.DataFrame | None:
 
     frame = pl.concat([pl.read_parquet(path) for path in files], how="diagonal_relaxed")
     return dedupe_by_primary_key(frame, "instruments")
-
-
-def _without_subscription_placeholders(frame: pl.DataFrame) -> pl.DataFrame:
-    """Keep transport-level subscription stubs out of downstream universes."""
-    if frame.is_empty():
-        return frame
-    names = frame["name"].to_list() if "name" in frame.columns else [None] * frame.height
-    symbols = frame["symbol"].to_list() if "symbol" in frame.columns else [None] * frame.height
-    keep = [
-        not is_subscription_placeholder(name, symbol)
-        for name, symbol in zip(names, symbols, strict=True)
-    ]
-    return frame.filter(pl.Series(keep))
 
 
 def walks_calendar_days(dataset: str) -> bool:
@@ -776,13 +763,13 @@ def load_symbols(config: Config) -> list[str]:
     """Universe symbols: curated and staged instruments (see above), else the source."""
     frame = _known_instruments(config)
     if frame is not None:
-        return _without_subscription_placeholders(frame)["symbol"].drop_nulls().to_list()
+        return without_subscription_placeholders(frame)["symbol"].drop_nulls().to_list()
     df = fetch_instruments(
         rate_limit=config.tdx_rate_limit_spec(),
         allow_mock=config.tdx_allow_mock,
         config=config,
     )
-    df = _without_subscription_placeholders(df)
+    df = without_subscription_placeholders(df)
     return df["symbol"].to_list()
 
 
@@ -803,7 +790,7 @@ def instrument_metadata(config: Config) -> pl.DataFrame:
         return empty
     # Routing precedes compaction of today's instruments. Use the same
     # published evidence here so the first recovery run can fetch the bars.
-    frame = reconcile_beijing_delistings(config, _without_subscription_placeholders(known))
+    frame = reconcile_beijing_delistings(config, without_subscription_placeholders(known))
     if "symbol" not in frame.columns:
         return empty
     columns = [

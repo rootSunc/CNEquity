@@ -37,7 +37,9 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+
+from cnequity.domain.numeric import finite_float
 
 if TYPE_CHECKING:
     from cnequity.sources.ths_official import ThsOfficialClient
@@ -99,16 +101,6 @@ def _report_period(period_end_ms: int | None) -> str | None:
         return None
     end = datetime.fromtimestamp(period_end_ms / 1000, tz=CST).date()
     return f"{end.year}Q{(end.month - 1) // 3 + 1}"
-
-
-def _finite(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def fetch_statements(
@@ -188,7 +180,7 @@ def fetch_statements(
                     local_missing.add((symbol, period))
                     continue
                 for item_code, field in mapping.items():
-                    value = _finite(item.get(field))
+                    value = finite_float(item.get(field))
                     if value is None:
                         continue
                     local.append(

@@ -32,16 +32,14 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import re
 from datetime import date, datetime, time
-from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
 import polars as pl
 
-from cnequity.domain.numeric import finite_int64
+from cnequity.domain.numeric import finite_float, finite_int64
 from cnequity.sources import sina
 from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
@@ -134,16 +132,6 @@ def request_for(lane: str, sina_symbol: str) -> Request:
     )
 
 
-def _f(x: Any) -> float | None:
-    if x is None or x == "":
-        return None
-    try:
-        parsed = float(x)
-    except (TypeError, ValueError):
-        return None
-    return parsed if math.isfinite(parsed) else None
-
-
 def _payload(request: Request, body: bytes, lane: str) -> list:
     if lane == "domestic":
         match = _ARRAY.search(body or b"")
@@ -217,7 +205,7 @@ class CommodityBars:
                     symbol,
                 )
                 continue
-            open_, high, low, close, vol = (_f(item.get(field)) for field in prices)
+            open_, high, low, close, vol = (finite_float(item.get(field)) for field in prices)
             if (
                 close is None
                 or open_ is None
@@ -234,7 +222,7 @@ class CommodityBars:
             except ValueError:
                 logger.warning("%s commodity_bars: malformed volume for %s: %r", lane, symbol, item)
                 continue
-            oi = _f(item.get(position))
+            oi = finite_float(item.get(position))
             rows.append(
                 {
                     "symbol": symbol,

@@ -23,6 +23,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.market_profile import serves
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.symbols import parse_symbol
 from cnequity.sources.raw_capture import configured_archive
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
@@ -130,16 +131,6 @@ def _empty() -> pl.DataFrame:
     return pl.DataFrame(schema=_OUTPUT_SCHEMA)
 
 
-def _parse_date(raw: object) -> date | None:
-    text = str(raw or "").strip()
-    if not text or text in {"--", "-", "—"}:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
 def _parse_plan(plan: str) -> dict[str, float | None]:
     """Convert a per-10-share Chinese plan into per-share fields."""
     values: dict[str, float | None] = {
@@ -188,7 +179,7 @@ def _rows_from_page(symbol: str, html: str, start: date, end: date) -> list[dict
         # ignored by the progress/date/action checks below.
         if len(cells) < 9 or not cells[8].startswith("实施方案"):
             continue
-        ex_date = _parse_date(cells[6])
+        ex_date = leading_date(cells[6])
         if ex_date is None or not (start <= ex_date <= end):
             continue
         values = _parse_plan(cells[4])

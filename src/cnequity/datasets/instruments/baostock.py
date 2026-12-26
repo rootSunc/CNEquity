@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date
 
 import polars as pl
 
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.symbols import (
     from_baostock_symbol,
     is_cdr_symbol,
@@ -69,15 +69,6 @@ _OUTPUT_SCHEMA = {
     "delist_date": pl.Date,
     "prev_symbol": pl.Utf8,
 }
-
-
-def _parse_date(value: str | None) -> date | None:
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
 
 
 def _asset_type(code: str, exchange: str, bs_type: str) -> str | None:
@@ -140,10 +131,10 @@ def fetch_instrument_basics(*, bs=None, sleep=time.sleep, config=None) -> pl.Dat
                         "name": name or None,
                         "exchange": exchange,
                         "asset_type": asset_type,
-                        "list_date": _parse_date(ipo_raw),
+                        "list_date": leading_date(ipo_raw),
                         # Only trust outDate on rows baostock calls delisted; listed
                         # names sometimes carry a filler date in that column.
-                        "delist_date": _parse_date(out_raw) if delisted else None,
+                        "delist_date": leading_date(out_raw) if delisted else None,
                         "prev_symbol": None,
                     }
                 )

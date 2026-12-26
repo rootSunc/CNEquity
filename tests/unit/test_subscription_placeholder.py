@@ -6,7 +6,7 @@ import polars as pl
 
 from cnequity.datasets.instruments.tdx import _filter_instrument_frame
 from cnequity.domain.symbols import is_subscription_placeholder
-from cnequity.steps.delisted import _strip_subscription_placeholders
+from cnequity.storage.instruments import without_subscription_placeholders
 
 
 def test_recognises_exact_and_suffixed_placeholder_names():
@@ -48,6 +48,6 @@ def test_strip_removes_placeholder_rows_from_instruments_frame():
         }
     )
 
-    cleaned = _strip_subscription_placeholders(df)
+    cleaned = without_subscription_placeholders(df)
 
     assert set(cleaned["symbol"]) == {"600519.SH", "000001.SZ"}

@@ -97,7 +97,9 @@ from cnequity.storage.delisting_evidence import (
 from cnequity.storage.delisting_evidence import (
     read_catalog as _read_catalog,
 )
+from cnequity.storage.instruments import without_subscription_placeholders
 from cnequity.storage.read_context import ReadContext
+from cnequity.storage.revisions import sha256_file
 from equitylake_core.files import replace_with_retry
 
 logger = logging.getLogger(__name__)
@@ -172,14 +174,6 @@ def _run_sina_with_retry(
         describe=f"sina {operation_name} for {symbol}",
         request_managed=request_managed,
     )
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 # A code the vendor still quotes close to the market's latest session is
@@ -815,7 +809,7 @@ def _instruments_rows(config: Config, spans: dict[str, tuple[date | None, date]]
     if live is None:
         return recovered
     live = live.drop(["source", "data_version", "fetched_at"], strict=False)
-    live = _strip_subscription_placeholders(live)
+    live = without_subscription_placeholders(live)
     # Fill null list/delist dates on live rows from the recovery spans before
     # the unique — otherwise a prior repair that wrote delist_date with a null
     # list_date (no bars yet) permanently shadows the bar-derived list_date
@@ -994,7 +988,7 @@ def reconcile_delisted_catalog(config: Config, *, sample: int = 15, probe=None) 
         )
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, backup)
-        before_sha256 = _file_sha256(backup)
+        before_sha256 = sha256_file(backup)
 
         payload = _read_catalog(config)
         for correction in corrections:
@@ -1002,7 +996,7 @@ def reconcile_delisted_catalog(config: Config, *, sample: int = 15, probe=None) 
         payload["last_reconciled_at"] = now.isoformat()
         _write_catalog(config, payload)
         publish_delisting_evidence(config)
-        after_sha256 = _file_sha256(source)
+        after_sha256 = sha256_file(source)
 
         receipt = {
             **report,
@@ -1018,15 +1012,6 @@ def reconcile_delisted_catalog(config: Config, *, sample: int = 15, probe=None) 
         )
         _write_json_atomic(receipt_path, receipt)
         return {**receipt, "receipt": str(receipt_path)}
-
-
-def _strip_subscription_placeholders(df: pl.DataFrame) -> pl.DataFrame:
-    from cnequity.domain.symbols import is_subscription_placeholder
-
-    if df.is_empty() or "name" not in df.columns:
-        return df
-    keep = [not is_subscription_placeholder(n) for n in df["name"].to_list()]
-    return df.filter(pl.Series(keep))
 
 
 def repair_delisted_instruments(
@@ -1130,7 +1115,7 @@ def repair_delisted_instruments(
             instrument_spans[symbol] = (None, catalog[symbol])
 
     instruments = _instruments_rows(config, instrument_spans)
-    instruments = _strip_subscription_placeholders(instruments)
+    instruments = without_subscription_placeholders(instruments)
     rows_written = 0
     if not instruments.is_empty():
         out = write_fetched(config, run_id, "instruments", instruments, source="sina")

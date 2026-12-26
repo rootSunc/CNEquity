@@ -30,14 +30,13 @@ from cnequity.datasets.eastmoney_windows import (
     SCOPE_TOTAL,
     ShareholderCapture,
     ShareholderProgress,
-    _em_date,
     _holder_rank,
     _is_org,
-    _num,
     _range_filter,
     _rows_in_date_window,
     read_window,
 )
+from cnequity.domain.numeric import finite_float, leading_date
 from cnequity.sources.eastmoney_common import symbol_from_secucode
 from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 from equitylake_core.http_policy import SourceCoolingDown
@@ -75,7 +74,7 @@ def _holder_rows(
     unidentifiable = 0
     for item in raw:
         symbol = symbol_from_secucode(item.get("SECUCODE"))
-        end = _em_date(item.get("END_DATE"))
+        end = leading_date(item.get("END_DATE"))
         rank = _holder_rank(item.get("HOLDER_RANK"))
         name = str(item.get("HOLDER_NAME") or "").strip() or None
         if not symbol or end is None:
@@ -95,11 +94,11 @@ def _holder_rows(
                 "holder_scope": scope,
                 "holder_rank": rank,
                 "holder_name": name,
-                "holding_shares": _num(item.get("HOLD_NUM")),
-                "holding_pct": _num(item.get(pct_field)),
+                "holding_shares": finite_float(item.get("HOLD_NUM")),
+                "holding_pct": finite_float(item.get(pct_field)),
                 "is_institution": _is_org(item.get("IS_HOLDORG")),
                 "holder_type": str(item.get("HOLDER_TYPE") or "") or None,
-                "announce_date": _em_date(item.get("NOTICE_DATE")),
+                "announce_date": leading_date(item.get("NOTICE_DATE")),
             }
         )
     logger.info(

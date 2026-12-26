@@ -30,13 +30,13 @@ park a decade of null market-cap rows.
 from __future__ import annotations
 
 import logging
-import math
 import time
 from datetime import date
 
 import polars as pl
 
 from cnequity.datasets.daily_bars.baostock_history import query_history
+from cnequity.domain.numeric import finite_float
 from cnequity.domain.valuation import (
     FLOAT_MV_TURN_IMPLIED,
     TOTAL_MV_YEAR_END_ESTIMATE,
@@ -77,16 +77,6 @@ _OUTPUT_SCHEMA = {
     # row is staged; not a valuation_metrics column.
     "close": pl.Float64,
 }
-
-
-def _to_float(raw: str | None) -> float | None:
-    if raw is None or raw == "":
-        return None
-    try:
-        parsed = float(raw)
-    except (TypeError, ValueError):
-        return None
-    return parsed if math.isfinite(parsed) else None
 
 
 def _float_mv_from_turn(
@@ -139,7 +129,7 @@ def _year_end_total_shares(
                 raise RuntimeError(
                     f"baostock profit data for {symbol} returned another code: {reported_code}"
                 )
-            shares = _to_float(data.get("totalShare"))
+            shares = finite_float(data.get("totalShare"))
             stat_raw = data.get("statDate") or f"{year}-12-31"
             if shares is None or shares <= 0:
                 continue
@@ -229,9 +219,9 @@ def _fetch_one(bs, symbol: str, start: date, end: date, *, config=None) -> list[
                 _code,
             )
             continue
-        close = _to_float(close_s)
-        volume = _to_float(volume_s)
-        turn = _to_float(turn_s)
+        close = finite_float(close_s)
+        volume = finite_float(volume_s)
+        turn = finite_float(turn_s)
         float_mv = _float_mv_from_turn(close, volume, turn)
         try:
             trade = date.fromisoformat(trade_raw)
@@ -249,10 +239,10 @@ def _fetch_one(bs, symbol: str, start: date, end: date, *, config=None) -> list[
             {
                 "symbol": symbol,
                 "trade_date": trade,
-                "pe_ttm": _to_float(pe),
+                "pe_ttm": finite_float(pe),
                 "pe_dynamic": None,
-                "pb": _to_float(pb),
-                "ps_ttm": _to_float(ps),
+                "pb": finite_float(pb),
+                "ps_ttm": finite_float(ps),
                 "total_mv": total_mv,
                 "float_mv": float_mv,
                 "total_mv_basis": TOTAL_MV_YEAR_END_ESTIMATE if total_mv is not None else None,

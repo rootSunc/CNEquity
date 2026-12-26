@@ -769,11 +769,11 @@ def test_existing_normal_named_etf_auxiliary_codes_do_not_enter_capture_scope(tm
     frame = pl.DataFrame(rows)
     frame.write_parquet(root / "part-merged.parquet")
     assert set(load_symbols(cfg)) == {"530060.SH", "159915.SZ"}
-    from cnequity.storage.instruments import _strip_subscription_placeholders
+    from cnequity.storage.instruments import without_subscription_placeholders
 
     # Remove existing stubs before lifecycle comparison, so absence from the
     # next vendor roster cannot manufacture a delisting event for them.
-    assert set(_strip_subscription_placeholders(frame)["symbol"]) == {"530060.SH", "159915.SZ"}
+    assert set(without_subscription_placeholders(frame)["symbol"]) == {"530060.SH", "159915.SZ"}
 
 
 def test_inferred_delist_date_is_the_last_bar_before_the_first_absence(tmp_path):

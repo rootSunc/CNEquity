@@ -47,6 +47,7 @@ from cnequity.domain.financial_statements import (
     reconstruct_disclosures,
     unchanged_republications,
 )
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.quarters import quarter_ends
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
@@ -261,7 +262,7 @@ def _parse_rows(
             if announce_dates is not None:
                 used_fallback = True
             notice_raw = item.get("NOTICE_DATE") or default_notice
-            announce_date = _source_date(notice_raw)
+            announce_date = leading_date(notice_raw)
             if announce_date is None or announce_date < _MIN_ANNOUNCE_DATE:
                 logger.warning(
                     "financial_statement_items: skipping row with invalid announce date %r",
@@ -347,22 +348,12 @@ def _fetch_report(
     )
 
 
-def _source_date(value: object) -> date | None:
-    text = str(value or "").strip()
-    if len(text) < 10:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
-
-
 def _rows_for_notice_window(raw: list[dict], start: date, end: date) -> list[dict]:
     """Keep only rows disclosed in the requested rolling reconciliation window."""
     rows = [
         item
         for item in raw
-        if (notice := _source_date(item.get("NOTICE_DATE"))) is not None and start <= notice <= end
+        if (notice := leading_date(item.get("NOTICE_DATE"))) is not None and start <= notice <= end
     ]
     if raw and not rows:
         raise RuntimeError(
@@ -412,7 +403,7 @@ def _announce_date_map(raw: list[dict]) -> dict[tuple[str, str], date]:
         notice = item.get("NOTICE_DATE")
         if not sym or not period or not notice:
             continue
-        notice_date = _source_date(notice)
+        notice_date = leading_date(notice)
         if notice_date is None or notice_date < _MIN_ANNOUNCE_DATE:
             continue
         key = (sym, period)
@@ -555,7 +546,7 @@ def fetch_financial_statement_items(
                         continue
                     for item in raw:
                         symbol = symbol_from_secucode(item.get("SECUCODE"))
-                        period_date = _source_date(item.get(report.report_date_field))
+                        period_date = leading_date(item.get(report.report_date_field))
                         if symbol and period_date:
                             key = (symbol, _report_period(period_date.isoformat()))
                             if key not in dates:

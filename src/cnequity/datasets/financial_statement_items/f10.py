@@ -34,8 +34,6 @@ import polars as pl
 from cnequity.datasets.eastmoney_windows import (
     ShareholderCapture,
     ShareholderProgress,
-    _em_date,
-    _num,
     _range_filter,
     read_window,
 )
@@ -45,6 +43,7 @@ from cnequity.domain.financial_statements import (
     EVIDENCE_VENDOR_BACKFILL,
     FACT_KEYS,
 )
+from cnequity.domain.numeric import finite_float, leading_date
 from cnequity.sources.eastmoney_common import report_period_from_date, symbol_from_secucode
 
 logger = logging.getLogger(__name__)
@@ -94,12 +93,12 @@ def parse(family: str, statement_type: str, raw: list[dict]) -> pl.DataFrame:
             continue
         symbol = symbol_from_secucode(row.get("SECUCODE"))
         period = report_period_from_date(row.get(REPORT_DATE))
-        notice = _em_date(row.get(NOTICE_DATE))
+        notice = leading_date(row.get(NOTICE_DATE))
         if not symbol or not period or notice is None:
             continue
-        update = _em_date(row.get(UPDATE_DATE))
+        update = leading_date(row.get(UPDATE_DATE))
         for field, code in fields.items():
-            value = _num(row.get(field))
+            value = finite_float(row.get(field))
             if value is None:
                 continue
             out.append(

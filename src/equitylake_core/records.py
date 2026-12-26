@@ -182,19 +182,8 @@ def prepare_record_tables(catalog: Catalog) -> None:
             f"(dataset VARCHAR, revision_id VARCHAR, snapshot BIGINT, unique_keys BOOLEAN, "
             f"{_RECORD_DDL})"
         )
-    # Check inlining for both small record tables in one catalog query instead
-    # of one per table, and only migrate columns on tables that already existed.
-    inline_targets = (CURRENT_TABLE, REVISIONS_TABLE)
-    inlined = {
-        row[0]
-        for row in catalog.execute(
-            f"SELECT scope_entry FROM ducklake_options({quote_literal(ALIAS)}) "
-            "WHERE option_name = 'data_inlining_row_limit' AND scope = 'TABLE' AND value = '10000'"
-        ).fetchall()
-    }
-    for table in inline_targets:
-        if f"main.{table}" not in inlined:
-            catalog.keep_rows_inline(table)
+    for table in (CURRENT_TABLE, REVISIONS_TABLE):
+        catalog.keep_rows_inline(table)
     for table in (REVISIONS_TABLE, HISTORY_TABLE):
         if table not in existing:
             continue

@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import calendar
 import logging
-import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,6 +37,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
+from cnequity.domain.numeric import finite_float
 from cnequity.sources import eastmoney_dc, pboc, safe, sina
 from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
@@ -230,16 +230,6 @@ _MONTH_RE = re.compile(r"^(\d{4})[-年/.](\d{1,2})月?")
 # --- values and dates --------------------------------------------------------
 
 
-def _finite_float(value: object) -> float | None:
-    if value is None or value == "":
-        return None
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        return None
-    return parsed if math.isfinite(parsed) else None
-
-
 def _parse_obs_date(value: object) -> date | None:
     if value is None:
         return None
@@ -424,7 +414,7 @@ def parse_sina_fx(request: Request, body: bytes, series: str, lo: date, hi: date
         saw_date = True
         if not lo <= obs <= hi:
             continue
-        close = _finite_float(parts[4])
+        close = finite_float(parts[4])
         if close is None or not low < close < high:
             continue
         rows.append(_row(series, obs, close, "daily", "sina"))
@@ -441,7 +431,7 @@ def parse_central_parity(request: Request, body: bytes, lo: date, hi: date) -> l
         if obs is None or not lo <= obs <= hi:
             continue
         for indicator_id, column in CENTRAL_PARITY.items():
-            value = _finite_float(item.get(column))
+            value = finite_float(item.get(column))
             if value is not None and value > 0:
                 rows.append(_row(indicator_id, obs, value / CENTRAL_PARITY_PER, "daily", "safe"))
     return rows
@@ -457,7 +447,7 @@ def _parse_daily(request: Request, body: bytes, series: str, lo: date, hi: date,
         for target_id, value_column, match in targets:
             if match is not None and str(item.get(match[0])) != match[1]:
                 continue
-            value = _finite_float(item.get(value_column))
+            value = finite_float(item.get(value_column))
             if value is None:
                 continue
             if not lo <= obs <= hi:
@@ -481,7 +471,7 @@ def _parse_lpr(request: Request, body: bytes, lo: date, hi: date) -> list[dict]:
         if obs is None or not lo <= obs <= hi:
             continue
         for target_id, value_column in (("lpr_1y", "LPR1Y"), ("lpr_5y", "LPR5Y")):
-            value = _finite_float(item.get(value_column))
+            value = finite_float(item.get(value_column))
             if value is not None:
                 rows.append(_row(target_id, obs, value, "monthly", "eastmoney"))
     return rows
@@ -498,7 +488,7 @@ def _parse_monthly(request: Request, body: bytes, series: str, hi: date) -> list
         if obs is None or obs > hi:
             continue
         for target_id, value_column in targets:
-            value = _finite_float(item.get(value_column))
+            value = finite_float(item.get(value_column))
             if value is not None:
                 rows.append(_row(target_id, obs, value, "monthly", "eastmoney"))
     return rows
@@ -526,7 +516,7 @@ def _parse_rrr(request: Request, body: bytes, hi: date) -> list[dict]:
         if obs is None or obs > hi:
             continue
         for target_id, value_column in _RRR_TARGETS:
-            value = _finite_float(item.get(value_column))
+            value = finite_float(item.get(value_column))
             if value is not None and 0 <= value < 30:
                 rows.append(_row(target_id, obs, value, "event", "eastmoney"))
     return rows

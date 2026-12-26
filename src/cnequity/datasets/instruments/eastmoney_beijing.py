@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from cnequity.datasets.eastmoney_windows import _em_date, read_window
+from cnequity.datasets.eastmoney_windows import read_window
 from cnequity.domain.bse_codes import legacy_to_current
+from cnequity.domain.numeric import leading_date
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol
 
 REPORT = "RPT_NEEQ_ISSUEINFO_LIST"
@@ -30,7 +31,7 @@ def parse(raw: list[dict]) -> dict[str, date]:
     dates: dict[str, date] = {}
     conflicts: set[str] = set()
     for item in raw:
-        listed = _em_date(item.get("SELECT_LISTING_DATE"))
+        listed = leading_date(item.get("SELECT_LISTING_DATE"))
         code = str(item.get("SECURITY_CODE") or "").strip()
         code = renamed.get(code, code)
         if listed is None or not is_all_a_symbol(code, "BJ"):

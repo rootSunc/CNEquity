@@ -184,7 +184,8 @@ def _save_absence_state(path: Path, state: dict[str, dict[str, object]]) -> None
     replace_with_retry(tmp, path)
 
 
-def _strip_subscription_placeholders(df: pl.DataFrame) -> pl.DataFrame:
+def without_subscription_placeholders(df: pl.DataFrame) -> pl.DataFrame:
+    """Keep transport-level subscription stubs out of the universe."""
     if df.is_empty():
         return df
     names = df["name"].to_list() if "name" in df.columns else [None] * df.height
@@ -252,7 +253,7 @@ def compact_instruments(
         [validate_dataframe(pl.read_parquet(f), "instruments") for f in files],
         how="diagonal_relaxed",
     )
-    incoming = _strip_subscription_placeholders(incoming)
+    incoming = without_subscription_placeholders(incoming)
     incoming = dedupe_by_primary_key(incoming, "instruments")
 
     out_path = Path(out_root) / "instruments" / "part-merged.parquet"
@@ -272,7 +273,7 @@ def compact_instruments(
             how="diagonal_relaxed",
         )
         raw_existing_height = existing.height
-        existing = _strip_subscription_placeholders(existing)
+        existing = without_subscription_placeholders(existing)
         had_removed_rows = existing.height != raw_existing_height
         had_duplicate_rows = existing.height != existing.select("symbol").n_unique()
         existing = dedupe_by_primary_key(existing, "instruments")

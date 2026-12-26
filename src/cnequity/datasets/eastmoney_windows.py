@@ -15,10 +15,10 @@ stays owed.
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 from datetime import date
 
+from cnequity.domain.numeric import finite_float, leading_date
 from cnequity.orchestrator.outcomes import SourcePayloadError
 from cnequity.sources import eastmoney_dc
 from equitylake_core.http_policy import SourceCoolingDown
@@ -65,35 +65,15 @@ SCOPE_FLOAT = "float"
 # that arbitrary prefix ranges are a valid partition contract for this report.
 
 
-def _num(value: object) -> float | None:
-    if value is None or value == "":
-        return None
-    try:
-        parsed = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return parsed if math.isfinite(parsed) else None
-
-
 def _holder_rank(value: object) -> int | None:
     """Parse a ranked-holder key without letting one malformed row abort F10."""
-    parsed = _num(value)
+    parsed = finite_float(value)
     if parsed is None or not parsed.is_integer():
         return None
     rank = int(parsed)
     if not 0 < rank <= 2**63 - 1:
         return None
     return rank
-
-
-def _em_date(value: object) -> date | None:
-    text = str(value or "").strip()
-    if len(text) < 10:
-        return None
-    try:
-        return date.fromisoformat(text[:10])
-    except ValueError:
-        return None
 
 
 def _is_org(value: object) -> bool | None:
@@ -121,7 +101,7 @@ def _rows_in_date_window(raw: list[dict], field: str, start: date, end: date) ->
     rows = [
         item
         for item in raw
-        if (value := _em_date(item.get(field))) is not None and start <= value <= end
+        if (value := leading_date(item.get(field))) is not None and start <= value <= end
     ]
     label = start.isoformat() if start == end else f"{start.isoformat()}..{end.isoformat()}"
     if raw and not rows:

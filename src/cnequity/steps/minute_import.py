@@ -33,7 +33,6 @@ why the rest was rejected.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -53,6 +52,7 @@ from cnequity.quality.intraday_checks import (
 )
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.steps.common import write_simple
+from cnequity.storage.revisions import sha256_file
 from equitylake_core.files import write_json_atomic
 
 SOURCE = "user_import"
@@ -91,14 +91,6 @@ REASONS = (
 
 class ImportFileError(ValueError):
     """A file that cannot be read as the contract at all."""
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _scan(path: Path) -> pl.LazyFrame:
@@ -335,7 +327,8 @@ def import_minute_bars(
     if len(set(paths)) != len(paths):
         raise ImportFileError("the same file is named twice")
     sources = [
-        {"path": str(path), "sha256": _sha256(path), "bytes": path.stat().st_size} for path in paths
+        {"path": str(path), "sha256": sha256_file(path), "bytes": path.stat().st_size}
+        for path in paths
     ]
     scan = pl.concat([_scan(path) for path in paths], how="vertical")
 
