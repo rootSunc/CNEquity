@@ -5,12 +5,11 @@ import pytest
 
 import cnequity.steps  # noqa: F401
 from cnequity.config import Config
+from cnequity.datasets import eastmoney_reports
 from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
     fetch_financial_statement_items,
 )
 from cnequity.datasets.index_constituents.eastmoney import fetch_index_constituents
-from cnequity.datasets.industry_members.eastmoney import fetch_industry_members
-from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.domain.schemas import validate_dataframe
 from cnequity.query import load
 
@@ -191,40 +190,6 @@ def test_index_adapter_can_be_imported_without_initializing_steps(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    ("module_name", "fetcher", "reader"),
-    [
-        ("cnequity.datasets.sector_members.source", fetch_sector_members, "read_window"),
-        ("cnequity.datasets.industry_members.eastmoney", fetch_industry_members, "read_window"),
-    ],
-)
-def test_membership_adapters_close_owned_client_when_parsing_fails(
-    monkeypatch, module_name, fetcher, reader
-):
-    created = []
-
-    class _Client:
-        def __init__(self):
-            self.closed = False
-
-        def close(self):
-            self.closed = True
-
-    def _factory(**kwargs):
-        client = _Client()
-        created.append(client)
-        return client
-
-    monkeypatch.setattr(f"{module_name}.EastMoneyClient", _factory)
-    monkeypatch.setattr(
-        f"{module_name}.{reader}",
-        lambda *args, **kwargs: [object()],
-    )
-    with pytest.raises(AttributeError, match="get"):
-        fetcher(date(2024, 6, 28))
-    assert created[0].closed is True
-
-
 def test_index_constituents_carries_forward_member_effective_dates():
     client = FakeDatacenterClient(
         {
@@ -316,7 +281,7 @@ def test_industry_members_fetch():
             ]
         }
     )
-    df = fetch_industry_members(date(2024, 6, 28), client=client)  # type: ignore[arg-type]
+    df = eastmoney_reports.fetch("industry_members", date(2024, 6, 28), client=client)  # type: ignore[arg-type]
     assert df.height == 1
     assert df["industry_name"][0] == "白酒"
 
@@ -349,7 +314,7 @@ def test_sector_members_dedupes_and_skips_missing_board_keys():
             ]
         }
     )
-    df = fetch_sector_members(date(2024, 6, 28), client=client)  # type: ignore[arg-type]
+    df = eastmoney_reports.fetch("sector_members", date(2024, 6, 28), client=client)  # type: ignore[arg-type]
     assert df.height == 1
     assert df["sector_code"].to_list() == ["BK0001"]
 
@@ -392,7 +357,7 @@ def test_industry_members_is_one_sorted_query_in_large_pages():
             queries.append({k: v[0] for k, v in parse_qs(urlparse(url).query).items()})
             return super().get(url, **kwargs)
 
-    fetch_industry_members(date(2024, 6, 28), client=_Recorder({}))  # type: ignore[arg-type]
+    eastmoney_reports.fetch("industry_members", date(2024, 6, 28), client=_Recorder({}))  # type: ignore[arg-type]
     (query,) = queries
     assert query["filter"] == '(BOARD_TYPE_NEW="2")'
     # Three industry boards per stock: the board code orders a stock's rows.

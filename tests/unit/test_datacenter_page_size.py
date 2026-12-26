@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from cnequity.datasets.sector_members.source import fetch_sector_members
+from cnequity.datasets import eastmoney_reports
 from cnequity.sources import eastmoney_dc
 from cnequity.sources.eastmoney_errors import EastMoneyDatacenterError
 
@@ -105,7 +105,7 @@ def test_trusted_page_size_goes_out_verbatim():
 def test_sector_members_reads_a_90k_row_board_table_without_hitting_the_cap():
     table = _board_table()
     client = FakeDatacenter(table)
-    df = fetch_sector_members(date(2026, 8, 7), client=client)
+    df = eastmoney_reports.fetch("sector_members", date(2026, 8, 7), client=client)
     assert len(df) == len(table)
     assert set(client.page_sizes) == {5000}
     # A security sits on many boards: the board code orders its rows.
@@ -118,4 +118,4 @@ def test_sector_members_refuses_a_report_that_quietly_serves_less():
     """On the core protocol too: a short page under a trusted size is a truncation."""
     client = FakeDatacenter(_board_table(symbols=200), honors_page_size=False)
     with pytest.raises(EastMoneyDatacenterError, match="expected 5000"):
-        fetch_sector_members(date(2026, 8, 7), client=client)
+        eastmoney_reports.fetch("sector_members", date(2026, 8, 7), client=client)

@@ -366,6 +366,7 @@ def walk_anchored(
     allow_count_overrun: bool = False,
     page_size: int | None = None,
     resumes: int = RESUMES,
+    trust_order: bool = False,
 ) -> tuple[list[dict], int, Exception | None]:
     """All rows of *report* under *base_filter*, past the 100-page cap.
 
@@ -387,6 +388,9 @@ def walk_anchored(
     the server, and an ordinary page boundary that cuts a group can repeat
     one row and drop another: ``RPT_MAIN_ORGHOLD`` (one row per security and
     institution type) lost 12 of 38,229 rows that way over two quarters.
+
+    *trust_order* accepts rows in any order: for saved answers, whose order the
+    live read judged, or which an older query asked for unsorted.
 
     *page_size* asks for pages past :data:`MAX_PAGE_SIZE`, for a report
     measured to honour them (``report_request``'s *trust_page_size*).
@@ -455,7 +459,7 @@ def walk_anchored(
         problem = None
         if any(not value for value in keys):
             problem = f"a row without {keyset_column}"
-        elif keys != sorted(keys):
+        elif not trust_order and keys != sorted(keys):
             problem = f"rows not in ascending {keyset_column}"
         elif bound is not None and keys and keys[0] <= bound:
             problem = f"the stretch after {bound!r} starts at {keys[0]!r}"

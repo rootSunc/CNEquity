@@ -45,7 +45,7 @@ def board_levels(boards: pl.DataFrame) -> pl.DataFrame:
         boards.unique(["symbol", "board_code"])
         .join(size, on="board_code")
         .with_columns(_suffix_rank().alias("_suffix"))
-        .sort(["symbol", "_size", "_suffix"], descending=[False, True, False])
+        .sort(["symbol", "_size", "_suffix", "board_code"], descending=[False, True, False, False])
         .with_columns(pl.int_range(1, pl.len() + 1).over("symbol").alias("_pos"))
     )
     votes = ranked.group_by("board_code", "_pos").agg(
@@ -68,12 +68,14 @@ def em_member_levels(boards: pl.DataFrame) -> pl.DataFrame:
     A level the source did not list for a stock stays null.
     """
     levels = board_levels(boards).select("board_code", "level")
+    # Sorted, so a stock listed under two boards of one level reads the same every time.
     tagged = boards.unique(["symbol", "board_code"]).join(levels, on="board_code")
+    tagged = tagged.sort("symbol", "board_code")
     out = tagged.select("symbol").unique()
     for level in (1, 2, 3):
         part = (
             tagged.filter(pl.col("level") == level)
-            .unique("symbol", keep="first")
+            .unique("symbol", keep="first", maintain_order=True)
             .select(
                 "symbol",
                 pl.col("board_code").alias(f"l{level}_code"),

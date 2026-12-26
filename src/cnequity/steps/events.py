@@ -11,6 +11,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.datasets import eastmoney_reports
 from cnequity.datasets.announcement_index.source import archive_for as announcement_archive
 from cnequity.datasets.announcement_index.source import fetch_days as fetch_announcement_days
 from cnequity.datasets.corporate_actions.baostock import fetch_corporate_actions_baostock
@@ -20,11 +21,8 @@ from cnequity.datasets.corporate_actions.source import (
     fetch_corporate_actions,
 )
 from cnequity.datasets.corporate_actions.ths import fetch_corporate_actions_ths
-from cnequity.datasets.earnings_disclosure_schedule.source import (
-    _backfill_report_dates,
-    fetch_earnings_disclosure_schedule,
-)
 from cnequity.domain.datasets import get_dataset
+from cnequity.domain.quarters import quarter_end, quarter_label
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import filter_ingest_universe
 from cnequity.orchestrator.manifest import Manifest
@@ -52,7 +50,6 @@ from cnequity.steps.common import (
 )
 from cnequity.steps.http_common import (
     owed_quarters,
-    quarter_end,
     run_incremental_fetched,
     verify_raw_archive,
     with_empty_quarters,
@@ -81,6 +78,8 @@ def _corporate_actions_chunk_id(symbols: list[str]) -> str:
 
 
 logger = logging.getLogger(__name__)
+
+fetch_earnings_disclosure_schedule = eastmoney_reports.reader("earnings_disclosure_schedule")
 
 
 def _record_cninfo_metrics(
@@ -1809,14 +1808,10 @@ def step_earnings_disclosure_schedule(
     )
     missing_periods: set[str] = set()
     if backfill:
-        expected = {
-            f"{period[:4]}Q{(int(period[5:7]) - 1) // 3 + 1}"
-            for period in _backfill_report_dates(
-                trade_date,
-                start=backfill_of(config).start,
-                end=backfill_of(config).end,
-            )
-        }
+        periods = eastmoney_reports.quarters(
+            "earnings_disclosure_schedule", trade_date, backfill=True, config=config
+        )
+        expected = {quarter_label(period) for period in periods}
         observed = (
             set(df.get_column("report_period").drop_nulls().to_list())
             if not df.is_empty() and "report_period" in df.columns

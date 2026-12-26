@@ -15,18 +15,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.datasets.block_trades.eastmoney import fetch_block_trades
-from cnequity.datasets.dragon_tiger.eastmoney import fetch_dragon_tiger
-from cnequity.datasets.fund_flow.eastmoney_datacenter import (
-    fetch_fund_flow_datacenter as fetch_fund_flow,
-)
-from cnequity.datasets.margin_trading.source import archive_for, fetch_margin_trading
-from cnequity.datasets.northbound_holdings.eastmoney import (
-    fetch_northbound_holdings,
-)
-from cnequity.datasets.northbound_holdings.eastmoney import (
-    quarter_end_dates as _quarter_end_dates,
-)
+from cnequity.datasets import eastmoney_reports
 from cnequity.domain.market_time import shanghai_now
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
@@ -45,6 +34,12 @@ from cnequity.steps.http_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+fetch_block_trades = eastmoney_reports.reader("block_trades")
+fetch_dragon_tiger = eastmoney_reports.reader("dragon_tiger")
+fetch_fund_flow = eastmoney_reports.reader("fund_flow")
+fetch_margin_trading = eastmoney_reports.reader("margin_trading")
+fetch_northbound_holdings = eastmoney_reports.reader("northbound_holdings")
 
 _MARGIN_FLUSH_DAYS = 63  # stage a parquet part roughly every quarter of fetched days
 _MIN_MARGIN_SYMBOLS_PER_DAY = 50
@@ -193,13 +188,10 @@ def step_northbound_holdings(config: Config, trade_date: date, run_id: str, cont
     )
     missing_periods: list[str] = []
     if backfill:
-        expected = set(
-            _quarter_end_dates(
-                trade_date,
-                start=backfill_of(config).start,
-                end=backfill_of(config).end,
-            )
+        periods = eastmoney_reports.quarters(
+            "northbound_holdings", trade_date, backfill=True, config=config
         )
+        expected = {period.isoformat() for period in periods}
         observed = (
             {value.isoformat() for value in df.get_column("trade_date").drop_nulls().to_list()}
             if not df.is_empty() and "trade_date" in df.columns
@@ -300,15 +292,14 @@ def _fetch_margin_via_exchange(day: date, *, config: Config) -> pl.DataFrame:
     return result.rows
 
 
-def _margin_fetcher(source: str, archive=None):
+def _margin_fetcher(source: str, capture=None):
     """``(day, *, config) -> frame`` for the selected publisher.
 
-    The EastMoney path is on the core source protocol
-    (``cnequity.datasets.margin_trading``) and keeps its pages in *archive*.
+    The EastMoney path keeps its answers in *capture*, one for the whole run.
     """
     if source == "exchange":
         return _fetch_margin_via_exchange
-    return lambda day, *, config: fetch_margin_trading(day, config=config, archive=archive)
+    return lambda day, *, config: fetch_margin_trading(day, config=config, archive_context=capture)
 
 
 def _existing_margin_dates(
@@ -626,8 +617,12 @@ def step_margin_trading(config: Config, trade_date: date, run_id: str, context: 
 
     source = _margin_source(config)
     scope = f"daily:{trade_date.isoformat()}"
-    archive = archive_for(config, run_id, scope) if source == "eastmoney" else None
-    fetch = _margin_fetcher(source, archive)
+    capture = (
+        eastmoney_reports.open_capture(config, "margin_trading", run_id, scope)
+        if source == "eastmoney"
+        else None
+    )
+    fetch = _margin_fetcher(source, capture)
     grace = _MARGIN_EMPTY_GRACE_DAYS[source]
 
     def _fetch(day: date, *, config: Config) -> pl.DataFrame:
@@ -646,7 +641,7 @@ def step_margin_trading(config: Config, trade_date: date, run_id: str, context: 
         allow_empty=True,
         raw_archive_evidence_factory=(
             None
-            if archive is None
+            if capture is None
             else lambda: verify_raw_archive(
                 config, "margin_trading", run_id, source="eastmoney", request_scope=scope
             )

@@ -47,6 +47,7 @@ from cnequity.domain.financial_statements import (
     reconstruct_disclosures,
     unchanged_republications,
 )
+from cnequity.domain.quarters import quarter_ends
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.sources.eastmoney_client import EastMoneyClient
@@ -66,7 +67,6 @@ DATASET = "financial_statement_items"
 
 # Align with daily_bars research window; CLI --start/--end can clip further.
 _BACKFILL_START_YEAR = 2001
-_QUARTER_END_MMDD = (("03", "31"), ("06", "30"), ("09", "30"), ("12", "31"))
 _MIN_ANNOUNCE_DATE = date(_BACKFILL_START_YEAR, 1, 1)
 
 # Mirrors PRIMARY_KEYS["financial_statement_items"]: announce_date is part of the
@@ -230,23 +230,9 @@ def _report_period_dates(
     Optional *start* / *end* clip the walk (CLI ``cne backfill … --start/--end``)
     so ops can chunk multi-year sweeps. Bounds are inclusive on the period date.
     """
-    lower = date(_BACKFILL_START_YEAR, 1, 1)
-    if start is not None:
-        lower = max(lower, start)
-    upper = trade_date
-    if end is not None:
-        upper = min(upper, end)
-    if lower > upper:
-        return []
-
-    out: list[str] = []
-    for year in range(lower.year, upper.year + 1):
-        for mm, dd in _QUARTER_END_MMDD:
-            ds = f"{year}-{mm}-{dd}"
-            period = date.fromisoformat(ds)
-            if lower <= period <= upper:
-                out.append(ds)
-    return sorted(out, reverse=True)
+    lower = max(date(_BACKFILL_START_YEAR, 1, 1), start or date.min)
+    upper = min(trade_date, end or trade_date)
+    return [period.isoformat() for period in reversed(quarter_ends(lower, upper))]
 
 
 def _parse_rows(

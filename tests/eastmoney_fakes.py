@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 
 class Datacenter:
-    """Answers *pages* (row lists, or an exception / ``"busy"`` per page)."""
+    """Answers *pages* (per page: rows, an exception, ``"busy"`` or a refusal's own words)."""
 
     def __init__(self, *pages, count=None):
         self.pages = list(pages)
@@ -24,8 +24,9 @@ class Datacenter:
         answer = self.pages[page - 1] if page <= len(self.pages) else []
         if isinstance(answer, Exception):
             raise answer
-        if answer == "busy":
-            body = {"success": False, "message": "服务器繁忙", "code": 9999}
+        if isinstance(answer, str):
+            message = "服务器繁忙" if answer == "busy" else answer
+            body = {"success": False, "message": message, "code": 9999}
         elif not self.count:
             body = {"success": False, "message": "返回数据为空", "code": 9201}
         else:

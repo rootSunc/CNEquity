@@ -20,6 +20,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import partial
 
 import polars as pl
 
@@ -43,18 +44,16 @@ class Replayable:
 
 
 def _replayable() -> dict[str, Replayable]:
+    from cnequity.datasets import eastmoney_reports
     from cnequity.datasets.announcement_index import source as announcement_index
-    from cnequity.datasets.industry_members import eastmoney as industry_members
-    from cnequity.datasets.margin_trading import source as margin_trading
-    from cnequity.datasets.sector_members import source as sector_members
     from cnequity.sources import cninfo
 
     return {
         "announcement_index": Replayable(cninfo.SOURCE, announcement_index.replay),
-        # Archived and published as "eastmoney", whatever the transport is called.
-        "margin_trading": Replayable("eastmoney", margin_trading.replay),
-        "sector_members": Replayable(sector_members.SOURCE, sector_members.replay),
-        "industry_members": Replayable(industry_members.SOURCE, industry_members.replay),
+        **{
+            name: Replayable(eastmoney_reports.SOURCE, partial(eastmoney_reports.replay, name))
+            for name in ("margin_trading", "sector_members", "industry_members")
+        },
     }
 
 

@@ -9,18 +9,17 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.datasets import eastmoney_reports
 from cnequity.datasets.index_constituents.cni_history import (
     CNI_BACKFILL_INDICES,
     expand_cni_constituents_as_of,
     fetch_cni_index_adjustments,
 )
 from cnequity.datasets.index_constituents.eastmoney import fetch_index_constituents
-from cnequity.datasets.industry_members.eastmoney import fetch_industry_members
 from cnequity.datasets.industry_members.sw import (
     expand_sw_industry_as_of,
     fetch_sw_industry_intervals,
 )
-from cnequity.datasets.sector_members.source import fetch_sector_members
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_time import last_closed_session
 from cnequity.orchestrator.outcomes import SourceUnavailableError
@@ -37,6 +36,9 @@ from cnequity.steps.http_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+fetch_industry_members = eastmoney_reports.reader("industry_members")
+fetch_sector_members = eastmoney_reports.reader("sector_members")
 
 _INDUSTRY_HISTORY_START = date(2020, 1, 1)
 _MIN_CNI_MEMBERS_PER_INDEX = 50

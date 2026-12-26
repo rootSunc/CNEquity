@@ -7,13 +7,13 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.datasets.analyst_consensus.source import fetch_analyst_consensus
-from cnequity.datasets.institutional_holdings.source import fetch_institutional_holdings
+from cnequity.datasets import eastmoney_reports
 from cnequity.datasets.tushare.broker_forecasts import (
     BROKER_FORECASTS_FLOOR,
     fetch_broker_forecasts,
 )
 from cnequity.derive.sentiment_scores import compute_sentiment_scores
+from cnequity.domain.quarters import quarter_end, quarter_label
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap
@@ -24,25 +24,16 @@ from cnequity.steps.http_common import (
     call_with_run_id,
     empty_ok,
     owed_quarters,
-    quarter_end,
     run_incremental_fetched,
     verify_raw_archive,
     with_empty_quarters,
     write_fetched,
 )
 
+fetch_analyst_consensus = eastmoney_reports.reader("analyst_consensus")
+fetch_institutional_holdings = eastmoney_reports.reader("institutional_holdings")
+
 _MIN_INSTITUTIONAL_HOLDING_ROWS_PER_PERIOD = 100
-
-
-def _quarter_labels(config: Config, trade_date: date) -> set[str]:
-    from cnequity.datasets.institutional_holdings.source import _quarter_end_dates
-
-    periods = _quarter_end_dates(
-        trade_date,
-        start=backfill_of(config).start,
-        end=backfill_of(config).end,
-    )
-    return {f"{period[:4]}Q{(int(period[5:7]) - 1) // 3 + 1}" for period in periods}
 
 
 def _validate_institutional_holdings_snapshot(df):
@@ -94,7 +85,10 @@ def step_institutional_holdings(
     )
     missing_periods: set[str] = set()
     if backfill:
-        expected = _quarter_labels(config, trade_date)
+        periods = eastmoney_reports.quarters(
+            "institutional_holdings", trade_date, backfill=True, config=config
+        )
+        expected = {quarter_label(period) for period in periods}
         observed = (
             set(df.get_column("report_period").drop_nulls().to_list())
             if not df.is_empty() and "report_period" in df.columns

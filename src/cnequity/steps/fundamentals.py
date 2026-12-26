@@ -11,13 +11,13 @@ import httpx
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.datasets import eastmoney_reports
 from cnequity.datasets.eastmoney_windows import CHANGE_DATE, NOTICE_DATE
 from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
     STATEMENT_TYPES,
     fetch_financial_statement_items,
     valid_backfill_unit,
 )
-from cnequity.datasets.valuation_metrics.eastmoney_datacenter import fetch_valuation_metrics
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.symbols import is_all_a_symbol, parse_symbol
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
@@ -37,6 +37,10 @@ from cnequity.storage import StagingWriter
 from equitylake_core.http_policy import SourceCoolingDown
 
 logger = logging.getLogger(__name__)
+
+fetch_share_structure = eastmoney_reports.reader("share_structure")
+fetch_shareholder_counts = eastmoney_reports.reader("shareholder_counts")
+fetch_valuation_metrics = eastmoney_reports.reader("valuation_metrics")
 
 # EastMoney's valuation clist is a live snapshot only; history comes from baostock.
 _VALUATION_BACKFILL_START = date(2016, 1, 1)
@@ -302,16 +306,11 @@ def _fill_em_outage_from_datacenter(
     sparse tip ``_valuation_history_end`` exists to prevent. Sessions the lake
     already holds a valuation row for, from any source, are left alone.
     """
-    from cnequity.datasets.valuation_metrics.eastmoney_datacenter import (
-        SOURCE,
-        fetch_valuation_datacenter,
-    )
-
     base = {
         "orphan_purge": purge_summary,
         "history_start": start.isoformat(),
         "history_end": end.isoformat(),
-        "source": SOURCE,
+        "source": eastmoney_reports.VALUATION_SOURCE,
     }
     if end < start:
         return {"rows_read": 0, "rows_written": 0, "note": "empty outage window", **base}
@@ -325,7 +324,7 @@ def _fill_em_outage_from_datacenter(
     if not todo:
         return {"rows_read": 0, "rows_written": 0, "note": "all sessions already filled", **base}
 
-    df = fetch_valuation_datacenter(start, end, config=config)
+    df = fetch_valuation_metrics(start, end, config=config)
     wanted = pl.DataFrame(
         sorted(gaps), schema={"symbol": pl.Utf8, "trade_date": pl.Date}, orient="row"
     )
@@ -347,8 +346,8 @@ def _fill_em_outage_from_datacenter(
         config,
         run_id,
         "valuation_metrics",
-        df.with_columns(pl.lit(SOURCE).alias("source")),
-        source=SOURCE,
+        df,
+        source=eastmoney_reports.VALUATION_SOURCE,
         batch_id="datacenter-outage",
     )
     return {
@@ -1688,8 +1687,6 @@ def _run_shareholder_step(
 
 @register_step("share_structure", group="core", depends_on=["instruments"])
 def step_share_structure(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.datasets.share_structure.source import fetch_share_structure
-
     return _run_shareholder_step(
         config,
         trade_date,
@@ -1703,8 +1700,6 @@ def step_share_structure(config: Config, trade_date: date, run_id: str, context:
 
 @register_step("shareholder_counts", group="fundamentals", depends_on=["instruments"])
 def step_shareholder_counts(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    from cnequity.datasets.shareholder_counts.source import fetch_shareholder_counts
-
     return _run_shareholder_step(
         config,
         trade_date,

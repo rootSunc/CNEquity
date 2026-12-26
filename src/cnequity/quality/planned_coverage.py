@@ -577,12 +577,6 @@ def owed_quarters(config, dataset: str, end: date) -> list[str]:
     return sorted(cells.filter(pl.col("state") == "gap")["period"].unique().to_list())
 
 
-def quarter_end(label: str) -> date:
-    """The last day of a quarter label (``2026Q3`` → 2026-09-30)."""
-    year, quarter = int(label[:4]), int(label[5:])
-    return date(year, quarter * 3, 30 if quarter in (2, 3) else 31)
-
-
 def owed_days(config, dataset: str, start: date, end: date) -> list[date]:
     """The days in [*start*, *end*] *dataset* owes and does not have: gaps, and blocked days.
 

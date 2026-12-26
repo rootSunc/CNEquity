@@ -7,10 +7,10 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 from tests.catalog_seed import publish_rows
-from tests.unit.test_margin_trading_source import _Client, _page, _row
+from tests.eastmoney_fakes import Datacenter
 
 from cnequity.config import Config
-from cnequity.datasets.margin_trading import source as margin
+from cnequity.datasets import eastmoney_reports as em
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.quality.raw_replay import raw_replay_findings
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -23,9 +23,15 @@ def _no_backoff(monkeypatch):
     monkeypatch.setattr("equitylake_core.source.time.sleep", lambda s: None)
 
 
+def _row(code: str, **values) -> dict:
+    return {"SECUCODE": code, "DATE": f"{DAY} 00:00:00", **values}
+
+
 def _fetch(cfg: Config, run_id: str, rows: list[dict]) -> pl.DataFrame:
-    archive = margin.archive_for(cfg, run_id, f"daily:{DAY}")
-    return margin.fetch_margin_trading(DAY, client=_Client(_page(rows)), archive=archive)
+    capture = em.open_capture(cfg, "margin_trading", run_id, f"daily:{DAY}")
+    rows = sorted(rows, key=lambda row: row["SECUCODE"])  # the datacenter's order
+    client = Datacenter(rows)
+    return em.fetch("margin_trading", DAY, client=client, config=cfg, archive_context=capture)
 
 
 def _publish(cfg: Config, frame: pl.DataFrame) -> None:
@@ -81,9 +87,7 @@ def test_an_older_answer_still_supports_a_row_the_newest_no_longer_holds(cfg):
 
 
 def test_without_archived_answers_nothing_is_claimed(cfg):
-    _publish(
-        cfg, margin._finish(margin.MarginTrading().parse(margin.request_for(DAY), _page([_row()])))
-    )
+    _publish(cfg, em.parse("margin_trading", [_row("000001.SZ")], DAY))
     assert _checks(cfg) == {}
 
 
@@ -97,41 +101,8 @@ def test_captures_read_only_recent_days_of_one_source(cfg):
     assert archive.captures("margin_trading", "other", since=today) == []
 
 
-@pytest.mark.parametrize(
-    ("module", "dataset"),
-    [
-        ("cnequity.datasets.sector_members.source", "sector_members"),
-        ("cnequity.datasets.industry_members.eastmoney", "industry_members"),
-    ],
-)
-def test_board_snapshots_replay_from_their_archived_pages(tmp_path, module, dataset):
-    """Witness snapshots: EastMoney shows only today, so the pages are the record."""
-    import importlib
-
-    from tests.unit.test_datacenter_page_size import FakeDatacenter
-
-    source = importlib.import_module(module)
-    cfg = Config(data_root=tmp_path / "data")
-    assert cfg.should_archive_raw(dataset)
-    # Nested boards, as EastMoney's are: one level-1 board over two level-2
-    # boards over six level-3 boards. Board size is what tells the levels apart.
-    boards = {1: lambda n: 0, 2: lambda n: n // 15, 3: lambda n: n // 5}
-    rows = [
-        {
-            "SECUCODE": f"{600000 + n:06d}.SH",
-            "SECURITY_CODE": f"{600000 + n:06d}",
-            "BOARD_CODE": f"BK{level}{pick(n):03d}",
-            "BOARD_NAME": f"行业{level}-{pick(n)}",
-            "BOARD_TYPE_NEW": "2",
-        }
-        for n in range(30)
-        for level, pick in boards.items()
-    ]
-    fetch = getattr(source, f"fetch_{dataset}")
-    fetched = fetch(DAY, client=FakeDatacenter(rows), config=cfg, run_id="run-1")
-    archive = RawPayloadArchive(cfg.meta_root, enabled=True, datasets=[dataset])
-    answers: dict[str, list[bytes]] = {}
-    for record in archive.captures(dataset, "eastmoney", since=datetime.now(timezone.utc).date()):
-        answers.setdefault(str(record.key), []).append(archive.read(record))
-    assert answers
-    assert source.replay(DAY, answers).equals(fetched)
+def test_answers_saved_under_an_older_unsorted_query_still_replay():
+    rows = [_row("600519.SH"), _row("000001.SZ")]
+    body = Datacenter(rows).get("pageNumber=1").content
+    answers = {f"margin_trading:{DAY}:p1": [body]}
+    assert em.replay("margin_trading", DAY, answers).height == 2

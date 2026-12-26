@@ -542,12 +542,6 @@ def owed_quarters(config: Config, dataset: str, trade_date: date) -> list[str]:
     return owed(config, dataset, trade_date)
 
 
-def quarter_end(label: str) -> date:
-    from cnequity.quality.planned_coverage import quarter_end as end_of
-
-    return end_of(label)
-
-
 def with_empty_quarters(result: dict, dataset: str, owed: list[str], df) -> dict:
     """*result*, recording the *owed* quarters a daily run asked for and got no rows for.
 

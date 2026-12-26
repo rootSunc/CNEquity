@@ -14,6 +14,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.datasets import BACKFILL_START, get_dataset
+from cnequity.domain.quarters import quarter_ends
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
@@ -331,16 +332,6 @@ def step_investor_visits(config: Config, trade_date: date, run_id: str, context:
         date_col="visit_date",
         sparse=True,
     )
-
-
-def quarter_ends(start: date, end: date) -> list[date]:
-    """Report period ends (03-31, 06-30, 09-30, 12-31) in ``[start, end]``."""
-    out = []
-    for year in range(start.year, end.year + 1):
-        for month, day in ((3, 31), (6, 30), (9, 30), (12, 31)):
-            if start <= (period := date(year, month, day)) <= end:
-                out.append(period)
-    return out
 
 
 @register_step(

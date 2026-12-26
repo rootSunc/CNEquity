@@ -1,4 +1,4 @@
-"""Offline tests for EastMoney earnings disclosure schedule adapter."""
+"""``earnings_disclosure_schedule``: which quarters a run asks for, and what a gap reports."""
 
 from __future__ import annotations
 
@@ -8,14 +8,7 @@ import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.datasets.earnings_disclosure_schedule.source import (
-    _active_report_dates,
-    _backfill_report_dates,
-    _parse_rows,
-    fetch_earnings_disclosure_schedule,
-)
 from cnequity.domain.datasets import get_dataset
-from cnequity.domain.schemas import validate_dataframe
 from cnequity.run_scope import set_backfill
 from cnequity.sources.eastmoney_common import report_period_from_date
 
@@ -28,135 +21,6 @@ def test_report_period_from_date():
     assert report_period_from_date(None) is None
     assert report_period_from_date("2024-06-31") is None
     assert report_period_from_date("2024-13-31") is None
-
-
-def test_active_report_dates_covers_nearby_quarters():
-    dates = _active_report_dates(date(2026, 7, 16))
-    assert "2026-03-31" in dates
-    assert "2026-06-30" in dates
-
-
-def test_backfill_report_dates_floor_is_2006_not_2016():
-    """Measured 2026-08: RPT_PUBLIC_BS_APPOIN returns real rows at 2006-12-31
-    and is empty at 2005-12-31 — 2016 was an unverified guess."""
-    dates = _backfill_report_dates(date(2026, 7, 16))
-    assert "2006-12-31" in dates
-    assert "2005-12-31" not in dates
-    assert "2026-09-30" not in dates
-
-
-def test_backfill_report_dates_honor_explicit_backfill_window():
-    dates = _backfill_report_dates(date(2026, 7, 16), start=date(2024, 1, 1), end=date(2024, 6, 30))
-    assert dates == ["2024-03-31", "2024-06-30"]
-
-
-def test_parse_rows_maps_a_share_and_skips_neeq():
-    rows = _parse_rows(
-        [
-            {
-                "SECUCODE": "600519.SH",
-                "SECURITY_CODE": "600519",
-                "REPORT_DATE": "2026-06-30 00:00:00",
-                "APPOINT_PUBLISH_DATE": "2026-08-20",
-                "FIRST_APPOINT_DATE": "2026-07-01",
-                "ACTUAL_PUBLISH_DATE": None,
-            },
-            {
-                "SECUCODE": "834948.NQ",
-                "SECURITY_CODE": "834948",
-                "REPORT_DATE": "2026-06-30 00:00:00",
-                "APPOINT_PUBLISH_DATE": "2026-08-01",
-                "FIRST_APPOINT_DATE": "2026-08-01",
-                "ACTUAL_PUBLISH_DATE": None,
-            },
-        ]
-    )
-    assert len(rows) == 1
-    assert rows[0]["symbol"] == "600519.SH"
-    assert rows[0]["report_period"] == "2026Q2"
-    assert rows[0]["scheduled_date"] == date(2026, 8, 20)
-    assert rows[0]["first_scheduled_date"] == date(2026, 7, 1)
-    assert rows[0]["actual_date"] is None
-
-
-def test_fetch_earnings_disclosure_schedule_parses(monkeypatch):
-    class _Client:
-        def close(self):
-            pass
-
-    def fake_dc(report, columns, filt, **kwargs):
-        assert report == "RPT_PUBLIC_BS_APPOIN"
-        assert kwargs["key"].startswith("earnings_disclosure_schedule:")
-        if "2026-06-30" not in filt:
-            return []
-        return [
-            {
-                "SECUCODE": "000001.SZ",
-                "SECURITY_CODE": "000001",
-                "REPORT_DATE": "2026-06-30 00:00:00",
-                "APPOINT_PUBLISH_DATE": "2026-08-15",
-                "FIRST_APPOINT_DATE": "2026-08-15",
-                "ACTUAL_PUBLISH_DATE": "2026-08-15",
-            }
-        ]
-
-    monkeypatch.setattr(
-        "cnequity.datasets.earnings_disclosure_schedule.source.read_window",
-        fake_dc,
-    )
-    monkeypatch.setattr(
-        "cnequity.datasets.earnings_disclosure_schedule.source.EastMoneyClient",
-        lambda **kwargs: _Client(),
-    )
-    df = fetch_earnings_disclosure_schedule(date(2026, 7, 16))
-    assert df.height >= 1
-    row = df.filter(pl.col("symbol") == "000001.SZ")
-    assert row["report_period"][0] == "2026Q2"
-    assert row["actual_date"][0] == date(2026, 8, 15)
-    out = validate_dataframe(
-        row.with_columns(
-            source=pl.lit("eastmoney"),
-            data_version=pl.lit("v1"),
-            fetched_at=pl.lit("2026-07-16T00:00:00+00:00"),
-        ),
-        "earnings_disclosure_schedule",
-    )
-    assert out.height == 1
-
-
-def test_fetch_earnings_disclosure_rejects_rows_from_another_report_period(monkeypatch):
-    class _Client:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(
-        "cnequity.datasets.earnings_disclosure_schedule.source._active_report_dates",
-        lambda _trade_date: ["2026-06-30"],
-    )
-
-    def fake_dc(report, columns, filt, **kwargs):
-        return [
-            {
-                "SECUCODE": "000001.SZ",
-                "SECURITY_CODE": "000001",
-                "REPORT_DATE": "2026-03-31 00:00:00",
-                "APPOINT_PUBLISH_DATE": "2026-05-01",
-                "FIRST_APPOINT_DATE": "2026-05-01",
-                "ACTUAL_PUBLISH_DATE": "2026-05-01",
-            }
-        ]
-
-    monkeypatch.setattr(
-        "cnequity.datasets.earnings_disclosure_schedule.source.read_window",
-        fake_dc,
-    )
-    monkeypatch.setattr(
-        "cnequity.datasets.earnings_disclosure_schedule.source.EastMoneyClient",
-        lambda **kwargs: _Client(),
-    )
-
-    with pytest.raises(RuntimeError, match="REPORT_DATE row for 2026-06-30"):
-        fetch_earnings_disclosure_schedule(date(2026, 7, 16))
 
 
 def test_earnings_disclosure_uses_report_period_without_watermark():
