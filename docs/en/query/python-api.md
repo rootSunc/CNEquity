@@ -38,6 +38,24 @@ load(
 
 PIT datasets also return `available_at`, `source_published_at`, `observed_at`, `revision_id`, `pit_is_exact`, and `pit_quality`. An unknown dataset, no data, or a failed strict check raises `ReaderError`, a subclass of `ValueError`. To add the current session the lake does not hold yet to daily bars, use [`cne.bars(..., include_now=True)`](realtime.md#bars).
 
+## previous_close() {#previous-close}
+
+```python
+from cnequity.query import previous_close
+
+previous_close(start="2015-01-01", end="2015-12-31", symbols=["600519.SH"])
+```
+
+`daily_bars.pre_close` holds only a previous close that a source gave, so most of history is empty. This function returns `symbol`, `trade_date`, `previous_close`, and `basis` for every daily bar in the window and writes nothing to the lake. `end` and `symbols` are optional.
+
+| `basis` | Meaning |
+|---|---|
+| `published` | The exchange's previous close stored in the lake |
+| `derived` | The last traded close, taken through that day's adjustment factor step on an ex-date; a fund's cash distribution that day is also deducted |
+| null | Unknown, and `previous_close` is null too: a first session, a halt of more than 400 days, a missing adjustment factor, or an ex-date inside a halt. In that last case the exchanges have sometimes used the close before the halt and sometimes the adjusted price, so neither is assumed |
+
+In the 14 years sampled since 2007, 99.997% of derived values agree with the previous close implied by the exchange's price limits. Most of the rest are on ex-dates: where a company holds repurchased shares, the exchange uses the diluted dividend, which can differ by a few cents. Funds were checked only from September 2026; if a fund distribution is missing from the lake, that day gets the close without the deduction.
+
 ## Pinning revisions {#revisions}
 
 An adjusted or universe query can depend on `daily_bars`, `adj_factors`, `instruments`, `trading_status`, `trading_calendar`, and more. `revision` pins only the main dataset; `revision_map={"daily_bars": 12, "adj_factors": 7}` pins each dependency by its own revision number or revision id. A pinned revision that retention has removed raises `RevisionConsistencyError` rather than falling back to the latest. Dependencies left out read their current revision.

@@ -578,6 +578,7 @@ cnequity.query.load_profile
 cnequity.query.load_with_receipt
 cnequity.query.market_breadth_from_frames
 cnequity.query.market_breadth_symbols
+cnequity.query.previous_close
 cnequity.query.profile_scope_hash
 cnequity.query.read_scope
 cnequity.query.resample_minute_history

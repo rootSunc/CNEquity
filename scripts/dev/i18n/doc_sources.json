@@ -1,7 +1,7 @@
 {
   "architecture/overview.md": "477673e3956c4ab6f243880fbdefbc5984a67dd460c0117ab228f826e845133b",
   "datasets/catalog.md": "8e84b539bc66e490dde60c6b68a394107aab6aba80e5c3f6a732ecc8ab1a493c",
-  "datasets/schema.md": "88d04b7ad60178bc27103d34d36d852b9b4790f97f813f06566ce8cdf828a824",
+  "datasets/schema.md": "7b13854d59e407f395d6bb0c758ecbb62f17cd0913a4fbc55ec7842e82ff01c8",
   "getting-started/configuration.md": "b7a402cdf8283cae5d509e01d1b325caba31b3d53cf53db7a20f87d366e30630",
   "getting-started/installation.md": "85be510666ce474fc344abe8bfb4c597ba03b601c4c573f9d859aab8eafa0398",
   "getting-started/quickstart.md": "3c87d06782d9876605aa3353bfafb1531b0e75b7aea24c506884efc2fab52f70",
@@ -13,6 +13,6 @@
   "query/examples.md": "65edacbbb53f0b1457ee777edb2012ee324378807efc09ab0055314f63e5f017",
   "query/guide.md": "3e0058945a16a7077e22ae19040182870590734033c10a8e6a3bf0b486d266e8",
   "query/mcp.md": "16dba22e34a8a9223861a784f39560e08e02bf635ef242d0f7cffc57993cc870",
-  "query/python-api.md": "8800c73863d4cb00c9a5bc091ba87d7758315b5f5c707f02ed33f84370cebb75",
+  "query/python-api.md": "3856a8710c3098f4a0e908484a41c3614fa5cebca01f1d14dc86a8605f946fe7",
   "query/realtime.md": "a4361f62119248fd63aa258edb23063628a07a7927ed80698d0763564cfc8d1b"
 }

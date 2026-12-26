@@ -20,6 +20,7 @@ from cnequity.query.market import (
     register_read_scope,
     register_unpublished_rows,
 )
+from cnequity.query.prior_close import previous_close
 from cnequity.query.profile import ProfileError, load_profile
 from cnequity.query.reader import (
     dataset_schema,
@@ -62,6 +63,7 @@ __all__ = [
     "load",
     "load_profile",
     "load_with_receipt",
+    "previous_close",
     "read_scope",
     "ProfileError",
     "ReadReceiptError",

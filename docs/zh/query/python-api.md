@@ -38,6 +38,24 @@ load(
 
 PIT 数据集另返回 `available_at`、`source_published_at`、`observed_at`、`revision_id`、`pit_is_exact`、`pit_quality`。未知数据集、无数据或严格校验失败时抛 `ReaderError`（`ValueError` 的子类）。要在日线后面带上还没写入湖的当天，用 [`cne.bars(..., include_now=True)`](realtime.md#bars)。
 
+## previous_close() {#previous-close}
+
+```python
+from cnequity.query import previous_close
+
+previous_close(start="2015-01-01", end="2015-12-31", symbols=["600519.SH"])
+```
+
+`daily_bars.pre_close` 只存来源给出的前收盘，历史大多为空。这个函数给窗口内每根日线返回 `symbol`、`trade_date`、`previous_close`、`basis`，不写湖。`end`、`symbols` 可省略。
+
+| `basis` | 含义 |
+|---|---|
+| `published` | 湖里存的交易所前收盘 |
+| `derived` | 上一次成交的收盘价，除权除息日按当天的复权因子变动折算，基金另扣当天的现金分红 |
+| 空 | 推不出来，`previous_close` 也为空：首个交易日、停牌超过 400 天、缺复权因子，或除权除息落在停牌期间。最后一种情况交易所有时用停牌前收盘，有时用除权后的价格，不能替它选 |
+
+2007 年以来抽查的 14 个年份里，推导值与交易所涨跌停价反推的前收盘有 99.997% 一致。不一致的多在除权除息日：公司有回购股份时，交易所按摊薄后的分红计算，可能差几分钱。基金只核对过 2026 年 9 月以后；湖里漏记的基金分红，当天会得到未扣分红的收盘价。
+
 ## 固定修订 {#revisions}
 
 一次复权或股票池查询可能依赖 `daily_bars`、`adj_factors`、`instruments`、`trading_status`、`trading_calendar` 等多个数据集。`revision` 只固定主数据集；`revision_map={"daily_bars": 12, "adj_factors": 7}` 固定各依赖，各数据集用自己的修订号或修订 id。指定的修订已被保留策略清理时抛 `RevisionConsistencyError`，不会退回最新修订。没写到的依赖读当前修订。
