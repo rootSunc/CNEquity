@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
 
 from cnequity.sources import eastmoney_dc
-from equitylake_core.source import Fetcher
+from equitylake_core.source import Fetcher, FetchError
 
 SIZE = eastmoney_dc.MAX_PAGE_SIZE
 
@@ -175,3 +176,58 @@ def test_a_tiebreak_orders_every_request_of_the_walk():
     assert failure is None and len(rows) == len(codes)
     assert any('SECUCODE="000998.SH"' in unquote(u) for u in urls), "the cut group is read whole"
     assert all("sortColumns=SECUCODE,END_DATE,HOLDER_RANK&sortTypes=1,1,1" in u for u in urls)
+
+
+def _page(number, rows, *, pages=None, count=None):
+    request = eastmoney_dc.report_request("RPT_X", "SECUCODE", key="x", page_size=2)
+    request = replace(
+        request,
+        key=f"x:p{number}",
+        url=request.url.replace("pageNumber=1", f"pageNumber={number}"),
+    )
+    result = {"pages": pages, "count": count, "data": [{"N": n} for n in rows]}
+    return request, json.dumps({"success": True, "result": result}).encode()
+
+
+def test_a_walk_does_not_read_its_earlier_pages_again(monkeypatch):
+    monkeypatch.setattr(eastmoney_dc, "MAX_PAGE_NUMBER", 100)
+    parsed: list[bytes] = []
+    real = eastmoney_dc._payload
+    monkeypatch.setattr(
+        eastmoney_dc, "_payload", lambda request, body: parsed.append(body) or real(request, body)
+    )
+    paging, earlier = eastmoney_dc.Paging(), []
+    for number in range(1, 21):
+        request, body = _page(number, [2 * number, 2 * number + 1], pages=20, count=40)
+        following = paging(request, body, earlier)
+        earlier.append(body)
+    assert following is None
+    assert parsed == earlier
+
+
+def test_paging_counts_the_page_that_was_kept_not_the_one_refused(monkeypatch):
+    monkeypatch.setattr(eastmoney_dc, "MAX_PAGE_NUMBER", 100)
+    paging = eastmoney_dc.Paging()
+    first, one = _page(1, [1, 2], pages=3, count=5)
+    second, two = _page(2, [3, 4], pages=3, count=5)
+    paging(first, one, [])
+    # Page 2 is judged, thrown away and asked again; then page 3 follows it.
+    _, refused = _page(2, [3, 4, 9], pages=3, count=5)
+    paging(second, refused, [one])
+    paging(second, two, [one])
+    third, three = _page(3, [5], pages=3, count=5)
+    assert paging(third, three, [one, two]) is None
+    _, long = _page(3, [5, 6], pages=3, count=5)
+    with pytest.raises(FetchError, match="returned 6 rows"):
+        paging(third, long, [one, two])
+
+
+def test_paging_reused_for_another_walk_starts_afresh():
+    paging = eastmoney_dc.Paging()
+    request, body = _page(1, [1, 2], pages=2, count=4)
+    paging(request, body, [])
+    other, head = _page(1, [7, 8], pages=2, count=3)
+    second, tail = _page(2, [9], pages=2, count=3)
+    # Judged without this walk's first page ever having been shown to it.
+    assert paging(second, tail, [head]) is None
+    assert paging(other, head, []).key == "x:p2"

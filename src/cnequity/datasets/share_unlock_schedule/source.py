@@ -74,6 +74,7 @@ def walk_request(start: date) -> Request:
 
 def _stop_before(start: date):
     """``following``, ending the walk at the first page whose last dated row precedes *start*."""
+    paging = eastmoney_dc.Paging()
 
     def judge(request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
         batch = eastmoney_dc.records(request, body)
@@ -85,7 +86,7 @@ def _stop_before(start: date):
                     # pages after this one must not fire.
                     return None
                 break
-        return eastmoney_dc.following(request, body, earlier)
+        return paging(request, body, earlier)
 
     return judge
 

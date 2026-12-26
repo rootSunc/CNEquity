@@ -208,9 +208,10 @@ class _Walk:
 
     def __init__(self, floor: date | None):
         self.floor = floor
+        self.paging = eastmoney_dc.Paging()
 
     def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
-        following = eastmoney_dc.following(request, body, earlier)
+        following = self.paging(request, body, earlier)
         if following is None or self.floor is None:
             return following
         for item in reversed(eastmoney_dc.records(request, body)):

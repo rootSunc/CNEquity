@@ -146,7 +146,10 @@ def _count(request: Request, result: Mapping[str, Any], field: str) -> int | Non
 
 def records(request: Request, body: bytes) -> list[dict]:
     """The rows one page holds; an empty answer (返回数据为空) holds none."""
-    payload = _payload(request, body)
+    return _records(request, _payload(request, body))
+
+
+def _records(request: Request, payload: Mapping[str, Any]) -> list[dict]:
     if payload.get("success") is False:
         return []
     result = payload.get("result")
@@ -160,6 +163,93 @@ def records(request: Request, body: bytes) -> list[dict]:
     return data
 
 
+def _declared(request: Request, payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
+    """The ``pages`` and ``count`` a first page declares."""
+    result = payload.get("result")
+    if not isinstance(result, dict) or not result:
+        return None, None
+    return _count(request, result, "pages"), _count(request, result, "count")
+
+
+class Paging:
+    """:func:`following` for one walk, reading each page once.
+
+    A page is judged by how many rows came before it. Parsing the earlier
+    bodies again for every page made a walk quadratic: 23 pages of
+    ``sector_members`` spent ten times as long on that as on reading them.
+    What was read is kept with the body it came from, so a page asked again,
+    or another walk's pages, are read afresh rather than miscounted.
+    """
+
+    def __init__(self, *, allow_count_overrun: bool = False) -> None:
+        self.allow_count_overrun = allow_count_overrun
+        self._rows: list[tuple[bytes, int]] = []
+        self._first: tuple[bytes, tuple[int | None, int | None]] | None = None
+
+    def _declares(self, request: Request, body: bytes) -> tuple[int | None, int | None]:
+        if self._first is None or self._first[0] is not body:
+            self._first = (body, _declared(request, _payload(request, body)))
+        return self._first[1]
+
+    def _row_count(self, request: Request, index: int, body: bytes) -> int:
+        if index < len(self._rows) and self._rows[index][0] is body:
+            return self._rows[index][1]
+        rows = len(records(request, body))
+        self._rows[index:] = [(body, rows)]
+        return rows
+
+    def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        payload = _payload(request, body)
+        page = page_number(request)
+        if earlier:
+            pages, count = self._declares(request, earlier[0])
+        else:
+            pages, count = _declared(request, payload)
+            self._first = (body, (pages, count))
+        if payload.get("success") is False:
+            message = str(payload.get("message") or "")
+            if any(token in message for token in _BUSY_MESSAGES):
+                raise Retry(f"{BUSY}: {message} on page {page}")
+            if message in _EMPTY_RESULT_MESSAGES:
+                if earlier and pages is not None and page <= pages:
+                    raise Retry(f"empty response on page {page}/{pages}")
+                return None
+            raise FetchError(request, f"rejected: {message} (code={payload.get('code')})")
+        batch = _records(request, payload)
+        if batch and (pages == 0 or count == 0):
+            raise FetchError(request, "declared no rows but returned some")
+        before = sum(self._row_count(request, index, b) for index, b in enumerate(earlier))
+        self._rows[len(earlier) :] = [(body, len(batch))]
+        seen = before + len(batch)
+        if count is not None and seen > count:
+            distinct = {_signature(row) for b in earlier for row in records(request, b)}
+            distinct |= {_signature(row) for row in batch}
+            if len(distinct) > count and not self.allow_count_overrun:
+                raise FetchError(
+                    request,
+                    f"returned {seen} rows ({len(distinct)} distinct), "
+                    f"more than the declared {count}",
+                )
+        size = _page_size(request)
+        if pages is not None:
+            if page >= pages:
+                return None
+            if len(batch) < size:
+                raise FetchError(
+                    request, f"page {page}/{pages} returned {len(batch)} rows (expected {size})"
+                )
+        elif len(batch) < size:
+            return None
+        if page >= MAX_PAGE_NUMBER:
+            raise FetchError(request, f"needs more than {MAX_PAGE_NUMBER} pages (count={count})")
+        base = request.key.rsplit(":p", 1)[0]
+        return replace(
+            request,
+            key=f"{base}:p{page + 1}",
+            url=_PAGE.sub(f"pageNumber={page + 1}", request.url),
+        )
+
+
 def following(
     request: Request, body: bytes, earlier: list[bytes], *, allow_count_overrun: bool = False
 ) -> Request | None:
@@ -169,52 +259,11 @@ def following(
     declared: a report that grows while it is paged (a peak disclosure day)
     has published more, and nothing is lost by keeping it; a shrinking one is
     still refused by the short-page check.
+
+    This reads every earlier page again; a walk of many pages keeps one
+    :class:`Paging` instead.
     """
-    payload = _payload(request, body)
-    page = page_number(request)
-    first = payload if not earlier else _payload(request, earlier[0])
-    declared = first.get("result") if isinstance(first.get("result"), dict) else {}
-    pages = _count(request, declared, "pages") if declared else None
-    count = _count(request, declared, "count") if declared else None
-    if payload.get("success") is False:
-        message = str(payload.get("message") or "")
-        if any(token in message for token in _BUSY_MESSAGES):
-            raise Retry(f"{BUSY}: {message} on page {page}")
-        if message in _EMPTY_RESULT_MESSAGES:
-            if earlier and pages is not None and page <= pages:
-                raise Retry(f"empty response on page {page}/{pages}")
-            return None
-        raise FetchError(request, f"rejected: {message} (code={payload.get('code')})")
-    batch = records(request, body)
-    if batch and (pages == 0 or count == 0):
-        raise FetchError(request, "declared no rows but returned some")
-    seen = sum(len(records(request, b)) for b in earlier) + len(batch)
-    if count is not None and seen > count:
-        distinct = {_signature(row) for b in earlier for row in records(request, b)}
-        distinct |= {_signature(row) for row in batch}
-        if len(distinct) > count and not allow_count_overrun:
-            raise FetchError(
-                request,
-                f"returned {seen} rows ({len(distinct)} distinct), more than the declared {count}",
-            )
-    size = _page_size(request)
-    if pages is not None:
-        if page >= pages:
-            return None
-        if len(batch) < size:
-            raise FetchError(
-                request, f"page {page}/{pages} returned {len(batch)} rows (expected {size})"
-            )
-    elif len(batch) < size:
-        return None
-    if page >= MAX_PAGE_NUMBER:
-        raise FetchError(request, f"needs more than {MAX_PAGE_NUMBER} pages (count={count})")
-    base = request.key.rsplit(":p", 1)[0]
-    return replace(
-        request,
-        key=f"{base}:p{page + 1}",
-        url=_PAGE.sub(f"pageNumber={page + 1}", request.url),
-    )
+    return Paging(allow_count_overrun=allow_count_overrun)(request, body, earlier)
 
 
 def _signature(row: Mapping[str, Any]) -> str:
@@ -304,12 +353,13 @@ def walk_kept(
     ``SourceCoolingDown`` the transport raised.
     """
     pages: list[tuple[Request, bytes]] = []
+    judge = judge or Paging()
     current: Request | None = request
     while current is not None:
         named: dict[str, Request | None] = {}
 
         def check(body: bytes, page: Request = current, named: dict = named) -> None:
-            named["next"] = (judge or following)(page, body, [earlier for _, earlier in pages])
+            named["next"] = judge(page, body, [earlier for _, earlier in pages])
 
         try:
             body = fetcher.fetch(current, check=check)
@@ -327,25 +377,22 @@ class _Shard:
 
     def __init__(self, *, allow_count_overrun: bool = False) -> None:
         self.capped = False
-        self.allow_count_overrun = allow_count_overrun
+        self.paging = Paging(allow_count_overrun=allow_count_overrun)
 
     def __call__(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
         if page_number(request) >= MAX_PAGE_NUMBER:
             payload = _payload(request, body)
             first = payload if not earlier else _payload(request, earlier[0])
-            declared = first.get("result") if isinstance(first.get("result"), dict) else {}
-            pages = _count(request, declared, "pages") if declared else None
+            pages, _ = _declared(request, first)
             if payload.get("success") is not False and (pages is None or pages > MAX_PAGE_NUMBER):
                 try:
-                    return following(
-                        request, body, earlier, allow_count_overrun=self.allow_count_overrun
-                    )
+                    return self.paging(request, body, earlier)
                 except FetchError as exc:
                     if f"needs more than {MAX_PAGE_NUMBER} pages" not in str(exc):
                         raise
                 self.capped = True
                 return None
-        return following(request, body, earlier, allow_count_overrun=self.allow_count_overrun)
+        return self.paging(request, body, earlier)
 
 
 def _string_literal(value: str) -> str:
