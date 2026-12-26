@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import logging
@@ -9,6 +10,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import duckdb
@@ -386,6 +388,37 @@ def _views_inputs(config: Config, *, require_data: bool) -> dict:
                     )
         datasets[name] = digest.hexdigest()
     return {"common": common.hexdigest(), "datasets": datasets}
+
+
+@contextlib.contextmanager
+def views_follow_publishes() -> Iterator[None]:
+    """Rebuild the on-disk views once, at the end, if anything inside published.
+
+    Around a run and around a command. Compact used to rebuild them itself,
+    which left out whatever a run derives after it: outside readers saw a
+    day's factors only once some later run compacted. The data is already
+    published here, so a rebuild that fails is reported and fails nothing.
+    """
+    try:
+        yield
+    except KeyboardInterrupt:
+        raise  # the operator is waiting; the next publish rebuilds them
+    except BaseException:
+        _rebuild_views_behind()
+        raise
+    _rebuild_views_behind()
+
+
+def _rebuild_views_behind() -> None:
+    from cnequity.storage.lake_write import take_published
+
+    for config in take_published():
+        if not isinstance(config, Config):
+            continue  # a write opened on a revision store alone
+        try:
+            ensure_duckdb_views(config)
+        except Exception as exc:  # noqa: BLE001 — a copy for other tools, not the lake
+            logger.warning("The DuckDB views for other tools were not rebuilt: %s", exc)
 
 
 def ensure_duckdb_views(config: Config, *, require_data: bool = False, force: bool = False) -> Path:

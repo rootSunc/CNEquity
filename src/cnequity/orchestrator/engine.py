@@ -66,6 +66,7 @@ from cnequity.orchestrator.registry import (
 from cnequity.orchestrator.run_lock import EVENTS_SWEEP_LOCK
 from cnequity.orchestrator.verdict import CORE_FAILED
 from cnequity.progress import step_scope
+from cnequity.query.views import views_follow_publishes
 from cnequity.run_scope import backfill_of, set_backfill
 from equitylake_core.app.steps import Outcome as CoreOutcome
 from equitylake_core.app.steps import Status as CoreStatus
@@ -198,6 +199,7 @@ class JobEngine:
         # Which days trade and what day it is where the market trades.
         self.calendar = calendar if calendar is not None else market_calendar(config)
 
+    @views_follow_publishes()
     def run_job(
         self,
         job_name: str,

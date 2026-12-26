@@ -37,6 +37,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
@@ -628,6 +629,18 @@ class DatasetPublish:
     identity: dict | None = None
 
 
+#: Lakes this process published into that :func:`take_published` has not handed out yet.
+_PUBLISHED: dict[Path, Any] = {}
+
+
+def take_published() -> list[Any]:
+    """The config of every lake published into since the last call."""
+    taken = []
+    while _PUBLISHED:
+        taken.append(_PUBLISHED.popitem()[1])
+    return taken
+
+
 class LakeWrite:
     """One run's write to the lake: checkouts now, one catalog commit at :meth:`publish`."""
 
@@ -775,7 +788,10 @@ class LakeWrite:
         self._drop_rehearsed()
         with lake_mutation_lock(lake_dir(self.config.meta_root), blocking=True):
             with _core_lake(self.config).write(self.run_id) as write:
-                return self._commit(write, changes, datasets, message, record=record)
+                published = self._commit(write, changes, datasets, message, record=record)
+        if published:
+            _PUBLISHED[Path(self.config.data_root)] = self.config
+        return published
 
     def rehearse(
         self, config, datasets: dict[str, DatasetPublish], *, message: str | None = None

@@ -838,10 +838,6 @@ def _compact_datasets(
         audit_findings.extend(_record_resume_units(config, run_id, findings, resume_datasets))
         audit_findings.extend(_record_answers(config, run_id, findings))
 
-    from cnequity.query.views import ensure_duckdb_views
-
-    ensure_duckdb_views(config)
-
     skipped_datasets = {item["dataset"] for item in skipped}
     coverage_receipts: list[str] = []
     if "trading_status" not in skipped_datasets:
