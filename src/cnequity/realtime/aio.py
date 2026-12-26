@@ -46,6 +46,7 @@ __all__ = [
     "aintraday",
     "alimit_pool",
     "amarket",
+    "amovers",
     "aquote",
     "asectors",
     "aticks",
@@ -59,7 +60,7 @@ async def _run(call: Callable[..., Any], *args, **kwargs) -> Any:
     return await asyncio.to_thread(functools.partial(call, *args, **kwargs))
 
 
-async def _rounds(frames: Iterator[Frame] | None) -> AsyncIterator[Frame]:
+async def _rounds(frames: Iterator[Any] | None) -> AsyncIterator[Any]:
     """*frames* (a synchronous watch) one round at a time, each waited for in a thread."""
     if frames is None:
         return
@@ -118,6 +119,13 @@ class AsyncClient:
     async def limit_pool_with_receipt(self, state: str = "up", **options) -> RealtimeResult:
         return await _run(self.sync.limit_pool_with_receipt, state, **options)
 
+    async def movers(self, window: float = 300, **options) -> Frame:
+        """See :meth:`Client.movers` for *options* (board, sort, descending, top, where, wait)."""
+        return await _run(self.sync.movers, window, **options)
+
+    async def movers_with_receipt(self, window: float = 300, **options) -> RealtimeResult:
+        return await _run(self.sync.movers_with_receipt, window, **options)
+
     async def intraday(self, symbol: str, *, every: int = 1, source: str = "auto") -> Frame:
         return await _run(self.sync.intraday, symbol, every=every, source=source)
 
@@ -161,13 +169,24 @@ class AsyncClient:
         rounds: int | None = None,
         depth: bool = False,
         source: str = "auto",
+        via: str = "poll",
     ) -> AsyncIterator[Frame]:
         """``async for`` the rounds of :meth:`Client.watch`: every row first, then those that moved."""
         return _rounds(
             self.sync.watch(
-                symbols, interval=interval, until=until, rounds=rounds, depth=depth, source=source
+                symbols,
+                interval=interval,
+                until=until,
+                rounds=rounds,
+                depth=depth,
+                source=source,
+                via=via,
             )
         )
+
+    def watch_with_receipt(self, symbols: Symbols, **options) -> AsyncIterator[RealtimeResult]:
+        """:meth:`watch`, each frame with its receipt."""
+        return _rounds(self.sync.watch_with_receipt(symbols, **options))
 
     def futures_watch(
         self,
@@ -177,13 +196,20 @@ class AsyncClient:
         until: datetime | None = None,
         rounds: int | None = None,
         depth: bool = False,
+        via: str = "poll",
     ) -> AsyncIterator[Frame]:
         """``async for`` the rounds of :meth:`Client.futures_watch`."""
         return _rounds(
             self.sync.futures_watch(
-                symbols, interval=interval, until=until, rounds=rounds, depth=depth
+                symbols, interval=interval, until=until, rounds=rounds, depth=depth, via=via
             )
         )
+
+    def futures_watch_with_receipt(
+        self, symbols: Symbols, **options
+    ) -> AsyncIterator[RealtimeResult]:
+        """:meth:`futures_watch`, each frame with its receipt."""
+        return _rounds(self.sync.futures_watch_with_receipt(symbols, **options))
 
     async def aclose(self) -> None:
         await asyncio.to_thread(self.sync.close)
@@ -225,6 +251,11 @@ async def alimit_pool(
 ) -> Frame:
     """:func:`cnequity.realtime.limit_pool`, awaited."""
     return await _run(_shared_client(config, output).limit_pool, state, **options)
+
+
+async def amovers(window: float = 300, *, output: str = "polars", config=None, **options) -> Frame:
+    """:func:`cnequity.realtime.movers`, awaited."""
+    return await _run(_shared_client(config, output).movers, window, **options)
 
 
 async def aintraday(
@@ -273,6 +304,7 @@ def awatch(
     rounds: int | None = None,
     depth: bool = False,
     source: str = "auto",
+    via: str = "poll",
     output: str = "polars",
     config=None,
 ) -> AsyncIterator[Frame]:
@@ -280,7 +312,13 @@ def awatch(
     client = _shared_client(config, output)
     return _rounds(
         client.watch(
-            symbols, interval=interval, until=until, rounds=rounds, depth=depth, source=source
+            symbols,
+            interval=interval,
+            until=until,
+            rounds=rounds,
+            depth=depth,
+            source=source,
+            via=via,
         )
     )
 
@@ -292,11 +330,14 @@ def afutures_watch(
     until: datetime | None = None,
     rounds: int | None = None,
     depth: bool = False,
+    via: str = "poll",
     output: str = "polars",
     config=None,
 ) -> AsyncIterator[Frame]:
     """:func:`cnequity.realtime.futures_watch` as an async iterator of frames."""
     client = _shared_client(config, output)
     return _rounds(
-        client.futures_watch(symbols, interval=interval, until=until, rounds=rounds, depth=depth)
+        client.futures_watch(
+            symbols, interval=interval, until=until, rounds=rounds, depth=depth, via=via
+        )
     )

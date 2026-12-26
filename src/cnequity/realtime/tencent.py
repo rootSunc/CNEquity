@@ -28,6 +28,8 @@ field   meaning                     unit
 47, 48  limit up, limit down        ``-1`` where there is none (an index)
 49      volume ratio
 51      average price
+80      speed: price change over    percent
+        the last five minutes
 ======  ==========================  ====================================
 
 A request for 500 codes answered in full, 800 failed outright; 400 keeps a
@@ -57,6 +59,9 @@ _ASSETS = frozenset({"stock", "b_stock", "fund", "index", "convertible_bond"})
 #: Fewer fields than this and a line is not a quote.
 _FIELDS = 52
 _HUNDRED_MILLION = 1e8
+#: The field that holds ``speed``. On 2026-12-25 it was the ``speed`` of Tencent's own
+#: ranking for 80 of 80 stocks, and best fits the change over five minute bars.
+_SPEED = 80
 
 
 #: What has a trade list: Shanghai and Shenzhen stocks, funds and convertible
@@ -184,6 +189,7 @@ def quote_row(symbol: str, fields: list[str]) -> dict:
         "quote_time": _stamp(fields[30]),
         "session_date": stamp.date() if (stamp := _stamp(fields[30])) else None,
         "status": "delisted" if fields[40] == "D" else None,
+        "speed": at(_SPEED) if open_ and len(fields) > _SPEED else None,
     }
     for level in range(1, DEPTH_LEVELS + 1):
         for side, first in (("bid", 9), ("ask", 19)):

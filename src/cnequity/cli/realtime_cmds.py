@@ -74,6 +74,18 @@ POOL_COLUMNS = (
     "amount",
     "turnover_rate",
 )
+MOVER_COLUMNS = (
+    "symbol",
+    "name",
+    "last",
+    "pct_change",
+    "speed",
+    "window_amount",
+    "amount_pace",
+    "volume_ratio",
+    "amount",
+    "turnover_rate",
+)
 
 _STATES = {
     "pre_open": N_("before the open"),
@@ -128,6 +140,17 @@ _STATES = {
     ),
 )
 @click.option(
+    "--movers",
+    "window",
+    type=click.FloatRange(min=30, max=900),
+    default=None,
+    metavar="SECONDS",
+    help=N_(
+        "Rank stocks by their change over the last SECONDS (30 to 900); --asc for the fastest "
+        "fallers. 300 answers at once, another window waits that long first."
+    ),
+)
+@click.option(
     "--sort",
     default=None,
     help=N_("Sort by this column, largest first (default pct_change with --board)."),
@@ -166,6 +189,14 @@ _STATES = {
     help=N_("Refresh every SECONDS (3 at least) until the close or Ctrl-C."),
 )
 @click.option(
+    "--stream",
+    is_flag=True,
+    help=N_(
+        "Follow the symbols as Sina pushes them, falling back to asking when the push is down "
+        "or behind; --watch then sets the shortest time between updates (default 0.5)."
+    ),
+)
+@click.option(
     "--format",
     "fmt",
     type=click.Choice(("table", "csv", "json")),
@@ -188,6 +219,7 @@ def quote_cmd(
     futures: bool,
     sectors: str | None,
     pool: str | None,
+    window: float | None,
     sort: str | None,
     asc: bool,
     top: int | None,
@@ -196,6 +228,7 @@ def quote_cmd(
     every: str | None,
     ticks: bool,
     interval: float | None,
+    stream: bool,
     fmt: str,
     source: str,
 ):
@@ -218,9 +251,12 @@ def quote_cmd(
       cne quote --board shf --sort volume --top 10
       cne quote --sectors concept --top 10
       cne quote --limit-pool up
+      cne quote --movers 300 --top 20
+      cne quote 600519 000001 --stream
     """
     from cnequity.realtime import Client
     from cnequity.realtime.futures import is_future
+    from cnequity.realtime.price_moves import WindowNotFilled
     from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
 
     # "600519,000001" as well as "600519 000001": other commands take commas.
@@ -232,18 +268,27 @@ def quote_cmd(
         wanted += _symbols_in(Path(symbol_file))
     if board and wanted:
         raise click.UsageError(_("give symbols or --board, not both"))
-    if sectors or pool:
-        mixed = wanted or futures or interval is not None or intraday or ticks or every or depth
-        if mixed or (sectors and (pool or board)) or source != "auto":
+    following = interval is not None or stream
+    if sectors or pool or window is not None:
+        mixed = wanted or futures or following or intraday or ticks or every or depth
+        several = sum((bool(sectors), bool(pool), window is not None)) > 1
+        if mixed or several or (sectors and board) or source != "auto":
             raise click.UsageError(
-                _("--sectors and --limit-pool stand alone, with --top, --sort and --format")
+                _(
+                    "--sectors, --limit-pool and --movers stand alone, with --top, --sort "
+                    "and --format"
+                )
             )
-        if board in ("etf", "cb", *FUTURES_BOARDS):
+        if pool and board in ("etf", "cb", *FUTURES_BOARDS):
             raise click.UsageError(_("--limit-pool covers boards of stocks only"))
+        if board in FUTURES_BOARDS:
+            raise click.UsageError(_("--movers does not cover futures"))
     elif not board and not wanted:
         raise click.UsageError(_("give at least one symbol, or --board"))
-    if board and interval is not None:
-        raise click.UsageError(_("--watch follows symbols, not a whole board"))
+    if board and following:
+        raise click.UsageError(_("--watch and --stream follow symbols, not a whole board"))
+    if stream and source not in ("auto", "sina"):
+        raise click.UsageError(_("--stream is pushed by Sina only"))
     series = "intraday" if intraday else "ticks" if ticks else None
     futures = futures or board in FUTURES_BOARDS or bool(wanted and all(map(is_future, wanted)))
     if futures and (series is not None or source not in ("auto", "sina")):
@@ -255,9 +300,9 @@ def quote_cmd(
             raise click.UsageError(_("give --intraday or --ticks, not both"))
         if board or len(wanted) != 1:
             raise click.UsageError(_("--intraday and --ticks take exactly one symbol"))
-        if interval is not None or depth or sort:
+        if following or depth or sort:
             raise click.UsageError(
-                _("--intraday and --ticks do not take --watch, --depth or --sort")
+                _("--intraday and --ticks do not take --watch, --stream, --depth or --sort")
             )
 
     config = False
@@ -266,6 +311,21 @@ def quote_cmd(
 
     try:
         with Client(config) as client:
+            if window is not None:
+                options = {
+                    "board": board,
+                    "sort": sort or "speed",
+                    "descending": not asc,
+                    "top": top or DEFAULT_BOARD_TOP,
+                }
+                try:
+                    result = client.movers_with_receipt(window, **options)
+                except WindowNotFilled as exc:
+                    note = _("Watching the board for {seconds}s…")
+                    click.echo(note.format(seconds=f"{exc.seconds_left:.0f}"), err=True)
+                    result = client.movers_with_receipt(window, wait=True, **options)
+                _emit(result.frame, result.receipt, fmt=fmt, depth=False, columns=MOVER_COLUMNS)
+                return
             if sectors or pool:
                 if sectors:
                     result = client.sectors_with_receipt(
@@ -286,15 +346,32 @@ def quote_cmd(
                 return
             if futures:
                 result = _futures(
-                    client, wanted, board, sort, asc, top, depth, interval=interval, fmt=fmt
+                    client,
+                    wanted,
+                    board,
+                    sort,
+                    asc,
+                    top,
+                    depth,
+                    interval=interval,
+                    stream=stream,
+                    fmt=fmt,
                 )
                 if result is not None:
                     _emit(
                         result.frame, result.receipt, fmt=fmt, depth=depth, columns=FUTURES_COLUMNS
                     )
                 return
-            if interval is not None:
-                _watch(client.watch, wanted, interval, depth=depth, fmt=fmt, source=source)
+            if following:
+                _watch(
+                    client.watch_with_receipt,
+                    wanted,
+                    interval,
+                    stream=stream,
+                    depth=depth,
+                    fmt=fmt,
+                    source=source,
+                )
                 return
             if series is not None:
                 (symbol,) = wanted
@@ -344,10 +421,18 @@ def quote_cmd(
     _emit(result.frame, result.receipt, fmt=fmt, depth=depth)
 
 
-def _futures(client, wanted, board, sort, asc, top, depth, *, interval, fmt):
+def _futures(client, wanted, board, sort, asc, top, depth, *, interval, stream, fmt):
     """Futures quotes for the command; ``None`` when a watch printed them itself."""
-    if interval is not None:
-        _watch(client.futures_watch, wanted, interval, depth=depth, fmt=fmt, futures=True)
+    if interval is not None or stream:
+        _watch(
+            client.futures_watch_with_receipt,
+            wanted,
+            interval,
+            stream=stream,
+            depth=depth,
+            fmt=fmt,
+            futures=True,
+        )
         return None
     if board:
         return client.futures_market_with_receipt(
@@ -462,7 +547,8 @@ def _table(frame, *, columns: tuple[str, ...] = TABLE_COLUMNS) -> str:
 
     shown = frame.select([name for name in columns if name in frame.columns])
     # Money to the yuan; the fen only add width.
-    money = [n for n in ("amount", "seal_amount", "est_main_net_inflow") if n in shown.columns]
+    whole = ("amount", "seal_amount", "est_main_net_inflow", "window_amount")
+    money = [name for name in whole if name in shown.columns]
     shown = shown.with_columns(pl.col(money).round(0).cast(pl.Int64, strict=False))
     with pl.Config(
         tbl_rows=max(shown.height, 1),
@@ -494,19 +580,37 @@ def _level(side: str, level: int, price, volume) -> str:
 
 
 def _watch(
-    follow, symbols, interval: float, *, depth: bool, fmt: str, futures: bool = False, **options
+    follow,
+    symbols,
+    interval: float | None,
+    *,
+    stream: bool,
+    depth: bool,
+    fmt: str,
+    futures: bool = False,
+    **options,
 ) -> None:
     """Redraw the table on a terminal; elsewhere print each round's moved rows.
 
-    *follow* is the client's ``watch`` or ``futures_watch``; *options* go to it.
+    *follow* is the client's ``watch_with_receipt`` or ``futures_watch_with_receipt``;
+    *options* go to it.
     """
     import polars as pl
 
     columns = FUTURES_COLUMNS if futures else TABLE_COLUMNS
     redraw = fmt == "table" and sys.stdout.isatty()
     state: pl.DataFrame | None = None
+    said: tuple[str, ...] = ()
+    via = "stream" if stream else "poll"
     try:
-        for frame in follow(symbols, interval=interval, depth=depth, **options) or ():
+        for result in follow(symbols, interval=interval, depth=depth, via=via, **options):
+            frame, receipt = result.frame, result.receipt
+            # Why it is asking although a push was wanted; once per reason.
+            notes = tuple(note for note in receipt.warnings if "not pushed" in note)
+            if stream and not redraw and notes != said and receipt.via == "poll":
+                for note in notes:
+                    click.echo(note, err=True)
+                said = notes
             if not redraw:
                 if fmt == "json":
                     for row in frame.iter_rows(named=True):
@@ -520,11 +624,16 @@ def _watch(
             state = frame if state is None else _merge(state, frame)
             click.clear()
             stamp = datetime.now().strftime("%H:%M:%S")
-            click.echo(
-                _("Updated {time}; every {seconds}s, Ctrl-C to stop").format(
-                    time=stamp, seconds=f"{interval:g}"
+            if stream:
+                click.echo(_("Updated {time}; as pushed, Ctrl-C to stop").format(time=stamp))
+                for note in notes:
+                    click.echo(note)
+            else:
+                click.echo(
+                    _("Updated {time}; every {seconds}s, Ctrl-C to stop").format(
+                        time=stamp, seconds=f"{interval:g}"
+                    )
                 )
-            )
             click.echo(_table(state, columns=columns))
             if depth:
                 for row in state.head(10).iter_rows(named=True):

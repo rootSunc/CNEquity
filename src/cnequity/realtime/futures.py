@@ -262,18 +262,23 @@ class SinaFuturesSource:
 
     def parse(self, kind: str, request: Request, body: bytes, session: Session) -> pl.DataFrame:
         try:
-            lines = quote_lines(body.decode("gb18030", errors="replace"))
+            rows = quote_rows(body.decode("gb18030", errors="replace"))
         except ValueError as exc:
             raise FetchError(request, str(exc)) from None
-        rows = []
-        for code, fields in lines:
-            symbol = symbol_of(code)
-            if symbol is None:
-                continue
-            exchange = symbol.rsplit(".", 1)[1]
-            reader = cffex_row if exchange == "CFE" else commodity_row
-            rows.append(reader(symbol, fields))
         return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
+
+
+def quote_rows(text: str) -> list[dict[str, Any]]:
+    """The rows of a Sina futures answer; raises :class:`ValueError` when it is not one."""
+    rows = []
+    for code, fields in quote_lines(text):
+        symbol = symbol_of(code)
+        if symbol is None:
+            continue
+        exchange = symbol.rsplit(".", 1)[1]
+        reader = cffex_row if exchange == "CFE" else commodity_row
+        rows.append(reader(symbol, fields))
+    return rows
 
 
 def _base(symbol: str) -> dict[str, Any]:

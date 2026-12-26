@@ -235,6 +235,7 @@ def test_with_no_lake_enrich_only_splits_the_flag():
     out = market().enrich(frame, Session(FRIDAY, "closed"))
     assert out.select("name", "name_flag").row(0) == ("贵州茅", "XD")
     assert out["origin"].to_list() == ["realtime"]
+    assert out["speed"].to_list() == [None]  # the column is there whoever answered
 
 
 def test_sample_enrich_keeps_the_vendor_name():

@@ -54,7 +54,7 @@ TOOLS: list[dict] = [
             "query_fundamentals for financials, query_dataset for everything else, "
             "run_sql for aggregation, and get_quote / get_market_snapshot / "
             "get_intraday / get_ticks / get_futures_quote / get_sectors / get_limit_pool "
-            "for what is trading right now (no "
+            "/ get_movers for what is trading right now (no "
             "lake holds that)."
         ),
         "inputSchema": {
@@ -482,6 +482,39 @@ TOOLS += [
             },
         },
         "handler": realtime.get_limit_pool,
+    },
+    {
+        "name": "get_movers",
+        "description": (
+            "What is moving right now (异动: 快速拉升 / 快速下跌 / 放量): a board's stocks "
+            "ranked by their change over the last minutes, not stored. The default window of "
+            "300 seconds answers at once. Another window compares with the board as this "
+            "server saw it that long ago, so the first call says how long to wait before "
+            "asking again; it also gives the yuan traded in the window and how that compares "
+            "with the stock's pace earlier today. descending=false for the fastest fallers."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "window": {
+                    "type": "number",
+                    "description": "Seconds, 30 to 900; default 300.",
+                },
+                "board": {
+                    "type": "string",
+                    "enum": list(realtime.BOARDS),
+                    "description": "Default all (stocks).",
+                },
+                "sort": {
+                    "type": "string",
+                    "description": "Column to rank by: speed (default), window_amount, "
+                    "amount_pace, pct_change, amount...",
+                },
+                "descending": {"type": "boolean", "description": "Default true."},
+                "top": {"type": "integer", "description": "Rows to return, default 20, cap 200."},
+            },
+        },
+        "handler": realtime.get_movers,
     },
 ]
 

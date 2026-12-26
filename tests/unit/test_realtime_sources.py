@@ -242,3 +242,14 @@ def test_convertible_bonds_agree_across_sources_in_zhang(source, fixture):
     if source.name == "tencent":
         assert (fuxin["limit_up"], fuxin["limit_down"]) == (926.592, 617.728)
         assert fuxin["turnover_rate"] is None and fuxin["total_mcap"] is None
+
+
+def test_tencent_gives_the_speed_and_leaves_it_out_of_a_short_line():
+    """Field 80, the last minutes' change; a line cut before it is still a quote."""
+    body = TENCENT_BODY.decode("gb18030")
+    line = next(row for row in body.splitlines() if row.startswith("v_sh600519"))
+    fields = line.split("~")
+    row = by_symbol(parsed(TencentQuoteSource(), OTHERS, TENCENT_BODY))["600519.SH"]
+    assert row["speed"] == float(fields[80])
+    short = ("~".join(fields[:60]) + '";').encode("gb18030")
+    assert parsed(TencentQuoteSource(), ["600519.SH"], short)["speed"].to_list() == [None]

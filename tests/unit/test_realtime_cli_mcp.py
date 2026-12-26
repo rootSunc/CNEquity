@@ -17,6 +17,7 @@ from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.mcp_server import realtime as mcp_realtime
 from cnequity.mcp_server.tools import ToolError
 from cnequity.realtime.minutes import merge_minutes
+from cnequity.realtime.price_moves import WindowNotFilled
 from equitylake_core.realtime import (
     RealtimeReceipt,
     RealtimeResult,
@@ -106,6 +107,18 @@ class FakeClient:
 
     def limit_pool_with_receipt(self, state, **kwargs):
         return self._give("limit_pool", state=state, **kwargs)
+
+    def movers_with_receipt(self, window, **kwargs):
+        given = self._give("movers", window=window, **kwargs)
+        if window != 300 and not kwargs.get("wait"):
+            raise WindowNotFilled(window, 42)
+        return given
+
+    def watch_with_receipt(self, symbols, **kwargs):
+        yield self._give("watch", symbols=list(symbols), **kwargs)
+
+    def futures_watch_with_receipt(self, symbols, **kwargs):
+        yield self._give("futures_watch", symbols=list(symbols), **kwargs)
 
     def futures_quote_with_receipt(self, symbols, **kwargs):
         return self._give("futures_quote", symbols=list(symbols), **kwargs)
@@ -434,6 +447,7 @@ def test_mcp_lists_every_realtime_tool():
         "get_futures_quote",
         "get_sectors",
         "get_limit_pool",
+        "get_movers",
     ):
         assert HANDLERS[name] is getattr(mcp_realtime, name)
 
@@ -692,3 +706,96 @@ def test_serve_sectors_and_limit_pool(served, fake):
     fake.answer = pool()
     body = served.get("/api/realtime/limit-pool", params={"state": "broken"}).json()
     assert body["state"] == "broken" and body["counts"] == {"broken": 1}
+
+
+def movers() -> RealtimeResult:
+    from cnequity.realtime.price_moves import SCHEMA
+
+    rows = [
+        {"symbol": "600001.SH", "name": "甲", "last": 10.5, "speed": 2.5, "basis": "vendor"},
+        {"symbol": "600002.SH", "name": "乙", "last": 9.5, "speed": 1.5, "basis": "vendor"},
+    ]
+    frame = pl.DataFrame([{n: row.get(n) for n in SCHEMA} for row in rows], schema=SCHEMA)
+    return RealtimeResult(frame, replace(result([], []).receipt, kind="movers", precision={}))
+
+
+def test_cli_ranks_movers(fake):
+    fake.answer = movers()
+    out = run("--movers", "300", "--board", "star", "--asc", "--top", "5")
+    assert out.exit_code == 0, out.output
+    assert fake.calls == [
+        (
+            "movers",
+            {
+                "window": 300.0,
+                "board": "star",
+                "sort": "speed",
+                "descending": False,
+                "top": 5,
+            },
+        )
+    ]
+    assert "600001.SH" in out.output and "Watching" not in out.output
+    waited = run("--movers", "60")
+    assert "Watching the board for 42s" in waited.stderr and "600001.SH" in waited.stdout
+    assert fake.calls[-1][1]["wait"] is True
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("600519", "--movers", "300"),
+        ("--movers", "300", "--sectors", "industry"),
+        ("--movers", "300", "--board", "shf"),
+        ("--movers", "5"),
+        ("--board", "star", "--stream"),
+        ("600519", "--stream", "--source", "tencent"),
+        ("600519", "--stream", "--ticks"),
+    ],
+)
+def test_cli_movers_and_stream_refusals(fake, args):
+    assert run(*args).exit_code == 2
+    assert fake.calls == []
+
+
+def test_cli_follows_pushes_and_says_when_it_asks_instead(fake):
+    told = result(["600519.SH"], [1.0])
+    note = "not pushed (refused): asked every 3s instead"
+    fake.answer = RealtimeResult(told.frame, replace(told.receipt, warnings=(note,)))
+    out = run("600519", "--stream", "--format", "csv")
+    assert out.exit_code == 0, out.output
+    assert fake.calls[-1] == (
+        "watch",
+        {
+            "symbols": ["600519"],
+            "interval": None,
+            "depth": False,
+            "via": "stream",
+            "source": "auto",
+        },
+    )
+    assert note in out.stderr and "600519.SH" in out.stdout
+    assert note not in run("600519", "--watch", "3", "--format", "csv").stderr
+    assert fake.calls[-1][1]["via"] == "poll"
+    run("rb2705", "--stream")
+    assert fake.calls[-1][0] == "futures_watch"
+
+
+def test_mcp_and_serve_movers(served, fake):
+    from cnequity.realtime import price_moves
+
+    fake.answer = movers()
+    body = mcp_realtime.get_movers(object(), sort="amount_pace", top=999)
+    assert fake.calls[-1] == (
+        "movers",
+        {"window": 300.0, "board": "all", "sort": "amount_pace", "descending": True, "top": 200},
+    )
+    assert body["window"] == 300 and body["columns"] == list(mcp_realtime.MOVER_COLUMNS)
+    for wrong in ({"window": "soon"}, {"board": "moon"}, {"sort": "name"}):
+        with pytest.raises(ToolError):
+            mcp_realtime.get_movers(object(), **wrong)
+    with pytest.raises(ToolError, match="ask again in 42s"):
+        mcp_realtime.get_movers(object(), window=60)
+    assert set(realtime_cmds.MOVER_COLUMNS) <= set(price_moves.SCHEMA)
+    body = served.get("/api/realtime/movers", params={"board": "star"}).json()
+    assert body["board"] == "star" and body["window"] == 300

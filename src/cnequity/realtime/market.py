@@ -343,6 +343,8 @@ class AShareMarket:
     # --- the lake ---------------------------------------------------------
 
     def enrich(self, frame: pl.DataFrame, session: Session) -> pl.DataFrame:
+        if "speed" not in frame.columns:  # only Tencent sends it
+            frame = frame.with_columns(speed=pl.lit(None, dtype=pl.Float64))
         listing = self.directory(fetch=False)
         sample = getattr(self.config, "lake_profile", None) == "sample"
         if listing is not None:

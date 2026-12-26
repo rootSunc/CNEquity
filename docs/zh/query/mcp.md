@@ -80,6 +80,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 | `get_futures_quote` | 期货实时行情（六家交易所，取自新浪）：最多 80 个合约，如 `RB2705`、`SA705`，或按 `sort` 排序的一个板块（all、一家交易所或一个品种）；`prev_close` 是昨结算价，每一行带自己品种的 `session_state` |
 | `get_sectors` | 板块实时排行（取自腾讯）：`kind` 取 industry、industry_l2、concept 或 region，按一列排序后取前 `top` 行；带上涨家数、成交额、主力净流入估算和领涨股 |
 | `get_limit_pool` | 涨停（up）、炸板（broken）、跌停（down）的股票，带封单和连板数，按封单金额排序；`counts` 是截断前的总数 |
+| `get_movers` | 异动：一个板块的股票按最近 `window` 秒（默认 300，可取 30–900）的涨跌幅排序。默认窗口一次就有结果；其他窗口和服务此前看到的快照相比，第一次会说明还要等几秒，并给出窗口内成交额和放量倍数 |
 
 口径写在响应里，而不只写在文档里：
 
@@ -87,7 +88,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 - `query_fundamentals` 不给 `as_of` 直接报错：默认成今天等于用今天的信息回答历史问题。严格模式结果为空而有回填行时，`note` 会说明。
 - 每个响应都带 `total`、`returned`、`truncated`。被截断时应改用 `run_sql` 聚合，而不是对截断的结果求均值。
 - 溯源默认按来源汇总在 `sources` 里；要逐行溯源传 `include_provenance: true`。
-- 七个实时工具现场向腾讯、新浪、通达信取数，不写入湖，也不需要 `--live`。响应带 `origin: realtime`、交易日和时段 `session`；休市、盘前或收盘后 `live` 为 false，并在 `warning` 里说明这是该交易日的最后价格。
+- 八个实时工具现场向腾讯、新浪、通达信取数，不写入湖，也不需要 `--live`。响应带 `origin: realtime`、交易日和时段 `session`；休市、盘前或收盘后 `live` 为 false，并在 `warning` 里说明这是该交易日的最后价格。
 
 `query_dataset` 和控制台的数据浏览共用一个行数上限 `[query].scan_budget_rows`（默认 400 万行，按分页前选中的行数算）。超过上限又没给 20 个以内代码的请求会被拒绝，并给出能装下的最近日期窗口。
 

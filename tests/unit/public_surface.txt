@@ -174,9 +174,11 @@ cne quote --format
 cne quote --futures
 cne quote --intraday
 cne quote --limit-pool
+cne quote --movers
 cne quote --sectors
 cne quote --sort
 cne quote --source
+cne quote --stream
 cne quote --ticks
 cne quote --top
 cne quote --watch

@@ -15,7 +15,10 @@ _REALTIME = (
     "sectors_with_receipt",
     "limit_pool",
     "limit_pool_with_receipt",
+    "movers",
+    "movers_with_receipt",
     "watch",
+    "watch_with_receipt",
     "intraday",
     "intraday_with_receipt",
     "ticks",
@@ -27,6 +30,7 @@ _REALTIME = (
     "futures_market",
     "futures_market_with_receipt",
     "futures_watch",
+    "futures_watch_with_receipt",
 )
 #: Their asyncio forms (``await cne.aquote(...)``), from :mod:`cnequity.realtime.aio`.
 _REALTIME_ASYNC = (
@@ -35,6 +39,7 @@ _REALTIME_ASYNC = (
     "amarket",
     "asectors",
     "alimit_pool",
+    "amovers",
     "awatch",
     "aintraday",
     "aticks",

@@ -28,12 +28,13 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Protocol
 
 import polars as pl
 
+from equitylake_core.realtime_stream import QuoteHub, StreamSubscription, rows_frame
 from equitylake_core.source import Fetcher, FetchError, Request
 
 __all__ = [
@@ -331,6 +332,12 @@ class Limits:
     series_ttl: float = 3.0
     #: A continuous-session quote older than this many seconds is stale.
     stale_after: float = 60.0
+    #: The shortest time between two frames of a pushed watch, in seconds.
+    stream_interval: float = 0.5
+    #: Seconds between two asked quotes a pushed watch is checked against.
+    stream_check: float = 15.0
+    #: Seconds a push may trail an asked quote before the watch asks instead.
+    stream_lag: float = 5.0
     #: Failed calls in a row that rest a source, and for how many seconds.
     breaker_failures: int = 3
     breaker_cooldown: float = 30.0
@@ -367,6 +374,8 @@ class RealtimeReceipt:
     #: Seconds since the oldest row in the answer was fetched; 0 if all are new.
     age: float = 0.0
     warnings: tuple[str, ...] = ()
+    #: How the rows came: ``poll`` (asked for) or ``stream`` (pushed).
+    via: str = "poll"
 
 
 @dataclass(frozen=True)
@@ -409,6 +418,7 @@ class RealtimeClient:
         fetcher: Fetcher,
         *,
         limits: Limits | None = None,
+        stream: QuoteHub | None = None,
         clock: Callable[[], datetime] = _utc_now,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
@@ -420,6 +430,7 @@ class RealtimeClient:
         self.sources = tuple(sources)
         self.fetcher = fetcher
         self.limits = limits or Limits()
+        self._stream = stream
         self._clock, self._monotonic, self._sleep = clock, monotonic, sleep
         self._lock = threading.Lock()
         self._breakers: dict[str, _Breaker] = {name: _Breaker() for name in names}
@@ -520,6 +531,7 @@ class RealtimeClient:
         rounds: int | None = None,
         depth: bool = False,
         source: str = "auto",
+        via: str = "poll",
         stop_when_closed: bool = True,
     ) -> Iterator[RealtimeResult]:
         """Quotes of *symbols* every *interval* seconds: the first round whole,
@@ -530,17 +542,36 @@ class RealtimeClient:
         pause inside the day, so it keeps watching through one. A round no source
         answers yields nothing; three in a row raise
         :class:`RealtimeUnavailable`.
+
+        With *via* ``stream`` a frame comes as soon as the vendor pushes a
+        change, *interval* seconds apart at least (``Limits.stream_interval``
+        by default), and *rounds* counts the frames. The pushes are checked
+        against an asked quote every ``Limits.stream_check`` seconds; while
+        the stream is down or behind, the symbols are asked for at the poll
+        interval instead. ``receipt.via`` says which each frame was.
         """
-        every = self.limits.watch_interval if interval is None else interval
-        if every < self.limits.watch_interval:
-            raise RealtimeLimitError(
-                f"watch interval is at least {self.limits.watch_interval}s, got {every}s"
-            )
+        if via not in ("poll", "stream"):
+            raise ValueError(f"via must be poll or stream, got {via!r}")
+        least = self.limits.watch_interval if via == "poll" else self.limits.stream_interval
+        every = least if interval is None else interval
+        if every < least:
+            raise RealtimeLimitError(f"watch interval is at least {least}s, got {every}s")
         resolved = self._resolve(symbols, None)
         if len(resolved) > self.limits.watch_symbols:
             raise RealtimeLimitError(
                 f"watch follows at most {self.limits.watch_symbols} symbols, got {len(resolved)}"
             )
+        if via == "stream":
+            yield from self._watch_stream(
+                resolved,
+                every=every,
+                until=until,
+                rounds=rounds,
+                depth=depth,
+                source=source,
+                stop_when_closed=stop_when_closed,
+            )
+            return
         previous: pl.DataFrame | None = None
         failed = done = 0
         tick = self._monotonic()
@@ -568,6 +599,163 @@ class RealtimeClient:
                 return
             tick += every
             self._sleep(max(0.0, tick - self._monotonic()))
+
+    def _watch_stream(
+        self,
+        symbols: list[str],
+        *,
+        every: float,
+        until: datetime | None,
+        rounds: int | None,
+        depth: bool,
+        source: str,
+        stop_when_closed: bool,
+    ) -> Iterator[RealtimeResult]:
+        """:meth:`watch` by push, falling back to asking.
+
+        After the first quote everything comes from the stream's own vendor,
+        asked or pushed: another vendor's volume may be rounded to lots, and
+        every switch between the two would look like a trade.
+        """
+        hub = self._stream
+        if hub is None:
+            raise ValueError("this client has no quote stream; use via='poll'")
+        vendor = hub.source.name
+        if source not in ("auto", vendor):
+            raise ValueError(f"via='stream' is pushed by {vendor!r}, not {source!r}")
+        limits = self.limits
+        slow = max(every, limits.watch_interval)
+
+        def ask() -> RealtimeResult:
+            try:
+                return self._quote(symbols, depth=depth, source=vendor)
+            except RealtimeUnavailable:
+                if source == vendor:
+                    raise
+                return self._quote(symbols, depth=depth, source=source)
+
+        def over(session: Session) -> bool:
+            return stop_when_closed and not session.live and session.state != "break"
+
+        base = self._quote(symbols, depth=depth, source=source)
+        if over(base.receipt.session):
+            yield base
+            return
+        refused: str | None = None
+        subscription: StreamSubscription | None = None
+        if strangers := [symbol for symbol in symbols if not hub.source.covers(symbol)]:
+            refused = f"{vendor} does not push {', '.join(strangers[:3])}"
+        else:
+            try:
+                subscription = hub.subscribe(symbols)
+            except OSError as exc:
+                refused = str(exc)
+        try:
+            if subscription is not None:
+                subscription.ready(limits.stream_lag)
+            shown: pl.DataFrame | None = None
+            behind: list[str] = []
+            #: symbol -> the volume an asked quote showed, to be matched by a push.
+            owed: dict[str, int] = {}
+            owed_at = 0.0
+            failed = done = 0
+            asked = given = float("-inf")
+            while True:
+                if until is not None and self._clock() >= until:
+                    return
+                now = self._monotonic()
+                if subscription is not None and owed and now - owed_at >= limits.stream_lag:
+                    behind = [
+                        symbol
+                        for symbol, volume in owed.items()
+                        if (subscription.value(symbol, "volume") or 0) < volume
+                    ]
+                    owed = {}
+                problem = refused if subscription is None else subscription.problem
+                if problem is None and behind:
+                    problem = f"pushes are behind for {', '.join(behind[:3])}"
+                left = asked + (slow if problem else limits.stream_check) - now
+                result: RealtimeResult | None = None
+                if left <= 0:
+                    asked = now
+                    try:
+                        result = ask()
+                    except RealtimeUnavailable:
+                        failed += 1
+                        if failed >= 3 and problem:
+                            raise
+                        continue
+                    failed = 0
+                    frame = _carried(result.frame, base.frame, hub.source.holds)
+                    if subscription is not None and not owed:
+                        mine = frame.filter(
+                            (pl.col("source") == vendor) & pl.col("volume").is_not_null()
+                        )
+                        owed = dict(mine.select("symbol", "volume").iter_rows())
+                        owed_at = self._monotonic()
+                    receipt = result.receipt
+                    if problem:
+                        note = f"not pushed ({problem}): asked every {slow:g}s instead"
+                        receipt = replace(receipt, warnings=(*receipt.warnings, note))
+                    result = RealtimeResult(frame, receipt)
+                elif problem or subscription is None:
+                    self._sleep(min(left, 1.0))
+                    continue
+                elif (early := given + every - now) > 0:
+                    self._sleep(min(early, left))
+                    continue
+                else:
+                    rows = subscription.take(min(left, 1.0))
+                    if not rows:
+                        continue
+                    result = self._pushed(rows, base.frame, symbols, depth=depth)
+                fresh = _not_older(result.frame, shown)
+                moved = _moved(shown, fresh, depth)
+                shown = _merged(shown, fresh)
+                if moved.height:
+                    given = self._monotonic()
+                    yield RealtimeResult(moved, result.receipt)
+                    done += 1
+                    if rounds is not None and done >= rounds:
+                        return
+                if result.receipt.via == "poll" and over(result.receipt.session):
+                    return
+        finally:
+            if subscription is not None:
+                subscription.close()
+
+    def _pushed(
+        self, rows: list[dict[str, Any]], base: pl.DataFrame, symbols: list[str], *, depth: bool
+    ) -> RealtimeResult:
+        """Pushed *rows* as a quote: what a push leaves out comes from *base*."""
+        assert self._stream is not None
+        vendor = self._stream.source.name
+        asked_at = self._clock()
+        session = self._market.session(asked_at)
+        raw = rows_frame(rows, vendor)
+        schema = quote_schema(self._market.timezone)
+        raw = raw.with_columns(
+            pl.lit(None, dtype=t).alias(n) for n, t in schema.items() if n not in raw.columns
+        )
+        # Named already: the market need not look a cut name up on every push.
+        known = dict(base.select("symbol", "name").iter_rows())
+        named = pl.col("symbol").replace_strict(known, default=None, return_dtype=pl.Utf8)
+        raw = self._market.enrich(raw.with_columns(name=pl.coalesce(named, "name")), session)
+        frame = self._shape("quote", raw, session, asked_at, depth=depth)
+        frame = _carried(frame, base, self._stream.source.holds)
+        order = {symbol: at for at, symbol in enumerate(symbols)}
+        frame = frame.sort(pl.col("symbol").replace_strict(order, default=len(order)))
+        receipt = RealtimeReceipt(
+            kind="quote",
+            session=session,
+            asked_at=asked_at,
+            attempts=(),
+            missing={},
+            precision=self._precision({vendor}, frame),
+            warnings=_warnings(session),
+            via="stream",
+        )
+        return RealtimeResult(frame, receipt)
 
     # --- the work ---------------------------------------------------------
 
@@ -976,17 +1164,57 @@ def _moved(previous: pl.DataFrame | None, current: pl.DataFrame, depth: bool) ->
     return joined.filter(differs | fresh).select(current.columns)
 
 
+def _carried(frame: pl.DataFrame, base: pl.DataFrame, holds: Sequence[str]) -> pl.DataFrame:
+    """*frame* with what holds all session filled in from *base*, an earlier quote.
+
+    The name, the price limits and the market's own *holds* are copied where
+    they are null; the caps and the turnover rate follow from *base*'s share
+    counts at *frame*'s price and volume.
+    """
+    copied = [
+        name
+        for name in ("name", "limit_up", "limit_down", *holds)
+        if name in base.columns and name in frame.columns
+    ]
+    # Before the first trade there is no last price: the cap is at the previous close.
+    price = pl.coalesce("last", "prev_close")
+    shares = {
+        f"_{cap}": pl.when(price > 0).then(pl.col(cap) / price)
+        for cap in ("float_mcap", "total_mcap")
+    }
+    known = base.select("symbol", *(pl.col(name).alias(f"_{name}") for name in copied), **shares)
+    joined = frame.join(known, on="symbol", how="left")
+    return joined.with_columns(
+        *(pl.coalesce(name, f"_{name}") for name in copied),
+        float_mcap=pl.coalesce("float_mcap", pl.col("_float_mcap") * pl.col("last")),
+        total_mcap=pl.coalesce("total_mcap", pl.col("_total_mcap") * pl.col("last")),
+        turnover_rate=pl.coalesce(
+            "turnover_rate",
+            pl.when(pl.col("_float_mcap") > 0).then(pl.col("volume") / pl.col("_float_mcap") * 100),
+        ),
+    ).select(frame.columns)
+
+
+def _not_older(frame: pl.DataFrame, shown: pl.DataFrame | None) -> pl.DataFrame:
+    """Rows of *frame* that are not stamped before the row already shown for their symbol."""
+    if shown is None:
+        return frame
+    before = shown.select("symbol", _shown_time="quote_time")
+    joined = frame.join(before, on="symbol", how="left", maintain_order="left")
+    older = (pl.col("quote_time") < pl.col("_shown_time")).fill_null(False)
+    return joined.filter(~older).select(frame.columns)
+
+
+def _merged(shown: pl.DataFrame | None, fresh: pl.DataFrame) -> pl.DataFrame:
+    """*shown* with *fresh*'s rows in place of its own."""
+    if shown is None:
+        return fresh
+    kept = shown.filter(~pl.col("symbol").is_in(fresh["symbol"].to_list()))
+    return pl.concat([kept, fresh], how="diagonal_relaxed")
+
+
 def _aged(receipt: RealtimeReceipt, seconds: float) -> RealtimeReceipt:
-    return RealtimeReceipt(
-        kind=receipt.kind,
-        session=receipt.session,
-        asked_at=receipt.asked_at,
-        attempts=receipt.attempts,
-        missing=receipt.missing,
-        precision=receipt.precision,
-        age=round(receipt.age + seconds, 3),
-        warnings=receipt.warnings,
-    )
+    return replace(receipt, age=round(receipt.age + seconds, 3))
 
 
 def _warnings(session: Session) -> tuple[str, ...]:

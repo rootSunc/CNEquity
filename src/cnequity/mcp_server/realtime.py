@@ -1,5 +1,5 @@
 """Realtime quotes for an agent: ``get_quote``, ``get_market_snapshot``, ``get_intraday``,
-``get_ticks``, ``get_futures_quote``, ``get_sectors``, and ``get_limit_pool``.
+``get_ticks``, ``get_futures_quote``, ``get_sectors``, ``get_limit_pool``, and ``get_movers``.
 
 These answer "what is it trading at now", which no lake holds, so they are
 offered with or without a lake and need no ``--live``. Every payload says it
@@ -19,7 +19,7 @@ from typing import Any
 
 from cnequity.config import Config
 from cnequity.mcp_server.tools import ToolError, _scalar, _symbols
-from cnequity.realtime import sector_ranking
+from cnequity.realtime import price_moves, sector_ranking
 from cnequity.realtime.minutes import EVERY
 from equitylake_core.realtime import (
     DEPTH_COLUMNS,
@@ -186,6 +186,15 @@ POOL_UNITS = (
     "in a row closed at the upper limit, today included for up; null when the lake cannot tell. "
     "The time a stock first reached its limit is not known. Prices in yuan, pct_change and "
     "turnover_rate in percent."
+)
+MOVER_COLUMNS = tuple(name for name in price_moves.SCHEMA if name not in ("source", "origin"))
+MOVER_UNITS = (
+    "Worked out just now from the whole board's quotes; not stored in the lake. speed is the "
+    "percent change over the window, pct_change over the previous close. basis: vendor "
+    "(Tencent's own figure, over about five minutes) or snapshots (this board against the one "
+    "seen window_seconds ago). window_amount (yuan traded in the window) and amount_pace (that "
+    "over the stock's own pace earlier today: 3 is three times it) are null for vendor. "
+    "amount and float_mcap in yuan, turnover_rate in percent."
 )
 #: The most trades one ``get_ticks`` call returns.
 MAX_TICKS = 2000
@@ -379,6 +388,40 @@ def get_limit_pool(
     out["counts"] = {
         name: counts.get(name, 0) for name in POOL_STATES[:-1] if state in (name, "all")
     }
+    return out
+
+
+def get_movers(
+    config: Config,
+    *,
+    window: float | None = None,
+    board: str | None = None,
+    sort: str = "speed",
+    descending: bool = True,
+    top: int | None = None,
+) -> dict:
+    """What moved most over the last *window* seconds, the first *top* rows."""
+    key = board or "all"
+    if key not in BOARDS:
+        raise ToolError(f"board must be one of {', '.join(BOARDS)}, got {board!r}")
+    numeric = [name for name, dtype in price_moves.SCHEMA.items() if dtype.is_numeric()]
+    if sort not in numeric:
+        raise ToolError(f"sort must be a numeric column such as speed, got {sort!r}")
+    try:
+        span = float(price_moves.VENDOR_WINDOW if window is None else window)
+    except (TypeError, ValueError):
+        raise ToolError(f"window must be seconds, got {window!r}") from None
+    cut = _top(top)
+    out = _answer(
+        lambda: _client(config).movers_with_receipt(
+            span, board=key, sort=sort, descending=bool(descending), top=cut
+        ),
+        False,
+        columns=MOVER_COLUMNS,
+        units=MOVER_UNITS,
+    )
+    out["board"], out["window"] = key, span
+    out["sort"] = {"column": sort, "descending": bool(descending)}
     return out
 
 

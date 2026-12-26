@@ -1241,8 +1241,8 @@ msgid "--industry takes only --start and --end"
 msgstr "--industry 只接受 --start 和 --end"
 
 #: cnequity/cli/realtime_cmds.py
-msgid "--intraday and --ticks do not take --watch, --depth or --sort"
-msgstr "--intraday 和 --ticks 不能与 --watch、--depth 或 --sort 一起用"
+msgid "--intraday and --ticks do not take --watch, --stream, --depth or --sort"
+msgstr "--intraday 和 --ticks 不能与 --watch、--stream、--depth 或 --sort 一起用"
 
 #: cnequity/cli/realtime_cmds.py
 msgid "--intraday and --ticks take exactly one symbol"
@@ -1251,6 +1251,10 @@ msgstr "--intraday 和 --ticks 只接受一个代码"
 #: cnequity/cli/realtime_cmds.py
 msgid "--limit-pool covers boards of stocks only"
 msgstr "--limit-pool 只支持股票板块"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "--movers does not cover futures"
+msgstr "--movers 不支持期货"
 
 #: cnequity/cli/run_cmds.py
 msgid "--no-events only applies to a full daily update without --group / --all-groups / --stale-only / --core-only."
@@ -1322,8 +1326,8 @@ msgid "--sample cannot be combined with --intraday or --research"
 msgstr "--sample 不能和 --intraday 或 --research 一起用"
 
 #: cnequity/cli/realtime_cmds.py
-msgid "--sectors and --limit-pool stand alone, with --top, --sort and --format"
-msgstr "--sectors 和 --limit-pool 须单独使用，可加 --top、--sort 和 --format"
+msgid "--sectors, --limit-pool and --movers stand alone, with --top, --sort and --format"
+msgstr "--sectors、--limit-pool 和 --movers 须单独使用，可加 --top、--sort 和 --format"
 
 #: cnequity/cli/run_cmds.py
 msgid "--snapshots-only only works with --stale-only"
@@ -1360,6 +1364,10 @@ msgstr "--start 不得晚于 --end"
 msgid "--start/--end must fall inside --archive-year"
 msgstr "--start/--end 必须落在 --archive-year 内"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "--stream is pushed by Sina only"
+msgstr "--stream 只由新浪推送"
+
 #: cnequity/cli/demo.py
 msgid "--symbols needs at least one symbol"
 msgstr "--symbols 至少要给一只标的"
@@ -1370,8 +1378,8 @@ msgid "--symbols only applies to datasets with a scope in the config ({value}); 
 msgstr "--symbols 只适用于配置里有 scope 的数据集（{value}）；{dataset} 不支持按标的覆盖范围。"
 
 #: cnequity/cli/realtime_cmds.py
-msgid "--watch follows symbols, not a whole board"
-msgstr "--watch 只跟踪代码，不跟踪整个板块"
+msgid "--watch and --stream follow symbols, not a whole board"
+msgstr "--watch 和 --stream 只跟踪代码，不跟踪整个板块"
 
 #: cnequity/orchestrator/backfill_request.py
 msgid "--workers > 1 is only supported for margin_trading for now; other backfills use a single date-advancing lane"
@@ -3165,6 +3173,10 @@ msgstr "首次配置只能在本机完成。"
 msgid "First-time setup can only be opened on this machine; keep --host at 127.0.0.1."
 msgstr "首次配置只能在本机打开，请把 --host 留在 127.0.0.1。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Follow the symbols as Sina pushes them, falling back to asking when the push is down or behind; --watch then sets the shortest time between updates (default 0.5)."
+msgstr "由新浪推送这些代码的行情，断线或落后时自动改为轮询；此时 --watch 设两次更新的最短间隔（默认 0.5 秒）。"
+
 #: cnequity/cli/quality_cmds.py
 msgid ""
 "For each source that is down, who else can answer for its datasets.\n"
@@ -4889,6 +4901,10 @@ msgstr "查询期货合约（RB2705、rb2705、SA705）；所有代码都是期�
 msgid "Rank sectors instead: Shenwan industries (level 1 or 2), concepts or regions."
 msgstr "改为板块排行：申万行业（一级或二级）、概念或地域。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Rank stocks by their change over the last SECONDS (30 to 900); --asc for the fastest fallers. 300 answers at once, another window waits that long first."
+msgstr "按最近 SECONDS 秒（30 到 900）的涨跌幅排行，加 --asc 看跌得最快的。300 立即给出，其他窗口要先等这么久。"
+
 #: cnequity/cli/schedule_cmds.py
 msgid "Raw archive backup"
 msgstr "原文存档备份"
@@ -5869,7 +5885,9 @@ msgid ""
 "  cne quote rb2705 IF2701 SA705\n"
 "  cne quote --board shf --sort volume --top 10\n"
 "  cne quote --sectors concept --top 10\n"
-"  cne quote --limit-pool up"
+"  cne quote --limit-pool up\n"
+"  cne quote --movers 300 --top 20\n"
+"  cne quote 600519 000001 --stream"
 msgstr ""
 "显示实时行情：当场获取，不写入湖。\n"
 "\n"
@@ -5889,7 +5907,9 @@ msgstr ""
 "  cne quote rb2705 IF2701 SA705\n"
 "  cne quote --board shf --sort volume --top 10\n"
 "  cne quote --sectors concept --top 10\n"
-"  cne quote --limit-pool up"
+"  cne quote --limit-pool up\n"
+"  cne quote --movers 300 --top 20\n"
+"  cne quote 600519 000001 --stream"
 
 #: cnequity/cli/quality_cmds.py
 msgid "Show shared cooldowns, egress budgets, recent request telemetry and debt-resume entry points, offline."
@@ -7212,6 +7232,11 @@ msgstr "已更新 {path}（原文件备份为 {name}）"
 
 #: cnequity/cli/realtime_cmds.py
 #, python-brace-format
+msgid "Updated {time}; as pushed, Ctrl-C to stop"
+msgstr "{time} 更新；由推送更新，按 Ctrl-C 停止"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
 msgid "Updated {time}; every {seconds}s, Ctrl-C to stop"
 msgstr "更新于 {time}；每 {seconds} 秒刷新，Ctrl-C 停止"
 
@@ -7405,6 +7430,11 @@ msgstr "警告：不带 --adjudicator 直接 apply，会把每一条有争议的
 #, python-brace-format
 msgid "Warning: not in the TDX list (skipped): {value}"
 msgstr "警告：不在 TDX 清单里（已跳过）：{value}"
+
+#: cnequity/cli/realtime_cmds.py
+#, python-brace-format
+msgid "Watching the board for {seconds}s…"
+msgstr "正在观察板块，需 {seconds} 秒…"
 
 #: cnequity/orchestrator/engine.py
 #, python-format

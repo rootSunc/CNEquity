@@ -65,11 +65,15 @@ class SinaQuoteSource:
 
     def parse(self, kind: str, request: Request, body: bytes, session: Session) -> pl.DataFrame:
         try:
-            lines = quote_lines(body.decode("gb18030", errors="replace"))
+            rows = quote_rows(body.decode("gb18030", errors="replace"))
         except SinaQuotesError as exc:
             raise FetchError(request, str(exc)) from None
-        rows = [quote_row(symbol, fields) for symbol, fields in lines]
         return pl.DataFrame(rows, infer_schema_length=None) if rows else pl.DataFrame()
+
+
+def quote_rows(text: str) -> list[dict]:
+    """The rows of a Sina answer; raises :class:`SinaQuotesError` when it is not one."""
+    return [quote_row(symbol, fields) for symbol, fields in quote_lines(text)]
 
 
 def quote_row(symbol: str, fields: list[str]) -> dict:

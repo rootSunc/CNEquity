@@ -330,6 +330,10 @@ equitylake_core.realtime.UnknownSymbol
 equitylake_core.realtime.intraday_schema
 equitylake_core.realtime.quote_schema
 equitylake_core.realtime.tick_schema
+equitylake_core.realtime_stream.QuoteHub
+equitylake_core.realtime_stream.StreamConnection
+equitylake_core.realtime_stream.StreamSource
+equitylake_core.realtime_stream.StreamSubscription
 equitylake_core.records.LakeMigrationRequired
 equitylake_core.records.READS_TABLE
 equitylake_core.records.Records

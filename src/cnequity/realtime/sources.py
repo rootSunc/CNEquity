@@ -7,10 +7,12 @@ import httpx
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY
 from cnequity.realtime.sina import HEADERS as SINA_HEADERS
 from cnequity.realtime.sina import SinaQuoteSource
+from cnequity.realtime.sina_stream import SinaStream
 from cnequity.realtime.tdx import TdxQuoteSource
 from cnequity.realtime.tencent import TencentQuoteSource
 from cnequity.sources import sina, tdx, tencent
 from equitylake_core.realtime import QuoteSource
+from equitylake_core.realtime_stream import QuoteHub
 from equitylake_core.source import Fetcher, Policy
 
 #: Every source, in the order a client prefers them. Tencent first: of the
@@ -62,7 +64,13 @@ class QuoteSources:
         self.sources: list[QuoteSource] = [built[name][0] for name in names]
         self.fetcher = Fetcher({name: built[name][1] for name in names})
 
+        #: Pushed quotes; no connection is opened until someone watches by push.
+        self.stream = QuoteHub(SinaStream.stocks(config))
+        self.futures_stream = QuoteHub(SinaStream.futures(config))
+
     def close(self) -> None:
+        self.stream.close()
+        self.futures_stream.close()
         self._tdx.close()
         self._sina_http.close()
         self._tencent_http.close()
