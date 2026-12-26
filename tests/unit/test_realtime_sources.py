@@ -61,6 +61,7 @@ def test_assets_and_volume_units():
     ]
     assert asset("920002.BJ") == "stock" and asset("899050.BJ") == "index"
     assert asset("113001.SH") == "convertible_bond" and asset("127045.SZ") == "convertible_bond"
+    assert asset("551000.SH") == "fund" and shares("551000.SH", 3) == 300
     assert asset("019547.SH") == "bond" and asset("not-a-symbol") is None
     assert shares("600519.SH", 33470) == 3347000
     assert shares("000300.SH", 139700159) == 139700159

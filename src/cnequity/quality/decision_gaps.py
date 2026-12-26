@@ -16,6 +16,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.domain.action_evidence import ex_date_rule_applies
+from cnequity.domain.symbols import ETF_PREFIXES
 from cnequity.query.reader import ReaderError, load
 from cnequity.storage.revisions import committed_revision
 from equitylake_core.files import publish_once
@@ -45,9 +46,9 @@ def source_route(symbol: str) -> str:
         return "identity_unresolved"  # fund-like code, historical identity unproved
     if exchange == "BJ" and code.startswith(("92", "43", "83", "87")):
         return "bse_equity_candidate"
-    if exchange == "SH" and code.startswith(("501", "502", "51", "52", "53", "56", "58")):
+    if exchange == "SH" and code.startswith(ETF_PREFIXES["SH"]):
         return "fund_candidate"
-    if exchange == "SZ" and code.startswith(("15", "16")):
+    if exchange == "SZ" and code.startswith(ETF_PREFIXES["SZ"]):
         return "fund_candidate"
     if exchange == "SH" and code.startswith(("60", "68")):
         return "sh_sz_equity_candidate"

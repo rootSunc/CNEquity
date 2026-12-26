@@ -19,6 +19,7 @@
 - 新增：涨跌停价 `limit_prices` 每天更新，不再需要 Tushare 令牌。它用湖里的日线按交易所规则推算，随 `capital` 组运行；此前只能用令牌回填，令牌失效后就停更。最近 27 个交易日的 150,496 行与 Tushare 逐行一致。没有令牌时，`cne backfill limit_prices` 可以推算 2020-08-24 以来的历史。
 - 新增：数据集 `etf_shares`，沪深 ETF 每日总份额，来自两家交易所官网，含上交所单列的货币 ETF，免 Token。沪市从 2012 年、深市从 2016 年底起，随 `capital` 组运行；深交所的最终数字次日才发布，所以每天补入上一个交易日。历史用 `cne backfill etf_shares --start 2012-01-04` 回填。自己写过 `capital` 组步骤列表的配置，需要把它加进去。
 - 新增：`index_constituents` 每日从中证官网取上证 50、中证 100、中证 500、中证 800、中证 1000 的成分和月末权重，免 Token；官网取不到时用东方财富。此前这 5 个指数只有 Tushare 来源，没有有效 key 就停更。已有的湖运行 `cne repair index-snapshots --refresh-sources --apply` 可立即补上官网当前这一期。
+- 修复：上海 `551` 开头的科创债 ETF（目前 12 只）现在收入 `instruments` 和 `daily_bars`，实时行情和成交明细也能识别；此前这个代码段被当成非交易品种过滤掉。新行情随日更进入，已有的湖补历史用 `cne sync --datasets instruments`，再用 `cne backfill daily_bars --symbols <代码> --start 2025-07-17`。
 - 修复：脚本里用 `&` 放到后台的任务，现在能在控制台取消。此前取消请求会被忽略，任务一直跑完。在脚本的终端按 Ctrl-C 仍只结束前台命令。
 - 修复：在 `[datasets.history_until]` 里写明来源已停的数据集，数据停在那天后状态显示 `retired`，不再显示 `fresh`；`cne status --datasets` 也会把它列进来源已停的清单。
 - 修复：`flash_news_wire` 的截止日期算上存在 `news_headlines` 里的新快讯，不再停在 2026-09-27。

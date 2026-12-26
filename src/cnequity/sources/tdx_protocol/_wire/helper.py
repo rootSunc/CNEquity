@@ -222,7 +222,8 @@ def get_security_type(market, code):
             return "SH_INDEX"
 
         # 52, 53, 56 and 58 checked 2026-12-24: 512 quotes at 0.001 equalled the K-line.
-        if code_head in ["50", "51", "52", "53", "56", "58"]:
+        # 55 (the 551xxx bond ETFs) checked 2026-12-26: TDX lists them with 3 decimals.
+        if code_head in ["50", "51", "52", "53", "55", "56", "58"]:
             return "SH_FUND"
 
         if code_head in ["01", "10", "11", "12", "13", "14", "20"]:

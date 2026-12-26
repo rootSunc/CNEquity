@@ -94,6 +94,7 @@ def test_direction_codes_cover_what_the_wire_emits():
         ("000001.SZ", 100),
         ("300750.SZ", 100),
         ("510300.SH", 1000),  # fund — the 10x trap
+        ("551000.SH", 1000),
         ("159915.SZ", 1000),
     ],
 )

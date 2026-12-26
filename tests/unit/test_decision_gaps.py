@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from cnequity.cli.main import cli
+from cnequity.domain.symbols import ETF_PREFIXES
 from cnequity.quality import decision_gaps
 
 
@@ -17,6 +18,13 @@ def _holdout_config(tmp_path) -> str:
         f'[data]\nroot = "{(tmp_path / "lake").as_posix()}"\n\n[research]\nholdout_start = 2025-01-01\n'
     )
     return str(path)
+
+
+def test_every_exchange_traded_fund_prefix_routes_as_a_fund():
+    for exchange, prefixes in ETF_PREFIXES.items():
+        for prefix in prefixes:
+            assert decision_gaps.source_route(f"{prefix:0<6}.{exchange}") == "fund_candidate"
+    assert decision_gaps.source_route("519001.SH") == "identity_unresolved"
 
 
 def _forbid_reads(monkeypatch):
