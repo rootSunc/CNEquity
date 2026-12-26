@@ -1832,7 +1832,7 @@ The log of corrections made by rule to daily bars and trading statuses, and of m
 
 Intraday quote snapshots. **Optional**, off by default (`[quote_snapshots].enabled = false`). During the session, `cne realtime record` polls the configured scope (a watchlist or every A-share) every interval and keeps only rows that changed since the previous poll, spooling them under the data root. The next daily update's `quote_snapshots` step (group `realtime`) publishes each finished session. `cne schedule` starts the recorder on trading days.
 
-**Missed stretches cannot be recovered**: no vendor replays its quote page. Only the latest session is owed; a session with nothing recorded is answered `lost` with its reason, which `cne check` does not report as owed and `cne sync` does not chase. These are the vendors' Level-1 snapshots (the exchange publishes one about every 3 seconds), not individual trades.
+**Missed stretches cannot be recovered**: no vendor replays its quote page. Only the latest session is owed; a session with nothing recorded, and the stretches a recorded one is missing, are answered `lost` with the reason and times, which `cne check` lists but does not report as owed and `cne sync` does not chase. These are the vendors' Level-1 snapshots (the exchange publishes one about every 3 seconds), not individual trades.
 
 | Column | Type | Description |
 |--------|------|-------|

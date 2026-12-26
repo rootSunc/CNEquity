@@ -216,7 +216,7 @@ def test_publish_stages_every_finished_session_and_clears_its_spool(cfg, monkeyp
         step, "write_simple", lambda c, run, ds, frame, batch_id: staged.append((batch_id, frame))
     )
     lost = []
-    monkeypatch.setattr(step, "_answer_lost", lambda c, day, run: lost.append(day))
+    monkeypatch.setattr(step, "_answer_lost", lambda c, day, run, note: lost.append(day))
     thursday = date(2026, 12, 17)
     spool(cfg, thursday, 1512.0)
     spool(cfg, FRIDAY)
@@ -232,10 +232,76 @@ def test_a_session_with_nothing_recorded_is_answered_lost(cfg, monkeypatch):
     answers = []
     monkeypatch.setattr(planned, "record_cell_answers", lambda *a, **k: answers.append((a, k)) or 1)
     result = step.publish(cfg, FRIDAY, "run-1", now=bj(15, 30))
-    assert result["lost"] == "2026-12-18" and result["rows_written"] == 0
+    assert result["lost"] == {"2026-12-18": rec.LOST_NOTE} and result["rows_written"] == 0
     ((args, kwargs),) = answers
     assert args[1:] == ("quote_snapshots", [("2026-12-18", "")])
     assert kwargs["outcome"] == "lost" and "recorder did not run" in kwargs["note"]
+
+
+def polled(cfg, *stretches, failed=()) -> None:
+    """A poll every 10 seconds of each (start, end); *failed* times are failed polls."""
+    root = rec.spool_root(cfg)
+    for start, end in stretches:
+        at = start
+        while at <= end:
+            rec._log_poll(root, FRIDAY, at)
+            at += timedelta(seconds=10)
+    for at in failed:
+        rec._log_poll(root, FRIDAY, at, "no source answered quote:\ttencent: HTTP 503\n")
+
+
+def test_a_poll_log_shows_the_stretches_that_were_missed(cfg):
+    assert rec.missed(cfg, FRIDAY) is None  # no log: nothing is known
+    polled(
+        cfg,
+        (bj(9, 14), bj(10, 2)),
+        (bj(10, 2, 50), bj(11, 0)),  # 50 seconds: slow polls, not a hole
+        (bj(13, 20), bj(15, 1)),
+        failed=[bj(11, 10), bj(11, 20)],
+    )
+    with open(rec.spool_root(cfg) / "2026-12-18" / rec.POLL_LOG, "a") as log:
+        log.write("2026-12-1")  # the machine went down mid-line
+    found = rec.missed(cfg, FRIDAY)
+    assert [str(item) for item in found] == [
+        "11:00-11:30 (2 polls failed)",
+        "13:00-13:20 (not polled)",
+    ]
+    assert "missed 50 min of this session: 11:00-11:30" in rec.missed_note(found)
+
+
+def test_a_failed_poll_is_logged_and_the_lunch_break_is_not_missed(cfg):
+    polled(cfg, (bj(9, 25), bj(11, 30)), (bj(13, 0), bj(15, 1)))
+    assert rec.missed(cfg, FRIDAY) == []
+    script = Script([RealtimeUnavailable("all sources down")])
+    rec.record(cfg, client=script, rounds=1, sleep=lambda _: None, clock=lambda: bj(14, 0))
+    log = (rec.spool_root(cfg) / "2026-12-18" / rec.POLL_LOG).read_text()
+    assert log.splitlines()[-1] == "2026-12-18T14:00:00\tall sources down"
+
+
+def test_a_partly_recorded_session_is_published_and_its_hole_answered_lost(cfg):
+    from cnequity.orchestrator.engine import JobEngine
+    from cnequity.quality.audit import lost_cell_findings
+    from cnequity.query import load
+
+    spool(cfg, FRIDAY)
+    polled(cfg, (bj(9, 25), bj(10, 0)))
+    engine = JobEngine(cfg)
+    run_id = engine.manifest.start_run("quote_snapshots_test", {})
+    result = step.publish(cfg, FRIDAY, run_id, now=bj(15, 30))
+    assert result["sessions"] == ["2026-12-18"]
+    assert engine.run_step("compact", FRIDAY, run_id).get("status") != "failed"
+    assert load("quote_snapshots", config=cfg).height == 1
+    (finding,) = lost_cell_findings(cfg)
+    assert (finding["dataset"], finding["severity"]) == ("quote_snapshots", "info")
+    assert "10:00-11:30 (not polled), 13:00-15:01 (not polled)" in finding["message"]
+
+
+def test_a_session_whose_every_poll_failed_says_so(cfg, monkeypatch):
+    lost = {}
+    monkeypatch.setattr(step, "_answer_lost", lambda c, day, run, note: lost.update({day: note}))
+    polled(cfg, failed=[bj(10, 0), bj(14, 0)])
+    result = step.publish(cfg, FRIDAY, "run-1", now=bj(15, 30))
+    assert lost == {FRIDAY: rec.NOTHING_NOTE} and result["rows_written"] == 0
 
 
 def test_publish_reaches_the_lake_through_compact(cfg):

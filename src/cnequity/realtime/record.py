@@ -8,9 +8,11 @@ Nothing reaches the lake during the day. The daily update's
 normal staging and compact path and then deletes it.
 
 A missed stretch cannot be fetched again: no vendor replays its quote page.
-So only the latest session is owed, and a session the recorder never ran is
-answered ``lost`` with that reason, which ``cne check`` reports and
-``cne sync`` does not chase.
+So only the latest session is owed. A session the recorder never ran, and the
+stretches of a session it missed (it was down, the machine slept, no source
+answered), are answered ``lost`` with the reason, which ``cne check`` reports
+and ``cne sync`` does not chase. The stretches are read off the poll log the
+recorder keeps beside its Parquet files.
 
 The packaged timer (``cne schedule``) starts the recorder on trading days when
 ``[quote_snapshots] enabled = true``; the recorder holds a lock, so a second
@@ -23,7 +25,10 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
+from itertools import pairwise
 from pathlib import Path
 
 import polars as pl
@@ -43,6 +48,20 @@ DEFAULT_INTERVAL = {"all": 60.0, "watchlist": 10.0}
 #: counts as finished only after it.
 SESSION_END = (15, 1)
 LOST_NOTE = "the quote recorder did not run this session; no source replays a quote page"
+#: The recorder ran and holds nothing: every poll failed, or none had a price.
+NOTHING_NOTE = (
+    "the quote recorder ran but got no quotes this session; no source replays a quote page"
+)
+#: When a session's quotes move: the opening auction's print to the lunch
+#: break, and the afternoon to the end of the closing auction's print.
+MOVING = (
+    (clock_time(9, 25), clock_time(11, 30)),
+    (clock_time(13, 0), clock_time(*SESSION_END)),
+)
+#: One line a poll in the session's spool: Beijing time, then the error if it failed.
+POLL_LOG = "polls.log"
+#: Stretches a note names before it only counts the rest.
+_NAMED = 10
 
 
 def spool_root(config) -> Path:
@@ -125,12 +144,21 @@ def _write_chunk(root: Path, rows: pl.DataFrame) -> Path:
     return path
 
 
+def _log_poll(root: Path, day: date, at: datetime, error: str = "") -> None:
+    folder = root / day.isoformat()
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = at.astimezone(_beijing()).replace(tzinfo=None).isoformat(timespec="seconds")
+    with open(folder / POLL_LOG, "a", encoding="utf-8") as out:
+        out.write(f"{stamp}\t{' '.join(error.split())[:200]}\n")
+
+
 def record(
     config,
     *,
     client=None,
     rounds: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict:
     """Poll the configured scope until the session is over; returns what was written.
 
@@ -144,10 +172,11 @@ def record(
     root = spool_root(config)
     root.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(root / "recorder.lock", blocking=False, level=LockLevel.JOB):
-        return _record(config, root, client=client, rounds=rounds, sleep=sleep)
+        return _record(config, root, client=client, rounds=rounds, sleep=sleep, clock=clock)
 
 
-def _record(config, root: Path, *, client, rounds, sleep) -> dict:
+def _record(config, root: Path, *, client, rounds, sleep, clock) -> dict:
+    from cnequity.realtime.market import session_at
     from equitylake_core.realtime import RealtimeUnavailable
 
     if client is None:
@@ -170,6 +199,10 @@ def _record(config, root: Path, *, client, rounds, sleep) -> dict:
         except RealtimeUnavailable as exc:
             report["failures"] += 1
             logger.warning("quote recorder: no source answered: %s", exc)
+            asked = clock()
+            session = session_at(asked)
+            if session.state not in ("non_trading_day", "pre_open"):
+                _log_poll(root, session.date, asked, str(exc))
             sleep(pause)
             continue
         session = result.receipt.session
@@ -177,6 +210,7 @@ def _record(config, root: Path, *, client, rounds, sleep) -> dict:
         if session.state == "non_trading_day":
             break
         if session.state != "pre_open":
+            _log_poll(root, session.date, result.receipt.asked_at)
             rows = snapshot_rows(result.frame, seen)
             if rows.height:
                 _write_chunk(root, rows)
@@ -231,6 +265,60 @@ def spooled(config, day: date) -> pl.DataFrame:
     return frame.unique(
         ["symbol", "trade_date", "quote_time"], keep="last", maintain_order=True
     ).sort("symbol", "quote_time")
+
+
+@dataclass(frozen=True)
+class Missed:
+    """A stretch of a session with no answered poll, and how many polls failed in it."""
+
+    start: datetime
+    end: datetime
+    failed: int
+
+    def __str__(self) -> str:
+        why = f"{self.failed} polls failed" if self.failed else "not polled"
+        return f"{self.start:%H:%M}-{self.end:%H:%M} ({why})"
+
+
+def missed(config, day: date) -> list[Missed] | None:
+    """The stretches of *day*'s session the recorder has no quotes for; ``None``: no poll log.
+
+    Longer than three intervals, and than a minute: one slow or failed poll
+    is not a hole in a record of session totals.
+    """
+    path = spool_root(config) / day.isoformat() / POLL_LOG
+    if not path.is_file():
+        return None
+    answered: list[datetime] = []
+    failed: list[datetime] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        stamp, _tab, error = line.partition("\t")
+        try:
+            at = datetime.fromisoformat(stamp)
+        except ValueError:  # a line cut short when the machine went down
+            continue
+        (failed if error else answered).append(at)
+    allowed = timedelta(seconds=max(3 * interval_of(config), 60.0))
+    found = []
+    for opens, closes in MOVING:
+        first, last = datetime.combine(day, opens), datetime.combine(day, closes)
+        marks = [first, *sorted(at for at in answered if first <= at <= last), last]
+        for start, end in pairwise(marks):
+            if end - start > allowed:
+                found.append(Missed(start, end, sum(start <= at <= end for at in failed)))
+    return found
+
+
+def missed_note(stretches: list[Missed]) -> str:
+    """Why part of a session is lost, for the coverage ledger."""
+    named = ", ".join(str(item) for item in stretches[:_NAMED])
+    if len(stretches) > _NAMED:
+        named += f" and {len(stretches) - _NAMED} more"
+    minutes = round(sum((item.end - item.start).total_seconds() for item in stretches) / 60)
+    return (
+        f"the quote recorder missed {minutes} min of this session: {named}; "
+        "the rest is recorded, and no source replays a quote page"
+    )
 
 
 # --- the timer ----------------------------------------------------------------

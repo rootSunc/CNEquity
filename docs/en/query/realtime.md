@@ -81,7 +81,7 @@ cne.market(sort="pct_change", descending=False, top=10)             # the market
 cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # turnover rate above 20%
 ```
 
-A board's snapshot is reused for 10 seconds, so another sort or filter in that time costs no request. Requests go out at a fixed pace to spare the vendors: the STAR Market's ~600 securities take about 2 seconds, the whole market's ~5,500 about 6.
+A board's snapshot is reused for 10 seconds, so another sort or filter in that time costs no request. Requests go out at a fixed pace to spare the vendors: the whole market's ~5,500 securities take about 4 seconds from Tencent, 2 from Sina and 3 from TDX (which has no Beijing). How many requests to a source overlap comes from `source_concurrency` in the config, with the same defaults when there is no lake.
 
 The board's members come from the lake's security master when there is one. Without a lake, the listings come from TDX (Shanghai and Shenzhen) and the Beijing exchange's quotation board and are cached per session in `~/.cache/cnequity/realtime/`: the first call of each session takes about 20 seconds more, and weekends and holidays reuse the last session's listing. When the Beijing listing cannot be fetched, `all` leaves Beijing stocks out (with a warning in the log) and `bj` raises `RealtimeUnavailable`.
 
@@ -352,7 +352,7 @@ interval = 10                # seconds; a watchlist at least 3, the whole market
 
 Once `cne schedule` has installed the timer, it starts `cne realtime record` between 09:14 and 15:00 on trading days (only one runs at a time), and the recorder exits at 15:01, once the closing auction's price is in. While it runs, it writes only rows that changed since the previous poll, under `spool/quote_snapshots/` in the data root. The next daily update's `quote_snapshots` step publishes each finished session to the `quote_snapshots` dataset, keyed `(symbol, trade_date, quote_time)`, with five levels of depth. You can also run `cne realtime record` by hand; `--once` polls once, to check the scope and the sources.
 
-A missed stretch cannot be recovered, because no vendor replays its quote page. Only the latest session is owed. A session with nothing recorded is marked `lost` with its reason, which `cne check` does not report as owed and `cne sync` does not chase. The columns are in [Fields and units](../datasets/schema.md#quote_snapshots).
+A missed stretch cannot be recovered, because no vendor replays its quote page. Only the latest session is owed. A session with nothing recorded is marked `lost` with its reason. A partly recorded session is published as usual, and the stretches it is missing (longer than three intervals and than a minute: the recorder was down, the machine slept, no source answered) are marked `lost` too; `cne check` lists their times, such as `10:02-10:31 (not polled)`. Neither is reported as owed, and `cne sync` does not chase them. The columns are in [Fields and units](../datasets/schema.md#quote_snapshots).
 
 ## cne serve {#serve}
 

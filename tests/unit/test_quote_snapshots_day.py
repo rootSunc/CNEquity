@@ -157,6 +157,7 @@ def test_a_whole_session_records_each_trade_once_and_the_close(cfg):
     assert (final["quote_time"], final["last"]) == (CLOSE_PRINT, 1516.44)
     # a row a minute of trading (09:25-11:29: 125, 13:00-14:59: 120), then the close
     assert rows.height == 246
+    assert rec.missed(cfg, FRIDAY) == []
     assert rows["bid1"].null_count() == 0 and rows["source"].unique().to_list() == ["tencent"]
 
 

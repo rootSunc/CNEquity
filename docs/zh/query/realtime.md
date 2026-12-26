@@ -81,7 +81,7 @@ cne.market(sort="pct_change", descending=False, top=10)             # 全市场�
 cne.market(where=pl.col("turnover_rate") > 20, sort="turnover_rate")  # 换手率超过 20%
 ```
 
-整个板块的快照取一次复用 10 秒，这期间换排序、换筛选不再请求。为了不给数据源添压力，请求按固定间隔发出：科创板约 600 只要 2 秒左右，全市场约 5,500 只要 6 秒左右。
+整个板块的快照取一次复用 10 秒，这期间换排序、换筛选不再请求。为了不给数据源添压力，请求按固定间隔发出：全市场约 5,500 只，腾讯要 4 秒左右，新浪 2 秒左右，通达信 3 秒左右（不含北交所）。每个源同时在途的请求数取自配置的 `source_concurrency`，没有湖时用同样的默认值。
 
 板块名单优先读湖里的证券主数据。没有湖时从通达信（沪、深）和北交所行情板取名单，按交易日缓存在 `~/.cache/cnequity/realtime/`：每个交易日第一次调用多花约 20 秒，周末和节假日沿用上一个交易日的名单。北交所名单取不到时，`all` 不含北交所股票（日志里有警告），`bj` 抛 `RealtimeUnavailable`。
 
@@ -352,7 +352,7 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 
 `cne schedule` 装好定时器后，交易日 9:14 到 15:00 之间会自动启动 `cne realtime record`（同一时间只跑一个），15:01 收盘集合竞价的成交价出来后退出。录制期间只把与上一次相比有变化的行写到数据目录下的 `spool/quote_snapshots/`；下一次日更的 `quote_snapshots` step 把已收盘的交易日发布到数据集 `quote_snapshots`，键为 `(symbol, trade_date, quote_time)`，带五档。也可以手动运行 `cne realtime record`，`--once` 只取一次，用来核对范围和数据源。
 
-漏录的时段补不回来：行情源不回放快照。只有最近一个交易日算欠；一整天都没录到时记为 `lost` 并写明原因，`cne check` 不会报成待补，`cne sync` 也不会去追。字段见[字段与单位](../datasets/schema.md#quote_snapshots)。
+漏录的时段补不回来：行情源不回放快照。只有最近一个交易日算欠；一整天都没录到时记为 `lost` 并写明原因。录了一部分的交易日照常发布，中途断了哪几段（超过三个间隔且超过一分钟：录制没在跑、机器睡眠、所有源都没应答）也记为 `lost`，`cne check` 会列出起止时间，例如 `10:02-10:31 (not polled)`。两种都不会报成待补，`cne sync` 也不会去追。字段见[字段与单位](../datasets/schema.md#quote_snapshots)。
 
 ## cne serve {#serve}
 
