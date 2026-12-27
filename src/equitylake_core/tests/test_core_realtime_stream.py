@@ -9,11 +9,11 @@ from datetime import datetime, timedelta, timezone
 
 import polars as pl
 import pytest
+from test_core_realtime import Market, Vendor, quote
 
 from equitylake_core.realtime import Limits, RealtimeClient, RealtimeLimitError
 from equitylake_core.realtime_stream import QuoteHub
 from equitylake_core.source import Fetcher
-from equitylake_core.tests.test_core_realtime import Market, Vendor, quote
 
 WAIT = 5.0
 #: Short enough to test on the real clock, which the hub's threads run on.
