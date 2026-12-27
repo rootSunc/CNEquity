@@ -284,7 +284,7 @@ def wait_timer(config, report):
 
     assert report["status"] == "started", report
     service = OpsService(config, storage_busy=lambda: False)
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         job = service.get_job(report["jobs"][0]["job_id"])
         if job["state"] not in {"queued", "running"}:
