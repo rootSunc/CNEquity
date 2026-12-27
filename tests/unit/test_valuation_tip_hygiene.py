@@ -1,12 +1,16 @@
 """Baostock history must not invent a sparse valuation tip past EastMoney."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import polars as pl
 import pytest
 
 from cnequity.config import Config
-from cnequity.domain.schemas import DAILY_BARS_SCHEMA, VALUATION_METRICS_SCHEMA
+from cnequity.domain.schemas import (
+    DAILY_BARS_SCHEMA,
+    FINANCIAL_STATEMENT_ITEMS_SCHEMA,
+    VALUATION_METRICS_SCHEMA,
+)
 from cnequity.quality.cross_checks import (
     last_complete_em_valuation_tip,
     last_dense_valuation_date,
@@ -512,6 +516,101 @@ def test_an_outage_fill_only_fills_sessions_the_lake_lacks(tmp_path, monkeypatch
     assert out["symbols_todo"] == 1
     assert set(written[0]["symbol"]) == {"920571.BJ"}
     assert written[0].height == 3
+
+
+def _file_equity(cfg, rows: list[tuple[str, str, date, float]]) -> None:
+    part = cfg.curated_root / "financial_statement_items" / "report_period=2026"
+    part.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(
+        [
+            {
+                "symbol": symbol,
+                "report_period": period,
+                "statement_type": "balance",
+                "item_code": "total_parent_equity",
+                "item_value": equity,
+                "announce_date": filed,
+                "source": "eastmoney",
+                "data_version": "v1",
+                "fetched_at": datetime(2026, 12, 27, tzinfo=UTC),
+            }
+            for symbol, period, filed, equity in rows
+        ],
+        schema=FINANCIAL_STATEMENT_ITEMS_SCHEMA,
+    ).write_parquet(part / "part-merged.parquet")
+
+
+def test_a_past_session_is_valued_on_the_equity_announced_by_then(tmp_path, monkeypatch):
+    """The datacenter's PB_MRQ of July stands on the June report filed in August."""
+    from cnequity.steps import fundamentals
+
+    cfg = _lake(tmp_path)
+    filed = date(2026, 8, 19)
+    _file_equity(
+        cfg,
+        [
+            ("600000.SH", "2026Q1", date(2026, 4, 28), 100.0),
+            ("600000.SH", "2026Q2", filed, 125.0),
+            # Restated in October: the first filing is what the market knew.
+            ("600000.SH", "2026Q1", date(2026, 10, 30), 90.0),
+            # A late filing of an older period does not replace a newer one.
+            ("000001.SZ", "2026Q1", date(2026, 4, 28), 100.0),
+            ("000001.SZ", "2025Q4", date(2026, 5, 20), 50.0),
+            ("000001.SZ", "2026Q2", date(2026, 7, 10), 200.0),
+            # Listed in July; nothing was public before its June report.
+            ("301999.SZ", "2026Q2", filed, 80.0),
+        ],
+    )
+    days = [date(2026, 6, 30), date(2026, 7, 16), filed]
+    symbols = ["600000.SH", "000001.SZ", "301999.SZ", "920571.BJ"]
+    monkeypatch.setattr(
+        fundamentals, "fetch_valuation_metrics", lambda *a, **k: _dc_frame(symbols, days)
+    )
+
+    out = fundamentals._datacenter_valuation(cfg, days[0], days[-1])
+
+    pb = {(s, d): v for s, d, v in out.select("symbol", "trade_date", "pb").iter_rows()}
+    assert out.columns == _dc_frame(symbols, days).columns and out.height == 12
+    assert [pb["600000.SH", d] for d in days] == [2.5, 2.5, 2.0]
+    assert [pb["000001.SZ", d] for d in days] == [4.0, 2.0, 2.0]
+    assert [pb["301999.SZ", d] for d in days] == [None, None, 2.0]
+    assert [pb["920571.BJ", d] for d in days] == [2.0, 2.0, 2.0]  # no statements held
+    assert out["pe_ttm"].unique().to_list() == [20.0]
+
+
+def test_redo_all_reads_its_own_rows_again_and_no_others(tmp_path, monkeypatch):
+    from cnequity.steps import fundamentals
+
+    symbols = ["600000.SH", "920571.BJ"]
+    cfg = _outage_lake(tmp_path, symbols, _OUTAGE)
+    for symbol, source in zip(symbols, ("baostock", "eastmoney_datacenter"), strict=True):
+        for d in _OUTAGE:
+            _write_day(
+                cfg.curated_root,
+                "valuation_metrics",
+                d,
+                [symbol],
+                source=source,
+                schema=VALUATION_METRICS_SCHEMA,
+                file_name=f"part-{source}.parquet",
+            )
+    monkeypatch.setattr(
+        fundamentals, "fetch_valuation_metrics", lambda *a, **k: _dc_frame(symbols, _OUTAGE)
+    )
+    written: list[pl.DataFrame] = []
+    monkeypatch.setattr(
+        fundamentals,
+        "write_fetched",
+        lambda config, run_id, dataset, df, **k: (
+            written.append(df) or {"rows_read": df.height, "rows_written": df.height}
+        ),
+    )
+    window = (cfg, "run", symbols, _OUTAGE[0], _OUTAGE[-1], {})
+
+    assert fundamentals._fill_em_outage_from_datacenter(*window)["rows_written"] == 0
+    set_backfill(cfg, start=_OUTAGE[0], end=_OUTAGE[-1], redo="all")
+    assert fundamentals._fill_em_outage_from_datacenter(*window)["rows_written"] == 3
+    assert set(written[0]["symbol"]) == {"920571.BJ"}
 
 
 # ---- daily run fills missed sessions --------------------------------------------

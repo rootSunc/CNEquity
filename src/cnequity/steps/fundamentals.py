@@ -93,6 +93,98 @@ def _validate_valuation_history_batch(
     return normalized
 
 
+def _datacenter_valuation(config: Config, start: date, end: date | None = None) -> pl.DataFrame:
+    """The datacenter valuation report, with PB on the book value known that day."""
+    return _pb_on_announced_equity(config, fetch_valuation_metrics(start, end, config=config))
+
+
+def _pb_on_announced_equity(config: Config, df: pl.DataFrame) -> pl.DataFrame:
+    """Undo the look-ahead in the datacenter's PB for sessions read back later.
+
+    ``PB_MRQ`` of a past session divides by the newest report *period* that had
+    ended by then, filed or not: asked in December, 2026-07-16 stands on the
+    June equity published in August. PE and PS move on the filing day, and so
+    does baostock's PB. Scaling by the equity used over the equity announced
+    keeps the vendor's own definition; against baostock on five sessions
+    (2019-2026) it lifts the PBs within 1% from 18-34% to 92-98%. A name with
+    no report announced by that session gets no PB.
+    """
+    if df.is_empty() or not has_dataset(config, "financial_statement_items"):
+        return df
+    lf = scan_dataset(config, "financial_statement_items")
+    schema_names = set(lf.collect_schema().names())
+    cond = (
+        (pl.col("item_code") == "total_parent_equity")
+        & pl.col("announce_date").is_not_null()
+        & pl.col("item_value").is_not_null()
+        & pl.col("symbol").is_in(df.get_column("symbol").unique().to_list())
+    )
+    if "consolidation" in schema_names:
+        cond = cond & (
+            pl.col("consolidation").is_null() | (pl.col("consolidation") == "consolidated")
+        )
+    select_cols: list[str | pl.Expr] = [
+        "symbol",
+        pl.col("report_period").cast(pl.Utf8).alias("period"),
+        pl.col("announce_date").cast(pl.Date),
+        pl.col("item_value").alias("equity"),
+    ]
+    sort_by = ["announce_date"]
+    sort_desc = [False]
+    if "evidence" in schema_names:
+        select_cols.append(pl.col("evidence").fill_null(0).alias("_evidence"))
+        sort_by.append("_evidence")
+        sort_desc.append(True)
+    if "source" in schema_names:
+        select_cols.append(pl.col("source").fill_null("").alias("_source"))
+        sort_by.append("_source")
+        sort_desc.append(False)
+    equity = (
+        lf.filter(cond)
+        .select(select_cols)
+        .collect()
+        .sort(sort_by, descending=sort_desc)
+        # A restated report keeps the day it first became public.
+        .unique(["symbol", "period"], keep="first", maintain_order=True)
+        .select("symbol", "period", "announce_date", "equity")
+        .with_columns(
+            pl.date(
+                pl.col("period").str.slice(0, 4).cast(pl.Int32),
+                pl.col("period").str.slice(5, 1).cast(pl.Int32) * 3,
+                1,
+            )
+            .dt.month_end()
+            .alias("ended")
+        )
+    )
+    used = equity.sort("ended").select(
+        "symbol", "ended", pl.col("equity").alias("_used"), pl.col("announce_date").alias("_filed")
+    )
+    # An older period filed late must not displace a newer one already public.
+    known = (
+        equity.sort("announce_date", "ended")
+        .filter(pl.col("ended") == pl.col("ended").cum_max().over("symbol"))
+        .select("symbol", "announce_date", pl.col("equity").alias("_known"))
+    )
+    ahead = pl.col("_filed") > pl.col("trade_date")
+    ratio = pl.when(pl.col("_known") != 0).then(pl.col("_used") / pl.col("_known"))
+    return (
+        df.sort("trade_date")
+        .join_asof(
+            used, left_on="trade_date", right_on="ended", by="symbol", check_sortedness=False
+        )
+        .join_asof(
+            known,
+            left_on="trade_date",
+            right_on="announce_date",
+            by="symbol",
+            check_sortedness=False,
+        )
+        .with_columns(pl.when(ahead).then(pl.col("pb") * ratio).otherwise(pl.col("pb")).alias("pb"))
+        .select(df.columns)
+    )
+
+
 @register_step("valuation_metrics", group="capital", depends_on=["instruments"])
 def step_valuation_metrics(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if backfill_of(config).active:
@@ -108,7 +200,7 @@ def step_valuation_metrics(config: Config, trade_date: date, run_id: str, contex
         trade_date,
         run_id,
         "valuation_metrics",
-        lambda d: fetch_valuation_metrics(d, config=config),
+        lambda d: _datacenter_valuation(config, d),
         source="eastmoney",
         allow_empty=False,
         universe=load_bar_universe(config),
@@ -267,23 +359,34 @@ def _em_outage_window(
 
 
 def _keys_in_window(
-    config: Config, dataset: str, universe: list[str], start: date, end: date
+    config: Config,
+    dataset: str,
+    universe: list[str],
+    start: date,
+    end: date,
+    *,
+    other_than: str | None = None,
+    drop_null_pe: bool = False,
 ) -> set[tuple[str, date]]:
-    """(symbol, trade_date) keys *dataset* holds for *universe* in the window."""
+    """(symbol, trade_date) keys *dataset* holds for *universe* in the window.
+
+    *other_than* leaves out the rows of that source; *drop_null_pe* also leaves
+    out rows whose ``pe_ttm`` is missing so ``--redo all`` can repair incomplete
+    snapshots.
+    """
     from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
     if not has_dataset(config, dataset):
         return set()
-    keys = (
-        scan_dataset(config, dataset, partition_col="trade_date")
-        .filter(
-            pl.col("trade_date").cast(pl.Date).is_between(start, end)
-            & pl.col("symbol").is_in(universe)
-        )
-        .select("symbol", pl.col("trade_date").cast(pl.Date))
-        .unique()
-        .collect()
+    lf = scan_dataset(config, dataset, partition_col="trade_date")
+    cond = (
+        pl.col("trade_date").cast(pl.Date).is_between(start, end)
+        & pl.col("symbol").is_in(universe)
+        & (pl.lit(True) if other_than is None else pl.col("source").ne_missing(other_than))
     )
+    if drop_null_pe and "pe_ttm" in lf.collect_schema().names():
+        cond = cond & pl.col("pe_ttm").is_not_null()
+    keys = lf.filter(cond).select("symbol", pl.col("trade_date").cast(pl.Date)).unique().collect()
     return set(keys.iter_rows())
 
 
@@ -307,7 +410,8 @@ def _fill_em_outage_from_datacenter(
     price bar in the window must come back with a valuation row, or the step
     fails and its staged rows are never compacted — a partial window is the
     sparse tip ``_valuation_history_end`` exists to prevent. Sessions the lake
-    already holds a valuation row for, from any source, are left alone.
+    already holds a valuation row for, from any source, are left alone; with
+    ``--redo all`` the rows this same report wrote are read again.
     """
     base = {
         "orphan_purge": purge_summary,
@@ -321,13 +425,22 @@ def _fill_em_outage_from_datacenter(
     # history (market-cap density since 2016) and so re-fetched ~1,050 names
     # whose window was already complete. The outage question is per session.
     expected = _keys_in_window(config, "daily_bars", universe, start, end)
-    held = _keys_in_window(config, "valuation_metrics", universe, start, end)
+    redo = backfill_of(config).redo == "all"
+    held = _keys_in_window(
+        config,
+        "valuation_metrics",
+        universe,
+        start,
+        end,
+        other_than=eastmoney_reports.VALUATION_SOURCE if redo else None,
+        drop_null_pe=redo,
+    )
     gaps = expected - held
     todo = sorted({symbol for symbol, _ in gaps})
     if not todo:
         return {"rows_read": 0, "rows_written": 0, "note": "all sessions already filled", **base}
 
-    df = fetch_valuation_metrics(start, end, config=config)
+    df = _datacenter_valuation(config, start, end)
     wanted = pl.DataFrame(
         sorted(gaps), schema={"symbol": pl.Utf8, "trade_date": pl.Date}, orient="row"
     )

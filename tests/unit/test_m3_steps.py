@@ -43,7 +43,7 @@ def test_step_fund_flow_writes_staging(cfg, monkeypatch):
 
     covered(monkeypatch, "fund_flow", date(2024, 6, 27))
 
-    def fake_fetch(trade_date, **kwargs):
+    def fake_fetch(trade_date, end=None, **kwargs):
         return pl.DataFrame(
             {
                 "symbol": ["600519.SH"],
@@ -445,7 +445,7 @@ def test_valuation_snapshot_filters_to_bar_universe(cfg, monkeypatch):
 
     covered(monkeypatch, "valuation_metrics", date(2024, 6, 27))
 
-    def fake_fetch(trade_date, **kwargs):
+    def fake_fetch(trade_date, end=None, **kwargs):
         return pl.DataFrame(
             {
                 # 600519.SH trades; 000003.SZ is a delisted orphan the clist still returns.
