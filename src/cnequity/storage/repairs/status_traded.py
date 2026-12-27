@@ -9,6 +9,7 @@ from uuid import uuid4
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.bse_codes import legacy_symbol_map
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.security_identifiers import IDENTIFIER_CHANGES
 from cnequity.domain.trading_status import DERIVED_TRADED_SOURCE, STATUS_NORMAL
@@ -29,6 +30,15 @@ def _dated_labels(stocks: pl.DataFrame, names: pl.DataFrame) -> pl.DataFrame:
     """
     aliases = []
     known = set(names["symbol"])
+    # Beijing's published renumbering identifies the same security throughout
+    # its history. Use the actual pair, never a shared three-digit suffix.
+    previous = {new: old for old, new in legacy_symbol_map().items() if old not in known}
+    if previous:
+        aliases.append(
+            names.filter(pl.col("symbol").is_in(list(previous))).with_columns(
+                pl.col("symbol").replace_strict(previous)
+            )
+        )
     for change in IDENTIFIER_CHANGES:
         if change.share_ratio != 1 or change.predecessor in known:
             continue

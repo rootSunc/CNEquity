@@ -197,6 +197,34 @@ def test_apply_moves_misdated_rows_and_adds_only_fitting_gaps(lake, settle):
     assert date(2024, 1, 12) in old.get_column("ex_date").to_list()
 
 
+def test_gap_repair_preserves_unrelated_legacy_nulls(lake, settle):
+    from cnequity.storage.repairs.publish import scan_published
+
+    part = lake.curated_root / "corporate_actions" / "ex_date=2024" / "part-merged.parquet"
+    unrelated = pl.col("symbol") == "600003.SH"
+    original = pl.read_parquet(part).with_columns(
+        pl.when(unrelated).then(None).otherwise(pl.col("split_factor")).alias("split_factor")
+    )
+    original.write_parquet(part)
+    commit_tree(
+        RevisionStore(lake.meta_root, lake.curated_root),
+        "corporate_actions",
+        run_id="legacy",
+        changed_files=[part],
+        schema_version=1,
+        contract_fingerprint="contract",
+    )
+    settle(lake)
+    before = scan_published(lake, "corporate_actions").filter(unrelated).collect()
+    assert before.height == before["split_factor"].null_count() == 2
+    report = repair_corporate_action_gaps(
+        lake, TODAY, apply=True, fetch=_baostock([]), reorg_fetch=_no_notices
+    )
+    assert report["moves"] == report["added_rows"] == 1
+    after = scan_published(lake, "corporate_actions").filter(unrelated).collect()
+    assert after.select(before.columns).sort("ex_date").equals(before.sort("ex_date"))
+
+
 def test_a_row_dated_inside_a_halt_is_never_moved(lake):
     # A recorded ex-date in a halt is genuine; its step lands on resumption.
     part = lake.curated_root / "corporate_actions" / "ex_date=2024"

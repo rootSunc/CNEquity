@@ -36,7 +36,12 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import dedupe_by_primary_key
-from cnequity.domain.schemas import sanitize_dataset_rows, validate_dataframe, with_provenance
+from cnequity.domain.schemas import (
+    PRIMARY_KEYS,
+    sanitize_dataset_rows,
+    validate_dataframe,
+    with_provenance,
+)
 from cnequity.domain.symbols import is_baostock_stock
 from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.lake_write import planned_on
@@ -425,9 +430,10 @@ def _plan(config: Config, evidence: Path | None, today: date) -> dict:
         # Nothing to compare with: every ex-rights session would look like a gap.
         missing = _arbitrated_steps(None)
         return {"missing": missing, "report": {"missing": 0, "applied": False}}
+    original = scan.collect()
     current = dedupe_by_primary_key(
         sanitize_dataset_rows(
-            validate_dataframe(scan.collect(), _DATASET),
+            validate_dataframe(original, _DATASET),
             _DATASET,
         ),
         _DATASET,
@@ -463,7 +469,14 @@ def _plan(config: Config, evidence: Path | None, today: date) -> dict:
         .unique()
         .height,
     )
-    plan.update(current=current, closes=closes, factors=factors, moves=moves, unpaired=unpaired)
+    plan.update(
+        original=original,
+        current=current,
+        closes=closes,
+        factors=factors,
+        moves=moves,
+        unpaired=unpaired,
+    )
     return plan
 
 
@@ -522,12 +535,11 @@ def _publish(
         }
         for row in moved.sort("symbol", "ex_date", "action_type").iter_rows(named=True)
     ]
+    keys = PRIMARY_KEYS[_DATASET]
+    removed = moved.select(keys)
     moved = moved.with_columns(
         pl.col("step_date").alias("ex_date"), redated_source(pl.col("source")).alias("source")
     ).drop("step_date")
-    kept = current.join(
-        moved_keys.select("symbol", "ex_date"), on=["symbol", "ex_date"], how="anti"
-    )
     if not added.is_empty():
         added = with_provenance(added, source="baostock", data_version="v1")
     reorg = pick_reorg(notices, plan["unpaired"], plan["closes"], plan["factors"])
@@ -535,10 +547,6 @@ def _publish(
     if not reorg.is_empty():
         reorg = with_provenance(reorg, source="cninfo", data_version="v1")
         added = reorg if added.is_empty() else pl.concat([added, reorg], how="diagonal_relaxed")
-    parts = [kept, moved] + ([added] if not added.is_empty() else [])
-    repaired = dedupe_by_primary_key(
-        validate_dataframe(pl.concat(parts, how="diagonal_relaxed"), _DATASET), _DATASET
-    )
     touched = sorted(
         {d.year for d in moves.get_column("d0").to_list()}
         | {d.year for d in moves.get_column("step_date").to_list()}
@@ -546,6 +554,20 @@ def _publish(
     )
     if not touched:
         return report
+    # Validation supplies defaults for legacy rows (for example split_factor).
+    # Use those defaults for planning, but preserve all unrelated observations.
+    parts = [moved] + ([added] if not added.is_empty() else [])
+    changes = validate_dataframe(pl.concat(parts, how="diagonal_relaxed"), _DATASET)
+    original = plan["original"]
+    kept = original.join(removed, on=keys, how="anti")
+    if original.height - kept.height != removed.height:
+        raise RuntimeError("corporate action move has ambiguous original keys")
+    if (
+        changes.n_unique(keys) != changes.height
+        or not kept.join(changes, on=keys, how="semi").is_empty()
+    ):
+        raise RuntimeError("corporate action repair would overwrite an existing event")
+    repaired = pl.concat([kept, changes], how="diagonal_relaxed")
     affected_symbols = frozenset(
         moves.get_column("symbol").to_list()
         + (added.get_column("symbol").to_list() if not added.is_empty() else [])
@@ -554,7 +576,7 @@ def _publish(
         for year in touched:
             rewrite.replace(
                 f"ex_date={year}",
-                repaired.filter(pl.col("ex_date").dt.year() == year).select(current.columns),
+                repaired.filter(pl.col("ex_date").dt.year() == year),
             )
         published = rewrite.publish(
             {

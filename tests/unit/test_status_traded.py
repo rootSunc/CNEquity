@@ -430,3 +430,29 @@ def test_unknown_st_on_an_otherwise_complete_market_still_warns(monkeypatch, lak
     assert coverage.trading_state_coverage_findings(lake, D2)[0]["severity"] == "warning"
     report["risk_warning_unknown_rows"] = 0
     assert coverage.trading_state_coverage_findings(lake, D2)[0]["severity"] == "info"
+
+
+def test_beijing_legacy_labels_require_exact_pairs_and_prefer_own_history():
+    from cnequity.storage.repairs.status_traded import _dated_labels
+
+    before, day = date(2023, 12, 28), date(2023, 12, 29)
+    names = pl.DataFrame(
+        {
+            "symbol": ["920926.BJ", "920726.BJ", "920017.BJ", "430017.BJ"],
+            "start_date": [day, before, before, before],
+            "end_date": [day] * 4,
+            "announce_date": [before] * 4,
+            "risk_warning": [True, False, True, False],
+            "fetched_at": [FETCHED] * 4,
+        }
+    )
+    stocks = pl.DataFrame(
+        {
+            "symbol": ["870726.BJ", "870726.BJ", "430017.BJ", "439926.BJ"],
+            "trade_date": [before, day, day, day],
+        }
+    )
+    assert sorted(_dated_labels(stocks, names).rows()) == [
+        ("430017.BJ", day, False),
+        ("870726.BJ", day, True),
+    ]
