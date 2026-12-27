@@ -1420,7 +1420,7 @@ _SPECS = [
             supplementary_sources=("exchange", "bse", "sina", "ths", "ths_official", "baostock"),
             # Tushare history through 2015 remains after that source was
             # retired. It is not a live recovery route.
-            repair_sources=("tushare",),
+            repair_sources=("tushare", "tencent_sohu_turnover"),
         ),
         tier="L1",
         partition_col="trade_date",

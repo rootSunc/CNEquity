@@ -145,6 +145,22 @@ sources:
     notes: 用于实时行情首选源和可选的盘中快照录制（quote_snapshots）；接口服务条款、访问频率和数据再利用边界尚未核实。
     derived: false
 
+  tencent_sohu_turnover:
+    owner: 腾讯证券、搜狐证券、上海证券交易所
+    access_type: composite_public_http_endpoint
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 仅用于核对历史成交单位。交易所原价、腾讯日线成交量与搜狐历史成交额须相互印证。
+    derived: true
+
   sina_kline+sina_global:
     owner: 新浪财经（复合回填标签）
     access_type: composite_public_http_endpoint
