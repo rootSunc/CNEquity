@@ -517,6 +517,11 @@ class JobEngine:
     @staticmethod
     def _step_dataset(name: str, out: dict[str, Any]) -> str:
         """Resolve a step's logical output dataset from its result or name."""
+        # A compatibility view shares the physical table, but its attempts
+        # have their own receipts. A failure has no result payload, so a
+        # successful retry must use the same key as the failed attempt.
+        if out.get("compat_view") == name:
+            return name
         explicit = out.get("dataset")
         if isinstance(explicit, str) and explicit:
             return explicit

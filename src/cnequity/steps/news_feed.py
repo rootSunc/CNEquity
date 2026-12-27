@@ -189,7 +189,13 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
             raise SourceUnavailableError(
                 f"{dataset}: no fast news returned and the lake holds none"
             )
-        return {"rows_read": 0, "rows_written": 0, "pages": len(pages), "dataset": canonical}
+        return {
+            "rows_read": 0,
+            "rows_written": 0,
+            "pages": len(pages),
+            "dataset": canonical,
+            "compat_view": dataset,
+        }
     evidence = (
         verify_raw_archive(config, canonical, run_id, source=source, request_scope=scope)
         if config.should_archive_raw(canonical)

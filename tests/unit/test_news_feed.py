@@ -101,6 +101,32 @@ def test_both_datasets_share_one_fetch_per_run(tmp_path, monkeypatch):
     assert written == [("news_headlines", 1, "sina")]
 
 
+def test_wire_retry_resolves_its_own_receipt_and_keeps_headline_count(tmp_path):
+    from cnequity.orchestrator.engine import JobEngine
+    from cnequity.orchestrator.registry import get_step
+
+    cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
+    engine = JobEngine(cfg)
+    manifest = engine.manifest
+    run_id = manifest.start_run("events")
+    wire = "flash_news_wire"
+    table = "news_headlines"
+
+    def record(name, status, **kwargs):
+        engine._record_step_result(
+            name=name, entry=get_step(name), run_id=run_id, status=status, **kwargs
+        )
+
+    record(wire, "failed", error=TimeoutError("read timed out"))
+    record(table, "success", out={"dataset": table, "rows_written": 7})
+    assert not manifest.run_verdict(run_id).ok
+    record(wire, "success", out={"dataset": table, "compat_view": wire, "rows_written": 0})
+    assert manifest.run_verdict(run_id).ok
+    for stage in ("fetch", "stage"):
+        assert manifest.get_dataset_result(run_id, wire, stage)["status"] == "success"
+        assert manifest.get_dataset_result(run_id, table, stage)["rows_written"] == 7
+
+
 def test_an_empty_window_is_fine_once_the_lake_holds_news(tmp_path, monkeypatch):
     from cnequity.steps import news_headlines as newsboard
 
@@ -112,7 +138,10 @@ def test_an_empty_window_is_fine_once_the_lake_holds_news(tmp_path, monkeypatch)
     _seed(cfg, "flash_news_wire", "2026-09-27T03:00:00")
     _seed(cfg, "news_headlines", "2026-09-27T03:00:00")
     news_feed._CACHE.clear()
-    assert newsboard.step_flash_news_wire(cfg, date(2026, 9, 27), "run-b", {})["rows_written"] == 0
+    result = newsboard.step_flash_news_wire(cfg, date(2026, 9, 27), "run-b", {})
+    assert result["rows_written"] == 0
+    assert result["dataset"] == "news_headlines"
+    assert result["compat_view"] == "flash_news_wire"
 
 
 def test_sina_rows_split_the_headline_and_keep_a_share_symbols():
