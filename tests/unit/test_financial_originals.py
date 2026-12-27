@@ -1008,3 +1008,26 @@ def test_a_label_wrapped_inside_its_bracket_takes_its_tail_from_the_next_line():
     assert "total_equity" not in {
         r["item_code"] for r in parse_annual_text(other, "600519.SH", 2016)
     }
+
+
+@pytest.mark.parametrize("ref", ["注释32", "七-59", "附注七、61", "七、（六十一）", "七、(59)"])
+def test_numbered_annual_notes_do_not_hide_operating_rows(ref):
+    text = TEXT.replace(
+        "一、营业总收入 1 20.00 19.00",
+        f"一、营业总收入 {ref} 20.00 19.00\n其中：营业收入 {ref} 17.50 16.00\n"
+        f"其中：营业成本 {ref} 12.00 11.00\n其他营业收入 {ref} 5.00 3.00",
+    )
+    items = {r["item_code"]: r["item_value"] for r in parse_annual_text(text, "600519.SH", 2016)}
+    assert (items["revenue"], items["operate_income"], items["operating_cost"]) == (20, 17.5, 12)
+
+
+def test_currency_translation_policy_needs_matching_functional_and_reporting_currency():
+    text = TEXT.replace("单位：元 币种：人民币", "单位：元")
+    policy = "境外经营的外币财务报表按以下方法折算为人民币报表：资产负债表中的资产和负债"
+    functional = "本公司以人民币为记账本位币。"
+    for extra in (functional, policy, functional + policy.replace("人民币报表", "美元报表")):
+        with pytest.raises(ValueError):
+            parse_annual_text(text + extra, "600519.SH", 2016)
+    for extra in (functional + policy, "释义\n元 指 元人民币\n第二节 公司简介\n"):
+        parsed = parse_annual_text(extra + "\n" + text, "600519.SH", 2016)
+        assert any(r["item_code"] == "total_assets" and r["item_value"] == 100 for r in parsed)

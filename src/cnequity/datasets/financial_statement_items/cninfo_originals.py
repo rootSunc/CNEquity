@@ -109,6 +109,8 @@ def _glossary_rmb_units(text):
         match = re.fullmatch(r"(元|千元|万元)[ \t]+指[ \t]+(.+)", line.strip())
         if match:
             unit, meaning = match.groups()
+            if meaning.strip() == f"{unit}人民币":
+                meaning = f"人民币{unit}"
             definitions.setdefault(unit, set()).add(meaning.strip())
             continue
         enumerated = re.fullmatch(
@@ -193,13 +195,13 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
     if not re.search(rf"{year}(?:年)?{REPORT_TITLES[quarter]}", compact):
         raise ValueError("report does not identify the requested year and quarter")
     report_compact = re.sub(r"\s+", "", text)
-    rmb_presentation = (
-        "本公司以人民币为记账本位币" in report_compact
-        and re.search(
+    rmb_presentation = "本公司以人民币为记账本位币" in report_compact and (
+        re.search(
             r"本公司(?:按照以下规定[，,])?将以外币表示的财务报表折算为人民币金额表示的财务报表",
             report_compact,
         )
         is not None
+        or "境外经营的外币财务报表按以下方法折算为人民币报表：资产负债表" in report_compact
     )
     # A common exchange template declares currency once immediately before
     # the primary consolidated books, then prints only 单位：元 per table.
@@ -423,6 +425,14 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
             # Remove only row numbering and the optional numeric note column.
             label = re.sub(r"^(?:[一二三四五六七八九十]+、|[0-9]+[.．、])", "", label)
             label = re.sub(r"^(?:其中|加|减)[:：]", "", label)
+            # Some issuers number notes as 注释32, 七-59 or 附注七、61.
+            # Only an exact label and note can match, never a partial line.
+            label = re.sub(
+                r"(?:注释[0-9]+|(?:附注|本节)?[一二三四五六七八九十]+"
+                r"[-、．](?:[0-9]+|[（(][一二三四五六七八九十0-9]+[）)]))$",
+                "",
+                label,
+            )
             label = re.sub(
                 r"[一二三四五六七八九十]+[（(]\d+[）)](?:[（(][a-zA-Z0-9]+[）)])+$", "", label
             )
