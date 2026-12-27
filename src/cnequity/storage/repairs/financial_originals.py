@@ -20,6 +20,7 @@ from cnequity.datasets.financial_statement_items.cninfo_originals import (
     report_query,
 )
 from cnequity.datasets.payment_dates.cninfo import _get, _stock_directory
+from cnequity.domain.financial_statements import EVIDENCE_ORIGINAL_FILING
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.domain.symbols import is_all_a_symbol
@@ -294,6 +295,9 @@ def repair_financial_originals(
                     rows, source="cninfo_original", data_version=data_version_for(DATASET)
                 )
                 rows = rows.with_columns(
+                    pl.lit("consolidated").alias("consolidation"),
+                    pl.lit("original").alias("vintage_kind"),
+                    pl.lit(EVIDENCE_ORIGINAL_FILING, dtype=pl.Int8).alias("evidence"),
                     pl.lit(captured_at).alias("fetched_at"),
                     pl.lit(captured_at).alias("observed_at"),
                     pl.lit(published).alias("source_published_at"),

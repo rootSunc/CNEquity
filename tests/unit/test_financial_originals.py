@@ -86,6 +86,44 @@ def test_only_current_consolidated_values_and_explicit_units():
         )
 
 
+def test_operating_income_is_a_separate_current_consolidated_line():
+    text = TEXT.replace(
+        "一、营业总收入 1 20.00 19.00",
+        "一、营业总收入 1 20.00 19.00\n其中：营业收入 1 17.50 16.00\n其中：营业成本 1 12.00 11.00",
+    ).replace("母公司利润表", "母公司利润表\n营业收入 999.00 998.00")
+    values = {r["item_code"]: r["item_value"] for r in parse_annual_text(text, "600519.SH", 2016)}
+    assert values["revenue"] == 20
+    assert values["operate_income"] == 17.5
+    assert values["operating_cost"] == 12
+    assert values["total_assets"] == 100
+    for incomplete in (
+        TEXT,
+        text.replace("17.50 16.00", "16.00"),
+        TEXT.replace("营业总收入", "营业收入"),
+    ):
+        assert "operate_income" not in {
+            row["item_code"] for row in parse_annual_text(incomplete, "600519.SH", 2016)
+        }
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("项目 2016 年 12 月 31 日 2016 年 1 月 1 日", True),
+        ("资产 附注 2016年12月31日 2016年01月01日", True),
+        ("项目 2016年1月1日 2016年12月31日", False),
+        ("项目 2016年12月31日 2016年6月30日", False),
+        ("项目 2016年12月31日 2016年1月1日 其他", False),
+    ],
+)
+def test_annual_closing_and_opening_balance_columns(header, expected):
+    text = TEXT.replace("项目 附注 期末余额 期初余额", header)
+    rows = parse_annual_text(text, "600519.SH", 2016)
+    assert [r["item_value"] for r in rows if r["item_code"] == "total_assets"] == (
+        [100] if expected else []
+    )
+
+
 def test_pdf_padding_does_not_hide_headers_or_change_cells():
     padded = "\n".join(" " * 10000 + line.replace(" ", " " * 1000) for line in TEXT.splitlines())
     assert parse_annual_text(padded, "600519.SH", 2016) == parse_annual_text(
@@ -100,6 +138,21 @@ def test_primary_book_currency_declaration_is_not_functional_currency():
     assert parse_annual_text(text, "600519.SH", 2016) == parse_annual_text(TEXT, "600519.SH", 2016)
     with pytest.raises(ValueError):
         parse_annual_text(text.replace("人民币元", "美元"), "600519.SH", 2016)
+
+
+def test_numbered_annual_statements_and_explicit_presentation_currency():
+    text = TEXT.replace("单位：元 币种：人民币", "单位：元")
+    text = text.replace("合并资产负债表", "（一）合并资产负债表").replace(
+        "母公司资产负债表", "（二）母公司资产负债表"
+    )
+    rows = parse_annual_text(
+        text + "本公司以港币为记账本位币。本财务报表以人民币列示。", "600519.SH", 2016
+    )
+    assert [r["item_value"] for r in rows if r["item_code"] == "total_assets"] == [100]
+    with pytest.raises(ValueError):
+        parse_annual_text(
+            text + "本公司以人民币为记账本位币。风险敞口以人民币列示。", "600519.SH", 2016
+        )
 
 
 def test_glossary_currency_definition_applies_only_to_the_named_unit():
@@ -629,6 +682,9 @@ def test_append_original_with_current_observation_and_archive_replay(tmp_path, m
     assert result["applied"] and result["revision"] == 2
     current = revision_rows(store, DATASET)
     original = current.filter(pl.col("source") == "cninfo_original")
+    assert original["consolidation"].unique().to_list() == ["consolidated"]
+    assert original["vintage_kind"].unique().to_list() == ["original"]
+    assert original["evidence"].unique().to_list() == [3]
     assert original["observed_at"].min().year >= 2026
     assert original["announce_date"].unique().to_list() == [date(2017, 4, 15)]
     assert classify_pit_rows(
@@ -882,6 +938,26 @@ def test_enumerated_glossary_units_bind_exact_ordered_pair(unit, scale, meaning)
 @pytest.mark.parametrize(
     "definition",
     [
+        "元、万元、亿元 指 人民币元、人民币万元、人民币亿元",
+        "元/万元/亿元 指 人民币元/万元/亿元",
+        "元，万元，亿元 指 人民币元，人民币万元，人民币亿元",
+        "元、千元、万元、亿元 指 人民币元、千元、万元、亿元",
+    ],
+)
+def test_combined_unit_glossary_requires_aligned_currency_and_scale(definition):
+    glossary = f"释 义\n{definition}\n第二节 公司简介\n"
+    text = TEXT.replace("单位：元 币种：人民币", "单位：万元")
+    rows = parse_annual_text(glossary + text, "600519.SH", 2016)
+    assert {r["item_code"]: r["item_value"] for r in rows}["total_assets"] == 1000000
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "元、万元、亿元 指 人民币元、亿元、万元",
+        "元/万元/亿元 指 人民币元/美元万元/人民币亿元",
+        "元、万元/亿元 指 人民币元、万元/亿元",
+        "元、万元、亿元 指 人民币元、万元、亿元\n元 指 美元",
         "元、万元 指 美元元、万元",
         "元、万元 指 人民币万元、元",
         "元、万元 指 人民币元、美元万元",

@@ -31,6 +31,7 @@ _SECTIONS = {
         "母公司利润表",
         {
             "营业总收入": "revenue",
+            "营业收入": "operate_income",
             "营业成本": "operating_cost",
             "营业利润": "operating_profit",
             "利润总额": "total_profit",
@@ -76,7 +77,8 @@ def _heading(title):
         r"(?:[ \t]+币种[:：][ \t]*[\u4e00-\u9fff]{2,10})?)"
     )
     return (
-        rf"(?m)^[ \t]*(?:[0-9一二三四五六七八九十]+[、.．][ \t]*)?{title}"
+        rf"(?m)^[ \t]*(?:(?:[0-9一二三四五六七八九十]+[、.．]|"
+        rf"（[一二三四五六七八九十]+）)[ \t]*)?{title}"
         rf"(?:[ \t]+{inline_unit})?[ \t]*$"
     )
 
@@ -95,7 +97,7 @@ def _merged_statement(text, statement, year):
 def _glossary_rmb_units(text):
     """Accept exact currency definitions in the issuer's opening glossary."""
     opening = text[:15000]
-    heading = re.search(r"(?m)^释义$", opening)
+    heading = re.search(r"(?m)^释[ \t]*义$", opening)
     if heading is None:
         return set()
     glossary = opening[heading.end() :]
@@ -109,17 +111,28 @@ def _glossary_rmb_units(text):
             unit, meaning = match.groups()
             definitions.setdefault(unit, set()).add(meaning.strip())
             continue
-        enumerated = re.fullmatch(r"(元|千元|万元)、(元|千元|万元)[ \t]+指[ \t]+(.+)", line.strip())
+        enumerated = re.fullmatch(
+            r"((?:元|千元|万元|亿元)(?:[、/，](?:元|千元|万元|亿元)){1,3})[ \t]+指[ \t]+(.+)",
+            line.strip(),
+        )
         if enumerated:
-            unit, other_unit, meaning = enumerated.groups()
-            exact = unit != other_unit and meaning.strip() in (
-                f"人民币{unit}、{other_unit}",
-                f"人民币{unit}、人民币{other_unit}",
-                f"人民币{unit}和人民币{other_unit}",
+            labels, meaning = enumerated.groups()
+            units = re.split("[、/，]", labels)
+            sep = labels[len(units[0])]
+            accepted = {
+                "人民币" + sep.join(units),
+                sep.join("人民币" + u for u in units),
+            }
+            if len(units) == 2 and sep == "、":
+                accepted.add("和".join("人民币" + u for u in units))
+            # A currency prefix can govern the complete, ordered list only.
+            # 亿元 may appear in the glossary, not as a supported table scale.
+            exact = (
+                len(set(units)) == len(units)
+                and labels == sep.join(units)
+                and meaning.strip() in accepted
             )
-            # The currency prefix may govern this exact ordered pair only.
-            # Preserve malformed or conflicting definitions as conflicts.
-            for named in (unit, other_unit):
+            for named in units:
                 definitions.setdefault(named, set()).add(
                     f"人民币{named}" if exact else "ambiguous enumerated definition"
                 )
@@ -199,6 +212,7 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
             report_compact,
         )
         is not None
+        or re.search(r"(?:^|[。；])本财务报表以人民币(?:元)?列示。", report_compact) is not None
     )
     rows = []
     for statement, (title, end_title, labels) in _SECTIONS.items():
@@ -313,6 +327,17 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
             )
             for line in section[:600].splitlines()
         )
+        if statement == "balance" and quarter == 4:
+            # An opening balance can be restated. It establishes the order of
+            # the columns, but must never become a prior-year closing value.
+            dated_header = dated_header or any(
+                re.fullmatch(
+                    rf"(?:项目|资产)(?:附注[一二三四五六七八九十0-9]*)?"
+                    rf"{year}年12月31日{year}年0?1月0?1日",
+                    re.sub(r"\s+", "", line),
+                )
+                for line in section[:600].splitlines()
+            )
         if three_balance_columns:
             dated_header = True
         if merged:
@@ -433,6 +458,10 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
             if item in found:
                 raise ValueError(f"consolidated table duplicates {item}")
             found[item] = value
+        # A bank's 营业收入 is not the industrial sub-item. Require the
+        # general-company statement layout, never infer it from 营业总收入.
+        if statement == "income" and not ({"revenue", "operating_cost"} & found.keys()):
+            found.pop("operate_income", None)
         if statement == "balance" and all(
             k in found for k in ("total_assets", "total_liabilities", "total_equity")
         ):
