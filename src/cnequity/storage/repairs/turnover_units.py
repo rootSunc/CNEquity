@@ -40,6 +40,25 @@ def split_turnover_repairs(
     scale = (c("close") / c("close_tencent")).round(0)
     quantity = c("volume_tencent") / scale
     cash = c("amount_sohu").round(2)
+    # Some early quotations use a second volume scale, rounded to whole
+    # lots. Only accept that scale when the cash interval and price bounds
+    # independently imply a single integer quantity, matching Tencent.
+    lots = c("volume_exchange")
+    coarse = c("amount_exchange")
+    unique_quantity = (
+        (scale == 10)
+        & (lots > 0)
+        & (lots % 100 == 0)
+        & (coarse > 0)
+        & (coarse % 1000 == 0)
+        & (cash % 100 == 0)
+        & ((cash - coarse).is_between(0, 1000))
+        & (((cash - 50.01) / c("high")).ceil() == quantity)
+        & (((cash + 50.01) / c("low")).floor() == quantity)
+        & (((lots - quantity * 50).abs() <= 50) | ((lots - quantity * 100).abs() <= 50))
+        & (quantity * c("high") >= coarse)
+        & (quantity * c("low") < coarse + 1000)
+    )
     rows = rows.filter(
         scale.is_in([10.0, 100.0])
         & pl.all_horizontal(
@@ -54,7 +73,7 @@ def split_turnover_repairs(
         & (quantity > 0)
         & (quantity == quantity.floor())
         & ((c("volume_tencent") - c("volume_sohu")).abs() <= 50)
-        & ((c("volume_tencent") - c("volume_exchange")).abs() <= 50)
+        & (((c("volume_tencent") - lots).abs() <= 50) | unique_quantity)
         & (cash > 0)
         # Some archives truncate amounts to thousands, others retain yuan.
         & (cash - c("amount_exchange")).is_between(-50.01, 1050.01)

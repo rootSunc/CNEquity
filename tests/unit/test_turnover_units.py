@@ -84,3 +84,32 @@ def test_precise_fractional_lot_and_rounded_cash():
     out = split_turnover_repairs(*inputs)
     assert out["volume"].to_list() == [1201]
     assert out["amount"].to_list() == [87000.0]
+
+
+def _coarse_evidence():
+    return [
+        _bar(460.4, 3000, 27000.0, "archive"),
+        _bar(460.4, 3000, 27000.0, "exchange"),
+        _bar(46.04, 600, None, "tencent"),
+        _bar(46.04, 600, 27600.0, "sohu"),
+    ]
+
+
+def test_coarse_volume_requires_a_unique_share_count_supported_by_cash():
+    inputs = _coarse_evidence()
+    out = split_turnover_repairs(*inputs)
+    assert out.select("volume", "amount").row(0) == (60, 27624.0)
+    for i, lo in enumerate((440.0, 440.0, 44.0, 44.0)):
+        inputs[i] = inputs[i].with_columns(pl.lit(lo).alias("low"))
+    # Sixty shares still fit the low/high range, but so do 61 and 62.
+    assert split_turnover_repairs(*inputs).is_empty()
+
+
+@pytest.mark.parametrize(
+    ("frame", "field", "value"),
+    [(1, "volume", 4000), (1, "volume", 3001), (1, "amount", 27500.0), (2, "volume", 590)],
+)
+def test_inconsistent_coarse_volume_is_left_for_review(frame, field, value):
+    inputs = _coarse_evidence()
+    inputs[frame] = inputs[frame].with_columns(pl.lit(value).alias(field))
+    assert split_turnover_repairs(*inputs).is_empty()
