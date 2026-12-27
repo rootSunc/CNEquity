@@ -56,7 +56,7 @@ def _compare_numeric_fields(
                         "check": "field_null_mismatch",
                         "severity": "warning",
                         "field": field,
-                        "primary_source": primary_source,
+                        "primary_source": row.get("source", primary_source),
                         "backup_source": backup_source,
                         "primary_value": left,
                         "backup_value": right,
@@ -89,7 +89,7 @@ def _compare_numeric_fields(
                     "field": field,
                     "bps": round(bps, 2),
                     "tolerance_bps": tolerance_bps,
-                    "primary_source": primary_source,
+                    "primary_source": row.get("source", primary_source),
                     "backup_source": backup_source,
                     "primary_value": float(left),
                     "backup_value": float(right),
@@ -186,6 +186,41 @@ def _coverage_finding(
     }
 
 
+def _without_verified_halts(
+    config: Config, primary: pl.DataFrame, backup: pl.DataFrame, day: date
+) -> pl.DataFrame:
+    """Sina quotes omit non-trading names. Verify each omission independently."""
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
+
+    keys = ["symbol", "trade_date"]
+    if not {*keys, "volume"} <= set(primary.columns) or not set(keys) <= set(backup.columns):
+        return primary
+    zero = primary.filter(pl.col("volume") == 0).join(backup, on=keys, how="anti")
+    if zero.is_empty() or not has_dataset(config, "trading_status"):
+        return primary
+    status = scan_dataset(
+        config,
+        "trading_status",
+        canonical="trading_status",
+        partition_col="trade_date",
+        start=day,
+        end=day,
+    )
+    if not {*keys, "source", "is_trading", "status"} <= set(status.collect_schema().names()):
+        return primary
+    halts = (
+        status.filter(
+            pl.col("source").is_in(["exchange", "bse"])
+            & (pl.col("status") == "suspended")
+            & ~pl.col("is_trading")
+        )
+        .select(keys)
+        .collect()
+    )
+    confirmed = zero.join(halts, on=keys, how="semi")
+    return primary.join(confirmed, on=keys, how="anti")
+
+
 def diff_dataset(
     config: Config,
     spec: FailoverDatasetSpec,
@@ -207,6 +242,15 @@ def diff_dataset(
         else folder_has_parquet(Path(candidate_root))
     )
 
+    # The daily quote snapshot covers all three venues. Same-session
+    # exchange rows and the TDX quote route also populate the primary
+    # series. A Sina fallback must never corroborate its own snapshot.
+    session_quotes = (
+        spec.name == "daily_bars"
+        and spec.primary == "tdx_protocol"
+        and spec.backup == "sina"
+        and trade_date is not None
+    )
     date_col = _date_column(spec.name)
     if curated_has_data:
         window = {"partition_col": date_col, "start": trade_date, "end": trade_date}
@@ -216,7 +260,10 @@ def diff_dataset(
             else scan_folder(Path(candidate_root), **window)
         )
         if "source" in lf.collect_schema().names():
-            lf = lf.filter(pl.col("source") == spec.primary)
+            sources = [spec.primary]
+            if session_quotes:
+                sources.extend(["tdx_protocol_quote", "exchange", "bse"])
+            lf = lf.filter(pl.col("source").is_in(sources))
         primary = dedupe_by_primary_key(lf.collect(), spec.name)
     else:
         primary = pl.DataFrame()
@@ -300,6 +347,8 @@ def diff_dataset(
     # transport duplicates, so one legal duplicate cannot inflate the drift
     # denominator or produce an accidental gate.
     backup = dedupe_by_primary_key(backup, spec.name)
+    if session_quotes and trade_date is not None:
+        primary = _without_verified_halts(config, primary, backup, trade_date)
 
     join_keys = [
         k for k in pk if k in backup.columns and (k in primary.columns or primary.is_empty())

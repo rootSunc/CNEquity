@@ -352,6 +352,65 @@ def _factor_partition_symbols(config: Config, day: date) -> set[str]:
     )
 
 
+def _flat_backup_prefix(config: Config, bars: pl.DataFrame, series: pl.DataFrame) -> pl.DataFrame:
+    """Anchor a flat prehistory to the scale of a later-starting backup.
+
+    BaoStock's daily ratio is normalized at its tip. Its first value need not
+    be one. Require a second series spanning the boundary without a step and
+    no recorded action through that session. Never borrow a level across an
+    event or change the scale of the published backup observations.
+    """
+    backup = series.filter(pl.col("_vendor") == BACKUP_SOURCE)
+    if backup.is_empty():
+        return series
+    candidates = (
+        backup.sort("trade_date")
+        .group_by("symbol")
+        .first()
+        .rename({"trade_date": "boundary"})
+        .join(bars.group_by("symbol").agg(pl.col("trade_date").min()), on="symbol")
+        .filter(
+            (pl.col("trade_date") < pl.col("boundary"))
+            & pl.col("factor").is_finite()
+            & (pl.col("factor") > 0)
+            & (pl.col("factor") != 1)
+        )
+    )
+    if candidates.is_empty() or not has_dataset(config, "corporate_actions"):
+        return series
+    symbols = candidates["symbol"].to_list()
+    peer = load_caches(config, symbols)
+    if peer.is_empty():
+        return series
+    # Include the boundary in the test. A step there may be an actual ex-date.
+    scope = candidates.select("symbol", "boundary", pl.col("trade_date").alias("start"))
+    flat = (
+        peer.join(scope, on="symbol")
+        .filter(pl.col("trade_date").max().over("symbol") >= pl.col("boundary"))
+        .filter(pl.col("trade_date") <= pl.col("boundary"))
+        .group_by("symbol")
+        .agg(
+            (pl.col("trade_date").min() <= pl.col("start").first()).alias("covers_start"),
+            (pl.col("factor").n_unique() == 1).alias("flat"),
+            (pl.col("factor").is_finite() & (pl.col("factor") > 0)).all().alias("valid"),
+        )
+        .filter(pl.col("covers_start") & pl.col("flat") & pl.col("valid"))
+    )
+    actions = (
+        scan_dataset(config, "corporate_actions", partition_col="ex_date", symbols=symbols)
+        .select("symbol", "ex_date")
+        .collect()
+        .join(scope, on="symbol")
+        .filter(pl.col("ex_date").is_between(pl.col("start"), pl.col("boundary")))
+    )
+    prefix = (
+        candidates.join(flat, on="symbol", how="semi")
+        .join(actions, on="symbol", how="anti")
+        .select(series.columns)
+    )
+    return pl.concat([series, prefix]) if prefix.height else series
+
+
 def _align_factors_to_bars(bars: pl.DataFrame, series: pl.DataFrame) -> pl.DataFrame:
     """Every bar's factor, from the sparse series of the symbols that have one.
 
@@ -2231,7 +2290,8 @@ def compute_adj_factors(
         )
         return AdjFactorsResult(0, len(tasks), failed, findings)
 
-    out = _align_factors_to_bars(bars, pl.concat(frames, how="vertical_relaxed"))
+    series = _flat_backup_prefix(config, bars, pl.concat(frames, how="vertical_relaxed"))
+    out = _align_factors_to_bars(bars, series)
     out, computed_findings = _apply_computed_factors(config, out)
     findings.extend(computed_findings)
     from cnequity.derive.fund_factors import apply_fund_share_factors

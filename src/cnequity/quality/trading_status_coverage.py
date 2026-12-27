@@ -186,7 +186,10 @@ def trading_state_coverage_findings(config: Config, end: date) -> list[dict]:
             "dataset": "trading_status",
             "check": "trading_state_historical_coverage",
             "severity": "warning"
-            if missing or report["excluded_rows"] or report["contradictory_rows"]
+            if missing
+            or report["excluded_rows"]
+            or report["contradictory_rows"]
+            or report["risk_warning_unknown_rows"]
             else "info",
             "message": f"{missing} traded stock/ETF key(s) lack status, including pre-inception history; "
             f"{report['risk_warning_unknown_rows']} lack ST evidence"

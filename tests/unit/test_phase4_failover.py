@@ -538,3 +538,51 @@ def test_source_diff_compares_the_whole_session_not_the_newest_run(tmp_path):
     diffs = diff_dataset(cfg, cfg.failover_datasets[0], trade_date=day)
 
     assert [d["symbol"] for d in diffs if d.get("check") == "price_drift"] == ["600519.SH"]
+
+
+def test_sina_session_checks_all_primary_routes_and_requires_evidence_for_halts(tmp_path):
+    day = date(2024, 6, 28)
+    spec = FailoverDatasetSpec(
+        name="daily_bars",
+        primary="tdx_protocol",
+        backup="sina",
+        compare_fields=["close"],
+        price_tolerance_bps=10.0,
+        snapshot_cadence="daily",
+    )
+    cfg = Config(data_root=tmp_path, failover_enabled=True, failover_datasets=[spec])
+    symbols = ["600519.SH", "600520.SH", "920001.BJ", "510001.SH", "600010.SH", "600011.SH"]
+    routes = ["tdx_protocol_quote", "exchange", "bse", "tdx_protocol", "tdx_protocol", "sina"]
+    bars = pl.concat([_bars_df(symbol, 100.0, day) for symbol in symbols]).with_columns(
+        pl.Series("source", routes),
+        pl.when(pl.col("symbol") == symbols[4]).then(0).otherwise(pl.col("volume")).alias("volume"),
+    )
+    root = tmp_path / "curated" / "daily_bars" / f"trade_date={day}"
+    root.mkdir(parents=True)
+    bars.write_parquet(root / "part.parquet")
+    backup = pl.concat(
+        [_bars_df(symbol, 110.0 if symbol == symbols[2] else 100.0, day) for symbol in symbols[:4]]
+    )
+    SnapshotStore(cfg.meta_root).write(
+        "daily_bars", backup, source="sina", data_version="v2", run_id="run", trade_date=day
+    )
+    diffs = diff_dataset(cfg, spec, trade_date=day)
+    coverage = next(d for d in diffs if d["check"] == "backup_coverage_gap")
+    assert coverage["overlap_unique_keys"] == 4 and coverage["missing_backup_keys"] == 1
+    assert next(d for d in diffs if d["check"] == "price_drift")["primary_source"] == "bse"
+    status = tmp_path / "curated" / "trading_status" / f"trade_date={day}"
+    status.mkdir(parents=True)
+    for source, expected_gap in [("derived_bar_gap", True), ("exchange", False)]:
+        pl.DataFrame(
+            {
+                "symbol": [symbols[4]],
+                "trade_date": [day],
+                "status": ["suspended"],
+                "is_trading": [False],
+                "source": [source],
+                "fetched_at": [datetime(2024, 6, 28, 8, tzinfo=timezone.utc)],
+            }
+        ).write_parquet(status / "part.parquet")
+        diffs = diff_dataset(cfg, spec, trade_date=day)
+        assert any(d["check"] == "backup_coverage_gap" for d in diffs) is expected_gap
+        assert any(d["check"] == "price_drift" for d in diffs)

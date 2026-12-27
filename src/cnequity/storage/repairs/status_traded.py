@@ -1,8 +1,4 @@
-"""Fill missing status keys from actual prints, without claiming historical ST.
-
-ST does not apply to funds, so a fund's derived row says ``risk_warning=False``
-rather than unknown; a stock's stays null until first-hand evidence exists.
-"""
+"""Reconstruct trading from prints and ST only from dated name evidence."""
 
 from __future__ import annotations
 
@@ -14,19 +10,80 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.schemas import with_provenance
+from cnequity.domain.security_identifiers import IDENTIFIER_CHANGES
 from cnequity.domain.trading_status import DERIVED_TRADED_SOURCE, STATUS_NORMAL
 from cnequity.quality.trading_status_coverage import KEY, traded_status_evidence
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.read_context import ReadContext
 from cnequity.storage.repairs.publish import publish_staged
 from cnequity.storage.revisions import RevisionStore
 
 
+def _dated_labels(stocks: pl.DataFrame, names: pl.DataFrame) -> pl.DataFrame:
+    """Only unambiguous, already announced names within the observed interval.
+
+    Some providers file the entire name history under the successor code.
+    Only borrow that history before a documented one-to-one code change,
+    and only when the predecessor has no name history of its own.
+    """
+    aliases = []
+    known = set(names["symbol"])
+    for change in IDENTIFIER_CHANGES:
+        if change.share_ratio != 1 or change.predecessor in known:
+            continue
+        last = pl.lit(change.effective_date) - pl.duration(days=1)
+        aliases.append(
+            names.filter(
+                (pl.col("symbol") == change.successor)
+                & (pl.col("start_date") < change.effective_date)
+            ).with_columns(
+                pl.lit(change.predecessor).alias("symbol"),
+                pl.min_horizontal("end_date", last).alias("end_date"),
+            )
+        )
+    history = (
+        pl.concat([names, *aliases])
+        .drop_nulls(["symbol", "start_date"])
+        .with_columns(
+            pl.col("fetched_at").dt.convert_time_zone("Asia/Shanghai").dt.date().alias("observed")
+        )
+        .group_by("symbol", "start_date")
+        .agg(
+            pl.col("risk_warning").first(),
+            (pl.col("risk_warning").n_unique() == 1).alias("agreed"),
+            pl.col("announce_date").max(),
+            pl.col("end_date").min(),
+            pl.col("observed").min(),
+        )
+        .sort("start_date")
+    )
+    day = pl.col("trade_date")
+    return (
+        stocks.sort("trade_date")
+        .join_asof(
+            history,
+            left_on="trade_date",
+            right_on="start_date",
+            by="symbol",
+            check_sortedness=False,
+        )
+        .filter(
+            pl.col("agreed")
+            & pl.col("risk_warning").is_not_null()
+            & (day <= pl.col("observed"))
+            & (pl.col("end_date").is_null() | (day <= pl.col("end_date")))
+            & (pl.col("announce_date").is_null() | (day >= pl.col("announce_date")))
+        )
+        .select(*KEY, "risk_warning")
+    )
+
+
 def repair_status_traded(config: Config, *, start: date, end: date, apply: bool = False) -> dict:
     """Preview without writes, or publish additive rows under the mutation lock.
 
-    Apply recomputes the candidates against the then-current inputs. Existing
-    status keys, including contradictions, are never replaced. Old revisions
+    Apply recomputes the candidates against the then-current inputs. Only unknown
+    labels of derived prints can change. Contradictions stay open. Old revisions
     stay readable. An ingestion still writing staging cannot change these
     committed inputs while this function holds the publication lock.
     """
@@ -36,22 +93,48 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
         store = RevisionStore(
             config.meta_root, config.curated_root, config.derived_root, create=apply
         )
-        context = ReadContext.capture(config, ("daily_bars", "instruments", "trading_status"), {})
+        context = ReadContext.capture(
+            config, ("daily_bars", "instruments", "trading_status", "name_history"), {}
+        )
         evidence = traded_status_evidence(config, start=start, end=end, read_context=context)
-        missing = evidence.filter(pl.col("exclusion").is_null() & ~pl.col("has_status"))
-        pairs = missing.select(*KEY, "asset_class").sort(KEY).collect()
-        # Fund rows this repair wrote before funds were marked not-ST.
-        funds = (
+        candidates = (
             evidence.filter(
                 pl.col("exclusion").is_null()
-                & pl.col("derived_traded")
-                & ~pl.col("risk_warning_known")
-                & (pl.col("asset_class") == "etf")
+                & (
+                    ~pl.col("has_status")
+                    | (
+                        pl.col("derived_traded")
+                        & ~pl.col("risk_warning_known")
+                        & ~pl.col("contradiction")
+                    )
+                )
             )
-            .select(*KEY, "asset_class")
+            .select(*KEY, "asset_class", "has_status")
             .sort(KEY)
-            .collect()
+            .collect(engine="streaming")
         )
+        pairs = candidates.filter(~pl.col("has_status")).drop("has_status")
+        funds = candidates.filter(pl.col("has_status") & (pl.col("asset_class") == "etf"))
+        stocks = candidates.filter(pl.col("asset_class") != "etf")
+        labels = (
+            stocks.select(*KEY)
+            .head(0)
+            .with_columns(pl.lit(None, dtype=pl.Boolean).alias("risk_warning"))
+        )
+        if not stocks.is_empty() and has_dataset(config, "name_history", context=context):
+            names = scan_dataset(
+                config, "name_history", context=context, hive=False, canonical="name_history"
+            ).collect()
+            labels = _dated_labels(stocks, names)
+        updates = candidates.join(labels, on=KEY, how="left").filter(
+            ~pl.col("has_status")
+            | (pl.col("asset_class") == "etf")
+            | pl.col("risk_warning").is_not_null()
+        )
+        counts = {
+            "stock_rows_from_names": labels.height,
+            "st_rows_from_names": labels["risk_warning"].sum(),
+        }
         excluded = evidence.filter(pl.col("exclusion").is_not_null()).group_by("exclusion")
         exclusions = dict(excluded.len().sort("exclusion").collect().iter_rows())
         report = {
@@ -63,6 +146,7 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
             "source": DERIVED_TRADED_SOURCE,
             "risk_warning": {"etf": False, "other": None},
             "fund_rows_marked_not_st": funds.height,
+            **counts,
             "by_class": dict(pairs.group_by("asset_class").len().sort("asset_class").iter_rows()),
             "by_date": {
                 str(day): count
@@ -72,16 +156,16 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
             "sample": pairs.head(20).with_columns(pl.col("trade_date").cast(pl.String)).to_dicts(),
             "input_revisions": dict(context.revisions),
         }
-        if not apply or (pairs.is_empty() and funds.is_empty()):
+        if not apply or updates.is_empty():
             return report
         rows = with_provenance(
-            pl.concat([pairs, funds]).select(
+            updates.select(
                 *KEY,
                 pl.lit(True).alias("is_trading"),
                 pl.lit(STATUS_NORMAL).alias("status"),
                 pl.when(pl.col("asset_class") == "etf")
                 .then(pl.lit(False))
-                .otherwise(pl.lit(None, dtype=pl.Boolean))
+                .otherwise(pl.col("risk_warning"))
                 .alias("risk_warning"),
             ),
             source=DERIVED_TRADED_SOURCE,
@@ -98,6 +182,7 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
                 "reason": "status_traded",
                 "rows_added": pairs.height,
                 "fund_rows_marked_not_st": funds.height,
+                **counts,
                 "input_revisions": report["input_revisions"],
             },
         )

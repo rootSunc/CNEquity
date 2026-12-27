@@ -2249,3 +2249,38 @@ def test_a_reit_needs_no_vendor_and_steps_on_share_conversions_only(adj_config, 
     rows = _factors(adj_config).filter(pl.col("symbol") == "508000.SH").sort("trade_date")
     assert rows["factor"].to_list() == [1.0, 1.0, 2.0, 2.0]
     assert set(rows["source"]) == {SOURCE}
+
+
+def test_tip_normalized_backup_needs_independent_flat_prehistory(monkeypatch, adj_config):
+    from cnequity.derive import adj_factors as factors
+
+    older, boundary, later = date(2000, 12, 29), date(2001, 1, 2), date(2001, 8, 10)
+    names = ["flat", "stepped", "action", "short", "absent"]
+    bars = pl.DataFrame({"symbol": names, "trade_date": [older] * 5})
+    series = bars.with_columns(
+        pl.lit(boundary).alias("trade_date"),
+        pl.lit(0.56).alias("factor"),
+        pl.lit("baostock").alias("_vendor"),
+    )
+    peer = pl.DataFrame(
+        [
+            ("flat", older, 1.0),
+            ("flat", later, 1.3),
+            ("stepped", older, 1.0),
+            ("stepped", boundary, 1.2),
+            ("action", older, 1.0),
+            ("action", later, 1.1),
+            ("short", older, 1.0),
+        ],
+        schema=["symbol", "trade_date", "factor"],
+        orient="row",
+    )
+    actions = pl.DataFrame({"symbol": ["action"], "ex_date": [boundary]})
+    monkeypatch.setattr(factors, "has_dataset", lambda *a, **kw: True)
+    monkeypatch.setattr(factors, "scan_dataset", lambda *a, **kw: actions.lazy())
+    monkeypatch.setattr(factors, "load_caches", lambda *a, **kw: peer)
+    result = factors._flat_backup_prefix(adj_config, bars, series)
+    assert result.filter(pl.col("trade_date") == older).select("symbol", "factor").rows() == [
+        ("flat", 0.56)
+    ]
+    assert result.filter(pl.col("trade_date") == boundary).equals(series)
