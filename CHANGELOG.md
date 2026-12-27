@@ -793,7 +793,7 @@
 - 截面检查不再把已发行未上市的新股算作缺交易状态：没有上市日期、湖中也从未成交的代码，只要有有效的无数据证据，就和 `daily_bars` 一样视为未上市。
 - **验收只看核心档：** `cne check` 和稳定性门槛（`cne verify --runs`）只按 12 个核心档数据集判定，不论它们由哪个调度组采集；其余数据集的过期、缺口和审计 error 照常列出，不计入结论。稳定性门槛改为每个交易日汇总所有 `daily:*` 运行、按数据集取最新结果，报告的 `job_name` 改为 `core_datasets`（旧的 `daily:core` 报告仍可通过发布校验）。运行状态也按档位判定：核心档数据集失败会让它所在的调度组运行失败（如财报失败使 fundamentals 组失败），`industry_index` 等非核心数据集失败只算降级。`cne status --datasets --gate` 新增 `--core-only`。
 - **升级注意：** 数据集新增支持档位（`DatasetSpec.support`：核心、扩展、尽力而为、可选），`list_datasets()` 多了 `support` 和 `enabled` 两列。尽力而为档（东财 push2 资金流、新闻快讯、人气榜、一致预期、板块成员等 14 个）**默认不再调度**：`extends = "builtin"` 的配置要继续采集，在 `[datasets] best_effort` 中列出需要的数据集，或写 `["all"]`。配置文件自己的调度组 `steps` / `steps_add` 写到的照旧启用，所以完整展开的旧配置行为不变；`cne config minimize` 会把这部分写成 `best_effort` 列表。未启用的数据集新鲜度显示为 `removed`，已有数据保留，`cne backfill` 仍可单独运行。
-- 复权因子推导等流水线在被其他程序（如 EquityLab 的定时任务调用 `scripts/run_catchup.py`）直接驱动时，同样会提高打开文件数上限，不再因 launchd 的 256 上限失败。
+- 脚本直接调用 `JobEngine.run_job` 时，引擎也会提高进程的文件描述符上限，避免复权因子推导等任务因 `launchd` 默认只允许同时打开 256 个文件而失败。
 
 - `financial_statement_items` 新增备源 `tdx_fin`（通达信全市场季度财务包，按索引 MD5 校验，免注册）。东财日更失败时，改从通达信写入近 14 天内的新披露，运行记为降级而不是失败。`cne backfill financial_statement_items --source tdx_fin [--start --end]` 只补湖中缺少的科目，不覆盖已有值；通达信会用更正后的数值改写旧季度包，所以较早的披露标为 `tdx_fin_backfill`，严格 PIT 不读取。不含 `revenue`（包内是营业收入，不是营业总收入）和 indicator 比率。
 - 定时任务与 `cne` 命令启动时提高进程的打开文件数软上限：launchd 默认只有 256，扫描 `daily_bars` 六千多个日分区时会报 `Too many open files`，复权因子推导自 10-26 起因此失败。
@@ -803,7 +803,7 @@
 
 ## [0.20.0] — 2026-10-25 · 新增行业层级、支持原始财务报表解析
 
-- **升级步骤：** `pip install -U cnequity` 后重启 `cne serve` 和已在运行的 `cne mcp`。数据集契约只有兼容变更：`industry_members` 升到 schema 版本 2，新增 6 列层级列（见下文），新写入的东财行 `industry_code` 固定为三级行业；按固定层级统计请读 `l1_*`..`l3_*`。旧湖运行 `cne migrate` 预览、再 `cne migrate --apply`，补齐本版四步一次性迁移：`industry-levels`（在线读取东财当前板块层级）、`sw-delisted`、`offshore-final`（在线读取新浪 COMEX 黄金最终日线）和 `sw-never-listed`。基金派生状态行要标为非 ST 的，另按窗口运行 `cne repair status-traded --start … --end … --apply`。时点读取的截点改按北京时间日期判定，`as_of=T` 不再包含 T 日公告。EquityLab 等下游的消费契约无需改动。
+- **升级步骤：** `pip install -U cnequity` 后重启 `cne serve` 和已在运行的 `cne mcp`。数据集契约只有兼容变更：`industry_members` 升到 schema 版本 2，新增 6 列层级列（见下文），新写入的东财行 `industry_code` 固定为三级行业；按固定层级统计请读 `l1_*`..`l3_*`。旧湖运行 `cne migrate` 预览、再 `cne migrate --apply`，补齐本版四步一次性迁移：`industry-levels`（在线读取东财当前板块层级）、`sw-delisted`、`offshore-final`（在线读取新浪 COMEX 黄金最终日线）和 `sw-never-listed`。基金派生状态行要标为非 ST 的，另按窗口运行 `cne repair status-traded --start … --end … --apply`。时点读取的截点改按北京时间日期判定，`as_of=T` 不再包含 T 日公告。调用方无需修改现有的数据契约。
 - `load_profile` 新增 `pit_mode="published"`：只认记录了发布时间的值，不用公告日或入湖日代替，且不早于值生效日；`cutoff` 指定截至日的北京时间截点（收盘信号用 15:00），过了截点的发布从下一天起可见。另加 `canonical`（按当日生效代码匹配）、`data_root` 和 `revision_map`（固定版本读取）。
 - 新增 `cnequity.query.load_profile`：一次取多只证券、多个截至日的多项时点资料（上市、交易状态与 ST、股本、股东户数、财报科目、申万/东财各级行业），每个值带它描述的日期、最早可知日、来源和时点质量（`strict` / `reconstructed` / `snapshot_only`），缺失的值给出原因（上市前、退市后、超出覆盖、尚未公布、值未知、无时点证据、无记录），过旧的值标 `stale`。每个数据集只读一次。
 - 申万行业快照不再包含从未上市的证券：申万在 IPO 审核阶段就给公司定行业，且文件没有剔除日期，IPO 未完成的公司会一直留在之后每个月的快照里。这类代码在证券主表、日线、交易状态和公告里都没有任何记录，东财也不列出。只有四类记录全都没有才剔除；回填时剔除，旧湖用 `cne migrate --apply` 删除。剔除的证券记在 `meta/sw_never_listed.json`，`cne verify --industry` 以 `excluded_never_listed` 继续列出。
@@ -849,7 +849,7 @@
 - 配置查找统一：未给 `--config` 时依次找 `CNE_CONFIG`、当前目录的 `configs/cnequity.toml`、用户级 `~/.config/cnequity/config.toml`（Windows 为 `%APPDATA%\cnequity\config.toml`）。CLI、`load()`、MCP 用同一套规则，在任何目录运行都指向同一个湖。首次 `cne init` / `cne config create` 在当前目录没有项目配置时写用户级配置；新增 `cne config path` 显示实际生效的配置、选中原因和数据目录。
 - 配置里的相对路径（`data.root`、`duckdb.path`）改为按配置文件所在目录解析，不再随工作目录变化。旧配置按工作目录写的相对 `data.root` 在新位置不存在时继续沿用并警告；运行 `cne config upgrade` 会把它固定为原来的绝对路径，湖不会移动。
 - 兼容 DuckDB 2.0 与 Polars 2.0：查询结果改用两边都支持的 Arrow 接口（DuckDB 2.0 移除了 `.pl()` / `.arrow()`），依赖下限改为 `duckdb>=1.5`。
-- 恢复 0.18.0 误删的 `cnequity.domain.security_identifiers`（证券代码延续注册表）。它是下游直接导入的公开接口，0.18.0 删除后 EquityLab 无法导入；内容与 0.17.1 逐字节相同，见 [Python API](https://github.com/rootSunc/CNEquity/blob/v0.19.0/docs/zh/reference/python-api.md#证券代码延续)。
+- 恢复 0.18.0 误删的 `cnequity.domain.security_identifiers`（证券代码延续注册表）。该公开模块可再次直接导入，文件内容与 0.17.1 逐字节相同，见 [Python API](https://github.com/rootSunc/CNEquity/blob/v0.19.0/docs/zh/reference/python-api.md#证券代码延续)。
 - 东财走本地代理时，代理没启动（如 Clash 随登出退出）导致的连接被拒不再被当作东财拒绝本机 IP：push2 和 datacenter 的熔断器不会触发，报错直接写明代理地址。
 - 东财不可用的日更里，`trading_status` 现在用沪深交易所的基金行情板块给当日有成交的 ETF/LOF 补写 `normal` 行（`source=exchange`）。无成交的基金仍不写行，不会被记为停牌；此前东财不可用时约 2,000 只 ETF 没有状态行，健康检查因此持续报错。已缺失的历史日期仍可用 `cne repair status-traded` 补派生行。
 - 修复增量 `adj_factors` 派生在停牌期间断档：停牌第二个交易日起，当日只有零成交占位行，派生误判为从未交易而跳过，停牌期 hfq 因子从此缺失，自愈检查也看不到。现在会沿用上一个因子，自愈检查也覆盖停牌占位行；已有缺口在下次日更时自动重取补齐。在补齐之前，`load(adjust=...)` 对这些停牌行沿用最近一个因子，hfq、qfq、total_return 三种口径结果一致（此前 qfq 和 total_return 会按 1.0 回退为原价并标记为不精确）。

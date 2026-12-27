@@ -1,12 +1,7 @@
-"""Names other repositories import must not be pruned as dead code.
+"""Protect public imports even when the package has no internal callers.
 
-A name that only this repository's tests reference can still be a public
-contract: EquityLab imports ``security_identifiers`` from its backtest ledger,
-dataset canonicalization and research samplers, and hashes the module source
-as part of frozen sample identities.  Deleting it in 0.18.0 made EquityLab
-unimportable.  The table below is every ``cnequity`` name EquityLab imports or
-reaches through an imported module.  Removing or renaming any of them needs a
-deprecation cycle and a changelog entry, not a dead-code sweep.
+Removing ``security_identifiers`` in 0.18.0 broke direct imports. Deprecate
+the names below and document the change before removing or renaming them.
 """
 
 import importlib
@@ -118,7 +113,7 @@ def test_downstream_imported_names_exist(module_name):
 
 
 def test_identifier_registry_source_is_hashable():
-    """EquityLab binds frozen samples to the bytes of this file."""
+    """Keep the registry source available for reproducible checksums."""
     module = importlib.import_module("cnequity.domain.security_identifiers")
     assert Path(module.__file__).is_file()
     assert module.identifier_changes()

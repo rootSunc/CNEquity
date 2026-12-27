@@ -214,9 +214,8 @@ class JobEngine:
     ) -> dict[str, Any]:
         trade_date = trade_date or self.calendar.today()
         set_backfill(self.config, active=backfill)
-        # Here as well as at `cne` start-up: callers such as
-        # scripts/run_catchup.py, run by another project's launchd agent at a
-        # 256-descriptor limit, drive the engine without either entry point.
+        # Direct callers bypass CLI startup and may inherit launchd's
+        # 256-descriptor soft limit.
         from equitylake_core.files import raise_open_file_limit
 
         raise_open_file_limit()
