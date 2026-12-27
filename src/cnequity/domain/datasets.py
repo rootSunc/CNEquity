@@ -1848,7 +1848,8 @@ _SPECS = [
             supplementary_sources=("baostock", "ths"),
             # Issuer payment-date repair can publish CNINFO and exchange notice
             # evidence, but neither is an automatic failover for daily actions.
-            repair_sources=("cninfo", "exchange", "tushare"),
+            # An independently matched snapshot can also supply dated repair terms.
+            repair_sources=("cninfo", "exchange", "tushare", "ths_official"),
             backfill_source="tdx_protocol",
         ),
         tier="L2",

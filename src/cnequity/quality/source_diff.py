@@ -54,6 +54,7 @@ def _compare_numeric_fields(
                     {
                         "dataset": dataset,
                         "check": "field_null_mismatch",
+                        "message": f"{field} is null on only one side of the source comparison",
                         "severity": "warning",
                         "field": field,
                         "primary_source": row.get("source", primary_source),
@@ -85,6 +86,10 @@ def _compare_numeric_fields(
                 {
                     "dataset": dataset,
                     "check": "price_drift" if is_price else "field_drift",
+                    "message": (
+                        f"{field} differs by {bps:.2f} bps between "
+                        f"{row.get('source', primary_source)} and {backup_source}"
+                    ),
                     "severity": "warning" if is_price else "info",
                     "field": field,
                     "bps": round(bps, 2),

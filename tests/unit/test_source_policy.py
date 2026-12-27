@@ -143,13 +143,15 @@ def test_corporate_action_notice_sources_are_repair_only():
         "cninfo",
         "exchange",
         "tushare",
+        "ths_official",
     )
     assert {item.name for item in policies_for_dataset("corporate_actions").repair} == {
         "cninfo",
         "exchange",
         "tushare",
+        "ths_official",
     }
-    assert not {"cninfo", "exchange", "tushare"} & {
+    assert not {"cninfo", "exchange", "tushare", "ths_official"} & {
         source for source, _role in _declared_sources("corporate_actions")
     }
 
