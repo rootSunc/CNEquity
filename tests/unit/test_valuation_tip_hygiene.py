@@ -375,6 +375,14 @@ def test_the_ordinary_backfill_does_not_ask_baostock_for_beijing_names(tmp_path,
 
     symbols = ["600000.SH", "000001.SZ", "920229.BJ"]
     cfg = _em_tip_lake(tmp_path, date(2026, 9, 21), symbols)
+    _write_day(
+        cfg.curated_root,
+        "daily_bars",
+        date(2026, 9, 14),
+        symbols,
+        source="tdx",
+        schema=DAILY_BARS_SCHEMA,
+    )
     set_backfill(cfg, start=date(2026, 6, 15), end=date(2026, 9, 18))
     monkeypatch.setattr(fundamentals, "load_symbols", lambda _cfg: symbols)
     monkeypatch.setattr(
@@ -382,7 +390,7 @@ def test_the_ordinary_backfill_does_not_ask_baostock_for_beijing_names(tmp_path,
     )
     asked: list[str] = []
 
-    def _fetch(batch, start, end, config=None):
+    def _fetch(batch, start, end, **kwargs):
         asked.extend(batch)
         return _dc_frame(batch, [date(2026, 9, 14)]), []
 

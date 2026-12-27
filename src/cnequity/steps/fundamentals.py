@@ -45,6 +45,8 @@ fetch_shareholder_counts = eastmoney_reports.reader("shareholder_counts")
 fetch_valuation_metrics = eastmoney_reports.reader("valuation_metrics")
 
 # EastMoney's valuation clist is a live snapshot only; history comes from baostock.
+# Where a backfill starts when no --start is given; baostock itself goes back to
+# the 1990s, for delisted names too, and an earlier --start is honoured.
 _VALUATION_BACKFILL_START = date(2016, 1, 1)
 # Checkpoint every N symbols so a mid-sweep kill still keeps prior chunks in
 # curated (resume via ``_symbols_needing_backfill`` / float_mv fill ratio).
@@ -418,10 +420,7 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
     if bar_universe:
         universe = [s for s in universe if s in bar_universe]
     history_end = _valuation_history_end(config, trade_date)
-    history_start = max(
-        backfill_of(config).start or _VALUATION_BACKFILL_START,
-        _VALUATION_BACKFILL_START,
-    )
+    history_start = backfill_of(config).start or _VALUATION_BACKFILL_START
     requested_end = backfill_of(config).end
     if run_flags_of(config).valuation_fill_em_outage:
         start, end = _em_outage_window(config, trade_date, history_start, requested_end)
@@ -465,6 +464,21 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
     # Year-end share counts miss intra-year changes; the lake's own share
     # history gives the count effective on each session where it has one.
     shares = load_share_counts(config)
+    spans = _spans_to_ask(config, todo, history_start, history_end)
+    shares_from = dict(
+        shares.filter(pl.col("total_shares") > 0)
+        .group_by("symbol")
+        .agg(pl.col("change_date").min())
+        .iter_rows()
+    )
+    # Those names get total_mv from the lake's share history; asking baostock
+    # for year-end counts as well would only double the requests.
+    shares_held = {
+        symbol
+        for symbol in todo
+        if (first := shares_from.get(symbol)) is not None
+        and first <= spans.get(symbol, (history_start, history_end))[0]
+    }
     rows_read = 0
     rows_written = 0
     all_failed: list[str] = []
@@ -473,7 +487,14 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
     for offset in range(0, len(todo), _VALUATION_BACKFILL_CHUNK):
         batch = todo[offset : offset + _VALUATION_BACKFILL_CHUNK]
         try:
-            df, failed = fetch_valuation_history(batch, history_start, history_end, config=config)
+            df, failed = fetch_valuation_history(
+                batch,
+                history_start,
+                history_end,
+                config=config,
+                spans=spans,
+                shares_held=shares_held,
+            )
         except RuntimeError as exc:
             # Ban / login death mid-sweep: keep prior chunks, surface remainder.
             aborted_reason = str(exc)
@@ -531,6 +552,83 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
 _MV_FILL_DONE_RATIO = 0.80
 
 
+def _valuation_gaps(
+    config: Config, universe: list[str], start: date, end: date
+) -> pl.DataFrame | None:
+    """Per symbol, the traded sessions in the window and those with no valuation row.
+
+    A row from any source counts as held. ``sparse`` says baostock's rows lack a
+    market cap on too many of those sessions; suspended days are not judged,
+    since without turnover baostock implies no float. ``None`` when the lake has
+    no bars to compare with; a symbol that did not trade in the window is absent.
+    """
+    if not has_dataset(config, "daily_bars"):
+        return None
+    window = pl.col("trade_date").is_between(start, end) & pl.col("symbol").is_in(universe)
+    key = ("symbol", pl.col("trade_date").cast(pl.Date))
+    traded = scan_dataset(
+        config, "daily_bars", partition_col="trade_date", start=start, end=end, traded_only=True
+    )
+    if not {"symbol", "trade_date"} <= set(traded.collect_schema().names()):
+        return None
+    sessions = traded.select(*key).filter(window).unique()
+    if has_dataset(config, "valuation_metrics"):
+        held = (
+            dedupe_lazy_by_primary_key(
+                scan_dataset(
+                    config, "valuation_metrics", partition_col="trade_date", start=start, end=end
+                ),
+                "valuation_metrics",
+            )
+            .select(
+                *key,
+                pl.col("source").eq_missing("baostock").alias("held"),
+                pl.any_horizontal(pl.col("float_mv", "total_mv").is_null()).alias("bare"),
+            )
+            .filter(window)
+        )
+        sessions = sessions.join(held, on=["symbol", "trade_date"], how="left")
+    else:
+        sessions = sessions.with_columns(
+            pl.lit(None, dtype=pl.Boolean).alias("held"),
+            pl.lit(None, dtype=pl.Boolean).alias("bare"),
+        )
+    # ``held`` is null without a row, else whether the row is baostock's own.
+    missing = pl.col("trade_date").filter(pl.col("held").is_null())
+    return (
+        sessions.group_by("symbol")
+        .agg(
+            pl.col("trade_date").min().alias("first"),
+            pl.col("trade_date").max().alias("last"),
+            missing.min().alias("missing_from"),
+            missing.max().alias("missing_to"),
+            (
+                (pl.col("held") & pl.col("bare")).sum()
+                > (1 - _MV_FILL_DONE_RATIO) * pl.col("held").sum()
+            ).alias("sparse"),
+        )
+        .collect()
+    )
+
+
+def _spans_to_ask(
+    config: Config, symbols: list[str], start: date, end: date
+) -> dict[str, tuple[date, date]]:
+    """The part of the window each symbol is asked for.
+
+    From its first to its last session without a valuation row, or its whole
+    traded span when only the market cap is sparse. A name that delisted in
+    2004 is then not asked for the years since, one request each.
+    """
+    gaps = _valuation_gaps(config, symbols, start, end)
+    if gaps is None:
+        return {}
+    return {
+        row["symbol"]: (row["missing_from"] or row["first"], row["missing_to"] or row["last"])
+        for row in gaps.iter_rows(named=True)
+    }
+
+
 def _symbols_needing_backfill(
     config: Config,
     universe: list[str],
@@ -540,16 +638,20 @@ def _symbols_needing_backfill(
 ) -> list[str]:
     """Symbols missing baostock history, or with sparse market-cap fill.
 
-    When ``end`` is supplied, a dense partial history is not considered done
-    until its latest stored day reaches the requested window. Known listing
-    spans shorten or eliminate the expected window for names that were not yet
-    listed or had already delisted.
+    When ``end`` is supplied, a symbol is done only if every session it traded
+    in the window has a valuation row. Judging by the newest stored day alone
+    passed 230 delisted names whose rows started in 2016 as complete back to
+    2001. A lake without bars falls back to that day and the listing span.
     """
     import polars as pl
 
+    window_start = start or _VALUATION_BACKFILL_START
+    gaps = _valuation_gaps(config, universe, window_start, end) if end is not None else None
+    if gaps is not None:
+        owed = set(gaps.filter(pl.col("missing_from").is_not_null() | pl.col("sparse"))["symbol"])
+        return [symbol for symbol in universe if symbol in owed]
     expected_end: dict[str, date | None] | None = None
     if end is not None:
-        window_start = start or _VALUATION_BACKFILL_START
         expected_end = {symbol: end for symbol in universe}
         metadata = instrument_metadata(config)
         if not metadata.is_empty() and "symbol" in metadata.columns:

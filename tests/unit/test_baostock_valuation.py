@@ -434,3 +434,171 @@ def test_symbols_needing_backfill_uses_delist_date_as_window_end(tmp_path):
 
     cfg = Config(data_root=root)
     assert _symbols_needing_backfill(cfg, ["600519.SH"], end=date(2024, 6, 3)) == []
+
+
+def _bars_and_valuation(root, bars: dict, valued: dict):
+    """A lake whose *bars* and *valued* sessions are given per symbol."""
+    for name, sessions, extra in (
+        ("daily_bars", bars, {"volume": 100, "close": 10.0}),
+        ("valuation_metrics", valued, {"total_mv": 1.0e10, "float_mv": 1.0e10}),
+    ):
+        rows = [
+            {"symbol": symbol, "trade_date": day, "source": "baostock", **extra}
+            for symbol, days in sessions.items()
+            for day in days
+        ]
+        for (month,), frame in pl.DataFrame(rows).group_by(
+            pl.col("trade_date").dt.strftime("%Y-%m")
+        ):
+            part = root / "curated" / name / f"trade_date={month}"
+            part.mkdir(parents=True)
+            frame.write_parquet(part / "part-0.parquet")
+
+
+def test_a_delisted_name_valued_only_from_2016_is_asked_for_the_years_before(tmp_path):
+    """230 delisted names counted as done back to 2001: only the newest day was checked."""
+    from cnequity.config import Config
+    from cnequity.steps.fundamentals import _spans_to_ask, _symbols_needing_backfill
+
+    early = [date(2003, 5, 6), date(2003, 5, 7)]
+    late = [date(2016, 1, 4), date(2016, 1, 5)]
+    root = tmp_path / "data"
+    _bars_and_valuation(
+        root,
+        {
+            "600087.SH": early + late,  # valued from 2016 only
+            "600001.SH": early,  # gone before 2016, never valued
+            "600519.SH": early + late,  # complete
+            "601398.SH": [date(2020, 1, 2)],  # not trading in the window
+        },
+        {"600087.SH": late, "600519.SH": early + late},
+    )
+    cfg = Config(data_root=root)
+    window = {"start": date(2001, 1, 1), "end": date(2016, 12, 31)}
+    universe = ["600087.SH", "600001.SH", "600519.SH", "601398.SH"]
+
+    todo = _symbols_needing_backfill(cfg, universe, **window)
+
+    assert todo == ["600087.SH", "600001.SH"]
+    assert _spans_to_ask(cfg, todo, **window) == {
+        "600087.SH": (early[0], early[-1]),
+        "600001.SH": (early[0], early[-1]),
+    }
+
+
+def test_a_market_cap_missing_only_on_suspended_days_is_not_a_gap(tmp_path):
+    """55 names suspended for years were asked again on every run, whole history each."""
+    from cnequity.config import Config
+    from cnequity.steps.fundamentals import _spans_to_ask, _symbols_needing_backfill
+
+    root = tmp_path / "data"
+    days = [date(2016, 1, day) for day in range(4, 9)]
+    _bars_and_valuation(
+        root,
+        {"600817.SH": days[:1], "600519.SH": days},
+        {"600817.SH": days, "600519.SH": days},
+    )
+    part = root / "curated" / "valuation_metrics" / "trade_date=2016-01" / "part-0.parquet"
+    suspended = (pl.col("symbol") == "600817.SH") & (pl.col("trade_date") > days[0])
+    unpriced = (pl.col("symbol") == "600519.SH") & (pl.col("trade_date") > days[2])
+    pl.read_parquet(part).with_columns(
+        pl.when(suspended | unpriced).then(None).otherwise(pl.col("float_mv")).alias("float_mv")
+    ).write_parquet(part)
+    cfg = Config(data_root=root)
+    window = {"start": date(2016, 1, 1), "end": date(2016, 1, 31)}
+
+    # 600519 traded on the two days its market cap is missing: 40% of its sessions.
+    assert _symbols_needing_backfill(cfg, ["600817.SH", "600519.SH"], **window) == ["600519.SH"]
+    assert _spans_to_ask(cfg, ["600519.SH"], **window) == {"600519.SH": (days[0], days[-1])}
+
+
+def test_a_span_and_held_shares_spare_the_other_years_and_queries():
+    asked: list[tuple] = []
+
+    class _Counting(_FakeBaostock):
+        def query_history_k_data_plus(self, code, fields, **kwargs):
+            asked.append((code, kwargs["start_date"], kwargs["end_date"]))
+            return super().query_history_k_data_plus(code, fields, **kwargs)
+
+        def query_profit_data(self, code, year, quarter):
+            asked.append((code, "profit", year))
+            return super().query_profit_data(code, year, quarter)
+
+    row = ["2003-05-06", "sh.600001", "4.0", "100", "1.0", "7.0", "0.9", "1.0"]
+    df, failed = fetch_valuation_history(
+        ["600001.SH"],
+        date(2001, 1, 1),
+        date(2015, 12, 31),
+        bs=_Counting({"sh.600001": [row]}),
+        sleep=lambda _s: None,
+        spans={"600001.SH": (date(2003, 5, 6), date(2003, 5, 7))},
+        shares_held={"600001.SH"},
+    )
+
+    assert failed == []
+    assert asked == [("sh.600001", "2003-05-06", "2003-05-07")]
+    assert df["pb"].to_list() == [0.9]
+    assert df["total_mv"].to_list() == [None]  # the caller fills it from share_structure
+
+
+def test_an_explicit_start_before_2016_is_honoured(tmp_path, monkeypatch):
+    from cnequity.config import Config
+    from cnequity.run_scope import set_backfill
+    from cnequity.steps import fundamentals
+
+    day = date(2003, 5, 6)
+    root = tmp_path / "data"
+    _bars_and_valuation(root, {"600001.SH": [day]}, {"600519.SH": [date(2016, 1, 4)]})
+    cfg = Config(data_root=root)
+    set_backfill(cfg, start=date(2001, 1, 1), end=date(2015, 12, 31))
+    monkeypatch.setattr(fundamentals, "load_symbols", lambda _cfg: ["600001.SH"])
+    monkeypatch.setattr(fundamentals, "_valuation_history_end", lambda _cfg, _day: date(2026, 1, 1))
+    monkeypatch.setattr(
+        "cnequity.storage.repairs.valuation_orphans.purge_valuation_orphan_symbols", lambda _cfg: {}
+    )
+    monkeypatch.setattr(
+        "cnequity.query.share_counts.load_share_counts",
+        lambda _cfg: pl.DataFrame(
+            {"symbol": ["600001.SH"], "change_date": [date(1998, 1, 22)], "total_shares": [2.0e9]}
+        ),
+    )
+    seen: dict = {}
+
+    def fetch(batch, start, end, **kwargs):
+        seen.update(start=start, end=end, **kwargs)
+        return (
+            pl.DataFrame(
+                {
+                    "symbol": batch,
+                    "trade_date": [day],
+                    "pb": [0.9],
+                    "total_mv": [None],
+                    "total_mv_basis": [None],
+                    "shares_as_of": [None],
+                    "close": [4.0],
+                },
+                schema_overrides={
+                    "total_mv": pl.Float64,
+                    "total_mv_basis": pl.Utf8,
+                    "shares_as_of": pl.Date,
+                },
+            ),
+            [],
+        )
+
+    monkeypatch.setattr(
+        "cnequity.datasets.valuation_metrics.baostock.fetch_valuation_history", fetch
+    )
+    written: list[pl.DataFrame] = []
+    monkeypatch.setattr(
+        fundamentals,
+        "write_fetched",
+        lambda cfg, run, ds, df, **k: written.append(df) or {"rows_written": df.height},
+    )
+
+    fundamentals._backfill_valuation_metrics_locked(cfg, date(2026, 1, 2), "run-2001")
+
+    assert (seen["start"], seen["end"]) == (date(2001, 1, 1), date(2015, 12, 31))
+    assert seen["spans"] == {"600001.SH": (day, day)}
+    assert seen["shares_held"] == {"600001.SH"}
+    assert written[0]["total_mv"].to_list() == [8.0e9]

@@ -393,7 +393,7 @@ def test_backfill_valuation_locked_writes_chunks(cfg, monkeypatch):
     )
     monkeypatch.setattr(fund, "_valuation_history_end", lambda config, trade_date: date(2024, 6, 1))
 
-    def fake_history(batch, start, end, config=None):
+    def fake_history(batch, start, end, **kwargs):
         df = pl.DataFrame(
             {
                 "symbol": batch,
@@ -439,7 +439,7 @@ def test_backfill_valuation_locked_honors_requested_window(cfg, monkeypatch):
     )
     calls = []
 
-    def fake_history(batch, start, end, config=None):
+    def fake_history(batch, start, end, **kwargs):
         calls.append((start, end))
         return (
             pl.DataFrame(
@@ -489,7 +489,7 @@ def test_backfill_valuation_locked_rejects_out_of_scope_rows(cfg, monkeypatch, u
     )
     monkeypatch.setattr(fund, "_valuation_history_end", lambda config, trade_date: date(2024, 6, 1))
 
-    def fake_history(batch, start, end, config=None):
+    def fake_history(batch, start, end, **kwargs):
         row = {
             "symbol": "600519.SH",
             "trade_date": date(2024, 1, 2),
