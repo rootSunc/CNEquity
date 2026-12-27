@@ -13,7 +13,7 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 | 0.3.3 | 0.30.0 | not released |
 | 0.3.4 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
 | 0.4.0 | 0.31.0 | 1.0.0 (unreleased) |
-| 0.4.1 | checked on the unreleased tree; package version still 0.31.0 | 1.0.0 (unreleased; full 777-test wheel check passed) |
+| 0.4.1 | checked on the unreleased tree; package version still 0.31.0 | 1.0.0 (unreleased; full 836-test wheel check passed) |
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake
 written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`
@@ -36,7 +36,8 @@ state, and moves raw archiving out of `Fetcher`'s lock with faster gzip and
 single-pass hit verification. A launchd timer it installs is no longer
 throttled; one installed earlier stays valid and changes when reinstalled.
 A cancel request reaches a job started with SIGINT ignored (a script's
-`command &`); its Ctrl-C stays ignored.
+`command &`); its Ctrl-C stays ignored. Pruning pinned installs also keeps
+any copy named by a scheduled timer, not only one with a running process.
 
 CNEquity 0.30.0 stays on its exact 0.3.3 pin. CNEquity 0.31.0 requires
 `>=0.4.0,<0.5`. Two market packages install together when their core ranges

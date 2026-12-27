@@ -221,7 +221,6 @@ extend-exclude = [
   "src/cnequity/sources/tdx_protocol/_wire/logger.py",
   "src/cnequity/sources/tdx_protocol/_wire/socket_client.py",
   "src/cnequity/sources/tdx_protocol/_wire/parser/base.py",
-  "src/cnequity/sources/tdx_protocol/_wire/parser/raw_parser.py",
   "src/cnequity/sources/tdx_protocol/_wire/parser/setup_commands.py",
   "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_index_bars.py",
   "src/cnequity/sources/tdx_protocol/_wire/parser/std/get_security_bars.py",
