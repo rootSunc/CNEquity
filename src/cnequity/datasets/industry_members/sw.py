@@ -92,8 +92,10 @@ def _code_to_symbol(code: str) -> str | None:
     return format_symbol(code, exchange)
 
 
-def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=None) -> pl.DataFrame:
-    """Download Shenwan stock→industry interval history (one row per classification spell)."""
+def fetch_sw_industry_intervals_with_raw(
+    *, client: httpx.Client | None = None, config=None
+) -> tuple[pl.DataFrame, bytes]:
+    """Download Shenwan stock→industry interval history together with exact wire bytes."""
     try:
         import pandas as pd  # noqa: PLC0415 — optional; Excel parse only
     except ImportError as exc:  # pragma: no cover
@@ -126,7 +128,8 @@ def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=No
     # configured production fetches, lock through validation so simultaneous
     # consumers cannot each download the same large file.
     if config is None or client is not None:
-        return parse(download())
+        raw = download()
+        return parse(raw), raw
     url_hash = hashlib.sha256(SW_INDUSTRY_XLS_URL.encode()).hexdigest()[:16]
     path = config.meta_root / "source_cache" / "sw" / f"history-{url_hash}.json"
     with exclusive_lock(path.with_suffix(".lock"), level=LockLevel.DATA):
@@ -142,7 +145,7 @@ def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=No
                 ):
                     intervals = parse(raw)
                     record_cache_reuse(config, "sw", "industry_history")
-                    return intervals
+                    return intervals, raw
             except Exception as exc:
                 logger.warning("Shenwan cached history invalid; refreshing: %s", exc)
         content = download()
@@ -159,7 +162,13 @@ def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=No
             )
         except OSError as exc:
             logger.warning("Shenwan valid history could not be cached: %s", exc)
-        return intervals
+        return intervals, content
+
+
+def fetch_sw_industry_intervals(*, client: httpx.Client | None = None, config=None) -> pl.DataFrame:
+    """Download Shenwan stock→industry interval history (one row per classification spell)."""
+    intervals, _raw = fetch_sw_industry_intervals_with_raw(client=client, config=config)
+    return intervals
 
 
 def _intervals_from_sheet(pdf, pd) -> pl.DataFrame:

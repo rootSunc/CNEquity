@@ -493,14 +493,26 @@ def _backfill_industry_members(config: Config, trade_date: date, run_id: str) ->
             "eastmoney_as_of_dates": len(have),
         }
 
-    try:
-        intervals = fetch_sw_industry_intervals(config=config)
-    except TypeError as exc:
-        # Backwards-compatible with small injected fetchers that predate the
-        # optional config argument; real adapter calls remain rate-limited.
-        if "unexpected keyword argument 'config'" not in str(exc):
-            raise
-        intervals = fetch_sw_industry_intervals()
+    from cnequity.datasets.industry_members.sw import (
+        SW_INDUSTRY_XLS_URL,
+        fetch_sw_industry_intervals_with_raw,
+    )
+    from cnequity.datasets.industry_members.sw import (
+        fetch_sw_industry_intervals as _default_sw_fetch,
+    )
+
+    raw_payload: bytes | None = None
+    if fetch_sw_industry_intervals is _default_sw_fetch:
+        intervals, raw_payload = fetch_sw_industry_intervals_with_raw(config=config)
+    else:
+        try:
+            intervals = fetch_sw_industry_intervals(config=config)
+        except TypeError as exc:
+            # Backwards-compatible with small injected fetchers that predate the
+            # optional config argument; real adapter calls remain rate-limited.
+            if "unexpected keyword argument 'config'" not in str(exc):
+                raise
+            intervals = fetch_sw_industry_intervals()
     df = expand_sw_industry_as_of(intervals, todo, _delist_dates(config))
     df = _drop_never_listed(config, df)
     if df.is_empty():
@@ -528,7 +540,15 @@ def _backfill_industry_members(config: Config, trade_date: date, run_id: str) ->
             f"missing or below the minimum {_MIN_DAILY_INDUSTRY_MEMBER_SYMBOLS} "
             "unique members"
         )
-    result = write_fetched(config, run_id, "industry_members", df, source="sw")
+    result = write_fetched(
+        config,
+        run_id,
+        "industry_members",
+        df,
+        source="sw",
+        raw_payload=raw_payload,
+        url=SW_INDUSTRY_XLS_URL if raw_payload is not None else None,
+    )
     result["as_of_dates"] = df["as_of_date"].n_unique()
     if missing_dates or thin.height:
         result["status"] = "warning"
