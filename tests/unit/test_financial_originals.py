@@ -1031,3 +1031,18 @@ def test_currency_translation_policy_needs_matching_functional_and_reporting_cur
     for extra in (functional + policy, "释义\n元 指 元人民币\n第二节 公司简介\n"):
         parsed = parse_annual_text(extra + "\n" + text, "600519.SH", 2016)
         assert any(r["item_code"] == "total_assets" and r["item_value"] == 100 for r in parsed)
+
+
+def test_opening_adjustment_table_cannot_rescale_year_end_assets():
+    transition = (
+        "2016 年年度报告\n合并资产负债表\n调整数\n项目 上年年末余额 年初余额 重分类 重新计量 合计\n"
+        "单位：万元 币种：人民币\n预收款项 3.00 2.00 1.00 1.00\n"
+    )
+    text = TEXT.replace("合并资产负债表", transition + "合并资产负债表", 1)
+    values = {r["item_code"]: r["item_value"] for r in parse_annual_text(text, "600519.SH", 2016)}
+    assert values["total_assets"] == 100
+    assert values["total_liabilities"] == 40
+    without_primary = text.replace("合并资产负债表\n2016年", "2016年")
+    assert "total_assets" not in {
+        r["item_code"] for r in parse_annual_text(without_primary, "600519.SH", 2016)
+    }

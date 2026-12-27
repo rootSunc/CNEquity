@@ -83,6 +83,20 @@ def _heading(title):
     )
 
 
+def _statement_heading(text, title, *, annual_balance):
+    for heading in re.finditer(_heading(title), text):
+        if annual_balance:
+            # Transition notes can carry an identical heading well before the
+            # year-end books. Do not extend their unit into the primary table.
+            opening = re.sub(r"\s+", "", text[heading.end() : heading.end() + 200])
+            if opening.startswith(
+                ("调整数项目上年年末余额年初余额", "项目上年年末余额年初余额调整数")
+            ):
+                continue
+        return heading
+    return None
+
+
 def _merged_statement(text, statement, year):
     title = {"balance": "资产负债表", "income": "利润表", "cashflow": "现金流量表"}[statement]
     prefix = rf"(?:{year}\s*年度\s*)?合并及公司"
@@ -222,7 +236,9 @@ def parse_report_text(text: str, symbol: str, year: int, *, quarter=4) -> list[d
         balance_parts = (
             r"(?:[（(](?:资产|负债及(?:所有者|股东)权益)[）)])?" if statement == "balance" else ""
         )
-        heading = re.search(_heading(title + balance_parts), text)
+        heading = _statement_heading(
+            text, title + balance_parts, annual_balance=quarter == 4 and statement == "balance"
+        )
         merged = False
         if heading is None and quarter == 4:
             heading, end = _merged_statement(text, statement, year)
