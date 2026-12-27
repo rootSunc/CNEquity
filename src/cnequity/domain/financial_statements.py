@@ -22,6 +22,9 @@ from cnequity.domain.pit import normalize_pit_storage_columns
 from cnequity.domain.schemas import PRIMARY_KEYS, SchemaValidationError
 
 DATASET = "financial_statement_items"
+# Writers supplying the v2 scope, vintage and evidence fields share a data
+# version. Canonical reads compare the data shape before the evidence level.
+VINTAGE_DATA_VERSION = "v2"
 PERIOD_KEYS = ["symbol", "report_period"]
 FACT_KEYS = [*PERIOD_KEYS, "statement_type", "item_code"]
 

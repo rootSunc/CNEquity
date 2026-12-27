@@ -14,7 +14,7 @@ from cnequity.datasets.financial_statement_items.cninfo_originals import (
     parse_annual_text,
     parse_report_text,
 )
-from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.domain.canonical import dedupe_by_primary_key, pit_canonical_rows
 from cnequity.domain.pit import classify_pit_rows
 from cnequity.domain.schemas import DATASET_SCHEMAS
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -685,6 +685,21 @@ def test_append_original_with_current_observation_and_archive_replay(tmp_path, m
     assert original["consolidation"].unique().to_list() == ["consolidated"]
     assert original["vintage_kind"].unique().to_list() == ["original"]
     assert original["evidence"].unique().to_list() == [3]
+    # A v2 F10 copy can have a restated amount and be fetched more recently.
+    # Even a history read must prefer the original on this disclosure date.
+    rebuilt = original.with_columns(
+        source=pl.lit("eastmoney_f10"),
+        data_version=pl.lit("v2"),
+        vintage_kind=pl.lit("reconstructed"),
+        evidence=pl.lit(1, dtype=pl.Int8),
+        item_value=pl.col("item_value") + 1,
+        observed_at=pl.col("observed_at") + pl.duration(days=1),
+        fetched_at=pl.col("fetched_at") + pl.duration(days=1),
+    )
+    for history in (False, True):
+        copies = pl.concat([original, rebuilt])
+        selected = pit_canonical_rows(copies, DATASET, history=history)
+        assert selected.sort("item_code").equals(original.sort("item_code"))
     assert original["observed_at"].min().year >= 2026
     assert original["announce_date"].unique().to_list() == [date(2017, 4, 15)]
     assert classify_pit_rows(

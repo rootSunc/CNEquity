@@ -20,9 +20,9 @@ from cnequity.datasets.financial_statement_items.cninfo_originals import (
     report_query,
 )
 from cnequity.datasets.payment_dates.cninfo import _get, _stock_directory
-from cnequity.domain.financial_statements import EVIDENCE_ORIGINAL_FILING
+from cnequity.domain.financial_statements import EVIDENCE_ORIGINAL_FILING, VINTAGE_DATA_VERSION
 from cnequity.domain.market_time import SHANGHAI_TZ
-from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.schemas import with_provenance
 from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
@@ -292,7 +292,7 @@ def repair_financial_originals(
                 day = published.astimezone(SHANGHAI_TZ).date()
                 rows = pl.DataFrame([{**r, "announce_date": day} for r in parsed])
                 rows = with_provenance(
-                    rows, source="cninfo_original", data_version=data_version_for(DATASET)
+                    rows, source="cninfo_original", data_version=VINTAGE_DATA_VERSION
                 )
                 rows = rows.with_columns(
                     pl.lit("consolidated").alias("consolidation"),

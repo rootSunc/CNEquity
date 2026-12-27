@@ -42,6 +42,7 @@ from cnequity.domain.financial_statements import (
     EVIDENCE_OBSERVED,
     EVIDENCE_VENDOR_BACKFILL,
     FACT_KEYS,
+    VINTAGE_DATA_VERSION,
 )
 from cnequity.domain.numeric import finite_float, leading_date
 from cnequity.sources.eastmoney_common import report_period_from_date, symbol_from_secucode
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 DATASET = "financial_statement_items"
 SOURCE = "eastmoney_f10"
-DATA_VERSION = "v2"
+DATA_VERSION = VINTAGE_DATA_VERSION
 UPDATE_DATE = "UPDATE_DATE"
 NOTICE_DATE = "NOTICE_DATE"
 REPORT_DATE = "REPORT_DATE"
