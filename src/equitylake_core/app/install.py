@@ -15,13 +15,15 @@ Each commit gets its own folder (``<uv tool dir>/../tool-pins/<package>/<commit>
 is never rebuilt in place: a run started from the previous pin keeps importing
 its own files while a new pin is made (reinstalling one folder broke imports in
 a running process). The newest :data:`KEEP` pins of a package stay, and so does
-any older one a process still runs from.
+any older one a process still runs from or one of the user's timers names: a
+timer is idle between its runs, so no process gives it away.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -224,7 +226,11 @@ def _mark_used(folder: Path, pins: Path) -> None:
 
 
 def _prune(pins: Path, *, keep: Path) -> None:
-    """Remove all but the newest :data:`KEEP` pins in *pins*; never *keep* or one in use."""
+    """Remove all but the newest :data:`KEEP` pins in *pins*; never *keep* or one in use.
+
+    In use means a process runs from it or a timer of this user names it. When
+    either cannot be listed, nothing is removed.
+    """
     found = sorted(
         (entry for entry in pins.iterdir() if entry.is_dir()),
         key=lambda entry: entry.stat().st_mtime_ns,
@@ -233,6 +239,10 @@ def _prune(pins: Path, *, keep: Path) -> None:
     old = [entry for entry in found[KEEP:] if entry != keep]
     if not old:
         return
+    timers = _scheduled_commands()
+    if timers is None:
+        return
+    old = [entry for entry in old if not _named_in(timers, entry)]
     if sys.platform == "win32":
         for entry in old:
             # Windows refuses to rename a folder with a running program in it.
@@ -247,8 +257,67 @@ def _prune(pins: Path, *, keep: Path) -> None:
     if commands is None:
         return
     for entry in old:
-        if not any(f"{path}{os.sep}" in commands for path in {entry, entry.resolve()}):
+        if not _named_in(commands, entry):
             shutil.rmtree(entry, ignore_errors=True)
+
+
+def _named_in(commands: str, folder: Path) -> bool:
+    """Whether *commands* holds a path inside *folder*."""
+    if sys.platform == "win32":
+        commands = commands.casefold()
+    return any(
+        (f"{path}{os.sep}".casefold() if sys.platform == "win32" else f"{path}{os.sep}") in commands
+        for path in {folder, folder.resolve()}
+    )
+
+
+def _scheduled_commands() -> str | None:
+    """What this user's timers run, or None when they cannot be listed."""
+    if sys.platform == "darwin":
+        return _launch_agents(Path.home() / "Library" / "LaunchAgents")
+    if sys.platform == "win32":
+        script = (
+            "$ErrorActionPreference='Stop'; [Console]::OutputEncoding="
+            "[System.Text.UTF8Encoding]::new(); Get-ScheduledTask | ForEach-Object "
+            '{$_.Actions} | ForEach-Object {"$($_.Execute) $($_.Arguments)"}'
+        )
+        return _listing(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
+    if shutil.which("crontab") is None:
+        return ""
+    return _listing(["crontab", "-l"], empty="no crontab for")
+
+
+def _launch_agents(folder: Path) -> str | None:
+    found = []
+    try:
+        for path in folder.glob("*.plist"):
+            raw = path.read_bytes()
+            try:
+                job = plistlib.loads(raw)
+                found.append(json.dumps(job, default=str, ensure_ascii=False))
+            except Exception:  # noqa: BLE001 - another program's broken file; its text still counts
+                found.append(raw.decode("utf-8", errors="replace"))
+    except OSError:
+        return None
+    return "\n".join(found)
+
+
+def _listing(arguments: list[str], *, empty: str | None = None) -> str | None:
+    """A command's output; "" when it fails saying *empty*, None when it fails otherwise."""
+    try:
+        done = subprocess.run(
+            arguments,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode == 0:
+        return done.stdout
+    return "" if empty is not None and empty in done.stderr.lower() else None
 
 
 def _running_commands() -> str | None:

@@ -276,7 +276,7 @@ filterwarnings = [
 # Ratchet: today's findings live in .basedpyright/baseline.json and only new
 # ones fail CI. Widen `include` one package at a time as each gets clean.
 include = ["src/equitylake_core", "src/cnequity/query", "src/cnequity/storage"]
-exclude = ["**/__pycache__", "**/_wire", "src/equitylake_core/tests"]
+exclude = ["**/__pycache__", "**/_wire", "**/build", "src/equitylake_core/tests"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 reportMissingModuleSource = false

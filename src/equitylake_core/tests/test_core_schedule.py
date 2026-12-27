@@ -165,6 +165,7 @@ def test_each_commit_is_pinned_once_in_its_own_folder_and_old_pins_are_pruned(
     monkeypatch.setattr(install, "_run", lambda arguments, env=None: f"{tools}\n")
     monkeypatch.setattr(install, "_install", fake_install)
     monkeypatch.setattr(install, "_running_commands", lambda: "")
+    monkeypatch.setattr(install, "_scheduled_commands", lambda: "")
     frozen = 1_700_000_000_000_000_000
 
     def frozen_touch(self, mode=0o666, exist_ok=True):
@@ -226,9 +227,48 @@ def test_no_pin_is_removed_when_processes_cannot_be_listed(tmp_path, monkeypatch
     assert all(entry.exists() for entry in pins)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="reads launchd's folder")
+def test_a_pin_an_idle_timer_names_is_kept(tmp_path, monkeypatch):
+    # 2026-12-27: a new pin would have deleted the one another timer runs from.
+    pins = _three_pins(tmp_path / "pins")
+    agents = tmp_path / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    agent = agents / "monitor.plist"
+    agent.write_bytes(
+        plistlib.dumps({"Label": "monitor", "ProgramArguments": [str(pins[0] / "bin" / "market")]})
+    )
+    (agents / "broken.plist").write_text("not a plist")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(install, "_running_commands", lambda: "")
+    install._prune(tmp_path / "pins", keep=pins[-1])
+    assert pins[0].exists()
+    agent.unlink()
+    install._prune(tmp_path / "pins", keep=pins[-1])
+    assert not pins[0].exists()
+
+
+def test_no_pin_is_removed_when_timers_cannot_be_listed(tmp_path, monkeypatch):
+    pins = _three_pins(tmp_path / "pins")
+    monkeypatch.setattr(install, "_running_commands", lambda: "")
+    monkeypatch.setattr(install, "_scheduled_commands", lambda: None)
+    install._prune(tmp_path / "pins", keep=pins[-1])
+    assert all(entry.exists() for entry in pins)
+
+
+def test_an_empty_crontab_is_not_a_failure(monkeypatch):
+    def fake(stderr):
+        return lambda *a, **k: subprocess.CompletedProcess(a, 1, "", stderr)
+
+    monkeypatch.setattr(install.subprocess, "run", fake("no crontab for user"))
+    assert install._listing(["crontab", "-l"], empty="no crontab for") == ""
+    monkeypatch.setattr(install.subprocess, "run", fake("permission denied"))
+    assert install._listing(["crontab", "-l"], empty="no crontab for") is None
+
+
 def test_windows_keeps_a_pin_it_cannot_rename(tmp_path, monkeypatch):
     oldest, _, newest = _three_pins(tmp_path / "pins")
     monkeypatch.setattr(install.sys, "platform", "win32")
+    monkeypatch.setattr(install, "_scheduled_commands", lambda: "")
     rename = Path.rename
 
     def refused(self, target):
