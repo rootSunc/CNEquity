@@ -4,9 +4,9 @@
 absent from it and has no bars in the lake at all. Not a few missing days: the
 whole symbol is gone. Measured against baostock's historical rosters, the lake
 holds 83.2% of the stocks that actually traded on 2016-06-30, 94.0% on
-2020-06-30, and 99.6% on 2026-06-30 — a clean survivorship curve, and the reason
-CLAUDE.md marks the 2020–24 research window `incomplete` and every return and IC
-measured on it biased upward.
+2020-06-30, and 99.6% on 2026-06-30. Without the delisted stocks, the 2020–24
+research window is incomplete and survivorship bias can inflate estimates of
+returns and information coefficients.
 
 The live vendors cannot fix this: 同花顺 returns empty for every delisted code
 tested, across exchanges and delisting years. baostock can, and serves each one
