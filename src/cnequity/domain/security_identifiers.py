@@ -14,7 +14,7 @@ change from similar prices or names.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import polars as pl
 
@@ -72,16 +72,16 @@ IDENTIFIER_CHANGES: tuple[SecurityIdentifierChange, ...] = (
         source_published_at=datetime.fromisoformat("2010-03-02T22:35:00+00:00"),
         document_sha256="02c3aa51877e94c0ce25f16a3dc553fd3fc6d47c5b4124f1211a245186a084fe",
     ),
-)
-
-# The current vendor label 302132.SZ is also attached to 2016–2024 rows.
-# CNINFO queries under its issuer org id return contemporaneous notices whose
-# issuer PDF explicitly says 300114.SZ.  The two daily-bar series overlap on
-# 2,177 sessions with identical OHLC.  This is a historical source restatement,
-# not evidence of the later conversion date or share ratio.  Limit the alias
-# to the researched period; never manufacture a holding transition from it.
-HISTORICAL_VENDOR_RESTATEMENTS: tuple[tuple[str, str, date], ...] = (
-    ("302132.SZ", "300114.SZ", date(2024, 12, 31)),
+    SecurityIdentifierChange(
+        predecessor="300114.SZ",
+        successor="302132.SZ",
+        effective_date=date(2025, 2, 17),
+        share_ratio=1.0,
+        announcement_id="1222544408",
+        announcement_url="https://static.cninfo.com.cn/finalpage/2025-02-15/1222544408.PDF",
+        source_published_at=datetime.fromisoformat("2025-02-14T16:00:00+00:00"),
+        document_sha256="dd68049c48df826848f361fd9e7b23dd20b6805144a2e5bc36e54db638611488",
+    ),
 )
 
 
@@ -146,13 +146,6 @@ def canonicalize_dated_identifiers(
             .otherwise(pl.col("symbol"))
             .alias("symbol")
         )
-    for vendor_label, historical_code, last_evidenced_date in HISTORICAL_VENDOR_RESTATEMENTS:
-        out = out.with_columns(
-            pl.when((pl.col("symbol") == vendor_label) & (pl.col(date_col) <= last_evidenced_date))
-            .then(pl.lit(historical_code))
-            .otherwise(pl.col("symbol"))
-            .alias("symbol")
-        )
 
     keys = list(key_columns or ["symbol", date_col])
     missing = set(keys) - set(out.columns)
@@ -181,12 +174,26 @@ def transitions_on(on_date: date) -> tuple[SecurityIdentifierChange, ...]:
 
 
 # Only verified full-history restatements belong here. A dated transfer alone
-# says nothing about whether a feed also carries the earlier bars.
-_RESTATED_BARS = frozenset({("600849.SH", "601607.SH")})
+# says nothing about whether a feed also carries the earlier bars. On
+# 2026-12-28 every traded session stored under these former codes (17,661) was
+# also stored under the current one, 17,644 of them at identical prices; the
+# rest differ by vendor rounding.
+_RESTATED_BARS = frozenset(
+    {
+        ("600849.SH", "601607.SH"),
+        ("601313.SH", "601360.SH"),
+        ("000022.SZ", "001872.SZ"),
+        ("000043.SZ", "001914.SZ"),
+        ("300114.SZ", "302132.SZ"),
+    }
+)
+#: A former code's ``delist_date`` is its last session, or the day the new code
+#: took over; a halt or a holiday can sit between the two (601313.SH: 14 days).
+_HANDOVER = timedelta(days=31)
 
 
 def restated_listings(instruments: pl.DataFrame) -> dict[str, str]:
-    """Old listings fully represented by a successor from the same first date."""
+    """Old listings fully represented by a successor listed no later."""
     if not {"symbol", "asset_type", "list_date", "delist_date"} <= set(instruments.columns):
         return {}
     represented = {}
@@ -203,9 +210,11 @@ def restated_listings(instruments: pl.DataFrame) -> dict[str, str]:
             prior["asset_type"] != "stock"
             or current["asset_type"] != "stock"
             or not prior["list_date"]
-            or current["list_date"] != prior["list_date"]
+            or not current["list_date"]
+            or current["list_date"] > prior["list_date"]
             or prior["list_date"] >= event.effective_date
-            or prior["delist_date"] != event.effective_date
+            or not prior["delist_date"]
+            or not event.effective_date - _HANDOVER <= prior["delist_date"] <= event.effective_date
             or (current["delist_date"] and current["delist_date"] <= event.effective_date)
             or current.get("prev_symbol") not in (None, "", old)
         ):
@@ -228,3 +237,33 @@ def daily_listing_series(instruments: pl.DataFrame) -> pl.DataFrame:
     instruments = listing_series(instruments)
     old = restated_listings(instruments)
     return instruments.filter(~pl.col("symbol").is_in(list(old))) if old else instruments
+
+
+def former_codes() -> dict[str, str]:
+    """Every former code this package can prove, and the code that replaced it."""
+    from cnequity.domain.bse_codes import legacy_symbol_map
+
+    return legacy_symbol_map() | {e.predecessor: e.successor for e in IDENTIFIER_CHANGES}
+
+
+def drop_former_code_twins(frame: pl.DataFrame, *, date_col: str = "trade_date") -> pl.DataFrame:
+    """One row a day for a company stored under both its former and its current code.
+
+    Vendors serve a company's whole history under its current code, while the
+    rows collected under the former one stay in the lake, so a cross-section
+    of 2018 held 000043.SZ and 001914.SZ at the same prices. The current
+    code's row stays, as for Beijing's renumbered companies: it carries the
+    unbroken series. A former code's row with no twin that day stays too, so
+    no session is lost and asking for a former code alone still answers.
+    """
+    codes = former_codes()
+    former = frame.filter(pl.col("symbol").is_in(list(codes))).select("symbol", date_col)
+    if former.is_empty():
+        return frame
+    current = frame.select(pl.col("symbol").alias("_current"), date_col)
+    twins = former.with_columns(pl.col("symbol").replace_strict(codes).alias("_current")).join(
+        current, on=["_current", date_col], how="semi"
+    )
+    if twins.is_empty():
+        return frame
+    return frame.join(twins, on=["symbol", date_col], how="anti", maintain_order="left")

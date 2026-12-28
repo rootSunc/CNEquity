@@ -139,7 +139,7 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 
 ## Security identifier continuity {#identifiers}
 
-`cnequity.domain.security_identifiers` is a public read contract offering `canonical_symbol`, `canonicalize_dated_identifiers`, `identifier_aliases`, `identifier_changes`, and `transitions_on`. The registry lists only code changes whose effective date and exchange ratio are supported by announcements. `canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` maps dated rows to the code in effect on that day. Removing or renaming these functions requires a deprecation period.
+`cnequity.domain.security_identifiers` is a public read contract offering `canonical_symbol`, `canonicalize_dated_identifiers`, `identifier_aliases`, `identifier_changes`, `transitions_on`, `former_codes`, and `drop_former_code_twins`. The registry lists only code changes whose effective date and exchange ratio are supported by announcements. `canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` maps dated rows to the code in effect on that day. `drop_former_code_twins(frame, date_col=...)` goes the other way: when a day holds both codes it keeps the current one. `former_codes()` returns former code to current code, Beijing included. Removing or renaming these functions requires a deprecation period.
 
 ## SQL {#sql}
 

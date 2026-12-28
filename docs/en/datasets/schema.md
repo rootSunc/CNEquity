@@ -38,7 +38,7 @@ Core (`core`) datasets are expanded below by default; other tiers (`extended`, `
 | asset_type | string | stock/etf/index; the legacy `etf` value also covers some LOFs and the listed REITs (Shanghai `508`, Shenzhen `180` and `181`), so it cannot be used to decide ETF research eligibility |
 | list_date | date | Nullable; for a code its quote source gave no date, filled from the CNINFO IPO calendar or an exchange's published date while `source` stays the row's source; the codes filled are listed in that revision's metadata `listing_dates` |
 | delist_date | date | Nullable; the last listed session (inclusive, halt placeholders count), i.e. the session before the removal date |
-| prev_symbol | string | Nullable |
+| prev_symbol | string | Nullable; the former code of a company that changed it. Shanghai and Shenzhen from announcements, Beijing from the official table |
 | source | string |  |
 | data_version | string |  |
 | fetched_at | timestamp |  |

@@ -411,14 +411,23 @@ def _carry_lake_facts(config: Config, df: pl.DataFrame) -> pl.DataFrame:
     """
     if "symbol" not in df.columns:
         return df
+    from cnequity.domain.security_identifiers import identifier_changes
+
+    # Shanghai and Shenzhen code changes come from their announcements.
+    announced = pl.DataFrame(
+        [(e.successor, e.predecessor) for e in identifier_changes()],
+        schema={"symbol": pl.Utf8, "_prev_known": pl.Utf8},
+        orient="row",
+    ).filter(pl.col("symbol").is_in(df["symbol"].implode()))
     existing = load_curated_instruments(config)
-    if existing is None or "prev_symbol" not in existing.columns:
-        return df
-    known = (
-        existing.select("symbol", pl.col("prev_symbol").alias("_prev_known"))
-        .filter(pl.col("_prev_known").is_not_null())
-        .unique(subset=["symbol"], keep="last")
-    )
+    known = announced
+    if existing is not None and "prev_symbol" in existing.columns:
+        recorded = (
+            existing.select("symbol", pl.col("prev_symbol").alias("_prev_known"))
+            .filter(pl.col("_prev_known").is_not_null())
+            .unique(subset=["symbol"], keep="last")
+        )
+        known = pl.concat([recorded, announced]).unique("symbol", keep="first", maintain_order=True)
     if known.is_empty():
         return df
     if "prev_symbol" not in df.columns:

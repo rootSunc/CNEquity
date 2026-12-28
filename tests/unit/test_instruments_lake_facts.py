@@ -91,3 +91,16 @@ def test_an_empty_lake_is_left_alone(tmp_path):
     incoming = pl.DataFrame([_fetched("920001.BJ")])
 
     assert _carry_lake_facts(cfg, incoming).equals(incoming)
+
+
+def test_an_announced_code_change_is_recorded_without_a_lake(tmp_path):
+    cfg = Config(data_root=tmp_path / "data")
+    init_data_layout(cfg)
+    incoming = pl.DataFrame([_fetched("001914.SZ"), _fetched("600519.SH")])
+
+    out = _carry_lake_facts(cfg, incoming)
+
+    assert dict(out.select("symbol", "prev_symbol").rows()) == {
+        "001914.SZ": "000043.SZ",
+        "600519.SH": None,
+    }

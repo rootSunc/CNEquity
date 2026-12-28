@@ -36,6 +36,8 @@ DOWNSTREAM_IMPORTS = {
         "SecurityIdentifierChange",
         "canonical_symbol",
         "canonicalize_dated_identifiers",
+        "drop_former_code_twins",
+        "former_codes",
         "identifier_aliases",
         "identifier_changes",
         "transitions_on",

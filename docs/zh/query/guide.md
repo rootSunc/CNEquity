@@ -25,6 +25,8 @@ print(bars.select("symbol", "trade_date", "close", "adj_close", "adj_is_exact").
 
 本例要求真实湖已有此区间的行情和复权因子。`close` 是原始收盘，`adj_close` 是所选口径的复权值。前复权用 `adjust="qfq"`，后复权用 `"hfq"`。对历史股票池用 `cne profile list` 和 `cne profile show <名称>` 查看范围和证据要求，再在读取时指定 `profile`。历史上市、退市和 ST 需要相应日期的证据。按今天仍上市的名单筛历史会丢掉已经退市的股票。
 
+换过代码的公司（如 000043.SZ → 001914.SZ，以及改为 920 代码的北交所公司）在湖里新旧两个代码都有行情。股票池读取和 `market_breadth` 每天只算一次，记在新代码下；某天只有旧代码的行时保留旧代码。不带股票池的读取按你给的代码返回，两个代码都查得到。
+
 ## 财报的时点口径 {#pit}
 
 ```python

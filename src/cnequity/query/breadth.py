@@ -18,6 +18,7 @@ from cnequity.domain.price_limits import (
     limit_price_exprs,
     round_to_cent,
 )
+from cnequity.domain.security_identifiers import drop_former_code_twins
 from cnequity.domain.symbols import filter_ingest_universe, is_cdr_symbol
 from cnequity.domain.trading_status import risk_warning_expr
 from cnequity.query.parquet_scan import scan_dataset
@@ -110,9 +111,10 @@ def market_breadth_symbols(symbols: Iterable[str]) -> list[str]:
 def _stocks(bars: pl.DataFrame) -> pl.DataFrame:
     if bars.is_empty():
         return bars
-    return bars.filter(
+    stocks = bars.filter(
         pl.col("symbol").is_in(market_breadth_symbols(bars["symbol"].unique().to_list()))
     )
+    return drop_former_code_twins(stocks)
 
 
 def _traded(today: pl.DataFrame) -> pl.DataFrame:

@@ -18,6 +18,7 @@ from cnequity.domain.market_profile import (
     otc_quote_expr,
     otc_quote_sql,
 )
+from cnequity.domain.security_identifiers import drop_former_code_twins
 from cnequity.domain.symbols import (
     CDR_PREFIXES,
     ETF_PREFIXES,
@@ -225,7 +226,8 @@ def apply_universe_filter(
 ) -> pl.DataFrame:
     """Filter bar-like frames to tradable universe rows per *date_col*.
 
-    ``instruments`` list/delist rules always apply. ST/suspended removal via
+    ``instruments`` list/delist rules always apply. A company held under both
+    a former and its current code counts once, under the current one. ST/suspended removal via
     ``trading_status`` only affects dates with status rows; strict historical
     reads also require a complete ST evidence receipt.
     """
@@ -263,6 +265,9 @@ def apply_universe_filter(
         (pl.col("list_date").is_null() | (pl.col("list_date") <= pl.col(date_col)))
         & (pl.col("delist_date").is_null() | (pl.col("delist_date") >= pl.col(date_col)))
     )
+    # Before the status filter: a former code's own status rows are often
+    # inferred from its sparser bars, and must not decide for the company.
+    df = drop_former_code_twins(df, date_col=date_col)
     if df.is_empty():
         return df.drop(["list_date", "delist_date"], strict=False)
 

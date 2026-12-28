@@ -25,6 +25,8 @@ print(bars.select("symbol", "trade_date", "close", "adj_close", "adj_is_exact").
 
 This example requires prices and adjustment factors for the window in a real lake. `close` is the raw close and `adj_close` is adjusted. Use `adjust="qfq"` for forward or `"hfq"` for backward adjustment. For a historical universe, inspect scope and evidence with `cne profile list` and `cne profile show <name>`, then pass `profile` when reading. Historical listings, delistings, and ST status depend on dated evidence. Filtering history with today's roster drops delisted stocks.
 
+A company that changed its code (000043.SZ → 001914.SZ, or a Beijing company moved to a 920 code) has prices in the lake under both codes. Universe reads and `market_breadth` count it once a day, under the current code; a day held only under the former code keeps that row. Reads without a universe return whichever code you ask for.
+
 ## Point-in-time financial statements {#pit}
 
 ```python

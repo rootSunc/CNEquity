@@ -139,7 +139,7 @@ p = load_profile(
 
 ## 证券代码延续 {#identifiers}
 
-`cnequity.domain.security_identifiers` 是公开的读取契约，提供 `canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_aliases`、`identifier_changes`、`transitions_on`。登记表只收录生效日和换股比例都有公告佐证的代码变更。`canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` 把带日期的行换成当日有效的代码。删除或改名这些函数须先经过弃用周期。
+`cnequity.domain.security_identifiers` 是公开的读取契约，提供 `canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_aliases`、`identifier_changes`、`transitions_on`、`former_codes`、`drop_former_code_twins`。登记表只收录生效日和换股比例都有公告佐证的代码变更。`canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` 把带日期的行换成当日有效的代码；`drop_former_code_twins(frame, date_col=...)` 相反，同一天新旧代码都有行时只留新代码，`former_codes()` 返回旧代码到新代码的对照（含北交所）。删除或改名这些函数须先经过弃用周期。
 
 ## SQL {#sql}
 

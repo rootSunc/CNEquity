@@ -124,3 +124,22 @@ def test_a_close_beyond_the_limit_is_a_session_without_one():
     found = dict(frame.select("metric_id", "value").iter_rows())
     assert (found["limit_up_count"], found["limit_down_count"]) == (0, 0)
     assert (found["advance_count"], found["decline_count"]) == (1, 1)
+
+
+def test_a_renamed_company_is_counted_once():
+    days = [date(2018, 5, 31), date(2018, 6, 1)]
+    symbols = ["000043.SZ", "001914.SZ", "600519.SH"]
+    bars = pl.DataFrame(
+        {
+            "trade_date": [days[0]] * 3 + [days[1]] * 3,
+            "symbol": symbols * 2,
+            "close": [8.0, 8.0, 740.0, 8.1, 8.1, 735.0],
+            "volume": [100] * 6,
+        }
+    )
+    status = bars.select("trade_date", "symbol").with_columns(
+        status=pl.lit("normal"), risk_warning=pl.lit(False)
+    )
+    out = query.market_breadth_from_frames(bars, status, previous_date=days[0], trade_date=days[1])
+    values = dict(out.select("metric_id", "value").iter_rows())
+    assert (values["total_count"], values["advance_count"], values["decline_count"]) == (2, 1, 1)
