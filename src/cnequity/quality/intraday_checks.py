@@ -512,4 +512,10 @@ def minute_bars_findings(
     findings: list[dict] = []
     for dataset in sorted(intraday_dataset_names()):
         findings.extend(dataset_findings(config, dataset, trade_date, lookback_days=lookback_days))
+    if config.minute_bars_enabled:
+        from cnequity.quality.minute_reconciliation import cross_frequency_findings
+
+        findings.extend(
+            cross_frequency_findings(config, trade_date - timedelta(days=lookback_days), trade_date)
+        )
     return findings

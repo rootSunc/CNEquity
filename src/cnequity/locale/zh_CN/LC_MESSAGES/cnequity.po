@@ -3178,6 +3178,10 @@ msgid "First day of the window (YYYY-MM-DD)."
 msgstr "窗口第一天（YYYY-MM-DD）。"
 
 #: cnequity/cli/repair_cmds.py
+msgid "First session (YYYY-MM-DD)."
+msgstr "首个交易日（YYYY-MM-DD）。"
+
+#: cnequity/cli/repair_cmds.py
 msgid "First session to check (YYYY-MM-DD)."
 msgstr "检查的第一个交易日（YYYY-MM-DD）。"
 
@@ -3817,6 +3821,10 @@ msgid "Last day the hold protects (YYYY-MM-DD); without it the hold stays until 
 msgstr "保留生效的最后一天（YYYY-MM-DD）；不填则一直保留到手动解除。"
 
 #: cnequity/cli/repair_cmds.py
+msgid "Last session (YYYY-MM-DD)."
+msgstr "最后一个交易日（YYYY-MM-DD）。"
+
+#: cnequity/cli/repair_cmds.py
 msgid "Last session to check (YYYY-MM-DD)."
 msgstr "检查的最后一个交易日（YYYY-MM-DD）。"
 
@@ -3864,6 +3872,10 @@ msgstr "装着旧的 scripts/scheduler 任务（{names}）；请先卸载（laun
 #: cnequity/ops/catalog.py
 msgid "Limit to schedule groups"
 msgstr "限定调度组"
+
+#: cnequity/cli/repair_cmds.py
+msgid "List minute decision batches."
+msgstr "列出分钟线订正批次。"
 
 #: cnequity/cli/quality_cmds.py
 msgid "List probe source names offline; no config needed."
@@ -3976,6 +3988,10 @@ msgstr "最多检查多少只有欠账的基金。"
 #: cnequity/cli/repair_cmds.py
 msgid "Maximum owed trading sessions to review per batch."
 msgstr "每批最多核对的欠账交易日。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Maximum symbol-days to verify online."
+msgstr "联网核实的证券日数上限。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Maximum symbols per batch; saves historical progress after applying."
@@ -5008,6 +5024,10 @@ msgstr ""
 msgid "Reached but refused (403 / risk-control page / CAPTCHA). Common from outside mainland China."
 msgstr "到达了但被拒绝（403 / 风控页 / 人机验证）。常见于非大陆出口。"
 
+#: cnequity/cli/repair_cmds.py
+msgid "Read interval values and evidence for a batch."
+msgstr "查看指定批次的逐根数值和订正依据。"
+
 #: cnequity/cli/realtime_cmds.py
 msgid "Read more symbols from a file: one per line, or separated by commas or spaces."
 msgstr "从文件读取更多代码：每行一个，或用逗号、空格分隔。"
@@ -5462,6 +5482,14 @@ msgstr "复用 12 小时内已校验的采集证据，只主动探测缺少新�
 #: cnequity/ops/catalog.py
 msgid "Reuses collection evidence from the last 12 hours and probes only untouched sources. Contacts third-party hosts."
 msgstr "复用 12 小时内的采集证据，只补探没碰过的来源。会请求第三方主机。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Reverse all unchanged rows in a published batch."
+msgstr "撤销已发布的整批订正，任一目标行已变更则拒绝撤销。"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Review minute history, previewing offline unless explicitly asked to fetch or apply."
+msgstr "核对历史分钟线。默认离线预览，可指定联网核实或写入。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Review price conflicts against historical exchange prices, TDX and EastMoney; replace whole bars only with agreeing evidence."
@@ -7312,6 +7340,10 @@ msgstr "升级完成，用时 {took}。"
 msgid "Usage: "
 msgstr "用法："
 
+#: cnequity/cli/repair_cmds.py
+msgid "Use --history or --show alone, without changing data."
+msgstr "请单独使用 --history 或 --show 查看记录，不能同时修改数据。"
+
 #: cnequity/cli/consume_cmds.py
 msgid "Use Streamable HTTP instead, listening on /mcp. For clients that only accept a remote URL (such as ChatGPT), used with a tunnel."
 msgstr "改用 Streamable HTTP，在 /mcp 上监听。给只接远程 URL 的客户端（如 ChatGPT）配合隧道使用。"
@@ -7410,6 +7442,10 @@ msgstr "校验覆盖"
 #: cnequity/ops/catalog.py
 msgid "Verify data backup"
 msgstr "校验数据备份"
+
+#: cnequity/cli/repair_cmds.py
+msgid "Verify only conflicting Beijing sessions on two TDX servers."
+msgstr "仅对存在冲突的北交所证券日向两个通达信节点核实。"
 
 #: cnequity/ops/catalog.py
 msgid "Verify, then restore into a new or empty directory. You can inspect the result afterward."

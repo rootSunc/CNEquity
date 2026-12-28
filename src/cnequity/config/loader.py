@@ -450,6 +450,7 @@ class Config:
     run_failure_window_hours: int = DEFAULT_RUN_FAILURE_WINDOW_HOURS
     run_failure_streak: int = DEFAULT_RUN_FAILURE_STREAK
     logging: LoggingSettings = field(default_factory=LoggingSettings)
+    minute_bars_verify_ticks: int = 0
 
     def __post_init__(self) -> None:
         """Normalize path-like fields for programmatic configurations.
@@ -633,6 +634,9 @@ class Config:
             # offline. The exchange path keeps nothing yet.
             return self.margin_trading_source == "eastmoney"
         return dataset in {
+            # Intraday history rolls off the quote servers after a few months.
+            "minute_bars",
+            "minute_bars_5m",
             "announcement_index",
             "financial_statement_items",
             "share_structure",
@@ -1145,6 +1149,7 @@ _OPTIONS: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
     ("minute_bars_scope", "minute_bars.scope", str),
     ("minute_bars_symbols", "minute_bars.symbols", list),
     ("minute_bars_frequencies", "minute_bars.frequencies", list),
+    ("minute_bars_verify_ticks", "minute_bars.verify_ticks", int),
     ("minute_bars_fetch_workers", "minute_bars.fetch_workers", _optional_int),
     ("trade_ticks_enabled", "trade_ticks.enabled", bool),
     ("trade_ticks_scope", "trade_ticks.scope", str),
@@ -1776,6 +1781,8 @@ def validate_config(cfg: Config) -> list[str]:
             )
     if cfg.minute_bars_enabled and not cfg.minute_bars_frequencies:
         errors.append("[minute_bars].enabled = true but frequencies is empty")
+    if cfg.minute_bars_verify_ticks < 0:
+        errors.append("[minute_bars].verify_ticks must be >= 0")
     if cfg.minute_bars_fetch_workers is not None and cfg.minute_bars_fetch_workers < 1:
         errors.append("[minute_bars].fetch_workers must be >= 1")
 

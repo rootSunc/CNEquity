@@ -227,6 +227,16 @@ Bars outside the session are filtered out, and the audit check `minute_bars_off_
 
 **Why each dataset holds only one frequency.** The 1m horizon is 95 days and the 5m horizon is 491 days, but a dataset has only one watermark, one `coverage_start` and one `history_horizon_days`. Mixed together, all three would be wrong for both frequencies. `frequency` is still in the schema and the primary key, so the two share the same column definition and the same quality checks.
 
+**Reviewing and reversing historical minute bars**
+
+Raw TDX 1m and 5m responses are archived by default, subject to the existing archive switch and dataset allowlist. The archive is separate from published bars. Audits compare sessions with unadjusted daily bars and check individual intervals across frequencies, including offsetting volume differences in adjacent bars.
+
+During compaction, a complete session of 240 valid 1m bars can produce 48 bars in `minute_bars_5m` with `source=derived`. When 5m is disabled, only existing 5m sessions are reviewed. A session without 1m bars keeps native 5m bars. A partial 1m session, a daily price conflict, or a material interval disagreement on volume, turnover or close prevents automatic replacement. Aggregated turnover can differ by rounding.
+
+`cne repair minute-bars --start 2025-01-02 --end 2025-01-03` previews offline. Add `--symbols 920001.BJ` to narrow the scope. With `--fetch-ticks --limit 20`, only conflicting Beijing sessions are checked against TDX transaction snapshots, up to 20 symbol-days. The corresponding budget per compact is `[minute_bars].verify_ticks`, zero by default. Two distinct servers must agree, and the interval share count and last price must match. Only interval-specific evidence supports a price change. Daily extremes alone cannot locate a trade, and snapshots may miss trades.
+
+Add `--apply` to publish. Use `--history` to list batches and `--show BATCH` to see interval values before and after the change, evidence and rule version. Changed and newly derived rows record the decision time in `fetched_at`. Preview a reversal with `--undo BATCH`, then add `--apply` to execute. A change to any affected row blocks the entire reversal. The same rule version then skips the reverted symbol-days for that dataset.
+
 #### minute_bars_15m / minute_bars_30m / minute_bars_60m {#minute_bars_15m}
 
 Derived datasets resampled from the 1m and 5m data in the lake (`derive/minute_resample.py`). To store a frequency for the first time, run `cne derive minute_bars_15m` (likewise for 30m and 60m). The intraday group then maintains it after publishing the minute inputs. Without putting them in the lake, you can also compute them at query time with `resample_minute_history` using the same rules.

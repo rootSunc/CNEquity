@@ -891,3 +891,80 @@ def repair_valuation_outage(config_path, start_str, end_str, apply):
         start_str=start_str,
         end_str=end_str,
     )
+
+
+@repair.command("minute-bars")
+@config_option
+@click.option("--start", help=N_("First session (YYYY-MM-DD)."))
+@click.option("--end", help=N_("Last session (YYYY-MM-DD)."))
+@comma_option("--symbols", help=N_("Comma-separated symbols."))
+@click.option(
+    "--fetch-ticks",
+    is_flag=True,
+    help=N_("Verify only conflicting Beijing sessions on two TDX servers."),
+)
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    default=200,
+    show_default=True,
+    help=N_("Maximum symbol-days to verify online."),
+)
+@click.option(
+    "--undo", metavar="BATCH", help=N_("Reverse all unchanged rows in a published batch.")
+)
+@click.option("--history", is_flag=True, help=N_("List minute decision batches."))
+@click.option("--show", metavar="BATCH", help=N_("Read interval values and evidence for a batch."))
+@apply_option
+def repair_minute_bars(
+    config_path, start, end, symbols, fetch_ticks, limit, undo, history, show, apply
+):
+    """Review minute history, previewing offline unless explicitly asked to fetch or apply."""
+    from cnequity.storage.minute_decisions import decode, events
+    from cnequity.storage.repairs.minutes import review_minutes
+
+    cfg = _cfg(config_path)
+    lo, hi = parse_date_option(start, "--start"), parse_date_option(end, "--end")
+    names = comma_values(symbols, "--symbols")
+    if history or show:
+        if apply or undo or fetch_ticks or (history and show) or (history and names):
+            raise click.UsageError(_("Use --history or --show alone, without changing data."))
+        rows = events(cfg, start=lo, end=hi, batch=show, summary=history)
+        result = []
+        for row in rows.iter_rows(named=True):
+            if show:
+                if row["batch"] != show:
+                    continue
+                changes = decode(row.pop("payload"))
+                row["intervals"] = [
+                    {**r, "evidence": json.loads(r["evidence"])}
+                    for r in changes.to_dicts()
+                    if not names or r["symbol"] in names
+                ]
+            result.append(row)
+        _emit({"batches": result})
+        return
+    try:
+        result = review_minutes(
+            cfg,
+            start=lo,
+            end=hi,
+            symbols=names,
+            apply=apply,
+            fetch_ticks=fetch_ticks,
+            limit=limit,
+            undo=undo,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    if result["revisions"]:
+        from cnequity.orchestrator.engine import JobEngine
+        from cnequity.steps.minute_resamples import MINUTE_RESAMPLE_STEPS
+
+        configured = {step for group in cfg.schedule_groups.values() for step in group.steps}
+        steps = [step for step in MINUTE_RESAMPLE_STEPS if step in configured]
+        if steps:
+            result["followup"] = JobEngine(cfg).run_job(
+                "derive:minute_bars", steps=steps, backfill=True
+            )
+    _emit(result)

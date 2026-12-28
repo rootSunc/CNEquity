@@ -135,6 +135,8 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 
 `resample_trade_bars(frame, "5m")` resamples complete 1m trade bars to 5m, 15m, 30m, or 60m, and 5m bars to 15m, 30m, or 60m. Morning and afternoon sessions align separately, and incomplete constituent minutes raise an error. `resample_minute_history(minute_1m, minute_5m, "15m")` uses 1m where a symbol-day has it and 5m otherwise, recording the input in `resampled_from`. Neither writes to the lake; to store the result, run `cne derive minute_bars_15m`.
 
+`resample_minute_history(minute_1m, minute_5m, "5m")` also builds full 5-minute sessions. It uses 240 1-minute bars per symbol-day, falling back to 48 native 5-minute bars only when the entire 1-minute session is absent. Incomplete inputs raise an error. This function operates on the supplied data. See [minute bars](../datasets/schema.md#minute_bars) for cross-frequency checks and corrections.
+
 `resample_trade_bars(frame, "1d")` builds daily bars labelled at 15:00 from complete 1m or 5m sessions. The first interval with trades sets the open. High, low and close also use only intervals with positive volume or turnover. A day without trades produces no daily bar. Missing minutes raise an error. Volume and turnover are sums of the input bars and may differ from exchange totals due to rounding.
 
 ## Security identifier continuity {#identifiers}

@@ -323,6 +323,9 @@ use_snownlp = false
 news_symbol_limit = 50
 
 [minute_bars]
+# Maximum conflicting Beijing symbol-days to check on two TDX servers
+# per compact. Zero keeps reconciliation offline.
+verify_ticks = 0
 # Intraday bars. Off by default and NOT on the daily waves: full-market 1m
 # has materially higher request and storage costs, which should not be added
 # to `cne init` for someone who never asked for it.

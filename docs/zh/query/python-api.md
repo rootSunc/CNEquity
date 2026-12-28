@@ -135,6 +135,8 @@ p = load_profile(
 
 `resample_trade_bars(frame, "5m")` 把完整的 1m 成交数据重采样为 5m、15m、30m、60m，也可以从 5m 重采样为 15m、30m、60m；按上午、下午分别对齐，组成分钟不完整时报错。`resample_minute_history(minute_1m, minute_5m, "15m")` 按股票和交易日优先用 1m、否则用 5m，`resampled_from` 列标明来源。它们不写湖；要存进湖用 `cne derive minute_bars_15m`。
 
+`resample_minute_history(minute_1m, minute_5m, "5m")` 也能生成整日 5 分钟线。每个交易日优先使用完整的 240 根 1 分钟线，仅当全天没有 1 分钟线时才沿用完整的 48 根 5 分钟线。数据不全时报错。此函数只处理传入的数据，跨周期核对与订正见[分钟线](../datasets/schema.md#minute_bars)。
+
 `resample_trade_bars(frame, "1d")` 从完整的 1m 或 5m 分钟线计算日线，标记在 15:00。用首个有成交的区间取开盘价，最高、最低和收盘价也只看有成交的区间。成交量或成交额任一为正即算成交。全天无成交时不生成日线，缺少应有的分钟时报错。量额直接加总，可能与交易所日线的精确股数、金额有舍入差异。
 
 ## 证券代码延续 {#identifiers}

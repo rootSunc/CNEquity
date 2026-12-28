@@ -45,6 +45,7 @@
 | `cne repair index-history` | 仅 --refresh-sources 联网 | 默认离线回放所选深证成指或科创50的已核验官方附件目录；--apply 按生效日替换完整历史名单，保留官方实际日期权重及旧版本；未知历史权重为空 |
 | `cne repair index-snapshots` | 仅 --refresh-sources 联网 | 默认离线回放官方文件；--apply 按实际日期替换完整指数成分快照及真实权重，经修复门禁发布并保留旧版本 |
 | `cne repair mark-lost` | 无 | 默认只预览窗口里仍欠着的格；--apply 在湖的答复账里把它们记为「已确认丢失」并附上 --reason，规划器不再问，审计和数据集列表会列出；期货、期权日线按交易所回执算欠，窗口里仍欠着的回执同样记为丢失；--withdraw --apply 撤回，重新算欠；之后真有数据写入照常算已覆盖 |
+| `cne repair minute-bars` | 仅 --fetch-ticks | 默认离线预览分钟线核对结果，--apply 发布并记录订正。--history 查看批次，--show 查看逐根证据，--undo 配合 --apply 撤销整批 |
 | `cne repair payment-dates` | 仅 --apply 时 | 默认只读预览；--apply 用已审发行人公告（巨潮、北交所）与 Baostock 修复现金到账日，经回填门禁发布 |
 | `cne repair session-rows` | 无 | 默认只预览：期货、期权日线里某个交易日最近一次完整读取（回执）不再列出、却仍在湖里的行；--apply 删掉这些行、发布新版本并结清回执，删掉的行归档在 meta/repairs/removed；只有删掉后该交易日与回执完全一致才动 |
 | `cne repair statement-dates` | 无 | 默认只预览：东财标成次年报告日、而财报预约披露表或同一份报告的其他报表给出真实日期的历史财报数据；--apply 在一个版本内改回真实披露日，标为重建（reconstructed）并归档原行；重述和没有这类证据的报告期保持不变 |

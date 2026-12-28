@@ -407,6 +407,12 @@ def _compact_run(config: Config, trade_date: date, run_id: str, context: dict, p
                 inputs = ()
             for name in inputs:
                 lake_write.expect(name, plan.revisions.get(name))
+            if any(
+                (config.staging_root / name / f"run_id={run_id}").is_dir()
+                for name in MINUTE_RESAMPLE_INPUTS
+            ):
+                for name in (*MINUTE_RESAMPLE_INPUTS, "daily_bars"):
+                    lake_write.expect(name, plan.revisions.get(name))
         result = _compact_datasets(config, trade_date, run_id, context, lake_write)
     except BaseException:
         lake_write.close(keep=True)
@@ -448,6 +454,7 @@ def _compact_datasets(
     newest: dict[str, date] = {}
     fully_selected: set[str] = set()
     pending: list[tuple] = []
+    minute_files: dict[str, list[Path]] = {}
     skipped: list[dict] = []
     audit_findings: list[dict] = []
     lineage = runtime_lineage(config)
@@ -680,6 +687,46 @@ def _compact_datasets(
                     )
                     continue
             pending.append((ds, pcol, rows, changed_files, change_log, gate_spec))
+            if ds in MINUTE_RESAMPLE_INPUTS:
+                minute_files[ds] = selected_files
+
+    journal = None
+    minute_stats = {}
+    if minute_files and not any(item["dataset"] in MINUTE_RESAMPLE_INPUTS for item in skipped):
+        from cnequity.steps.intraday import _beijing_openings
+        from cnequity.storage.repairs.minutes import during_compact
+
+        journal, minute_stats = during_compact(
+            config,
+            lake_write,
+            minute_files,
+            generate="5m" in config.minute_bars_frequencies,
+            openings=lambda frame, freq, daily: _beijing_openings(
+                config, frame, freq, trade_date, daily
+            ),
+        )
+        for name in sorted(set(minute_files) | {record["dataset"] for record in journal.records}):
+            files = [p for paths in lake_write.checkout(name).changed().values() for p in paths]
+            added = sum(
+                record["changes"] for record in journal.records if record["dataset"] == name
+            )
+            entry = next((item for item in pending if item[0] == name), None)
+            if entry is not None:
+                entry[3][:] = files
+            else:
+                pending.append((name, "trade_date", added, files, [], None))
+                coverage_by_dataset[name] = {"status": CoverageStatus.UNKNOWN.value}
+                total += added
+        if minute_stats.get("conflicting_5m_days"):
+            audit_findings.append(
+                {
+                    "dataset": "minute_bars_5m",
+                    "check": "minute_input_conflict",
+                    "severity": "warning",
+                    "message": f"{minute_stats['conflicting_5m_days']} symbol-days have conflicting intraday quantities or closes",
+                    "counts": minute_stats,
+                }
+            )
 
     from cnequity.quality.publication import evaluate_publication
 
@@ -693,6 +740,14 @@ def _compact_datasets(
     )
     blocked_datasets = set(publication.get("blocked_datasets") or [])
     if publication["blocked"]:
+        if (
+            journal is not None
+            and journal.records
+            and blocked_datasets.intersection(MINUTE_RESAMPLE_INPUTS)
+        ):
+            # One decision can span both frequencies. Keep them on the same snapshot.
+            blocked_datasets.update(MINUTE_RESAMPLE_INPUTS)
+            journal = None
         for ds, _pcol, rows, *_ in pending:
             if ds not in blocked_datasets:
                 continue
@@ -762,6 +817,8 @@ def _compact_datasets(
             write, run_id, {ds: day for ds, day in newest.items() if ds in catalog_published}
         )
         attach(write, run_id, findings, resume_datasets)
+        if journal is not None:
+            journal.attach(write)
 
     catalog_revisions: dict = {}
     if catalog_pending:
@@ -859,6 +916,8 @@ def _compact_datasets(
         result.update(
             status="warning", coverage_status="partial", reason_code="source_scope_incomplete"
         )
+    if minute_stats:
+        result["minute_review"] = minute_stats
     if publication.get("report_path"):
         result["publication_audit"] = publication["report_path"]
     if skipped:

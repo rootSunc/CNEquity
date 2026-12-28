@@ -83,32 +83,7 @@ def resample_trade_bars(frame: pl.DataFrame, frequency: str = "5m") -> pl.DataFr
     if frequency not in _TARGETS[source]:
         raise ValueError(f"{source} bars resample only to {', '.join(_TARGETS[source])}")
     step = int(source[:-1])
-    if frame.select("symbol", "bar_time").n_unique() != frame.height:
-        raise ValueError("duplicate symbol/minute keys")
-    if frame.select(_COLUMNS).null_count().sum_horizontal().item():
-        raise ValueError("null minute fields")
-    if not isinstance(frame.schema["bar_time"], pl.Datetime) or frame.schema["bar_time"].time_zone:
-        raise ValueError("bar_time must use exchange-local naive datetimes")
-    legal = _CLOCK.is_between(_AM_START + step, _AM_END) | _CLOCK.is_between(
-        _PM_START + step, _PM_END
-    )
-    invalid = (
-        ~legal
-        | ((_CLOCK - _BASE) % step != 0)
-        | (pl.col("bar_time").dt.second() != 0)
-        | (pl.col("bar_time").dt.microsecond() != 0)
-        | (pl.col("bar_time").dt.date() != pl.col("trade_date"))
-    )
-    if frame.filter(invalid).height:
-        raise ValueError("minute timestamps must match their trade date and session")
-    numeric = ["open", "high", "low", "close", "volume", "amount"]
-    if frame.filter(
-        pl.any_horizontal([~pl.col(k).is_finite() for k in numeric])
-        | pl.any_horizontal([pl.col(k) <= 0 for k in ["open", "high", "low", "close"]])
-        | (pl.col("volume") < 0)
-        | (pl.col("amount") < 0)
-    ).height:
-        raise ValueError("invalid minute price or quantity")
+    _validate(frame, step)
     interval_end, minutes = _interval(frequency)
     bars = (
         frame.select(_COLUMNS)
@@ -177,17 +152,29 @@ def resample_minute_history(
     incomplete, so that failure surfaces instead of switching convention
     silently. `resampled_from` records which input built each bar.
     """
-    if frequency not in _TARGETS["5m"]:
-        raise ValueError("frequency must be 15m, 30m, 60m or 1d")
+    if frequency not in _TARGETS["1m"]:
+        raise ValueError("frequency must be 5m, 15m, 30m, 60m or 1d")
     for frame, expected in [(minute_1m, "1m"), (minute_5m, "5m")]:
         if "frequency" in frame.columns and not frame.is_empty():
             if frame["frequency"].null_count() or set(frame["frequency"]) != {expected}:
                 raise ValueError(f"minute_{expected} must contain only {expected} bars")
     keys = ["symbol", "trade_date"]
+    native = minute_5m.join(minute_1m.select(keys).unique(), on=keys, how="anti")
     fine = resample_trade_bars(minute_1m, frequency)
-    coarse = resample_trade_bars(
-        minute_5m.join(minute_1m.select(keys).unique(), on=keys, how="anti"), frequency
-    )
+    if frequency == "5m":
+        # A partial finer session must not silently displace a whole native day.
+        for frame, count in ((minute_1m, 240), (native, 48)):
+            if frame.group_by(keys).len().filter(pl.col("len") != count).height:
+                raise ValueError("incomplete session for standard 5m history")
+            if frame.filter(
+                (pl.col("low") > pl.min_horizontal("open", "close"))
+                | (pl.col("high") < pl.max_horizontal("open", "close"))
+            ).height:
+                raise ValueError("invalid minute price range")
+        _validate(native, 5)
+        coarse = native.select(_COLUMNS)
+    else:
+        coarse = resample_trade_bars(native, frequency)
     return pl.concat(
         [
             coarse.with_columns(pl.lit("5m").alias("resampled_from")),
@@ -195,3 +182,34 @@ def resample_minute_history(
         ],
         how="vertical_relaxed",
     ).sort("symbol", "bar_time")
+
+
+def _validate(frame: pl.DataFrame, step: int) -> None:
+    if frame.is_empty():
+        return
+    if frame.select("symbol", "bar_time").n_unique() != frame.height:
+        raise ValueError("duplicate symbol/minute keys")
+    if frame.select(_COLUMNS).null_count().sum_horizontal().item():
+        raise ValueError("null minute fields")
+    if not isinstance(frame.schema["bar_time"], pl.Datetime) or frame.schema["bar_time"].time_zone:
+        raise ValueError("bar_time must use exchange-local naive datetimes")
+    legal = _CLOCK.is_between(_AM_START + step, _AM_END) | _CLOCK.is_between(
+        _PM_START + step, _PM_END
+    )
+    invalid = (
+        ~legal
+        | ((_CLOCK - _BASE) % step != 0)
+        | (pl.col("bar_time").dt.second() != 0)
+        | (pl.col("bar_time").dt.microsecond() != 0)
+        | (pl.col("bar_time").dt.date() != pl.col("trade_date"))
+    )
+    if frame.filter(invalid).height:
+        raise ValueError("minute timestamps must match their trade date and session")
+    numeric = ["open", "high", "low", "close", "volume", "amount"]
+    if frame.filter(
+        pl.any_horizontal([~pl.col(k).is_finite() for k in numeric])
+        | pl.any_horizontal([pl.col(k) <= 0 for k in ["open", "high", "low", "close"]])
+        | (pl.col("volume") < 0)
+        | (pl.col("amount") < 0)
+    ).height:
+        raise ValueError("invalid minute price or quantity")

@@ -219,25 +219,30 @@ def _opening_minutes(config: Config, candidates: pl.DataFrame, today: date) -> p
 
 
 def _beijing_openings(
-    config: Config, bars: pl.DataFrame, frequency: str, today: date
+    config: Config,
+    bars: pl.DataFrame,
+    frequency: str,
+    today: date,
+    daily: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
-    symbols = [s for s in bars["symbol"].unique() if s.endswith(".BJ")]
-    if not symbols or not has_dataset(config, "daily_bars"):
-        return bars
-    daily = (
-        scan_dataset(
-            config,
-            "daily_bars",
-            start=bars["trade_date"].min(),
-            end=bars["trade_date"].max(),
-            symbols=symbols,
-            partition_col="trade_date",
-            canonical="daily_bars",
+    if daily is None:
+        symbols = [s for s in bars["symbol"].unique() if s.endswith(".BJ")]
+        if not symbols or not has_dataset(config, "daily_bars"):
+            return bars
+        daily = (
+            scan_dataset(
+                config,
+                "daily_bars",
+                start=bars["trade_date"].min(),
+                end=bars["trade_date"].max(),
+                symbols=symbols,
+                partition_col="trade_date",
+                canonical="daily_bars",
+            )
+            .filter(pl.col("source").is_in(["bse", "tdx_protocol", "sina"]))
+            .select("symbol", "trade_date", "open", "volume", "amount")
+            .collect()
         )
-        .filter(pl.col("source").is_in(["bse", "tdx_protocol", "sina"]))
-        .select("symbol", "trade_date", "open", "volume", "amount")
-        .collect()
-    )
     return reconcile_beijing_openings(
         bars, frequency, daily, lambda candidates: _opening_minutes(config, candidates, today)
     )
@@ -357,7 +362,7 @@ def capture_intraday_bars(
         if df.is_empty():
             continue
         df = _validate_minute_batch(df, chunk, start, end, frequency)
-        df = _beijing_openings(config, df, frequency, trade_date)
+        # Keep the received prices until compact can journal the opening correction.
         with_rows.update(df["symbol"].unique().to_list())
         df = normalize_with_source(df, "tdx_protocol", dataset=dataset)
         writer.write_batch(dataset, run_id, f"intraday-{index // _BATCH_SYMBOLS:04d}", df)

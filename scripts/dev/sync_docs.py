@@ -348,6 +348,10 @@ EFFECTS: dict[str, tuple[str, str]] = {
         "无",
         "默认只预览：期货、期权日线里某个交易日最近一次完整读取（回执）不再列出、却仍在湖里的行；--apply 删掉这些行、发布新版本并结清回执，删掉的行归档在 meta/repairs/removed；只有删掉后该交易日与回执完全一致才动",
     ),
+    "repair minute-bars": (
+        "仅 --fetch-ticks",
+        "默认离线预览分钟线核对结果，--apply 发布并记录订正。--history 查看批次，--show 查看逐根证据，--undo 配合 --apply 撤销整批",
+    ),
     "repair statement-dates": (
         "无",
         "默认只预览：东财标成次年报告日、而财报预约披露表或同一份报告的其他报表给出真实日期的历史"

@@ -269,6 +269,17 @@ cne repair mark-lost --start
 cne repair mark-lost --symbols
 cne repair mark-lost --withdraw
 cne repair mark-lost <dataset>
+cne repair minute-bars
+cne repair minute-bars --apply
+cne repair minute-bars --config
+cne repair minute-bars --end
+cne repair minute-bars --fetch-ticks
+cne repair minute-bars --history
+cne repair minute-bars --limit
+cne repair minute-bars --show
+cne repair minute-bars --start
+cne repair minute-bars --symbols
+cne repair minute-bars --undo
 cne repair payment-dates
 cne repair payment-dates --apply
 cne repair payment-dates --config

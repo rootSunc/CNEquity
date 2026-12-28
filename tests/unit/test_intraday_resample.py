@@ -162,12 +162,12 @@ def test_history_is_per_symbol_and_keeps_one_minute_failures():
         resample_minute_history(bars(count=14), five_minute(), "15m")
 
 
-def test_history_rejects_swapped_inputs_and_sub_five_minute_targets():
+def test_history_rejects_swapped_inputs_and_partial_five_minute_sessions():
     with pytest.raises(ValueError, match="minute_1m must contain only 1m"):
         resample_minute_history(five_minute(), five_minute(), "15m")
     with pytest.raises(ValueError, match="minute_5m must contain only 5m"):
         resample_minute_history(bars(count=15), bars(count=15), "15m")
-    with pytest.raises(ValueError, match="15m, 30m, 60m or 1d"):
+    with pytest.raises(ValueError, match="incomplete session"):
         resample_minute_history(bars(), five_minute(), "5m")
 
 
