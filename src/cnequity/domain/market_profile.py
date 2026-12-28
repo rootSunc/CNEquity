@@ -7,8 +7,8 @@ one of them. They live here now; ingestion, derivation and the audit read
 them from this module.
 
 Coverage is named by *capability*, not by adapter: Baostock's k-data and its
-ST history are one capability, TDX's daily bars and its intraday records are
-two, because they cover different exchanges.
+ST history are one capability. TDX minute bars and transaction records
+cover different exchanges.
 """
 
 from __future__ import annotations
@@ -112,7 +112,9 @@ BSE_FIRST_SESSION = BJ.era("bse").start
 COVERAGE: dict[str, frozenset[str]] = {
     # k-data, adjust factors, valuation and historical ST (TCP API).
     "baostock": frozenset({"SH", "SZ"}),
-    # TDX minute bars and transaction records; its daily path does serve BJ.
+    # Stock K-lines use market 2 for Beijing. Transaction records have a
+    # separate command and retain their own coverage.
+    "tdx_minute_bars": frozenset(EXCHANGES),
     "tdx_intraday": frozenset({"SH", "SZ"}),
     # SSE / SZSE official boards (listing, ST and suspension status).
     "exchange_boards": frozenset({"SH", "SZ"}),

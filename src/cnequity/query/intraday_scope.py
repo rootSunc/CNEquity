@@ -57,7 +57,6 @@ def resolve_scope(config: Config, *, all_symbols=None) -> list[str]:
     """
     scope = (config.minute_bars_scope or "").strip()
     if scope == "all":
-        # BJ has no TDX intraday route at all, so it would be all failures.
         if all_symbols is None:
             frame = load_curated_instruments(config)
             if frame is None:
@@ -67,7 +66,7 @@ def resolve_scope(config: Config, *, all_symbols=None) -> list[str]:
             symbols = all_symbols()
         from cnequity.domain.market_profile import served
 
-        return served("tdx_intraday", symbols)
+        return served("tdx_minute_bars", symbols)
     if scope == "watchlist":
         symbols = [s.strip() for s in config.minute_bars_symbols if s.strip()]
         if not symbols:

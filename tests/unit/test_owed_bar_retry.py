@@ -81,6 +81,36 @@ def test_only_the_recent_keys_are_repaired_and_older_debt_stays_owed(tmp_path, m
     assert out["outstanding"] == {"before": 1, "filled": 0, "still_owed": 1}
 
 
+def test_windowed_repair_only_retries_planned_keys_and_reports_unresolved_days(
+    tmp_path, monkeypatch
+):
+    cfg = _lake(tmp_path)
+    owed = [("600000.SH", OLD), ("920023.BJ", RECENT), ("600000.SH", RECENT), ("600000.SH", DAY)]
+    calls = []
+
+    def plan(c, dataset, start, end):
+        calls.append((start, end))
+        return [(s, d) for s, d in owed if start <= d <= end]
+
+    def once(c, dataset):
+        assert set(backfill_of(c).owed_bar_keys) == {
+            ("600000.SH", RECENT.isoformat()),
+            ("920023.BJ", RECENT.isoformat()),
+        }
+        owed.remove(("600000.SH", RECENT))
+        return {"status": "success", "rows_written": 1}
+
+    monkeypatch.setattr(planned_coverage, "owed_cells", plan)
+    monkeypatch.setattr("cnequity.steps.bars.bar_scope._last_final_session", lambda: DAY)
+    monkeypatch.setattr(backfill_cmds, "_bar_fingerprint", lambda *a, **k: None)
+    monkeypatch.setattr(backfill_cmds, "_backfill_once", once)
+    out = backfill_cmds._repair_outstanding(cfg, "daily_bars", 1, since=RECENT, until=RECENT)
+    assert calls == [(RECENT, RECENT)] * 2
+    assert out["status"] == "degraded"
+    assert out["outstanding"] == {"before": 2, "filled": 1, "still_owed": 1}
+    assert out["gap_sample"] == [{"symbol": "920023.BJ", "trade_date": RECENT.isoformat()}]
+
+
 def test_a_failed_retry_never_fails_the_day(tmp_path, monkeypatch):
     def broken(c, dataset, day):
         raise RuntimeError("tdx down")

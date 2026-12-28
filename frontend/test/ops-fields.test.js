@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fieldProblems } from "../src/ops.js";
+import { dailyGapPreview, fieldProblems, jobNextStep } from "../src/ops.js";
+
+test("gap repair requires both dates and preserves unresolved instrument-days", () => {
+  const params = { dataset: "daily_bars", start: "2026-10-01", end: "2026-10-15", outstanding: true };
+  assert.deepEqual(fieldProblems("backfill.run", params), []);
+  assert.match(dailyGapPreview(JSON.stringify({ scope: "outstanding", outstanding: 7, symbols: ["920023.BJ", "920000.BJ"] })), /2 只证券的 7 个缺失证券日/);
+  assert.match(dailyGapPreview(JSON.stringify({ scope: "outstanding", outstanding: 0 })), /无待补/);
+  for (const change of [{ dataset: "index_bars" }, { start: "" }, { end: "" }, { symbols: ["920023.BJ"] }]) {
+    assert.ok(fieldProblems("backfill.run", { ...params, ...change }).some((p) => p.blocking));
+  }
+  const summary = { outstanding: { before: 7, filled: 6, still_owed: 1 }, gap_sample: [{ symbol: "920023.BJ", trade_date: "2026-12-07" }] };
+  const next = jobNextStep({ op: "backfill.run", state: "partial", result: { summary } });
+  assert.match(next, /已解决 6 个，仍待补 1 个/);
+  assert.match(next, /920023.BJ 2026-12-07/);
+});
 
 test("a start after the end or a future trade date blocks the preview", () => {
   const range = fieldProblems("backfill.run", { dataset: "daily_bars", start: "2026-11-06", end: "2026-11-01" }, { today: "2026-11-09" });

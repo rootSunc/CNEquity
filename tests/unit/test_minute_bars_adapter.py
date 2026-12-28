@@ -122,13 +122,14 @@ def test_fetch_maps_market_and_category_from_symbol():
     assert client.calls[0]["symbol"] == "000001"
 
 
-def test_fetch_refuses_beijing_symbols():
-    # TDX has no BJ route and there is no intraday fallback vendor, so an empty
-    # list would read as "did not trade" rather than "cannot be served".
-    with pytest.raises(FetchError, match="Beijing"):
-        fetch_minute_bars_paginated(
-            FakeClient([]), "920819.BJ", date(2026, 7, 31), date(2026, 7, 31)
-        )
+@pytest.mark.parametrize(("frequency", "category"), [("1m", 8), ("5m", 0)])
+def test_fetch_beijing_uses_market_two(frequency, category):
+    day = date(2026, 7, 31)
+    client = FakeClient([[_bar(datetime(2026, 7, 31, 9, 35))]])
+    rows = fetch_minute_bars_paginated(client, "920819.BJ", day, day, frequency=frequency)
+    assert client.calls == [{"symbol": "920819", "frequency": category, "market": 2, "start": 0}]
+    assert rows[0]["symbol"] == "920819.BJ"
+    assert rows[0]["frequency"] == frequency
 
 
 def test_fetch_pages_until_reaching_window_start():
@@ -367,13 +368,12 @@ def test_single_worker_keeps_the_serial_path(monkeypatch):
 
 def test_threaded_fetch_records_per_symbol_failures(monkeypatch):
     client_mod = _patch_client(monkeypatch)
-    # A BJ symbol cannot be served at all; it must come back as a failure
-    # rather than killing its lane or the batch.
-    symbols = ["600000.SH", "920819.BJ", "600002.SH", "600003.SH"]
+    symbols = ["600000.SH", "920819.BJ", "600002.SH", "600003.XX"]
     df, failed = client_mod.fetch_minute_bars(
         symbols, date(2026, 7, 31), date(2026, 7, 31), workers=2
     )
-    assert failed == ["920819.BJ"]
+    assert failed == ["600003.XX"]
+    assert df["symbol"].to_list().count("920819.BJ") == 2
     assert df.height == 6
 
 

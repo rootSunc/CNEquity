@@ -138,3 +138,16 @@ def test_transposed_window_and_outstanding_scope_are_refused():
         validate(BackfillRequest("daily_bars", outstanding=True, symbols=("600000.SH",)))
     with pytest.raises(BackfillRequestError, match="--profile delisted only accepts"):
         validate(BackfillRequest("daily_bars", profile="delisted", end=date(2024, 1, 1)))
+
+
+def test_only_daily_bars_can_preview_a_bounded_gap_repair():
+    day = date(2026, 11, 13)
+    validate(BackfillRequest("daily_bars", outstanding=True, start=day, end=day, plan=True))
+    for request in (
+        BackfillRequest("daily_bars", outstanding=True, start=day),
+        BackfillRequest("daily_bars", outstanding=True, plan=True),
+        BackfillRequest("daily_bars", outstanding=True, start=day, end=day, redo="all"),
+        BackfillRequest("index_bars", outstanding=True, start=day, end=day),
+    ):
+        with pytest.raises(BackfillRequestError, match="--outstanding"):
+            validate(request)

@@ -947,6 +947,64 @@ def _expected_session_keys(
     return keys
 
 
+def _remember_suspensions(config: Config, run_id: str, confirmed: set[tuple[str, date]]) -> None:
+    # The rows are staged, not curated, until this run's compact — and the
+    # interior-gap gate below reads curated. Carry the answer on the config for
+    # the rest of this run so the gate does not re-condemn what we just learned.
+    from cnequity.run_scope import ensure_run_scoped
+
+    ensure_run_scoped(
+        config,
+        "_learned_suspensions_run",
+        run_id,
+        {"_learned_suspensions": lambda: {"run_id": run_id, "keys": set()}},
+    )
+    config._learned_suspensions["keys"].update(confirmed)
+
+
+def _replay_owed_beijing_halts(
+    config: Config, run_id: str, keys: tuple[tuple[str, str], ...]
+) -> set[tuple[str, date]]:
+    """Repair old trading flags only with explicit, dated zeroes on a kept board.
+
+    The repair list includes retired codes. Absence from the board alone
+    cannot establish that one of those names was suspended.
+    """
+    from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
+    from cnequity.domain.market_profile import BSE_FIRST_SESSION
+    from cnequity.sources.bse import BseBoardNotKept, BseMarketDataError
+    from cnequity.steps.http_common import write_fetched
+
+    if not config.sources.get("bse", True):
+        return set()
+    by_day: dict[date, set[str]] = {}
+    for symbol, iso in keys:
+        if symbol.endswith(".BJ") and (day := date.fromisoformat(iso)) >= BSE_FIRST_SESSION:
+            by_day.setdefault(day, set()).add(symbol)
+    frames = []
+    for day, symbols in by_day.items():
+        try:
+            board = fetch_trading_status_bse(symbols, day, config=config, replay=True)
+        except BseBoardNotKept:
+            continue
+        except (BseMarketDataError, ValueError) as exc:
+            logger.warning("Cannot replay Beijing trading status for %s: %s", day, exc)
+            continue
+        if board.complete and board.listed:
+            halted = board.rows.filter(
+                pl.col("symbol").is_in(sorted(board.listed)) & ~pl.col("is_trading")
+            )
+            if not halted.is_empty():
+                frames.append(halted)
+    if not frames:
+        return set()
+    rows = pl.concat(frames)
+    write_fetched(config, run_id, "trading_status", rows, source="bse", batch_id="bse-owed-halts")
+    confirmed = set(rows.select("symbol", "trade_date").iter_rows())
+    _remember_suspensions(config, run_id, confirmed)
+    return confirmed
+
+
 def _learn_suspensions_from_baostock(
     config: Config,
     run_id: str,
@@ -1023,18 +1081,7 @@ def _learn_suspensions_from_baostock(
         len(symbols),
         written.get("rows_written", 0),
     )
-    # The rows are staged, not curated, until this run's compact — and the
-    # interior-gap gate below reads curated. Carry the answer on the config for
-    # the rest of this run so the gate does not re-condemn what we just learned.
-    from cnequity.run_scope import ensure_run_scoped
-
-    ensure_run_scoped(
-        config,
-        "_learned_suspensions_run",
-        run_id,
-        {"_learned_suspensions": lambda: {"run_id": run_id, "keys": set()}},
-    )
-    config._learned_suspensions["keys"].update(confirmed)
+    _remember_suspensions(config, run_id, confirmed)
     return confirmed, {
         "status": "success",
         "requests": len(symbols),

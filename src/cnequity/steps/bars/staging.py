@@ -88,6 +88,33 @@ def _published_daily_bar_keys(
     return set(frame.select("symbol", "trade_date").iter_rows())
 
 
+def _learned_suspensions(config: Config, run_id: str) -> set[tuple[str, date]]:
+    # Suspensions this run learned from the vendor are staged but not yet
+    # curated, so they are not in `suspended` and would otherwise be
+    # condemned here as interior gaps. Only this run's: a Config reused for a
+    # later run must not excuse that run's gaps with an earlier run's answer.
+    learned = getattr(config, "_learned_suspensions", None)
+    return (
+        learned["keys"]
+        if isinstance(learned, dict) and learned.get("run_id") == run_id and learned.get("keys")
+        else set()
+    )
+
+
+def _owed_session_keys(
+    config: Config, run_id: str, symbols: set[str], start: date, end: date
+) -> set[tuple[str, date]] | None:
+    """The planner's exact debts left to fetch, or None for a regular sweep."""
+    owed = backfill_of(config).owed_bar_keys
+    if owed is None:
+        return None
+    return {
+        (s, day)
+        for s, iso in owed
+        if s in symbols and start <= (day := date.fromisoformat(iso)) <= end
+    } - _learned_suspensions(config, run_id)
+
+
 def _staged_daily_bar_missing_keys(
     config: Config,
     run_id: str,
@@ -126,8 +153,14 @@ def _staged_daily_bar_missing_keys(
     if staged.is_empty():
         return set()
 
-    sessions = list_trading_dates(config, start, end)
     observed_symbols = set(staged["symbol"].to_list())
+    owed = _owed_session_keys(config, run_id, observed_symbols, start, end)
+    if owed is not None:
+        # The planner already excluded known suspensions and no-print days.
+        # A published zero-volume row can itself be the debt.
+        return owed - set(staged.iter_rows())
+
+    sessions = list_trading_dates(config, start, end)
     missing: set[tuple[str, date]] = set()
     metadata = bar_scope._instrument_spans(config)
     from cnequity.domain.trading_status import independent_suspension_keys
@@ -142,16 +175,7 @@ def _staged_daily_bar_missing_keys(
     if status is not None:
         suspended = set(independent_suspension_keys(status).iter_rows())
     no_print = approved_no_print_keys(config, start=start, end=end)
-    # Suspensions this run learned from the vendor are staged but not yet
-    # curated, so they are not in `suspended` and would otherwise be
-    # condemned here as interior gaps. Only this run's: a Config reused for a
-    # later run must not excuse that run's gaps with an earlier run's answer.
-    learned = getattr(config, "_learned_suspensions", None)
-    learned_suspensions: set[tuple[str, date]] = (
-        learned["keys"]
-        if isinstance(learned, dict) and learned.get("run_id") == run_id and learned.get("keys")
-        else set()
-    )
+    learned_suspensions = _learned_suspensions(config, run_id)
     published = _published_daily_bar_keys(config, sorted(observed_symbols), start, end)
     observed = staged.group_by("symbol").agg(pl.col("trade_date").unique().alias("dates"))
     # No source dates Beijing listings (359 of 360 undated in a new lake), and

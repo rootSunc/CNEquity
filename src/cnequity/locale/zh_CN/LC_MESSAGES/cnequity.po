@@ -1277,8 +1277,8 @@ msgid "--out only works with --sql"
 msgstr "--out 只能和 --sql 一起用"
 
 #: cnequity/orchestrator/backfill_request.py
-msgid "--outstanding takes its scope from the debt ledger; drop --symbols/--start/--end"
-msgstr "--outstanding 的范围取自欠账台账；请去掉 --symbols/--start/--end"
+msgid "--outstanding uses the debt ledger. Only daily_bars accepts a window: supply both --start and --end, omit --symbols and use --redo gaps. A preview needs this window."
+msgstr "--outstanding 按待补记录修复。仅 daily_bars 可限定日期范围，同时指定 --start 和 --end，不填 --symbols，并使用 --redo gaps。预览时须给出日期范围。"
 
 #: cnequity/cli/run_cmds.py
 msgid "--pack only selects research packs' schedule groups and cannot be combined with --group / --all-groups / --stale-only / --core-only."
@@ -1287,10 +1287,6 @@ msgstr "--pack 只选择研究包的调度组，不能和 --group / --all-groups
 #: cnequity/cli/storage_cmds.py
 msgid "--phase is no longer used: there is no mark phase, and this only previews."
 msgstr "--phase 已不再使用：标记阶段已移除，这条命令只做预览。"
-
-#: cnequity/orchestrator/backfill_request.py
-msgid "--plan needs a dataset scope; --outstanding repairs from the debt ledger"
-msgstr "--plan 请指定数据集范围；--outstanding 使用欠账台账执行修复"
 
 #: cnequity/cli/consume_cmds.py
 msgid "--print-config is for local clients; leave out --http"
@@ -3207,6 +3203,10 @@ msgstr ""
 "\n"
 "当某个数据集被困住 —— 它需要的东西挂了，而可达的替代一个都不剩 —— 时非零退出。"
 
+#: cnequity/ops/catalog.py
+msgid "For missing daily bars, select daily_bars, set both dates and leave instruments empty."
+msgstr "只补日线缺口时，请选择 daily_bars，填好起止日期并留空证券列表。"
+
 #: cnequity/cli/setup_cmds.py
 #, python-brace-format
 msgid "Found an unfinished init run {run_id} whose process is gone; resuming it rather than starting over (finished batches are kept)."
@@ -4129,6 +4129,10 @@ msgstr "没有上市日期，缺了日线看不出来（之后的更新会再查
 msgid "No locks are held."
 msgstr "当前没有被持有的锁。"
 
+#: cnequity/cli/backfill_cmds.py
+msgid "No missing daily bars were resolved. Check the trading status and source responses for the instrument-days in gap_sample."
+msgstr "本次未能解决日线缺口，请核对 gap_sample 所列证券日的交易状态和数据源返回值。"
+
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
 msgid "No probe report for vantage {vantage!r} under {path}. Run `cne sources probe` first, or add --probe to measure now."
@@ -4366,6 +4370,10 @@ msgstr "只支持 empty,stale,interior,shallow"
 #: cnequity/cli/setup_cmds.py
 msgid "Only list the steps and schedule groups to add; writes no files."
 msgstr "只列出要加的步骤和调度组，不写任何文件。"
+
+#: cnequity/ops/catalog.py
+msgid "Only missing daily bars in this date range"
+msgstr "只补该日期范围内缺失的证券日线"
 
 #: cnequity/ops/catalog.py
 msgid "Only the due full audit"
@@ -5200,8 +5208,8 @@ msgstr ""
 "同时修复已审送转条款，且不请求 Baostock。"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
-msgid "Repair only the keys owed by tolerated gaps; scope and window come from the debt ledger, ignoring --symbols/--start/--end. Filled keys are cleared from the ledger; keys still missing stay owed."
-msgstr "只修复被容忍缺口欠下的那些 key，范围和窗口都取自欠账台账，不看 --symbols/--start/--end。补上的 key 会销账，仍然缺的继续欠着。"
+msgid "Repair only outstanding keys. For daily_bars, give both --start and --end to limit the repair to that window. Add --plan to preview those gaps."
+msgstr "只修复待补缺口。对 daily_bars 可同时指定 --start 和 --end 限定范围，加 --plan 预览窗口内的缺口。"
 
 #: cnequity/cli/repair_cmds.py
 msgid "Repair stock factors and ETF/LOF share conversions together; previews offline and saves a plan by default."

@@ -245,6 +245,22 @@ def test_a_past_session_is_replayed_only_from_its_kept_board(tmp_path, monkeypat
     with pytest.raises(board.BseBoardNotKept):
         fetch_trading_status_bse(["920023.BJ"], day - timedelta(days=1), config=cfg, replay=True)
 
+    from cnequity.steps.bars.gapfill import _replay_owed_beijing_halts
+    from cnequity.storage import StagingWriter
+
+    keys = (
+        ("920023.BJ", day.isoformat()),
+        ("830000.BJ", day.isoformat()),
+        ("920023.BJ", (day - timedelta(days=1)).isoformat()),
+    )
+    assert _replay_owed_beijing_halts(cfg, "retry", keys) == {("920023.BJ", day)}
+    files = StagingWriter(cfg.staging_root).list_run_files("trading_status", "retry")
+    import polars as pl
+
+    assert pl.read_parquet(files).select("symbol", "trade_date", "is_trading", "source").rows() == [
+        ("920023.BJ", day, False, "bse")
+    ]
+
 
 def test_the_status_backfill_replays_beijing_boards_and_skips_days_without_one(
     tmp_path, monkeypatch

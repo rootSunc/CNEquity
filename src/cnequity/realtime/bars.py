@@ -33,8 +33,7 @@ yet is added from TDX's minute K-lines, the source those datasets are written
 from, so the bars are the same OHLC the daily update will store (the forming
 bar keeps moving until its minute ends). They take the session's factor as
 the daily row would (above), and ``qfq`` re-anchors the lake's minutes the
-same way. Stocks and funds only: the lake keeps no minute bars of indices,
-and TDX serves none for Beijing.
+same way. Minute bars cover stocks and funds, including Beijing stocks.
 
 Index levels are not adjusted. An index's volume is converted to the lake's
 ``index_bars`` unit, the quote's number over 100 (checked on 000001.SH,
@@ -210,9 +209,10 @@ def with_minutes_now(
     end: date | None,
 ) -> pl.DataFrame:
     """*history* (minute bars, ``origin`` set) plus the live session's minute bars the lake lacks."""
+    from cnequity.domain.market_profile import served
     from cnequity.query import load
 
-    wanted = [symbol for symbol in symbols if not symbol.endswith(".BJ")]
+    wanted = served("tdx_minute_bars", symbols)
     if not wanted:
         return history
     # The daily row the live session would get says which session it is and

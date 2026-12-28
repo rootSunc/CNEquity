@@ -457,6 +457,12 @@ def _ops() -> tuple[OpSpec, ...]:
                         "Comma-separated, e.g. 600519.SH,000001.SZ. Leave empty for the dataset's default range."
                     ),
                 ),
+                Param(
+                    "outstanding",
+                    "bool",
+                    N_("Only missing daily bars in this date range"),
+                    flag="--outstanding",
+                ),
             ),
             lock_class="lake-write",
             confirm="standard",
@@ -961,6 +967,13 @@ def _check_cross(spec: OpSpec, values: dict[str, Any], config) -> None:
     start, end = values.get("start"), values.get("end")
     if start and end and start > end:
         raise OpsError(_("The start cannot be after the end."))
+    if spec.id == "backfill.run" and values.get("outstanding"):
+        if values["dataset"] != "daily_bars" or not start or not end or values.get("symbols"):
+            raise OpsError(
+                _(
+                    "For missing daily bars, select daily_bars, set both dates and leave instruments empty."
+                )
+            )
     if spec.id == "snapshot.create" and not values.get("datasets"):
         raise OpsError(_("Select at least one dataset to back up."))
     if spec.id == "snapshot.create":

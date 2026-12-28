@@ -226,6 +226,22 @@ def test_the_chain_asks_the_same_sources_in_the_same_order(tmp_path, monkeypatch
     assert _run(tmp_path, monkeypatch, name) == golden[name]
 
 
+def test_windowed_repair_only_chases_each_symbols_missing_session(tmp_path, monkeypatch):
+    from cnequity.run_scope import set_backfill
+
+    cfg = _cfg(tmp_path)
+    run_id = Manifest(cfg.manifest_path).start_run("backfill")
+    keys = [(A, D1), (B, D2)]
+    set_backfill(cfg, active=True, owed_bar_keys=[(s, day.isoformat()) for s, day in keys])
+    chain = Chain(cfg, run_id, {"ths": keys})
+    chain.install(monkeypatch)
+    result = bars.gapfill_chain._gapfill_multiday_via_kline(
+        cfg, run_id, symbols=[A, B], start=D1, end=D2
+    )
+    assert next(c for c in chain.calls if c["stage"] == "ths")["missing"] == _keys(keys)
+    assert result["complete"]
+
+
 def test_every_chain_source_is_one_the_registry_declares():
     """A4: the spec's sources and the code's chain agree by test, not by comment."""
     spec = DATASETS["daily_bars"]

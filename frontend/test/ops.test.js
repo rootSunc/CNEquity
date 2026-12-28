@@ -956,7 +956,7 @@ test("the today panel shows gaps, freshness, and run history with one schedule r
   assert.ok(!asked.some((path) => path.startsWith("/api/ops/backups")));
   assert.match(html(), /湖写锁占用/);
   assert.doesNotMatch(html(), /可以启动下一条命令/);
-  assert.match(ctx.node("ops-coverage-body").innerHTML, /start=2026-11-04&amp;end=2026-11-04/);
+  assert.match(ctx.node("ops-coverage-body").innerHTML, /start=2026-10-01&amp;end=2026-11-06&amp;outstanding=1/);
   assert.match(ctx.node("ops-stale-body").innerHTML, /落后 3 天/);
   assert.match(ctx.node("ops-stale-body").innerHTML, /op=daily.stale&amp;datasets=valuation_metrics/);
   assert.match(ctx.node("ops-matrix-body").innerHTML, /href="#\/runs\/r1"/);

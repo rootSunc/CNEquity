@@ -100,7 +100,7 @@ def suggest_sync(name: str, typed: str, replacement: str) -> None:
     "--outstanding",
     is_flag=True,
     help=N_(
-        "Repair only the keys owed by tolerated gaps; scope and window come from the debt ledger, ignoring --symbols/--start/--end. Filled keys are cleared from the ledger; keys still missing stay owed."
+        "Repair only outstanding keys. For daily_bars, give both --start and --end to limit the repair to that window. Add --plan to preview those gaps."
     ),
 )
 @click.option(

@@ -46,7 +46,7 @@ from datetime import date, datetime, time
 
 import polars as pl
 
-from cnequity.domain.market_profile import EXCHANGES, serves
+from cnequity.domain.market_profile import serves
 from cnequity.domain.market_time import CONTINUOUS_SESSION_MINUTES
 from cnequity.domain.numeric import finite_int64
 from cnequity.sources import tdx, tdx_bars
@@ -130,7 +130,7 @@ def page_request(dataset: str, symbol: str, frequency: str, offset: int) -> Requ
         symbol,
         offset,
         category=category_for(frequency),
-        market=MARKETS.get(symbol.partition(".")[2], MARKETS["SZ"]),
+        market=MARKETS.get(symbol.partition(".")[2].upper(), MARKETS["SZ"]),
         params=(("frequency", frequency),),
     )
 
@@ -268,11 +268,8 @@ class MinuteBars:
 
     def answer(self, fetcher: Fetcher, request: Request) -> list[tuple[Request, bytes]]:
         symbol, frequency = _param(request, "symbol"), self.frequency
-        exch = symbol.partition(".")[2]
-        if exch in EXCHANGES and not serves("tdx_intraday", symbol):
-            # TDX has no Beijing intraday route and there is no fallback, so
-            # say so rather than return an empty answer that reads as "no trading".
-            raise FetchError(request, f"{symbol}: TDX serves no Beijing-exchange intraday bars")
+        if not serves("tdx_minute_bars", symbol):
+            raise FetchError(request, f"{symbol}: unsupported exchange for TDX minute bars")
 
         def fetch(offset: int) -> tuple[Request, bytes, list[dict]]:
             if self.on_page is not None:

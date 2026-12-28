@@ -197,14 +197,19 @@ def validate(request: BackfillRequest) -> None:
     if request.repair == "ex-dates" and not request.ex_dates:
         raise BackfillRequestError(_("--eastmoney-date-repair needs --ex-dates"))
     if request.outstanding:
-        if request.plan:
-            raise BackfillRequestError(
-                _("--plan needs a dataset scope; --outstanding repairs from the debt ledger")
-            )
-        if request.symbols is not None or request.start or request.end:
+        if (
+            request.dataset == "daily_bars"
+            and request.start
+            and request.end
+            and request.symbols is None
+            and request.redo == "gaps"
+            and not request.repair
+        ):
+            return
+        if request.plan or request.symbols is not None or request.start or request.end:
             raise BackfillRequestError(
                 _(
-                    "--outstanding takes its scope from the debt ledger; drop --symbols/--start/--end"
+                    "--outstanding uses the debt ledger. Only daily_bars accepts a window: supply both --start and --end, omit --symbols and use --redo gaps. A preview needs this window."
                 )
             )
 

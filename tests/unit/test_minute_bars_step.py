@@ -100,14 +100,12 @@ def test_scope_unknown_value(cfg):
         resolve_scope(cfg)
 
 
-def test_scope_all_drops_beijing(cfg, monkeypatch):
-    # TDX serves no BJ intraday route, so including them would make every run
-    # report hundreds of failures that can never succeed.
+def test_scope_all_includes_beijing(cfg, monkeypatch):
     monkeypatch.setattr(
         intraday, "load_symbols", lambda _c: ["600519.SH", "920819.BJ", "000001.SZ"]
     )
     cfg.minute_bars_scope = "all"
-    assert resolve_scope(cfg) == ["600519.SH", "000001.SZ"]
+    assert resolve_scope(cfg) == ["600519.SH", "920819.BJ", "000001.SZ"]
 
 
 def test_step_is_a_no_op_when_disabled(cfg):

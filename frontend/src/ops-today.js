@@ -602,15 +602,22 @@ export function barCoverageHtml(report, canRun) {
       status = tr("无待补缺口", "No gaps to backfill");
       tone = "ok";
     }
-    const preview = counts?.gap && opsAction("backfill.run", tr("预览回填", "Preview backfill"), {
-      dataset: row.dataset, start: row.first_gap, end: row.last_gap,
-    });
+    // Keep the planner's window. A security without a listing date may only
+    // have evidence of trading outside the first and last missing sessions.
+    const scope = row.dataset === "daily_bars"
+      ? { start: report.start, end: report.end, outstanding: "1" }
+      : { start: row.first_gap, end: row.last_gap };
+    const preview = counts?.gap && opsAction("backfill.run", tr("预览回填", "Preview backfill"), { dataset: row.dataset, ...scope });
     const notes = [];
     if (counts?.gap) notes.push(range);
     if (row.dataset === "daily_bars" && row.gap_days > 1) notes.push(tr(`涉及 ${fmt(row.gap_days)} 个交易日`, `across ${fmt(row.gap_days)} sessions`));
     if (counts?.empty) notes.push(tr(`已确认无数据 ${countText(counts.empty)}`, `${countText(counts.empty)} confirmed empty`));
     if (counts?.blocked) notes.push(tr(`依赖阻塞 ${countText(counts.blocked)}`, `${countText(counts.blocked)} blocked by inputs`));
     if (counts?.not_due) notes.push(tr(`未到期 ${countText(counts.not_due)}`, `${countText(counts.not_due)} not due`));
+    if (row.gap_sample?.length) {
+      const keys = row.gap_sample.map(({ symbol, trade_date }) => `${symbol} ${trade_date}`).join(", ");
+      notes.push(keys + (counts.gap > row.gap_sample.length ? " …" : ""));
+    }
     const actionLabel = tr(`预览回填 ${name}`, `Preview backfill for ${name}`);
     return dataStatusRow({ dataset: row.dataset, status, tone, detail: notes.join(" · "), action: actionHtml(preview, canRun, actionLabel) });
   }).join("");

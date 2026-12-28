@@ -265,6 +265,15 @@ def test_minute_bars_add_the_live_sessions_with_the_derived_factor(minutes):
     assert now["adj_is_exact"].to_list() == [False, False]
 
 
+def test_beijing_minute_bars_append_the_live_session(minutes, monkeypatch):
+    symbol = "920002.BJ"
+    monkeypatch.setitem(LAKE, symbol, [(D17, 44.0)])
+    monkeypatch.setitem(QUOTES, symbol, dict(last=43.0, prev_close=44.0, open=44.0, volume=500))
+    frame = bars(Client(), symbol, freq="1m", include_now=True)
+    assert frame["origin"].to_list() == ["lake", "lake", "realtime", "realtime"]
+    assert frame["symbol"].unique().to_list() == [symbol]
+
+
 def test_minute_bars_qfq_re_anchor_the_lakes_minutes(minutes):
     frame = bars(Client(), "600519.SH", freq="1m", adjust="qfq", include_now=True)
     lake = frame.filter(pl.col("origin") == "lake")

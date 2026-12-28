@@ -211,7 +211,12 @@ def test_recent_ops_coverage_finds_a_hole_before_the_latest_bar(config, monkeypa
     publish_rows(
         config,
         "instruments",
-        pl.DataFrame([_full_row("instruments", symbol=symbol, list_date=first, delist_date=None)]),
+        pl.DataFrame(
+            [
+                _full_row("instruments", symbol=s, list_date=first, delist_date=None)
+                for s in (symbol, "600000.SH")
+            ]
+        ),
     )
     publish_rows(
         config,
@@ -226,7 +231,15 @@ def test_recent_ops_coverage_finds_a_hole_before_the_latest_bar(config, monkeypa
     publish_rows(
         config,
         "daily_bars",
-        pl.DataFrame([_full_row("daily_bars", trade_date=end, symbol=symbol)]),
+        pl.DataFrame(
+            [
+                _full_row("daily_bars", trade_date=end, symbol=symbol),
+                *[
+                    _full_row("daily_bars", trade_date=day, symbol="600000.SH")
+                    for day in (first, missing, end)
+                ],
+            ]
+        ),
     )
     publish_rows(
         config,
@@ -239,7 +252,17 @@ def test_recent_ops_coverage_finds_a_hole_before_the_latest_bar(config, monkeypa
     rebuild_stats(config)
     with TestClient(create_app(config, read_only=True), base_url="http://127.0.0.1") as client:
         response = client.get("/api/coverage/recent")
+        daily = client.get("/api/datasets/daily_bars")
         detail = client.get("/api/datasets/index_bars")
+        # The next read after a repair must not offer the previous gap again,
+        # even inside the version reuse interval and with the old ETag.
+        record_cell_answers(config, "daily_bars", [(missing.isoformat(), symbol)], run="recheck")
+        updated = client.get(
+            "/api/coverage/recent", headers={"If-None-Match": response.headers["etag"]}
+        )
+        assert updated.status_code == 200 and "X-CNE-Refreshing" not in updated.headers
+        assert updated.json()["datasets"][0]["counts"]["gap"] == 0
+        assert updated.json()["datasets"][0]["gap_sample"] == []
     assert response.status_code == 200, response.text
     report = response.json()
     assert report["start"] == start.isoformat()
@@ -247,11 +270,13 @@ def test_recent_ops_coverage_finds_a_hole_before_the_latest_bar(config, monkeypa
     rows = {row["dataset"]: row for row in report["datasets"]}
     assert rows["daily_bars"] == {
         "dataset": "daily_bars",
-        "counts": {"covered": 1, "empty": 1, "lost": 0, "gap": 1, "blocked": 0, "not_due": 0},
+        "counts": {"covered": 4, "empty": 1, "lost": 0, "gap": 1, "blocked": 0, "not_due": 0},
         "gap_days": 1,
         "first_gap": missing.isoformat(),
         "last_gap": missing.isoformat(),
+        "gap_sample": [{"symbol": symbol, "trade_date": missing.isoformat()}],
     }
+    assert daily.json()["gaps"]["total"] == 0
     assert rows["index_bars"]["first_gap"] == missing.isoformat()
     assert detail.status_code == 200, detail.text
     assert detail.json()["gaps"] == {"missing": [missing.isoformat()], "total": 1, "unit": "day"}

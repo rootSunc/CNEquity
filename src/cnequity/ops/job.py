@@ -215,7 +215,11 @@ def classify(
             )
         return "failed", _("The check exited with code {exit_code}.").format(exit_code=exit_code)
     if result_kind == "run_json":
-        state = aggregate([str(run["status"]) for run in runs if run.get("status")])
+        statuses = [str(run["status"]) for run in runs if run.get("status")]
+        # A pass may publish successfully and still leave instrument-days missing.
+        if payload and isinstance(payload.get("outstanding"), dict) and payload.get("status"):
+            statuses.append(payload["status"])
+        state = aggregate(statuses)
         if state is None:
             state = _stdout_state(payload) if payload else None
         if state is None:

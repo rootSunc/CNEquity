@@ -533,6 +533,9 @@ def test_launch_metadata_and_session_marker(config, monkeypatch):
 
 
 def test_classify_uses_runs_before_stdout():
+    remaining = '{"status":"degraded","outstanding":{"before":7,"filled":6,"still_owed":1}}'
+    assert classify("run_json", 0, [{"status": "success"}], remaining)[0] == "partial"
+    assert classify("run_json", 1, [{"status": "failed"}], remaining)[0] == "failed"
     assert classify("run_json", 0, [{"status": "warning"}], "")[0] == "partial"
     assert classify("run_json", 0, [], '{"status": "nothing_stale"}')[0] == "skipped"
     assert classify("gate", 1, [], "")[0] == "findings"
@@ -817,6 +820,28 @@ def test_init_resume_only_accepts_the_latest_incomplete_run(config):
     accepted = _preview(client, headers, "init.resume", {"run_id": newer})
     assert accepted["launch_token"]
     assert newer in accepted["command"]
+
+
+def test_daily_gap_preview_cannot_fall_back_to_a_market_sweep(config):
+    from cnequity.ops.catalog import OpsError, build_argv, normalize
+
+    spec = spec_for("backfill.run")
+    params = {
+        "dataset": "daily_bars",
+        "start": "2026-11-13",
+        "end": "2026-12-28",
+        "outstanding": True,
+    }
+    argv = build_argv(spec, normalize(spec, params, config), None)
+    assert "--outstanding" in argv and "--symbols" not in argv
+    for change in (
+        {"dataset": "index_bars"},
+        {"start": ""},
+        {"end": ""},
+        {"symbols": ["920023.BJ"]},
+    ):
+        with pytest.raises(OpsError):
+            normalize(spec, {**params, **change}, config)
 
 
 def test_backfill_preview_is_a_real_plan_and_confirm_starts_it(config, monkeypatch):

@@ -74,7 +74,7 @@ _REBUILD_MIN_INTERVAL = 30.0
 # How often the warm-up thread looks at the lake.
 _WATCH_INTERVAL_SECONDS = 5.0
 # Bump when a persisted summary's shape changes, so an old file is ignored.
-_DISK_FORMAT = 1
+_DISK_FORMAT = 2
 # Summaries kept on disk so a restarted server answers from its last build.
 _PERSISTED_KEYS = ("dataset-rows-raw", "bar-coverage")
 
@@ -235,11 +235,15 @@ class LakeView:
 
     # --- caching -----------------------------------------------------------
 
-    def version(self) -> tuple:
+    def version(self, *, refresh: bool = False) -> tuple:
         """:func:`lake_version` plus this view's own generation, reused for a second."""
         now = time.monotonic()
         with self._lock:
-            if self._version is not None and now - self._version_at < _VERSION_REUSE_SECONDS:
+            if (
+                not refresh
+                and self._version is not None
+                and now - self._version_at < _VERSION_REUSE_SECONDS
+            ):
                 return self._version
             generation = self._cache_generation
         version = (*lake_version(self.config), generation)
@@ -248,20 +252,21 @@ class LakeView:
                 self._version, self._version_at = version, time.monotonic()
         return version
 
-    def _cached(self, key: str, build, *, localized: bool = True):
+    def _cached(self, key: str, build, *, localized: bool = True, require_current: bool = False):
         """The summary *key* for the lake as it is now.
 
         Built once per lake version. When the lake has moved since the last
         build, the last value is answered at once and a rebuild runs in the
         background (stale-while-revalidate): a page never waits tens of
         seconds because a run published a row. Only a summary never built
-        before is built while the request waits.
+        before is built while the request waits, unless the caller needs
+        a current result before offering a repair.
         """
         if localized:
             # Cached payloads carry display text, so one per language.
             key = f"{key}@{current_language()}"
         version = self.version()
-        force = getattr(_building, "force", False)
+        force = require_current or getattr(_building, "force", False)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None and hit.version == version:
@@ -287,9 +292,9 @@ class LakeView:
             event.wait()
             with self._lock:
                 hit = self._cache.get(key)
-            if hit is not None:
+            if hit is not None and (not require_current or hit.version == version):
                 return hit.value
-            return self._cached(key, build, localized=False)
+            return self._cached(key, build, localized=False, require_current=require_current)
         return self._build(key, build, version, event)
 
     def _build(self, key: str, build, version: tuple, event: threading.Event):
@@ -528,7 +533,7 @@ class LakeView:
         from equitylake_core.plan import Scope
 
         def _build() -> dict:
-            end = self.anchor()
+            end = current_anchor(self.config)
             start = end - timedelta(days=SYNC_DAYS)
             result: dict[str, Any] = {"start": start, "end": end, "datasets": []}
             if self.config.lake_profile in {"demo", "sample"}:
@@ -544,7 +549,8 @@ class LakeView:
                 plan = planned(self.config, catalog, Scope(start, end), names)
             for name in names:
                 dataset = plan[name]
-                periods = dataset.cells.filter(pl.col("state") == "gap")["period"]
+                gaps = dataset.cells.filter(pl.col("state") == "gap")
+                periods = gaps["period"]
                 result["datasets"].append(
                     {
                         "dataset": name,
@@ -552,11 +558,20 @@ class LakeView:
                         "gap_days": periods.n_unique(),
                         "first_gap": periods.min(),
                         "last_gap": periods.max(),
+                        "gap_sample": (
+                            gaps.select(symbol="entity", trade_date="period")
+                            .sort("trade_date", "symbol")
+                            .head(20)
+                            .to_dicts()
+                            if name == "daily_bars"
+                            else []
+                        ),
                     }
                 )
             return {**result, "status": "planned"}
 
-        return self._cached("bar-coverage", _build, localized=False)
+        # A stale hit could immediately offer to re-run a completed repair.
+        return self._cached("bar-coverage", _build, localized=False, require_current=True)
 
     def _catalog(self) -> pl.DataFrame:
         """``list_datasets()`` joined with the measured rows and bytes."""

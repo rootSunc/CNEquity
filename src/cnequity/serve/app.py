@@ -106,12 +106,18 @@ class Health(BaseModel):
     stats_generated_at: datetime | None
 
 
+class MissingBar(BaseModel):
+    symbol: str
+    trade_date: date
+
+
 class BarCoverage(BaseModel):
     dataset: str
     counts: dict[str, int] | None = Field(description="Planner counts, or null without owed cells.")
     gap_days: int
     first_gap: date | None
     last_gap: date | None
+    gap_sample: list[MissingBar]
 
 
 class RecentBarCoverage(BaseModel):
@@ -493,7 +499,9 @@ async def _versioned(request: Request, call_next):
 
     from cnequity.serve.lake import STALE_KEYS
 
-    version = await run_in_threadpool(request.app.state.view.version)
+    version = await run_in_threadpool(
+        request.app.state.view.version, refresh=request.url.path == "/api/coverage/recent"
+    )
     digest = hashlib.sha1(
         repr((version, current_language(), request.url.query)).encode()
     ).hexdigest()[:20]

@@ -137,7 +137,8 @@ test("coverage uses planned gaps for previews and preserves empty and unknown st
   const report = {
     status: "planned", start: "2026-10-01", end: "2026-11-06",
     datasets: [
-      { dataset: "daily_bars", counts: { gap: 3, empty: 2 }, first_gap: "2026-10-14", last_gap: "2026-10-15" },
+      { dataset: "daily_bars", counts: { gap: 3, empty: 2 }, first_gap: "2026-10-14", last_gap: "2026-10-15",
+        gap_sample: [{ symbol: "920023.BJ", trade_date: "2026-10-14" }] },
       { dataset: "index_bars", counts: null },
     ],
   };
@@ -145,7 +146,11 @@ test("coverage uses planned gaps for previews and preserves empty and unknown st
   assert.match(html, /data-tone="warn">待补 3 个证券日/);
   assert.match(html, /已确认无数据 2 个证券日/);
   assert.match(html, /覆盖未能判定/);
-  assert.match(html, /dataset=daily_bars&amp;start=2026-10-14&amp;end=2026-10-15/);
+  assert.match(html, /920023.BJ 2026-10-14/);
+  assert.match(html, /dataset=daily_bars&amp;start=2026-10-01&amp;end=2026-11-06&amp;outstanding=1/);
+  const index = barCoverageHtml({ ...report, datasets: [{ dataset: "index_bars", counts: { gap: 1 }, first_gap: "2026-10-14", last_gap: "2026-10-14" }] }, () => true);
+  assert.match(index, /dataset=index_bars&amp;start=2026-10-14&amp;end=2026-10-14/);
+  assert.doesNotMatch(index, /outstanding/);
   assert.doesNotMatch(barCoverageHtml(report, () => false), /op=backfill.run/);
   assert.equal(coverageQuiet(report), false);
   assert.equal(coverageQuiet({ status: "planned", datasets: [{ dataset: "daily_bars", counts: { gap: 0 } }] }), true);

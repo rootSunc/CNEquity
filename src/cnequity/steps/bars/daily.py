@@ -344,6 +344,20 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
                 row["symbol"], (row.get("list_date"), row.get("delist_date"), row.get("asset_type"))
             )
         symbols = list(dict.fromkeys([*symbols, *(row["symbol"] for row in discovered)]))
+    owed = backfill_of(config).owed_bar_keys
+    if owed:
+        halted = gapfill._replay_owed_beijing_halts(config, run_id, owed)
+        if halted:
+            remaining = {s for s, day in owed if (s, date.fromisoformat(day)) not in halted}
+            symbols = [s for s in symbols if s in remaining]
+            if not symbols:
+                return {
+                    "status": "success",
+                    "rows_read": len(halted),
+                    "rows_written": 0,
+                    "expected_no_data": len(halted),
+                    "usable_result": True,
+                }
     redo = backfill_of(config).redo if backfill_of(config).active else "gaps"
     metadata = instrument_metadata(config)
     bar_universe = bar_scope._placeholder_bar_universe(config, spans)
@@ -459,7 +473,11 @@ def _step_daily_bars(config: Config, trade_date: date, run_id: str, context: dic
         # Both snapshots describe the session in progress during market hours,
         # so an init then has no tip for the last closed one. TDX is asked for
         # each symbol's window anyway and has that day, with its amount.
-        tip_from_tdx = backfill_of(config).active and not tip_covered and fallback_start < end
+        tip_from_tdx = (
+            backfill_of(config).active
+            and not tip_covered
+            and (fallback_start < end or owed is not None)
+        )
         bj_history = tip_fetch._fetch_bj_history_via_tdx(
             config,
             fetch_fallback_symbols,

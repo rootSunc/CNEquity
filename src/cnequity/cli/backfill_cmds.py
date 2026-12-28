@@ -126,7 +126,7 @@ from cnequity.run_scope import (
     is_flag=True,
     help=(
         N_(
-            "Repair only the keys owed by tolerated gaps; scope and window come from the debt ledger, ignoring --symbols/--start/--end. Filled keys are cleared from the ledger; keys still missing stay owed."
+            "Repair only outstanding keys. For daily_bars, give both --start and --end to limit the repair to that window. Add --plan to preview those gaps."
         )
     ),
 )
@@ -254,14 +254,41 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
     if request.source and dataset == "margin_trading":
         cfg.margin_trading_source = request.source
     if request.outstanding:
+        if plan:
+            rows = _planned_owed_rows(cfg, dataset, request.start, request.end)
+            targets = sorted({row["symbol"] for row in rows})
+            preview = _backfill_plan(
+                cfg, dataset, request.start, request.end, targets, request.workers, []
+            )
+            preview.update(
+                scope="outstanding",
+                outstanding=len(rows),
+                gap_sample=rows[:20],
+            )
+            emit_json(preview, indent=2, default=str, ensure_ascii=False)
+            return
         attach_log_file(cfg, f"backfill-{dataset}")
-        owed = settle_owed_derivations(cfg)
-        result = _repair_outstanding(cfg, dataset, request.workers)
+        if request.end:
+            owed = None
+            result = _repair_outstanding(
+                cfg, dataset, request.workers, since=request.start, until=request.end
+            )
+        else:
+            owed = settle_owed_derivations(cfg)
+            result = _repair_outstanding(cfg, dataset, request.workers)
         if owed:
             result["owed_derivations"] = owed
         emit_json(result, indent=2, default=str)
         if _fetched_nothing(result):
-            _explain_fetched_nothing(result)
+            if request.end:
+                click.echo(
+                    _(
+                        "No missing daily bars were resolved. Check the trading status and source responses for the instrument-days in gap_sample."
+                    ),
+                    err=True,
+                )
+            else:
+                _explain_fetched_nothing(result)
             raise SystemExit(1)
         if code := _run_status_exit_code(result["status"], result.get("reason_code")):
             raise SystemExit(code)
@@ -1091,11 +1118,14 @@ def _repair_outstanding(
     workers: int,
     *,
     since: date | None = None,
+    until: date | None = None,
     owed_rows: list[dict] | None = None,
 ) -> dict:
     """:func:`_repair_passes`, with revision retention applied once at the end."""
     with retention_once(cfg) as retention:
-        result = _repair_passes(cfg, dataset, workers, since=since, owed_rows=owed_rows)
+        result = _repair_passes(
+            cfg, dataset, workers, since=since, until=until, owed_rows=owed_rows
+        )
     result.update(retention)
     return result
 
@@ -1106,6 +1136,7 @@ def _repair_passes(
     workers: int,
     *,
     since: date | None = None,
+    until: date | None = None,
     owed_rows: list[dict] | None = None,
 ) -> dict:
     """Repair the owed keys a year at a time and close with truthful remaining coverage.
@@ -1120,11 +1151,18 @@ def _repair_passes(
     from cnequity.steps.bars.bar_scope import _last_final_session
 
     planned = owed_rows is None
-    owed = _planned_owed_rows(cfg, dataset, since) if planned else owed_rows
+    owed = _planned_owed_rows(cfg, dataset, since, until) if planned else owed_rows
     if since is not None:
         owed = [row for row in owed if str(row.get("trade_date") or "") >= since.isoformat()]
+    if until is not None:
+        owed = [row for row in owed if row["trade_date"] <= until.isoformat()]
     if not owed:
-        return {"dataset": dataset, "status": "success", "outstanding": 0, "note": "nothing owed"}
+        return {
+            "dataset": dataset,
+            "status": "success",
+            "outstanding": {"before": 0, "filled": 0, "still_owed": 0} if until else 0,
+            "note": "nothing owed",
+        }
 
     # A key for a session that has not closed yet would make its whole monthly
     # pass fail the finality guard, and every other key in that month with it:
@@ -1158,8 +1196,11 @@ def _repair_passes(
     if not buckets:
         return {
             "dataset": dataset,
-            "status": "success",
-            "outstanding": len(owed),
+            "status": "degraded" if until else "success",
+            "outstanding": {"before": len(owed), "filled": 0, "still_owed": len(owed)}
+            if until
+            else len(owed),
+            "gap_sample": owed[:20],
             "note": "every owed key is for a session that is not final yet",
         }
 
@@ -1252,11 +1293,14 @@ def _repair_passes(
             }
         )
         lineage_degraded = lineage.get("status") in {"failed", "degraded"}
+    remaining = []
     if planned:
         wanted = {(row["symbol"], row["trade_date"]) for row in owed}
         left = {
-            (row["symbol"], row["trade_date"]) for row in _planned_owed_rows(cfg, dataset, since)
+            (row["symbol"], row["trade_date"])
+            for row in _planned_owed_rows(cfg, dataset, since, until)
         }
+        remaining = [row for row in owed if (row["symbol"], row["trade_date"]) in left][:20]
         filled = len(wanted - left)
         settled = {"before": len(wanted), "filled": filled, "still_owed": len(wanted & left)}
     else:
@@ -1275,20 +1319,26 @@ def _repair_passes(
         "failed_passes": failures,
         "followups": followups,
         "outstanding": settled,
+        "gap_sample": remaining,
         "result_schema_version": 2,
         "execution_status": "failed" if fatal or (failures and not filled) else "completed",
         **_coverage_result(filled, settled["still_owed"]),
     }
 
 
-def _planned_owed_rows(cfg, dataset: str, since: date | None = None) -> list[dict]:
-    """The (symbol, trade_date) keys the coverage planner owes, from *since* to today."""
+def _planned_owed_rows(
+    cfg, dataset: str, since: date | None = None, until: date | None = None
+) -> list[dict]:
+    """The planner's gaps in the requested window, inclusive."""
     from cnequity.quality.planned_coverage import owed_cells
 
-    return [
+    rows = [
         {"symbol": symbol, "trade_date": day.isoformat()}
-        for symbol, day in owed_cells(cfg, dataset, since, shanghai_today())
+        for symbol, day in owed_cells(cfg, dataset, since, until or shanghai_today())
     ]
+    if until is not None:
+        rows.sort(key=lambda row: (row["trade_date"], row["symbol"]))
+    return rows
 
 
 # Datasets whose universe comes from a config block rather than from

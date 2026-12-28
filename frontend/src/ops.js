@@ -142,10 +142,19 @@ function jobStamp(job) {
   }).format(parsed);
 }
 
-function jobNextStep(job) {
+export function jobNextStep(job) {
   const state = job.state;
   if (state === "running" || state === "queued") return "";
   const op = job.op || "";
+  const summary = job.result?.summary;
+  const gaps = summary?.outstanding;
+  if (op === "backfill.run" && Number.isInteger(gaps?.still_owed)) {
+    const result = tr(`回填前 ${gaps.before} 个证券日，已解决 ${gaps.filled} 个，仍待补 ${gaps.still_owed} 个。`,
+      `Of ${gaps.before} missing instrument-sessions, ${gaps.filled} resolved and ${gaps.still_owed} remain.`);
+    if (!gaps.still_owed) return esc(result);
+    const sample = (summary.gap_sample || []).map(({ symbol, trade_date }) => `${symbol} ${trade_date}`).join(", ");
+    return esc(result + tr("请核对剩余日期的交易状态和数据源返回值。", " Check the trading status and source response for the remaining dates. ") + sample);
+  }
   const runId = (job.runs || []).find((run) => run.run_id)?.run_id || "";
   const link = (opId, label) => {
     const query = new URLSearchParams({ op: opId });
@@ -1002,6 +1011,9 @@ export function fieldProblems(opId, params, { today = "", facts = new Map() } = 
   const start = String(params.start || "");
   const end = String(params.end || "");
   const date = String(params.trade_date || "");
+  if (opId === "backfill.run" && params.outstanding && (params.dataset !== "daily_bars" || !start || !end || params.symbols?.length)) {
+    problems.push({ blocking: true, text: tr("只补日线缺口时，请选择日线，填好起止日期并留空证券列表。", "For missing daily bars, select daily_bars, set both dates and leave instruments empty.") });
+  }
   if (start && end && start > end) {
     problems.push({ blocking: true, text: tr(`起点 ${start} 晚于终点 ${end}。`, `The start ${start} is after the end ${end}.`) });
   }
@@ -1157,6 +1169,21 @@ async function showForm(ctx, home, opId, preset, current) {
   host.querySelector?.("input, select, button")?.focus?.();
 }
 
+export function dailyGapPreview(plan) {
+  let parsed;
+  try {
+    parsed = JSON.parse(plan);
+  } catch {
+    return "";
+  }
+  if (parsed?.scope !== "outstanding" || !Number.isInteger(parsed.outstanding)) return "";
+  if (!parsed.outstanding) return tr("复查后已无待补日线。", "No daily bars are missing after rechecking.");
+  const count = parsed.outstanding;
+  const symbols = parsed.symbols?.length || 0;
+  return tr(`本次只补 ${symbols} 只证券的 ${count} 个缺失证券日。执行时会复查缺口，保留已有日线。`,
+    `Only ${count} missing instrument-sessions across ${symbols} instruments will be retried. Gaps are rechecked at launch and existing bars are preserved.`);
+}
+
 async function previewCard(ctx, home, card, params, current, target, isCurrent = () => true) {
   const { api, esc } = ctx;
   if (!target) return;
@@ -1179,8 +1206,12 @@ async function previewCard(ctx, home, card, params, current, target, isCurrent =
   const blockers = (body.blockers || []).map((item) => `<li>${esc(item)}</li>`).join("");
   const hints = (body.hints || []).map((item) => `<li>${esc(item)}</li>`).join("");
   const ackItems = body.acknowledgements || [];
-  const startLabel = ackItems.length ? pick(ackItems[0], "text") : tr("启动", "Start");
+  const gapPreview = params.outstanding ? dailyGapPreview(body.plan) : "";
+  const startLabel = gapPreview
+    ? tr("确认只补窗口内的日线缺口", "Confirm repair of missing daily bars in this window")
+    : ackItems.length ? pick(ackItems[0], "text") : tr("启动", "Start");
   target.innerHTML = `<p class="panel-note">${tr("将执行", "Will run")} <code>${esc(body.command)}</code></p>
+    ${gapPreview ? `<p class="panel-note">${esc(gapPreview)}</p>` : ""}
     ${body.plan ? `<details class="ops-plan"><summary>${tr("查看执行计划", "Show the plan")}</summary><pre class="ops-log">${esc(body.plan)}</pre></details>` : ""}
     ${blockers ? `<ul class="ops-list err">${blockers}</ul>` : ""}
     ${hints ? `<ul class="ops-list">${hints}</ul>` : ""}

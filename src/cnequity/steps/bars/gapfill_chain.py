@@ -202,6 +202,7 @@ def _gapfill_multiday_via_kline(
     """
     import polars as pl
 
+    from cnequity.steps.bars.staging import _owed_session_keys
     from cnequity.storage import StagingWriter
 
     if not symbols:
@@ -209,7 +210,9 @@ def _gapfill_multiday_via_kline(
 
     requested = list(dict.fromkeys(symbols))
     sessions = list_trading_dates(config, start, end)
-    expected_keys = gapfill._expected_session_keys(config, requested, sessions, start, end)
+    expected_keys = _owed_session_keys(config, run_id, set(requested), start, end)
+    if expected_keys is None:
+        expected_keys = gapfill._expected_session_keys(config, requested, sessions, start, end)
     writer = StagingWriter(config.staging_root)
 
     def staged_keys() -> set[tuple[str, date]]:

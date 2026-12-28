@@ -35,6 +35,7 @@ def test_coverage_splits_symbols_by_capability():
     assert unserved("baostock", symbols) == ["920000.BJ"]
     assert served("bse_boards", symbols) == ["920000.BJ"]
     assert not serves("tdx_intraday", "920000.BJ")
+    assert served("tdx_minute_bars", symbols) == symbols
     assert unserved_exchanges("baostock") == ("BJ",)
     frame = pl.DataFrame({"symbol": symbols})
     assert frame.filter(serves_expr("cninfo_issuer_directory"))["symbol"].to_list() == symbols[:2]

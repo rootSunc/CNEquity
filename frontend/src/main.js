@@ -2,6 +2,7 @@
 // dataset (#/dataset/<name>[/state|meta]).
 import { renderStorage, closeStorage } from "./storage.js";
 import { closeOps, renderOps, setRunBoardPainter } from "./ops.js";
+import { barCoverageHtml } from "./ops-today.js";
 import { configDriftBanner } from "./drift.js";
 import { closeRunStream, renderRunDetail, renderRuns } from "./runs.js";
 import { closeRealtime, renderRealtime } from "./realtime.js";
@@ -883,6 +884,9 @@ function coverageBar(d, anchor, writable) {
 
 function gapsNote(d) {
   const g = d.gaps;
+  if (d.dataset === "daily_bars" && d.coverage_start && !g.total) {
+    return `<p class="muted">${tr("覆盖区间内没有整日缺失。单只证券的缺口见下方近期检查。", "No entire trading day is missing. See the recent check below for individual instruments.")}</p>`;
+  }
   if (!g.total) return d.coverage_start ? `<p class="muted">${tr("覆盖区间内无缺口。", "No gaps inside the covered range.")}</p>` : "";
   const cadence =
     d.max_staleness_days > 1
@@ -946,7 +950,8 @@ function stateTab(d, prov, anchor, writable) {
   );
 
   return `
-    <h3>${tr("覆盖", "Coverage")}</h3>${coverageBar(d, anchor, writable)}${resampleNote(d, writable)}${gapsNote(d)}
+    <h3>${d.dataset === "daily_bars" ? tr("按交易日覆盖", "Trading day coverage") : tr("覆盖", "Coverage")}</h3>${coverageBar(d, anchor, writable)}${resampleNote(d, writable)}${gapsNote(d)}
+    ${d.dataset === "daily_bars" ? `<h3>${tr("近期逐证券覆盖", "Recent coverage by instrument")}</h3><div id="recent-bars">${tr("正在检查…", "Checking…")}</div>` : ""}
     <h3>${tr("分区体量", "Partition size")}</h3>
     <div class="controls" id="parts-mode">
       <button type="button" class="button button-primary" data-part-mode="both">${tr("同时", "Both")}</button>
@@ -1349,6 +1354,16 @@ async function renderDetail(name, tab, view) {
     </section>`, "datasets");
 
   if (tab === "state") {
+    if (name === "daily_bars") {
+      const target = document.getElementById("recent-bars");
+      api("/api/coverage/recent").then((report) => {
+        if (!view.live()) return;
+        const datasets = report.datasets.filter((row) => row.dataset === name);
+        target.innerHTML = barCoverageHtml({ ...report, datasets }, () => writable);
+      }).catch(() => {
+        if (view.live()) target.textContent = tr("近期逐证券覆盖检查失败。", "Recent instrument coverage check failed.");
+      });
+    }
     provenanceSeries(document.getElementById("prov"), series);
     const paintParts = (mode) => {
       partitionSeries(document.getElementById("parts"), parts, mode);
