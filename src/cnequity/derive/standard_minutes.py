@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from collections import Counter
 from datetime import date, timedelta
+from functools import cache
 
 import polars as pl
 
 from cnequity.domain.market_time import is_session_final, shanghai_today
 from cnequity.domain.schemas import DAILY_BARS_SCHEMA, MINUTE_BARS_SCHEMA
-from cnequity.quality.minute_evidence import Lookup, verify_prices
+from cnequity.quality.minute_evidence import Lookup, verify_prices, verify_shifts
 from cnequity.quality.minute_reconciliation import (
     ACTIVE,
     BAR,
@@ -82,6 +83,24 @@ def _changes(
             )
         )
     )
+    if method == "aggregate_1m":
+        details = {"input": ONE, "bars": 5, "resample_version": RESAMPLE_VERSION}
+        delta = diff.with_columns(rule=pl.lit(method), evidence=pl.lit(json.dumps(details)))
+        if proof:
+            witnessed = pl.DataFrame(
+                [
+                    (
+                        *key,
+                        "aggregate_1m+snapshot",
+                        json.dumps({**details, **value}, sort_keys=True),
+                    )
+                    for key, value in proof.items()
+                ],
+                schema=[*BAR, "rule", "evidence"],
+                orient="row",
+            )
+            delta = delta.update(witnessed, on=BAR)
+        return delta
     if proof:
         evidence = pl.Series(
             "evidence",
@@ -92,12 +111,7 @@ def _changes(
             dtype=pl.String,
         )
     else:
-        details = (
-            {"input": ONE, "bars": 5, "resample_version": RESAMPLE_VERSION}
-            if method == "aggregate_1m"
-            else {}
-        )
-        evidence = pl.lit(json.dumps(details)).alias("evidence")
+        evidence = pl.lit("{}").alias("evidence")
     rule = pl.lit(method)
     if method == "price" and proof:
         rule = pl.Series(
@@ -189,6 +203,9 @@ def plan_day(
         stats["unsettled_days"] += 1
         return {}
     protected = protected or {}
+    # Price and boundary checks share one snapshot request per symbol-day.
+    if lookup is not None:
+        lookup = cache(lookup)
     fine = eligible(one, 1)
     native = eligible(five, 5)
     stats["incomplete_1m"] += one.filter(ACTIVE)["symbol"].n_unique() - fine["symbol"].n_unique()
@@ -227,17 +244,21 @@ def plan_day(
             compared = compare_intervals(rolled, original)
             native_days = original.filter(pl.col("source") != "derived").select(DAY).unique()
             stats.update({"input_5m_" + k: v for k, v in counts(compared).items()})
-            # Use a full session or none. Preserve a conflicting feed for investigation.
-            conflict = (
-                compared.join(native_days, on=DAY, how="semi")
-                .filter(
-                    pl.col("volume_diff")
-                    | pl.col("amount_diff")
-                    | (pl.col("close") != pl.col("close_expected"))
-                )
-                .select(DAY)
-                .unique()
+            disputed = compared.join(native_days, on=DAY, how="semi").filter(
+                pl.col("volume_diff")
+                | pl.col("amount_diff")
+                | (pl.col("close") != pl.col("close_expected"))
             )
+            conflict = disputed.select(DAY).unique()
+            shifts = {}
+            if lookup is not None and not disputed.is_empty():
+                shifts = verify_shifts(disputed, build, native, daily, lookup)
+                if shifts:
+                    accepted = (
+                        pl.DataFrame(list(shifts), schema=BAR, orient="row").select(DAY).unique()
+                    )
+                    stats["verified_5m_shift_days"] += accepted.height
+                    conflict = conflict.join(accepted, on=DAY, how="anti")
             stats["conflicting_5m_days"] += conflict.height
             group = group.join(conflict, on=DAY, how="anti")
             rebuilt = (
@@ -250,7 +271,7 @@ def plan_day(
                 .select(COLUMNS)
             )
             old = original.join(group.select(DAY), on=DAY, how="semi")
-            delta = _changes(old, rebuilt, "aggregate_1m")
+            delta = _changes(old, rebuilt, "aggregate_1m", shifts)
             if not delta.is_empty():
                 journal.add(FIVE, day, delta)
                 stats["aggregated_5m_days"] += delta.select(DAY).n_unique()

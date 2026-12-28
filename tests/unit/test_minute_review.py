@@ -1,5 +1,7 @@
 """A minute decision needs a complete input, interval evidence and a reversible publication."""
 
+import json
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import polars as pl
@@ -10,7 +12,8 @@ from tests.catalog_seed import publish_rows
 from cnequity.cli.main import cli
 from cnequity.config import Config
 from cnequity.config.bootstrap import path_for_toml
-from cnequity.datasets.minute_bars.evidence import Evidence, agree
+from cnequity.datasets.minute_bars.evidence import BeijingSnapshots, Evidence, agree
+from cnequity.derive.standard_minutes import plan_day
 from cnequity.quality.minute_evidence import verify_prices
 from cnequity.quality.minute_reconciliation import (
     BAR,
@@ -23,7 +26,7 @@ from cnequity.quality.minute_reconciliation import (
 from cnequity.query import load, resample_minute_history, resample_trade_bars
 from cnequity.steps.finalize import step_compact
 from cnequity.storage import StagingWriter
-from cnequity.storage.minute_decisions import FIVE, ONE, decode, events
+from cnequity.storage.minute_decisions import FIVE, ONE, Journal, decode, events
 from cnequity.storage.repairs.minutes import review_minutes
 
 DAY = date(2024, 6, 28)
@@ -119,6 +122,113 @@ def test_offsets_do_not_hide_intraday_disagreement():
     assert not daily_comparison(shifted, reference())["volume_diff"].item()
     old = reference().with_columns(data_version=pl.lit("v1"), volume=pl.lit(240))
     assert not daily_comparison(shifted, old)["volume_diff"].item()
+
+
+def shifted_pair():
+    return bars(5).with_columns(
+        pl.Series("volume", [400, 600] + [500] * 46),
+        pl.Series("amount", [4000.0, 6000.001] + [5000.0] * 46),
+        pl.Series("close", [9.99] + [10.0] * 47),
+        pl.Series("low", [9.99] + [10.0] * 47),
+    )
+
+
+def test_compact_confirms_both_intervals_and_preserves_a_reversal(lake, monkeypatch):
+    publish_rows(lake, "daily_bars", reference(high=10.0))
+    publish_rows(lake, ONE, bars())
+    native = shifted_pair()
+    requests = []
+
+    def fetch(self, host, symbol, day):
+        requests.append((host, symbol, day))
+        return [dict(hour=9, minute=m, price_raw=1000, vol=1) for m in range(30, 40)]
+
+    monkeypatch.setattr(BeijingSnapshots, "_read", fetch)
+    lake.minute_bars_verify_ticks = 1
+    lake.tdx_host_pool = ["one:1", "two:1"]
+    writer = StagingWriter(lake.staging_root)
+    writer.write_batch(FIVE, "boundary", "batch", native)
+    stats = step_compact(lake, DAY, "boundary", {})["minute_review"]
+    assert stats["verified_5m_shift_days"] == stats["tick_sessions_requested"] == 1
+    assert stats["conflicting_5m_days"] == 0
+    assert requests == [(host, SYM, DAY) for host in lake.tdx_host_pool]
+    restored = load(FIVE, config=lake).sort(BAR)
+    rolled = resample_trade_bars(bars(), "5m")
+    assert restored.select(rolled.columns).equals(rolled)
+    changes = decode(events(lake)["payload"].item()).sort(BAR)
+    assert changes["rule"].to_list() == ["aggregate_1m+snapshot"] * 2 + ["aggregate_1m"] * 46
+    proof = json.loads(changes["evidence"][0])
+    assert proof["hosts"] == lake.tdx_host_pool and proof["interval_lots"] == 5
+    assert proof["paired_with"] == changes["bar_time"][1].isoformat()
+    assert review_minutes(lake, fetch_ticks=True)["changes"] == 0
+    assert review_minutes(lake, apply=True, undo="boundary")["changes"] == 48
+    assert load(FIVE, config=lake).select(native.columns).sort(BAR).equals(native)
+    assert review_minutes(lake, fetch_ticks=True)["changes"] == 0
+    assert len(requests) == 2
+
+
+def test_shift_requires_complete_adjacent_conservation_and_evidence():
+    shifted = shifted_pair()
+    fine = bars()
+    daily = reference(high=10.0)
+    first = (574, 1000, 5)
+    second = (575, 1000, 5)
+
+    def plan(five=shifted, one=fine, ref=daily, lookup=None):
+        return plan_day(
+            DAY, one, five, ref, journal=Journal("preview"), stats=Counter(), lookup=lookup
+        )
+
+    def unexpected(*_):
+        pytest.fail("unqualified session requested evidence")
+
+    assert not plan()
+    assert not plan(lookup=unexpected, ref=daily.clear())
+    assert not plan(lookup=unexpected, one=bars().head(239))
+    assert not plan(lookup=unexpected, one=bars().with_columns(source=pl.lit("other")))
+    for rejected in [
+        shifted.head(47),
+        shifted.with_columns(source=pl.lit("other")),
+        shifted.with_columns(pl.Series("amount", [4000.0, 6010.0] + [5000.0] * 46)),
+        shifted.with_columns(pl.Series("volume", [400, 500] + [500] * 46)),
+        shifted.with_columns(pl.Series("amount", [6000.0, 4000.0] + [5000.0] * 46)),
+        shifted.with_columns(volume=pl.lit(500, dtype=pl.Int64)),
+        shifted.with_columns(
+            pl.Series("volume", [400, 500, 600] + [500] * 45),
+            pl.Series("amount", [4000.0, 5000.0, 6000.0] + [5000.0] * 45),
+        ),
+    ]:
+        assert not plan(five=rejected, lookup=unexpected)
+    for obs in [
+        None,
+        Evidence(("left:1", "left:2"), (first, second)),
+        Evidence(("left", "right"), (first,)),
+        Evidence(("left", "right"), (first, (575, 1000, 4))),
+        Evidence(("left", "right"), ((574, 999, 5), second)),
+    ]:
+        assert not plan(lookup=lambda *_args, result=obs: result)
+
+
+def test_price_and_shift_use_one_observation_per_session():
+    requests = []
+
+    def both(symbol, day):
+        requests.append((symbol, day))
+        return Evidence(
+            ("left", "right"), ((570, 1100, 0), (570, 1000, 1), (574, 1000, 4), (575, 1000, 5))
+        )
+
+    result = plan_day(
+        DAY,
+        bars(),
+        shifted_pair(),
+        reference(),
+        journal=Journal("preview"),
+        stats=Counter(),
+        lookup=both,
+    )
+    assert requests == [(SYM, DAY)]
+    assert result[ONE]["high"].max() == result[FIVE]["high"].max() == 11
 
 
 def test_only_independently_witnessed_intervals_are_eligible():

@@ -74,6 +74,11 @@ def daily_comparison(frame: pl.DataFrame, daily: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def amount_tolerance(amount):
+    """Allow cent rounding and the precision of the vendor's turnover field."""
+    return 0.01 + amount * 1e-6
+
+
 def compare_intervals(expected: pl.DataFrame, actual: pl.DataFrame) -> pl.DataFrame:
     """Keep intraday discrepancies even when adjacent volume errors cancel."""
     return (
@@ -84,7 +89,7 @@ def compare_intervals(expected: pl.DataFrame, actual: pl.DataFrame) -> pl.DataFr
             price_diff=pl.any_horizontal(pl.col(k) != pl.col(k + "_expected") for k in PRICES),
             volume_diff=pl.col("volume") != pl.col("volume_expected"),
             amount_diff=(pl.col("amount") - pl.col("amount_expected")).abs()
-            > 0.01 + pl.col("amount") * 1e-6,
+            > amount_tolerance(pl.col("amount")),
         )
     )
 

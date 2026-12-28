@@ -1,15 +1,21 @@
-"""Price-only proposals supported by a specific interval of a completed session."""
+"""Corroborate price corrections and 5m interval boundaries in a settled session."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
 import polars as pl
 
 from cnequity.datasets.minute_bars.evidence import Evidence
-from cnequity.quality.minute_reconciliation import BAR, PRICES, daily_comparison
+from cnequity.quality.minute_reconciliation import (
+    BAR,
+    DAY,
+    PRICES,
+    amount_tolerance,
+    daily_comparison,
+)
 from cnequity.query.resample import resample_trade_bars
 
 Lookup = Callable[[str, date], Evidence | None]
@@ -22,10 +28,93 @@ def _end(clock: int, step: int) -> int:
     return min(stop, start + ((clock - start) // step + 1) * step)
 
 
-def _propose(rows: pl.DataFrame, reference: dict, obs: Evidence, step: int):
+def _buckets(obs: Evidence, step: int):
     buckets = defaultdict(list)
     for clock, price, lots in obs.prints:
         buckets[_end(clock, step)].append((clock, price / 100, lots))
+    return buckets
+
+
+def _offsets(left: dict, right: dict) -> bool:
+    """Only redistribute volume and turnover within an adjacent pair."""
+    if right["bar_time"] - left["bar_time"] != timedelta(minutes=5):
+        return False
+    for row in (left, right):
+        if not (row["volume_diff"] and row["amount_diff"]):
+            return False
+        shares = row["volume_expected"] - row["volume"]
+        amount = row["amount_expected"] - row["amount"]
+        if shares * amount <= 0 or row["volume_expected"] <= 0 or row["amount_expected"] <= 0:
+            return False
+    volume = left["volume"] + right["volume"]
+    if volume != left["volume_expected"] + right["volume_expected"]:
+        return False
+    turnover = left["amount"] + right["amount"]
+    expected = left["amount_expected"] + right["amount_expected"]
+    return abs(turnover - expected) <= amount_tolerance(turnover)
+
+
+def verify_shifts(
+    conflicts: pl.DataFrame,
+    fine: pl.DataFrame,
+    native: pl.DataFrame,
+    daily: pl.DataFrame,
+    lookup: Lookup,
+) -> dict:
+    """Return evidence only if every disagreement in a complete day is explained.
+
+    Snapshots verify share counts and final prices. They cannot establish turnover
+    from rounded lots, so take amounts only from 1m and require pair conservation.
+    """
+    days = conflicts.filter(pl.col("symbol").str.ends_with(".BJ")).select(DAY).unique()
+    if days.is_empty() or daily.is_empty():
+        return {}
+    for frame in (fine, native):
+        days = (
+            frame.join(days, on=DAY, how="semi")
+            .group_by(DAY)
+            .agg((pl.col("source") == "tdx_protocol").fill_null(False).all().alias("tdx"))
+            .filter("tdx")
+            .select(DAY)
+        )
+    if days.is_empty():
+        return {}
+    checked = daily_comparison(fine.join(days, on=DAY, how="semi"), daily)
+    matches = checked.filter(~pl.col("price_diff") & ~pl.col("amount_diff")).select(DAY)
+    candidates = conflicts.join(matches, on=DAY, how="semi").sort(BAR)
+    proof = {}
+    for (symbol, day), bars in candidates.partition_by(DAY, as_dict=True).items():
+        rows = bars.to_dicts()
+        if len(rows) % 2 or not all(
+            _offsets(a, b) for a, b in zip(rows[::2], rows[1::2], strict=True)
+        ):
+            continue
+        obs = lookup(symbol, day)
+        if not obs or len({host.partition(":")[0] for host in obs.hosts}) != 2:
+            continue
+        buckets = _buckets(obs, 5)
+        verified = {}
+        for i, row in enumerate(rows):
+            at = row["bar_time"]
+            tape = buckets[at.hour * 60 + at.minute]
+            if not tape:
+                break
+            lots = sum(t[2] for t in tape)
+            if lots * 100 != row["volume_expected"] or tape[-1][1] != row["close_expected"]:
+                break
+            verified[symbol, day, at] = {
+                "hosts": obs.hosts,
+                "interval_lots": lots,
+                "last": tape[-1][1],
+                "paired_with": rows[i - 1 if i % 2 else i + 1]["bar_time"].isoformat(),
+            }
+        else:
+            proof.update(verified)
+    return proof
+
+
+def _propose(rows: pl.DataFrame, reference: dict, obs: Evidence, step: int):
+    buckets = _buckets(obs, step)
     changed_sides = {
         side
         for side, extreme in (("high", max), ("low", min))
