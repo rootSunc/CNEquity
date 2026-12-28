@@ -107,9 +107,8 @@ def resolve_scope(config: Config) -> list[str]:
             f"unknown [trade_ticks].scope {scope!r} (expected 'watchlist' or 'index:<symbol>')"
         )
 
-    # TDX has no Beijing route for transaction records — the adapter raises on
-    # those rather than returning empty, so dropping them here keeps a scope
-    # that happens to include one from reading as a wall of failures.
+    # Keep unsupported Beijing symbols out of the scope before the adapter
+    # rejects them once per session.
     from cnequity.domain.market_profile import served
 
     symbols = served("tdx_intraday", symbols)

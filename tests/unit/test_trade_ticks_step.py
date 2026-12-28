@@ -77,8 +77,6 @@ def test_an_index_scope_without_constituents_names_the_ticks_fix(tmp_path):
 
 
 def test_beijing_symbols_are_dropped_rather_than_failing_every_session(tmp_path):
-    # TDX has no Beijing tick route and the adapter raises on those, so leaving
-    # them in a scope would turn one config typo into a wall of failures.
     config = _config(tmp_path, trade_ticks_symbols=["600519.SH", "920003.BJ"])
     assert resolve_scope(config) == ["600519.SH"]
 

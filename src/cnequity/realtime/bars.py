@@ -241,6 +241,18 @@ def with_minutes_now(
     live = live_minute_bars(client, asked, freq, {s: sessions[s]["trade_date"] for s in asked})
     if not live.height:
         return history
+    if any(s.endswith(".BJ") for s in asked):
+        from cnequity.query.minute_opening import reconcile_beijing_openings
+
+        def one_minute(candidates: pl.DataFrame) -> pl.DataFrame:
+            names = candidates["symbol"].unique().to_list()
+            return live_minute_bars(
+                client, names, "1m", {s: sessions[s]["trade_date"] for s in names}
+            )
+
+        live = reconcile_beijing_openings(
+            live, freq, pl.DataFrame(rows, infer_schema_length=None), one_minute
+        )
     if adjust is not None:
         factor = pl.col("symbol").replace_strict(
             {s: _own_factor(sessions[s]) for s in asked}, default=None, return_dtype=pl.Float64

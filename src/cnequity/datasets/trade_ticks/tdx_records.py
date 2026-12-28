@@ -146,10 +146,9 @@ def fetch_trade_ticks(
     code, _, exch = symbol.partition(".")
     # An unknown suffix is reported below as such, not as a coverage gap.
     if exch in EXCHANGES and not serves("tdx_intraday", symbol):
-        # The server answers with an empty list rather than an error, which is
-        # indistinguishable from "did not trade" — and would quietly write a
-        # Beijing name into the lake as permanently suspended.
-        raise TdxTradeTicksError(f"{symbol}: TDX serves no Beijing-exchange transaction records")
+        # Some historical Beijing records are visible, but coverage and
+        # quantity units are not verified for this dataset.
+        raise TdxTradeTicksError(f"{symbol}: trade_ticks has no Beijing-exchange coverage")
     if exch not in ("SH", "SZ"):
         raise TdxTradeTicksError(f"{symbol}: unsupported exchange suffix {exch!r}")
     divisor = price_divisor(symbol)

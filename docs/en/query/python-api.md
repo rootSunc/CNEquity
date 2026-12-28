@@ -135,6 +135,8 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 
 `resample_trade_bars(frame, "5m")` resamples complete 1m trade bars to 5m, 15m, 30m, or 60m, and 5m bars to 15m, 30m, or 60m. Morning and afternoon sessions align separately, and incomplete constituent minutes raise an error. `resample_minute_history(minute_1m, minute_5m, "15m")` uses 1m where a symbol-day has it and 5m otherwise, recording the input in `resampled_from`. Neither writes to the lake; to store the result, run `cne derive minute_bars_15m`.
 
+`resample_trade_bars(frame, "1d")` builds daily bars labelled at 15:00 from complete 1m or 5m sessions. The first interval with trades sets the open. High, low and close also use only intervals with positive volume or turnover. A day without trades produces no daily bar. Missing minutes raise an error. Volume and turnover are sums of the input bars and may differ from exchange totals due to rounding.
+
 ## Security identifier continuity {#identifiers}
 
 `cnequity.domain.security_identifiers` is a public read contract offering `canonical_symbol`, `canonicalize_dated_identifiers`, `identifier_aliases`, `identifier_changes`, and `transitions_on`. The registry lists only code changes whose effective date and exchange ratio are supported by announcements. `canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` maps dated rows to the code in effect on that day. Removing or renaming these functions requires a deprecation period.

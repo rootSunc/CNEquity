@@ -27,8 +27,8 @@ _COLUMNS = [
 # Input frequency -> output frequencies it can build. Every output is a whole
 # multiple of its input, and every boundary falls on the input's session grid.
 _TARGETS = {
-    "1m": ("5m", *RESAMPLED_MINUTE_DATASETS.values()),
-    "5m": tuple(RESAMPLED_MINUTE_DATASETS.values()),
+    "1m": ("5m", *RESAMPLED_MINUTE_DATASETS.values(), "1d"),
+    "5m": (*RESAMPLED_MINUTE_DATASETS.values(), "1d"),
 }
 
 # Minutes since midnight, and the opening minute of the half-session a bar is in.
@@ -50,18 +50,27 @@ def _interval_end(minutes: int) -> pl.Expr:
     return pl.col("bar_time").dt.truncate("1d") + pl.duration(minutes=label)
 
 
+def _interval(frequency: str) -> tuple[pl.Expr, int]:
+    if frequency == "1d":
+        end = pl.col("bar_time").dt.truncate("1d") + pl.duration(minutes=_PM_END)
+        return end, sum(hi - lo for lo, hi in CONTINUOUS_SESSION_MINUTES)
+    minutes = int(frequency[:-1])
+    return _interval_end(minutes), minutes
+
+
 def resample_trade_bars(frame: pl.DataFrame, frequency: str = "5m") -> pl.DataFrame:
     """Aggregate complete 1m or 5m intervals without counting no-trade carry prices.
 
-    1m input builds 5m/15m/30m/60m; 5m input, whose source history is longer,
-    builds 15m/30m/60m. A positive amount also identifies a trade: a vendor may
-    round a small share count to zero. Entirely untraded intervals retain their last quoted
+    Both inputs can also build a complete session ("1d"), labelled at 15:00.
+    A session without trades produces no daily bar. A positive amount also
+    identifies a trade as a vendor may round a small share count to zero.
+    Entirely untraded intraday intervals retain their last quoted
     close with zero turnover. Partially populated intervals and duplicate
     timestamps fail explicitly; wholly absent intervals remain absent. Input provenance is
     not copied to the derived result, whose lineage remains the input frame.
     """
     if frequency not in _TARGETS["1m"]:
-        raise ValueError("frequency must be 5m, 15m, 30m or 60m")
+        raise ValueError("frequency must be 5m, 15m, 30m, 60m or 1d")
     missing = set(_COLUMNS) - set(frame.columns)
     if missing:
         raise ValueError(f"missing minute columns: {sorted(missing)}")
@@ -100,12 +109,12 @@ def resample_trade_bars(frame: pl.DataFrame, frequency: str = "5m") -> pl.DataFr
         | (pl.col("amount") < 0)
     ).height:
         raise ValueError("invalid minute price or quantity")
-    minutes = int(frequency[:-1])
+    interval_end, minutes = _interval(frequency)
     bars = (
         frame.select(_COLUMNS)
         .sort("symbol", "bar_time")
         .with_columns(
-            _interval_end(minutes).alias("_end"),
+            interval_end.alias("_end"),
             ((pl.col("volume") > 0) | (pl.col("amount") > 0)).alias("_traded"),
         )
     )
@@ -121,6 +130,8 @@ def resample_trade_bars(frame: pl.DataFrame, frequency: str = "5m") -> pl.DataFr
     )
     if result.filter(pl.col("_count") != minutes // step).height:
         raise ValueError(f"incomplete resampling interval; fetch every constituent {source} bar")
+    if frequency == "1d":
+        result = result.filter(pl.col("open").is_not_null())
     return (
         result.with_columns(
             [pl.col(k).fill_null(pl.col("_carry")) for k in ["open", "high", "low", "close"]]
@@ -144,9 +155,9 @@ def incomplete_symbol_days(frame: pl.DataFrame, frequency: str) -> pl.DataFrame:
     if frame.is_empty():
         return frame.select(keys)
     step = int(frame["frequency"][0][:-1])
-    minutes = int(frequency[:-1])
+    interval_end, minutes = _interval(frequency)
     return (
-        frame.group_by(*keys, _interval_end(minutes).alias("_end"))
+        frame.group_by(*keys, interval_end.alias("_end"))
         .len()
         .filter(pl.col("len") != minutes // step)
         .select(keys)
@@ -167,7 +178,7 @@ def resample_minute_history(
     silently. `resampled_from` records which input built each bar.
     """
     if frequency not in _TARGETS["5m"]:
-        raise ValueError("frequency must be 15m, 30m or 60m")
+        raise ValueError("frequency must be 15m, 30m, 60m or 1d")
     for frame, expected in [(minute_1m, "1m"), (minute_5m, "5m")]:
         if "frequency" in frame.columns and not frame.is_empty():
             if frame["frequency"].null_count() or set(frame["frequency"]) != {expected}:

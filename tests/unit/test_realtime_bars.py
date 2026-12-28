@@ -272,6 +272,8 @@ def test_beijing_minute_bars_append_the_live_session(minutes, monkeypatch):
     frame = bars(Client(), symbol, freq="1m", include_now=True)
     assert frame["origin"].to_list() == ["lake", "lake", "realtime", "realtime"]
     assert frame["symbol"].unique().to_list() == [symbol]
+    live = frame.filter(pl.col("origin") == "realtime")
+    assert live.select("open", "high", "close").row(0) == (44.0, 44.0, 41.0)
 
 
 def test_minute_bars_qfq_re_anchor_the_lakes_minutes(minutes):

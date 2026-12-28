@@ -14,14 +14,16 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.datasets.minute_bars.source import fetch_minute_bars, pages_for_window
+from cnequity.datasets.minute_bars.source import EMPTY_SCHEMA, fetch_minute_bars, pages_for_window
 from cnequity.domain.datasets import get_dataset, intraday_datasets
 from cnequity.domain.schemas import normalize_with_source
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.intraday_scope import MinuteBarsScopeError as MinuteBarsScopeError
+from cnequity.query.minute_opening import reconcile_beijing_openings
+from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
-from cnequity.sources.tdx_protocol.client import reset_tdx_server_cache
+from cnequity.sources.tdx_protocol.client import TdxSourceError, reset_tdx_server_cache
 from cnequity.steps.common import incremental_window, instrument_metadata, load_symbols
 from cnequity.storage import StagingWriter
 
@@ -165,6 +167,82 @@ def _window(config: Config, dataset: str, trade_date: date) -> tuple[date, date]
     return start, min(end, trade_date)
 
 
+def _opening_minutes(config: Config, candidates: pl.DataFrame, today: date) -> pl.DataFrame:
+    """Prefer the lake's 1m evidence. Request only unresolved Beijing symbols."""
+    keys = ["symbol", "trade_date"]
+    start, end = candidates["trade_date"].min(), candidates["trade_date"].max()
+    held = pl.DataFrame()
+    if has_dataset(config, "minute_bars"):
+        held = (
+            scan_dataset(
+                config,
+                "minute_bars",
+                start=start,
+                end=end,
+                symbols=candidates["symbol"].unique().to_list(),
+                partition_col="trade_date",
+                canonical="minute_bars",
+            )
+            .join(candidates.select(*keys, _end="bar_time").lazy(), on=keys)
+            .filter(
+                (pl.col("bar_time") > pl.col("_end") - pl.duration(minutes=5))
+                & (pl.col("bar_time") <= pl.col("_end"))
+            )
+            .select(list(EMPTY_SCHEMA))
+            .filter(pl.len().over(keys) == 5)
+            .collect()
+        )
+        candidates = candidates.join(held.select(keys).unique(), on=keys, how="anti")
+    earliest = horizon_start("minute_bars", today)
+    if earliest:
+        candidates = candidates.filter(pl.col("trade_date") >= earliest)
+    if candidates.is_empty():
+        return held
+    try:
+        extra, _ = fetch_minute_bars(
+            candidates["symbol"].unique().sort().to_list(),
+            candidates["trade_date"].min(),
+            candidates["trade_date"].max(),
+            frequency="1m",
+            config=config,
+            backfill=True,
+            workers=config.minute_bars_fetch_workers,
+        )
+    except TdxSourceError as exc:
+        logger.warning("Cannot verify Beijing opening range with 1m bars: %s", exc)
+        return held
+    if held.is_empty():
+        return extra
+    return pl.concat(
+        [held, extra.join(candidates.select(keys), on=keys, how="semi")], how="vertical_relaxed"
+    )
+
+
+def _beijing_openings(
+    config: Config, bars: pl.DataFrame, frequency: str, today: date
+) -> pl.DataFrame:
+    symbols = [s for s in bars["symbol"].unique() if s.endswith(".BJ")]
+    if not symbols or not has_dataset(config, "daily_bars"):
+        return bars
+    daily = (
+        scan_dataset(
+            config,
+            "daily_bars",
+            start=bars["trade_date"].min(),
+            end=bars["trade_date"].max(),
+            symbols=symbols,
+            partition_col="trade_date",
+            canonical="daily_bars",
+        )
+        .filter(pl.col("source").is_in(["bse", "tdx_protocol", "sina"]))
+        .select("symbol", "trade_date", "open", "volume", "amount")
+        .collect()
+    )
+    return reconcile_beijing_openings(
+        bars, frequency, daily, lambda candidates: _opening_minutes(config, candidates, today)
+    )
+
+
 def capture_intraday_bars(
     config: Config,
     trade_date: date,
@@ -279,6 +357,7 @@ def capture_intraday_bars(
         if df.is_empty():
             continue
         df = _validate_minute_batch(df, chunk, start, end, frequency)
+        df = _beijing_openings(config, df, frequency, trade_date)
         with_rows.update(df["symbol"].unique().to_list())
         df = normalize_with_source(df, "tdx_protocol", dataset=dataset)
         writer.write_batch(dataset, run_id, f"intraday-{index // _BATCH_SYMBOLS:04d}", df)

@@ -167,10 +167,39 @@ def test_history_rejects_swapped_inputs_and_sub_five_minute_targets():
         resample_minute_history(five_minute(), five_minute(), "15m")
     with pytest.raises(ValueError, match="minute_5m must contain only 5m"):
         resample_minute_history(bars(count=15), bars(count=15), "15m")
-    with pytest.raises(ValueError, match="15m, 30m or 60m"):
+    with pytest.raises(ValueError, match="15m, 30m, 60m or 1d"):
         resample_minute_history(bars(), five_minute(), "5m")
 
 
 def test_history_with_empty_one_minute_input_falls_back_entirely():
     result = resample_minute_history(bars().clear(), five_minute(), "15m")
     assert result["resampled_from"].to_list() == ["5m"]
+
+
+@pytest.mark.parametrize("step", [1, 5])
+def test_daily_ohlc_uses_trade_prices_across_both_half_sessions(step):
+    am = bars(datetime(2026, 9, 15, 9, 30) + timedelta(minutes=step), 120 // step, step)
+    pm = bars(datetime(2026, 9, 15, 13, 0) + timedelta(minutes=step), 120 // step, step)
+    quiet = am[:1].with_columns(
+        pl.lit(0, dtype=pl.Int64).alias("volume"),
+        pl.lit(0.0).alias("amount"),
+        *[pl.lit(9.0).alias(k) for k in ("open", "high", "low", "close")],
+    )
+    day = pl.concat(
+        [quiet, am[1:], pm.with_columns(pl.lit(11.0).alias("high"), pl.lit(11.0).alias("close"))]
+    )
+    daily = resample_trade_bars(day.reverse(), "1d")
+    assert daily.select("bar_time", "frequency", "open", "high", "low", "close").row(0) == (
+        datetime(2026, 9, 15, 15, 0),
+        "1d",
+        10.0,
+        11.0,
+        10.0,
+        11.0,
+    )
+    assert daily["volume"].item() == (240 // step - 1) * 100
+    with pytest.raises(ValueError, match="incomplete"):
+        resample_trade_bars(day[1:], "1d")
+    assert resample_trade_bars(
+        day.with_columns(volume=pl.lit(0), amount=pl.lit(0.0)), "1d"
+    ).is_empty()

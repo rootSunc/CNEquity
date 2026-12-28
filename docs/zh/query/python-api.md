@@ -135,6 +135,8 @@ p = load_profile(
 
 `resample_trade_bars(frame, "5m")` 把完整的 1m 成交数据重采样为 5m、15m、30m、60m，也可以从 5m 重采样为 15m、30m、60m；按上午、下午分别对齐，组成分钟不完整时报错。`resample_minute_history(minute_1m, minute_5m, "15m")` 按股票和交易日优先用 1m、否则用 5m，`resampled_from` 列标明来源。它们不写湖；要存进湖用 `cne derive minute_bars_15m`。
 
+`resample_trade_bars(frame, "1d")` 从完整的 1m 或 5m 分钟线计算日线，标记在 15:00。用首个有成交的区间取开盘价，最高、最低和收盘价也只看有成交的区间。成交量或成交额任一为正即算成交。全天无成交时不生成日线，缺少应有的分钟时报错。量额直接加总，可能与交易所日线的精确股数、金额有舍入差异。
+
 ## 证券代码延续 {#identifiers}
 
 `cnequity.domain.security_identifiers` 是公开的读取契约，提供 `canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_aliases`、`identifier_changes`、`transitions_on`。登记表只收录生效日和换股比例都有公告佐证的代码变更。`canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` 把带日期的行换成当日有效的代码。删除或改名这些函数须先经过弃用周期。

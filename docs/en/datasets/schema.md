@@ -221,6 +221,8 @@ Bars outside the session are filtered out, and the audit check `minute_bars_off_
 
 **Minutes with no trades.** TDX's packed-float volume decoding maps a raw 0 to `2**-127` (≈5.88e-39) rather than 0.0 (see `_wire/helper.get_volume`). The intraday path explicitly zeroes these to `volume=0` and `amount=0`, consistent with the lake-wide suspension convention. An illiquid stock has dozens of such minutes a day; a suspended stock has a whole trading day of them.
 
+**Beijing opening prices.** Minutes without trades can carry the previous close. Ingestion checks the first traded interval against the unadjusted daily open for that session. Live bars use the session quote. The range includes the opening auction. If a carried price may have set a 5m high or low, the check uses the five 1m bars in the lake or requests missing ones from TDX. Removing that extreme requires matching volume, turnover and close. Quotes on quiet minutes and all quantities are preserved. Use `resample_trade_bars(frame, "1d")` for daily aggregation.
+
 **History horizon.** The current client limits the backfill window to 95 trading days for 1m and 491 trading days for 5m. Upstream retains data by bar count, so the actual earliest date depends on how actively the instrument trades; the window length is not a guarantee of continuous coverage. For the full mechanism and exceptions, see [catalog.md history horizon](catalog.md); `cne backfill` rejects out-of-range windows outright, and `history_horizon_days` in `list_datasets()` is the programmatic contract.
 
 **Why each dataset holds only one frequency.** The 1m horizon is 95 days and the 5m horizon is 491 days, but a dataset has only one watermark, one `coverage_start` and one `history_horizon_days`. Mixed together, all three would be wrong for both frequencies. `frequency` is still in the schema and the primary key, so the two share the same column definition and the same quality checks.
@@ -292,7 +294,7 @@ When the adapter meets an unrecognized prefix it **raises an error rather than f
 **The history floor is a fixed date, not a rolling window.** The current client uses **2024-01-02** as the earliest request date; check the collected data for actual coverage.
 This is `history_floor_date`, a different mechanism from the minute bars' `history_horizon_days`; see [catalog.md history horizon](catalog.md) for details.
 
-**No data for BSE.** TDX has no tick route for `.BJ` and returns empty instead of an error; the adapter raises explicitly, otherwise it would be indistinguishable from "suspended all day".
+**Beijing transaction records.** `trade_ticks` covers Shanghai and Shenzhen only. Some historical Beijing records are available, but an auction price may arrive with zero reported lots. The adapter rejects Beijing tick capture pending verification of coverage and quantities.
 
 
 **Capacity.** Row counts grow with the instrument scope, trading activity and frequency; compression ratio and final disk usage also depend on raw archives, staging and version retention. The default `scope = "index:000300.SH"` takes only one index's constituents; before expanding to the whole market, estimate from the actual partition sizes of a small sample.
