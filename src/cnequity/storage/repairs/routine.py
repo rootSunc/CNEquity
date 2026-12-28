@@ -23,6 +23,8 @@ the same lock and re-check its command once did:
   factor sources or by the exchange's own previous close (after ``bar_fields``,
   which fills it). It asks Baostock and then the issuer's notices, and only
   when its offline plan found a gap;
+* ``statement_dates``: old financial statements the vendor dates by the next
+  year's report, moved to the day their own appeared;
 * ``session_decisions``: sessions without a bar that kept answers speak about,
   decided by the session rules (last, because a missing bar takes its factor
   only where the lake shows no corporate action). Where one source speaks
@@ -87,6 +89,12 @@ def _corporate_action_gaps(config, today: date) -> dict:
     return repair_corporate_action_gaps(config, today, apply=True)
 
 
+def _statement_dates(config, today: date) -> dict:
+    from cnequity.storage.repairs.statement_dates import repair_statement_dates
+
+    return repair_statement_dates(config, apply=True)
+
+
 def _session_decisions(config, today: date) -> dict:
     from cnequity.storage.repairs.session_decisions import repair_session_decisions
 
@@ -101,6 +109,7 @@ ROUTINE = (
     ("bar_fields", _bar_fields),
     ("misbound_actions", _misbound_actions),
     ("corporate_action_gaps", _corporate_action_gaps),
+    ("statement_dates", _statement_dates),
     ("session_decisions", _session_decisions),
 )
 

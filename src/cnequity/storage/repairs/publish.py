@@ -185,6 +185,7 @@ def publish_repair(
     reason: str,
     metadata: dict,
     input_revisions: dict[str, str | None] | None = None,
+    partitions: set[str] | None = None,
 ) -> dict:
     """Rewrite the partitions ``keep`` changes and publish one gated revision.
 
@@ -192,7 +193,8 @@ def publish_repair(
     goes through *keep*; a partition it changes is rewritten, one it empties
     is deleted, and the result passes the publication gate before one
     revision is committed. A repair that changes nothing raises, so a no-op is
-    never mistaken for a fix.
+    never mistaken for a fix. *partitions* names the only ones worth reading
+    when the plan already knows them.
 
     Every row a partition loses is written to :func:`removed_rows_path` before
     the commit, so undoing a repair does not depend on how long retention keeps
@@ -204,6 +206,8 @@ def publish_repair(
     try:
         with PartitionRewrite(config, store, dataset, run_id=run_id, apply=True) as rewrite:
             for label in rewrite.labels():
+                if partitions is not None and label not in partitions:
+                    continue
                 frame = rewrite.rows(label)
                 if frame is None:
                     continue

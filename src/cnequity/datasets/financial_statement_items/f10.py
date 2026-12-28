@@ -43,6 +43,7 @@ from cnequity.domain.financial_statements import (
     EVIDENCE_VENDOR_BACKFILL,
     FACT_KEYS,
     VINTAGE_DATA_VERSION,
+    period_end,
 )
 from cnequity.domain.numeric import finite_float, leading_date
 from cnequity.sources.eastmoney_common import report_period_from_date, symbol_from_secucode
@@ -174,13 +175,6 @@ def read_period(period_end: date, symbols: list[str] | None = None, **kwargs) ->
     return read_reports(filter_expr, label, **kwargs)
 
 
-def _period_end(period: pl.Expr) -> pl.Expr:
-    """The last day of a ``YYYYQn`` report period."""
-    year = period.str.slice(0, 4).cast(pl.Int32, strict=False)
-    quarter = period.str.slice(5, 1).cast(pl.Int32, strict=False)
-    return pl.date(year, quarter * 3, 1).dt.month_end()
-
-
 def _close(a: pl.Expr, b: pl.Expr) -> pl.Expr:
     """The tolerance ``unchanged_republications`` uses: float noise, not a restatement."""
     return (a - b).abs() <= 1e-6 * b.abs() + 1e-9
@@ -232,6 +226,7 @@ def discover(
     fresh_from: date | None,
     listed: pl.DataFrame | None = None,
     changes: bool = True,
+    filings: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """The lake rows *facts* add, given the lake's rows *held* for the same facts.
 
@@ -245,7 +240,9 @@ def discover(
       interims matched CNINFO). Noticed on or after *fresh_from* (inside the
       daily window) the fact is an ``original`` observed close to publication;
       otherwise (and always when *fresh_from* is ``None``, a backfill) it is
-      EastMoney's current value for an old period, ``reconstructed``.
+      EastMoney's current value for an old period, ``reconstructed``. F10
+      dates many old statements by the next year's report; *filings*
+      (``financial_statements.filing_dates``) then says when its own appeared.
     * A fact whose value equals one the lake holds on its latest date adds
       nothing.
     * A changed fact is an ``observed_change`` dated *observed_on*: F10 says
@@ -274,11 +271,18 @@ def discover(
     # (six FY2003-2005 cash-flow rows carried one before 1997); such a fact is
     # undatable and is dated when it was first seen.
     visible = (
-        pl.when(pl.col("notice_date") <= _period_end(pl.col("report_period")))
+        pl.when(pl.col("notice_date") <= period_end(pl.col("report_period")))
         .then(pl.lit(observed_on))
         .otherwise(visible)
     )
     fresh = pl.col("notice_date") >= pl.lit(fresh_from) if fresh_from is not None else pl.lit(False)
+    if filings is not None and not filings.is_empty():
+        new = new.join(filings, on=["symbol", "report_period"], how="left")
+        visible = (
+            pl.when(~fresh & (pl.col("filing_date") < visible))
+            .then(pl.col("filing_date"))
+            .otherwise(visible)
+        )
     new_rows = new.with_columns(
         visible.alias("announce_date"),
         pl.when(fresh)

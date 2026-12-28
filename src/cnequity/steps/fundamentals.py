@@ -1021,6 +1021,7 @@ def _f10_backfill(config: Config, trade_date: date, run_id: str, *, authoritativ
     from cnequity.domain.financial_items import LEGACY_KEYS
     from cnequity.sources.eastmoney_dc import RouteDown
     from cnequity.storage.raw_archive import begin_capture
+    from cnequity.storage.repairs.statement_dates import known_filings
 
     dataset = "financial_statement_items"
     symbols = list(backfill_of(config).symbol_list() or [])
@@ -1096,12 +1097,23 @@ def _f10_backfill(config: Config, trade_date: date, run_id: str, *, authoritativ
                 report(index)
                 continue
             report(index)
+            filings = known_filings(
+                config,
+                periods=facts.get_column("report_period").unique().to_list(),
+                facts=facts,
+            )
             if not authoritative:
                 facts = facts.join(legacy, on=["statement_type", "item_code"], how="anti")
             touched = facts.select("symbol", "report_period").unique()
             held = _held_financials(config, touched)
             rows = f10.discover(
-                facts, held, observed_on=trade_date, fresh_from=None, listed=listed, changes=False
+                facts,
+                held,
+                observed_on=trade_date,
+                fresh_from=None,
+                listed=listed,
+                changes=False,
+                filings=filings,
             )
             differing += f10.changed(facts, held)
             rows_read += facts.height
@@ -1187,6 +1199,7 @@ def _f10_daily(
     from cnequity.domain.datasets import DATASETS
     from cnequity.domain.financial_items import LEGACY_KEYS
     from cnequity.storage.raw_archive import begin_capture
+    from cnequity.storage.repairs.statement_dates import known_filings
 
     dataset = "financial_statement_items"
     lookback = int(DATASETS[dataset].reconcile.reconciliation_lookback_days or 1)
@@ -1229,6 +1242,12 @@ def _f10_daily(
         )
     touched = facts.select("symbol", "report_period").unique()
     held = _held_financials(config, touched)
+    listed = _listing_dates(config)
+    filings = known_filings(
+        config,
+        periods=touched.get_column("report_period").unique().to_list(),
+        facts=facts,
+    )
     legacy = pl.DataFrame(sorted(LEGACY_KEYS), schema=["statement_type", "item_code"], orient="row")
     if not authoritative:
         comparable = (
@@ -1254,7 +1273,7 @@ def _f10_daily(
         )
         facts = facts.join(legacy, on=["statement_type", "item_code"], how="anti")
     rows = f10.discover(
-        facts, held, observed_on=trade_date, fresh_from=start, listed=_listing_dates(config)
+        facts, held, observed_on=trade_date, fresh_from=start, listed=listed, filings=filings
     )
     result: dict = {"rows_read": facts.height, "rows_written": 0}
     if not rows.is_empty():
@@ -1366,7 +1385,12 @@ def _merged(first: dict, second: dict) -> dict:
     return out
 
 
-@register_step("financial_statement_items", group="fundamentals", depends_on=["instruments"])
+@register_step(
+    "financial_statement_items",
+    group="fundamentals",
+    depends_on=["instruments"],
+    optional_inputs=("earnings_disclosure_schedule",),
+)
 def step_financial_statement_items(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
@@ -1473,6 +1497,8 @@ def _financial_statement_items(
         marks.mark([unit])
 
     if backfill:
+        from cnequity.storage.repairs.statement_dates import known_filings
+
         df = fetch_financial_statement_items(
             trade_date,
             backfill=True,
@@ -1481,6 +1507,9 @@ def _financial_statement_items(
             on_unit=_stage_unit,
             skip_units=recoverable_units | published_units,
             failures=failures,
+            filings={
+                (symbol, period): day for symbol, period, day in known_filings(config).iter_rows()
+            },
             **({} if statements else {"statements": False}),
         )
         if unit_stage_used:

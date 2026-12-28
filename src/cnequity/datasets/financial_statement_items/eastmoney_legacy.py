@@ -416,6 +416,21 @@ def _announce_date_map(raw: list[dict]) -> dict[tuple[str, str], date]:
     return out
 
 
+def _date_by_filing(
+    rows: list[dict], first: dict[tuple[str, str], date], filings: dict[tuple[str, str], date]
+) -> None:
+    """Move *rows* on a period's *first* date back to the day its report was published.
+
+    LICO, too, dates most periods before 2010 by the next year's report. A row
+    on any other date is a later disclosure of its own and stays.
+    """
+    for row in rows:
+        key = (row["symbol"], row["report_period"])
+        filed = filings.get(key)
+        if filed is not None and row["announce_date"] == first.get(key) and filed < first[key]:
+            row["announce_date"] = filed
+
+
 def fetch_financial_statement_items(
     trade_date: date,
     *,
@@ -427,6 +442,7 @@ def fetch_financial_statement_items(
     skip_units: set[str] | None = None,
     failures: list[tuple[str, str]] | None = None,
     statements: bool = True,
+    filings: dict[tuple[str, str], date] | None = None,
 ) -> pl.DataFrame:
     """Fetch financial statement items with PIT ``announce_date``.
 
@@ -442,7 +458,9 @@ def fetch_financial_statement_items(
     2001 (or ``backfill_of(config).start``) through *trade_date* (or
     ``backfill_of(config).end``). announce_date is resolved from ``RPT_LICO_FN_CPD``
     (see module docstring — the statement reports' own NOTICE_DATE is a
-    republication timestamp and lands 1-2 years late).
+    republication timestamp and lands 1-2 years late). LICO republishes most
+    periods before 2010 as well; *filings* (``statement_dates.known_filings``, by
+    symbol and report period) then gives the day the report itself appeared.
     """
     owns = client is None
     if client is None:
@@ -603,6 +621,7 @@ def fetch_financial_statement_items(
                 rows.extend(reconstruction.to_dicts())
         else:
             known_dates = {}
+            filings = filings or {}
             if isinstance(config, Config):
                 fsi = "financial_statement_items"
                 context = ReadContext.capture(config, (fsi,), {})
@@ -658,12 +677,15 @@ def fetch_financial_statement_items(
                         capture_nonce=unit_nonce,
                     )
                     announce_raw = _rows_for_report_period(announce_raw, _ANNOUNCE_SOURCE, period)
-                    announce_dates = _announce_date_map(announce_raw)
+                    first_dates = _announce_date_map(announce_raw)
+                    announce_dates = dict(first_dates)
                     quarter = _report_period(period)
-                    for key, day in known_dates.items():
-                        if key[1] == quarter:
-                            announce_dates[key] = min(announce_dates.get(key, day), day)
+                    for known_days in (known_dates, filings):
+                        for key, day in known_days.items():
+                            if key[1] == quarter:
+                                announce_dates[key] = min(announce_dates.get(key, day), day)
                     parsed, _ = _parse_rows(announce_raw, announce_report, default_notice=ds)
+                    _date_by_filing(parsed, first_dates, filings)
                 except Exception as exc:
                     if failures is None:
                         raise

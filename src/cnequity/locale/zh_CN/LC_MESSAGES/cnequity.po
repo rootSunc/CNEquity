@@ -2593,6 +2593,18 @@ msgstr "备份数据集"
 msgid "Datasets to sync (comma-separated). Without a window they are caught up to the last trading day; with --start/--end, --refetch or --outstanding that window is filled for each."
 msgstr "要同步的数据集（逗号分隔）。不给窗口时补到最近一个交易日；给了 --start/--end、--refetch 或 --outstanding 时逐个回补该窗口。"
 
+#: cnequity/cli/repair_cmds.py
+msgid ""
+"Date old financial statements by their own report where EastMoney gives the next year's.\n"
+"\n"
+"Offline. A figure moves only when the disclosure schedule or another statement of the same\n"
+"report shows the real day; restatements and periods without that evidence stay as they are."
+msgstr ""
+"把东财标成次年报告日的历史财报，改用当期报告自己的披露日。\n"
+"\n"
+"离线执行。只有财报预约披露表或同一份报告的其他报表给出真实日期时才移动；\n"
+"重述和没有这类证据的报告期保持不变。"
+
 #: cnequity/diagnostics/source_health.py
 msgid "Deep history and sector quotes depend on this endpoint; the configured interval is client-side protection, not the source's quota."
 msgstr "深历史与板块行情依赖此端点；配置间隔是客户端保护值，不是源方配额。"

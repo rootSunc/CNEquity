@@ -18,6 +18,8 @@ copies goes by when each was observed
 
 import polars as pl
 
+from cnequity.domain.evidence_rules import CONTEMPORANEOUS_DAYS
+from cnequity.domain.market_time import SHANGHAI_ZONE
 from cnequity.domain.pit import normalize_pit_storage_columns
 from cnequity.domain.schemas import PRIMARY_KEYS, SchemaValidationError
 
@@ -128,6 +130,161 @@ def reconstruct_disclosures(frame: pl.DataFrame, dates: pl.DataFrame) -> pl.Data
     if "fetched_at" in candidates.columns:
         candidates = normalize_pit_storage_columns(candidates, DATASET)
     return candidates.unique(subset=PRIMARY_KEYS[DATASET], keep="first")
+
+
+#: Sources whose rows for an old period carry the vendor's date, not one we observed.
+_VENDOR_DATED = ("eastmoney", "eastmoney_backfill", "eastmoney_f10", "ths_official")
+
+
+def period_end(period: pl.Expr) -> pl.Expr:
+    """The last day of a ``YYYYQn`` report period."""
+    year = period.str.slice(0, 4).cast(pl.Int32, strict=False)
+    quarter = period.str.slice(5, 1).cast(pl.Int32, strict=False)
+    return pl.date(year, quarter * 3, 1).dt.month_end()
+
+
+def filing_deadline(period: pl.Expr) -> pl.Expr:
+    """The statutory last day to publish a ``YYYYQn`` report.
+
+    Annual and first-quarter reports are due by April 30, interim reports by
+    August 31, third-quarter reports by October 31.
+    """
+    year = period.str.slice(0, 4).cast(pl.Int32, strict=False)
+    quarter = period.str.slice(5, 1).cast(pl.Int32, strict=False)
+    return (
+        pl.when(quarter == 4)
+        .then(pl.date(year + 1, 4, 30))
+        .when(quarter == 1)
+        .then(pl.date(year, 4, 30))
+        .when(quarter == 2)
+        .then(pl.date(year, 8, 31))
+        .otherwise(pl.date(year, 10, 31))
+    )
+
+
+def filing_dates(
+    schedule: pl.DataFrame | None, statements: pl.DataFrame | None, listed: pl.DataFrame | None
+) -> pl.DataFrame:
+    """``symbol, report_period, filing_date``: when each periodic report was really published.
+
+    EastMoney dates a statement by its latest republication, which for most of
+    the reports before 2010 is the next year's: 600519.SH's FY2008 revenue is
+    dated 2010-04-02, the day of the FY2009 report, not 2009-03-25. Two
+    records carry the real day, in this order:
+
+    * *schedule*, ``earnings_disclosure_schedule``'s ``actual_date`` (from
+      FY2006);
+    * *statements* (``symbol, report_period, notice_date`` of the F10 balance,
+      income and cash-flow statements, never a results flash): one filing
+      publishes all three, and the vendor often misdates only some of them.
+      The earliest date counts only between the period's end and its statutory
+      deadline. Where the schedule also speaks, the two agree on 75,152 of
+      75,210 reports (FY2006 to FY2016).
+
+    A report neither dates is absent: a deadline is no evidence of a filing.
+    No date precedes the security's ``list_date`` (*listed*).
+    """
+    parts = []
+    if schedule is not None and not schedule.is_empty():
+        parts.append(
+            schedule.select(*PERIOD_KEYS, pl.col("actual_date").alias("filing_date"))
+            .drop_nulls()
+            .filter(pl.col("filing_date") > period_end(pl.col("report_period")))
+        )
+    if statements is not None and not statements.is_empty():
+        parts.append(
+            statements.filter(
+                (pl.col("notice_date") > period_end(pl.col("report_period")))
+                & (pl.col("notice_date") <= filing_deadline(pl.col("report_period")))
+            )
+            .group_by(PERIOD_KEYS)
+            .agg(pl.col("notice_date").min().alias("filing_date"))
+        )
+    schema = {"symbol": pl.String, "report_period": pl.String, "filing_date": pl.Date}
+    if not parts:
+        return pl.DataFrame(schema=schema)
+    dates = pl.concat([part.cast(schema) for part in parts]).unique(
+        PERIOD_KEYS, keep="first", maintain_order=True
+    )
+    if listed is None or listed.is_empty():
+        return dates
+    return dates.join(
+        listed.select("symbol", pl.col("list_date").cast(pl.Date)).unique("symbol"),
+        on="symbol",
+        how="left",
+    ).select(*PERIOD_KEYS, pl.max_horizontal("filing_date", "list_date").alias("filing_date"))
+
+
+def dated_after_filing(rows: pl.LazyFrame, filings: pl.DataFrame) -> pl.LazyFrame:
+    """The facts of *rows* first dated after their own report was published.
+
+    Returns ``FACT_KEYS``, the fact's earliest ``announce_date`` and the
+    ``filing_date`` it should carry. A fact with any row on or before the
+    filing keeps every later one: those are restatements. So does a fact whose
+    earliest row was observed near its date, as an issuer's correction is.
+    """
+    late = rows.join(filings.lazy(), on=PERIOD_KEYS).filter(
+        pl.col("announce_date") > pl.col("filing_date")
+    )
+    on_time = (
+        rows.join(filings.lazy(), on=PERIOD_KEYS)
+        .filter(pl.col("announce_date") <= pl.col("filing_date"))
+        .select(FACT_KEYS)
+        .unique()
+    )
+    return (
+        late.join(on_time, on=FACT_KEYS, how="anti")
+        .with_columns(vendor_dated().alias("_vendor"))
+        .group_by(FACT_KEYS)
+        .agg(
+            pl.col("filing_date").first(),
+            pl.col("_vendor")
+            .filter(pl.col("announce_date") == pl.col("announce_date").min())
+            .all(),
+            pl.col("announce_date").min(),
+        )
+        .filter("_vendor")
+        .drop("_vendor")
+    )
+
+
+def redate_to_filing(rows: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+    """*rows* with every vendor row :func:`dated_after_filing` names moved to its filing date.
+
+    The value, source and observation time stay. The row becomes what
+    ``reconstructed`` means, a vendor's current value under the first
+    disclosure's date, so strict PIT leaves it out. Its ``revision_id`` is
+    derived again, as a re-fetch dated right would derive it. Returns *rows*
+    itself when nothing moves.
+    """
+    late = dated_after_filing(rows.lazy(), filings).collect()
+    if late.is_empty():
+        return rows
+    marked = rows.join(late, on=[*FACT_KEYS, "announce_date"], how="left", maintain_order="left")
+    moves = pl.col("filing_date").is_not_null()
+    moved = (
+        marked.filter(moves)
+        .with_columns(
+            pl.col("filing_date").alias("announce_date"),
+            pl.lit("reconstructed").alias("vintage_kind"),
+            pl.lit(EVIDENCE_VENDOR_BACKFILL, dtype=pl.Int8).alias("evidence"),
+        )
+        .drop("filing_date", "revision_id")
+    )
+    moved = normalize_pit_storage_columns(moved, DATASET).select(rows.columns).cast(rows.schema)
+    return pl.concat([marked.filter(~moves).select(rows.columns), moved])
+
+
+def vendor_dated() -> pl.Expr:
+    """Whether a row's ``announce_date`` is a vendor's claim about an old period."""
+    return (
+        pl.col("source").is_in(_VENDOR_DATED)
+        & (pl.col("evidence").is_null() | (pl.col("evidence") == EVIDENCE_VENDOR_BACKFILL))
+        & (
+            pl.col("fetched_at").dt.convert_time_zone(SHANGHAI_ZONE).dt.date()
+            > pl.col("announce_date") + pl.duration(days=CONTEMPORANEOUS_DAYS)
+        )
+    ).fill_null(False)
 
 
 def _quarter_index(column: str) -> pl.Expr:

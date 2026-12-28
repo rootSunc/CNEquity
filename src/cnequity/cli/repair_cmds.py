@@ -497,6 +497,20 @@ def fund_no_trade(config_path: str, apply: bool, max_funds: int):
     _emit(repair_fund_no_trade(_cfg(config_path), apply=apply, max_funds=max_funds))
 
 
+@repair.command("statement-dates")
+@config_option
+@apply_option
+def statement_dates(config_path: str, apply: bool):
+    """Date old financial statements by their own report where EastMoney gives the next year's.
+
+    Offline. A figure moves only when the disclosure schedule or another statement of the same
+    report shows the real day; restatements and periods without that evidence stay as they are.
+    """
+    from cnequity.storage.repairs.statement_dates import repair_statement_dates
+
+    _emit(repair_statement_dates(_cfg(config_path), apply=apply))
+
+
 @repair.command("adj-factors")
 @config_option
 @click.option(

@@ -282,6 +282,9 @@ cne repair session-rows --config
 cne repair session-rows --end
 cne repair session-rows --start
 cne repair session-rows <dataset>
+cne repair statement-dates
+cne repair statement-dates --apply
+cne repair statement-dates --config
 cne repair ths-bars
 cne repair ths-bars --apply
 cne repair ths-bars --config

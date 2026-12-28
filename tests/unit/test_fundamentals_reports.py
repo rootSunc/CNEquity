@@ -538,3 +538,32 @@ def test_reconstructed_rows_with_extra_columns_build_one_frame():
     frame = _rows_frame([parsed] * 800 + [rebuilt])
     assert frame.height == 801
     assert {"available_at", "source"} <= set(frame.columns)
+
+
+def test_backfill_dates_a_republished_period_by_its_filing(monkeypatch):
+    """LICO dates 000002.SZ's FY2016 by the next report; the filing date overrides it."""
+    monkeypatch.setattr(fundamentals_module, "_report_period_dates", lambda *a, **k: ["2016-12-31"])
+
+    def fake_report(_client, report, _expr, **_kwargs):
+        if report is _ANNOUNCE_SOURCE:
+            # A later correction has a row of its own, and keeps its date.
+            return [
+                _lico_row(NOTICE_DATE="2018-03-27"),
+                _lico_row(NOTICE_DATE="2018-06-01", BPS=14.7),
+            ]
+        return [_balance_row()] if report.name == "RPT_DMSK_FN_BALANCE" else []
+
+    monkeypatch.setattr(fundamentals_module, "_fetch_report", fake_report)
+    frame = fetch_financial_statement_items(
+        date(2024, 6, 28),
+        backfill=True,
+        client=FakeDatacenterClient({}),  # type: ignore[arg-type]
+        filings={("000002.SZ", "2016Q4"): date(2017, 3, 27)},
+    )
+    dates = {
+        (item, value): day
+        for item, value, day in frame.select("item_code", "item_value", "announce_date").rows()
+    }
+    assert dates[("bps", 14.6)] == date(2017, 3, 27)
+    assert dates[("bps", 14.7)] == date(2018, 6, 1)
+    assert dates[("total_assets", 830674213924.14)] == date(2017, 3, 27)
