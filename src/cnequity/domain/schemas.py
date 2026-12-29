@@ -2184,7 +2184,7 @@ def validate_dataframe(
 
     if dataset == "futures_trading_params":
         invalid = [
-            ~pl.col("phase").is_in(["trading", "settlement", "orders", "fees"]),
+            ~pl.col("phase").is_in(["trading", "settlement", "orders", "fees", "reference"]),
             pl.col("source_date") > pl.col("trade_date"),
             (pl.col("phase") == "orders") & pl.col("published_at").is_null(),
             (pl.col("phase") == "fees") & pl.col("published_at").is_null(),

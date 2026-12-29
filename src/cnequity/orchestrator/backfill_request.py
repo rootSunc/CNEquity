@@ -175,16 +175,6 @@ def validate(request: BackfillRequest) -> None:
     if request.exchanges and not derivatives:
         raise BackfillRequestError(_("--exchange / --refresh only apply to derivatives datasets"))
     if derivatives:
-        if (
-            request.dataset == "futures_trading_params"
-            and request.exchanges
-            and set(request.exchanges) <= {"DCE", "GFE"}
-        ):
-            raise BackfillRequestError(
-                _(
-                    "DCE and GFE only have live parameter snapshots. Choose SHF, INE, CZC or CFE for backfill."
-                )
-            )
         if request.outstanding:
             raise BackfillRequestError(
                 _(
@@ -236,6 +226,8 @@ def run_flags(request: BackfillRequest) -> dict[str, Any]:
     flags: dict[str, Any] = {}
     if request.source and request.dataset == "option_bars":
         flags["option_source"] = request.source
+    if request.dataset == "futures_trading_params" and request.source == "rqdata":
+        flags["futures_rqdata"] = True
     if request.dataset in DERIVATIVE_DATASETS:
         flags["derivatives_refresh"] = (
             request.refetch and spec.backfill.backfill_refetch == "derivatives"

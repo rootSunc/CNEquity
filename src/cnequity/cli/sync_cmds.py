@@ -91,7 +91,7 @@ def suggest_sync(name: str, typed: str, replacement: str) -> None:
     is_flag=True,
     help=N_(
         "Ignore completion receipts and checkpoints and fetch the range again (sector_bars, "
-        "futures_bars, option_bars, fund_flow, financial_statement_items, share_structure, "
+        "futures_bars, option_bars, futures_trading_params, fund_flow, financial_statement_items, share_structure, "
         "shareholder_counts, top_holders); circuit breakers still apply. Without it a "
         "backfill resumes."
     ),
@@ -118,8 +118,8 @@ def suggest_sync(name: str, typed: str, replacement: str) -> None:
     help=N_(
         "Source to use for this backfill instead of the configured one, without editing the config. "
         "Supported for margin_trading (exchange or eastmoney), financial_statement_items "
-        "(tdx_fin or eastmoney_f10: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF "
-        "options)."
+        "(tdx_fin or eastmoney_f10: fill only the items the lake lacks), option_bars (tushare: SSE/SZSE ETF "
+        "options) and futures_trading_params (rqdata: local Parquet export)."
     ),
 )
 @click.option(

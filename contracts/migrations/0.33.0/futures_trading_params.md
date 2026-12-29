@@ -10,7 +10,9 @@ order sizes and supplementary fees retain their own source and date.
 
 Existing lakes require no conversion. Set both `enabled` and `params` in
 `[futures]` to collect snapshots during daily updates. Backfills read dated
-exchange files only. Missing historical order limits remain unknown.
+exchange files and Guosheng Futures reports for DCE and GFEX exchange
+settlement margins. Optional local RQData exports use a separate
+`reference` phase. Missing historical order limits remain unknown.
 
 ## Rollback
 

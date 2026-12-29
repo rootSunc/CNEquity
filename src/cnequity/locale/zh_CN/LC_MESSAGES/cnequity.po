@@ -2481,10 +2481,6 @@ msgstr ""
 msgid "Cross-check with the THS official API (needs a key)."
 msgstr "用同花顺官方 API 交叉核对（需要密钥）。"
 
-#: cnequity/orchestrator/backfill_request.py
-msgid "DCE and GFE only have live parameter snapshots. Choose SHF, INE, CZC or CFE for backfill."
-msgstr "大商所和广期所仅有实时参数快照。历史回补请选择 SHF、INE、CZC 或 CFE。"
-
 #: cnequity/diagnostics/source_health.py
 msgid "DCE website (per-contract daily quotes, dce_route = official)"
 msgstr "大商所官网（逐合约日行情，dce_route = official）"
@@ -3429,8 +3425,8 @@ msgid "If the scheduled daily update runs only these research packs, its schedul
 msgstr "定时日更若只跑这些研究包，调度组是 {groups}，不含事件流。"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
-msgid "Ignore completion receipts and checkpoints and fetch the range again (sector_bars, futures_bars, option_bars, fund_flow, financial_statement_items, share_structure, shareholder_counts, top_holders); circuit breakers still apply. Without it a backfill resumes."
-msgstr "忽略完成收据和 checkpoint，重新获取整个范围（sector_bars、futures_bars、option_bars、fund_flow、financial_statement_items、share_structure、shareholder_counts、top_holders）；熔断仍然生效。不加时回填从断点续跑。"
+msgid "Ignore completion receipts and checkpoints and fetch the range again (sector_bars, futures_bars, option_bars, futures_trading_params, fund_flow, financial_statement_items, share_structure, shareholder_counts, top_holders); circuit breakers still apply. Without it a backfill resumes."
+msgstr "忽略完成收据和检查点，重新获取整个范围（sector_bars、futures_bars、option_bars、futures_trading_params、fund_flow、financial_statement_items、share_structure、shareholder_counts、top_holders）。熔断仍然生效。不加时回填从断点续跑。"
 
 #: cnequity/cli/backfill_cmds.py
 msgid "Import a Shanghai Futures Exchange annual ZIP of daily bars, offline and verified."
@@ -6204,8 +6200,8 @@ msgid "Source stopped publishing"
 msgstr "来源停更"
 
 #: cnequity/cli/backfill_cmds.py cnequity/cli/sync_cmds.py
-msgid "Source to use for this backfill instead of the configured one, without editing the config. Supported for margin_trading (exchange or eastmoney), financial_statement_items (tdx_fin or eastmoney_f10: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF options)."
-msgstr "本次回填改用的来源，不修改配置。支持 margin_trading（exchange 或 eastmoney）、financial_statement_items（tdx_fin 或 eastmoney_f10：只补湖中缺少的科目）和 option_bars（tushare：沪深 ETF 期权）。"
+msgid "Source to use for this backfill instead of the configured one, without editing the config. Supported for margin_trading (exchange or eastmoney), financial_statement_items (tdx_fin or eastmoney_f10: fill only the items the lake lacks), option_bars (tushare: SSE/SZSE ETF options) and futures_trading_params (rqdata: local Parquet export)."
+msgstr "本次回填改用的来源，不修改配置。支持 margin_trading（exchange 或 eastmoney）、financial_statement_items（tdx_fin 或 eastmoney_f10，只补湖中缺少的科目）、option_bars（tushare，沪深 ETF 期权）和 futures_trading_params（rqdata，本地 Parquet 导出文件）。"
 
 #: cnequity/ops/catalog.py
 msgid "Start"

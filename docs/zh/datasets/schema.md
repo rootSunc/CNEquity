@@ -306,7 +306,7 @@
 
 #### futures_trading_params
 
-主键为 `(symbol, trade_date, phase)`。限价手数与费率快照从采集当日开始积累。交易和结算文件独立保存，查询示例见[开仓资金](../query/realtime.md#futures-cost)。
+主键为 `(symbol, trade_date, phase)`。限价手数与费率快照从采集当日开始积累。交易、结算和本地导入的参考参数独立保存。大商所和广期所的公开结算表只补交易所保证金率。查询示例见[开仓资金](../query/realtime.md#futures-cost)。
 
 | 列 | 类型 | 说明 |
 |--------|------|-------|
@@ -315,7 +315,7 @@
 | exchange_code | string | 来源原始合约代码 |
 | product | string | 品种代码 |
 | trade_date | date | 交易日 |
-| phase | string | 交易 trading、结算 settlement、限价手数 orders、补充费率 fees |
+| phase | string | 交易 trading、结算 settlement、限价手数 orders、补充费率 fees、历史参考参数 reference |
 | source_date | date | 文件日期或快照更新日 |
 | published_at | timestamp | 来源更新时间（UTC），未知为空 |
 | min_open_lots | int64 | 每笔限价开仓最小手数 |

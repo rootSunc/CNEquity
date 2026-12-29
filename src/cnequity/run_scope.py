@@ -202,6 +202,7 @@ class RunFlags:
     #: ``cne backfill futures_bars|option_bars``: refetch, source, batch id.
     derivatives_refresh: bool = False
     option_source: str | None = None
+    futures_rqdata: bool = False
     derivative_batch: str | None = None
     #: ``cne mcp --live``: answer from live sources when there is no lake.
     mcp_live: bool = False
@@ -224,6 +225,7 @@ LEGACY_RUN_FLAG_ATTRS: dict[str, str] = {
     "_valuation_fill_em_outage": "valuation_fill_em_outage",
     "_derivatives_refresh": "derivatives_refresh",
     "_option_source": "option_source",
+    "_futures_rqdata": "futures_rqdata",
     "_derivative_batch": "derivative_batch",
     "_mcp_live": "mcp_live",
 }

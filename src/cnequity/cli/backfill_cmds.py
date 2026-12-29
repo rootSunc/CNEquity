@@ -87,8 +87,8 @@ from cnequity.run_scope import (
     help=N_(
         "Source to use for this backfill instead of the configured one, without editing the config. "
         "Supported for margin_trading (exchange or eastmoney), financial_statement_items "
-        "(tdx_fin or eastmoney_f10: fill only the items the lake lacks) and option_bars (tushare: SSE/SZSE ETF "
-        "options)."
+        "(tdx_fin or eastmoney_f10: fill only the items the lake lacks), option_bars (tushare: SSE/SZSE ETF "
+        "options) and futures_trading_params (rqdata: local Parquet export)."
     ),
 )
 @click.option(
@@ -96,7 +96,7 @@ from cnequity.run_scope import (
     is_flag=True,
     help=N_(
         "Ignore completion receipts and checkpoints and fetch the range again (sector_bars, "
-        "futures_bars, option_bars, fund_flow, financial_statement_items, share_structure, "
+        "futures_bars, option_bars, futures_trading_params, fund_flow, financial_statement_items, share_structure, "
         "shareholder_counts, top_holders); circuit breakers still apply. Without it a "
         "backfill resumes."
     ),
@@ -894,14 +894,22 @@ def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> 
             **effective_source_policy(cfg, name, names),
         }
     if dataset == "futures_trading_params":
-        from cnequity.domain.derivatives import EXCHANGES
+        from cnequity.datasets.derivatives.params import dated_exchanges, selected_exchanges
 
-        selected = set(cfg.futures_exchanges or EXCHANGES)
-        routing = {
-            "dated": sorted(selected & {"SHF", "INE", "CZC", "CFE"}),
-            "snapshot_only": sorted(selected & {"DCE", "GFE"}),
-            "excluded_from_replay": ["orders", "fees"],
-        }
+        if run_flags_of(cfg).futures_rqdata:
+            routing = {
+                "selected": "rqdata",
+                "local_file_configured": bool(cfg.futures_rqdata_params),
+                "source_enabled": cfg.sources.get("rqdata", True),
+                "exchanges": sorted(selected_exchanges(cfg)),
+            }
+        else:
+            dated = dated_exchanges(cfg)
+            routing = {
+                "dated": sorted(dated),
+                "settlement_margin_only": sorted(dated & {"DCE", "GFE"}),
+                "excluded_from_replay": ["orders", "fees"],
+            }
     elif dataset == "margin_trading":
         routing = {
             "selected": cfg.margin_trading_source,

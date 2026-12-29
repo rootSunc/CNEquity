@@ -573,21 +573,44 @@ def step_futures_trading_params(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
     """Archive dated exchange files. Only a live collection can add order and fee snapshots."""
-    from cnequity.datasets.derivatives.params import DATASET, read_day
-    from cnequity.domain.derivatives import EXCHANGES
+    from cnequity.datasets.derivatives.params import (
+        DATASET,
+        dated_exchanges,
+        read_day,
+        selected_exchanges,
+    )
     from cnequity.domain.market_time import shanghai_now
     from cnequity.orchestrator.source_gaps import record_source_gap
     from cnequity.storage.published import published
 
     if not is_dataset_enabled(DATASET, config):
         return {"rows_written": 0, "note": "[futures].params disabled"}
-    exchanges = set(config.futures_exchanges or EXCHANGES)
-    if config.futures_dce_route == "off":
-        exchanges.discard("DCE")
-    dated = exchanges & {"SHF", "INE", "CZC", "CFE"}
-    backfill = backfill_of(config).active
+    exchanges = selected_exchanges(config)
+    window = backfill_of(config)
+    backfill = window.active
+    if backfill and run_flags_of(config).futures_rqdata:
+        from cnequity.datasets.derivatives import rqdata_params
+
+        # A local export can cover a subset of contracts on an already published
+        # day. Only the matching reference keys may be replaced on re-import.
+        data = rqdata_params.read_export(
+            config, window.start or date.min, min(window.end or trade_date, trade_date), exchanges
+        )
+        return walk_day_backfill(
+            config,
+            trade_date,
+            run_id,
+            DATASET,
+            lambda day: data.filter(pl.col("trade_date") == day),
+            source=rqdata_params.SOURCE,
+            floor=None,
+            existing_dates_fn=lambda days: set(),
+        )
+    dated = dated_exchanges(config)
     if backfill and not dated:
-        raise SourceUnavailableError("DCE and GFE parameter snapshots have no historical route")
+        raise SourceUnavailableError(
+            "no enabled historical parameter source for the selected exchanges"
+        )
 
     def fetch(day: date) -> pl.DataFrame:
         now = shanghai_now()
@@ -607,9 +630,13 @@ def step_futures_trading_params(
         history = published(config, DATASET).scan()
         if history is None:
             return set()
-        expected = {(e, "settlement") for e in dated} | {
-            (e, "trading") for e in dated & {"SHF", "INE"}
-        }
+
+        def expected(day: date) -> set[tuple[str, str]]:
+            active = dated_exchanges(config, day)
+            return {(e, "settlement") for e in active} | {
+                (e, "trading") for e in active & {"SHF", "INE"}
+            }
+
         seen: dict[date, set[tuple[str, str]]] = {}
         rows = (
             history.filter(pl.col("trade_date").is_between(min(days), max(days)))
@@ -619,7 +646,7 @@ def step_futures_trading_params(
         )
         for day, exchange, phase in rows.iter_rows():
             seen.setdefault(day, set()).add((exchange, phase))
-        return {day for day, found in seen.items() if expected <= found}
+        return {day for day, found in seen.items() if expected(day) <= found}
 
     if backfill:
         return walk_day_backfill(

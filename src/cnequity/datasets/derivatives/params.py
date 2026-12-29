@@ -20,7 +20,8 @@ from typing import Any
 import httpx
 import polars as pl
 
-from cnequity.domain.derivatives import EXCHANGE_NAMES, parse_future_code
+from cnequity.datasets.derivatives import gfex, guosheng, shfe
+from cnequity.domain.derivatives import EXCHANGE_NAMES, EXCHANGES, parse_future_code
 from cnequity.domain.futures_cost import SNAPSHOT_CUTOFF
 from cnequity.domain.futures_products import product_spec
 from cnequity.domain.market_time import SHANGHAI_TZ, shanghai_now
@@ -338,6 +339,36 @@ def _directory(cache: Path | None, config, now: datetime) -> bytes:
     return body
 
 
+def selected_exchanges(config) -> set[str]:
+    exchanges = set(config.futures_exchanges or EXCHANGES)
+    if config.futures_dce_route == "off":
+        exchanges.discard("DCE")
+    return exchanges
+
+
+def dated_exchanges(config, day: date | None = None) -> set[str]:
+    selected = selected_exchanges(config)
+    if not config.sources.get(SOURCE, True):
+        selected -= {"SHF", "INE", "CZC", "CFE"}
+    if not config.sources.get(guosheng.SOURCE, True):
+        selected -= set(guosheng.EXCHANGES.values())
+    if day and day < gfex.FIRST_SESSION:
+        selected.discard("GFE")
+    if day and day < shfe.INE_FIRST_SESSION:
+        selected.discard("INE")
+    return selected
+
+
+def _guosheng(day: date, config, requested: set[str]) -> list[Row]:
+    out = []
+    for exchange, code, rate in guosheng.margins(day, config):
+        if exchange in requested:
+            row = _row(code, exchange, day, "settlement", source=guosheng.SOURCE)
+            _margins(row, rate, rate)
+            out.append(row)
+    return out
+
+
 def read_day(
     day: date,
     exchanges: set[str],
@@ -404,6 +435,16 @@ def read_day(
             )
         if "CFE" in exchanges:
             collect("CFE settlement", lambda: _cffex(day, config))
+    if archive and enabled(guosheng.SOURCE):
+        requested = exchanges.intersection(guosheng.EXCHANGES.values())
+        if day < gfex.FIRST_SESSION:
+            requested.discard("GFE")
+        if requested:
+            before = len(out)
+            collect("Guosheng settlement", lambda: _guosheng(day, config, requested))
+            if len(out) > before:
+                for missing in sorted(requested - {r["exchange"] for r in out[before:]}):
+                    errors.append(f"Guosheng: missing {missing} settlement for {day}")
     if snapshots and day < now.date():
         errors.append("latest order and fee observations cannot be used for a past session")
     elif snapshots:

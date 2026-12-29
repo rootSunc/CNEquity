@@ -374,7 +374,13 @@ cne quote --board all --cost --capital 5000 --affordable-only --top 20
 
 #### 保存与回放 {#futures-param-history}
 
-在 `[futures]` 下同时打开 `enabled = true` 和 `params = true`，日更采集 [futures_trading_params](../datasets/schema.md#futures_trading_params)。自定义日更步骤需加入同名步骤。按交易日回补有日期的文件，例如 `cne backfill futures_trading_params --start 2026-12-21 --end 2026-12-25`。上期所（含上期能源）有交易与结算两种参数，郑商所有结算参数，中金所按最近一份不晚于目标日的结算表保存并保留原表日期。大商所和广期所仅积累观测快照。历史手数和补充费率只从实际采集开始，最新快照不能补以前的空白。
+在 `[futures]` 下同时打开 `enabled = true` 和 `params = true`，日更采集 [futures_trading_params](../datasets/schema.md#futures_trading_params)。自定义日更步骤需加入同名步骤。按交易日回补有日期的文件，例如 `cne backfill futures_trading_params --start 2026-12-21 --end 2026-12-25`。上期所（含上期能源）有交易与结算两种参数，郑商所有结算参数，中金所按最近一份不晚于目标日的结算表保存并保留原表日期。
+
+大商所和广期所读取[国盛期货每日结算报告](https://www.guoshengqh.com/jiaoyitishi.html)中的交易所保证金率，来源记为 `guosheng_futures`。只保存标准月度合约的结算保证金，排除公司加收部分。报告日期冲突、表格无法识别或缺失时保留缺口。公开回补不提供这两家交易所的历史手续费和最低开仓手数，最新快照不能补以前的空白。
+
+如有已获授权的[米筐交易参数](https://www.ricequant.com/doc/rqdata/python/futures-mod)数据，可将 `futures.get_trading_parameters` 指定起止日期返回的月度合约表保存为 Parquet，保留 `order_book_id`、`trading_date` 索引列。在 `[futures]` 下设置 `rqdata_params = "futures-parameters.parquet"`（相对配置文件），运行 `cne backfill futures_trading_params --source rqdata --start 2023-12-01 --end 2023-12-05`。该命令只读取本地文件，可用 `--exchange` 限定范围。重新导入只更新相同合约和交易日的 `reference` 记录。
+
+`min_order_quantity` 是最小开仓手数，日内最大开仓量不作为单笔上限。手续费按成交金额或按手分别保存。文件含盘后更新的手续费，没有逐行发布时间，因此从交易日次日开始才可用于历史估算。交易所交易参数及有效快照优先，缺少的手数、手续费或保证金可由该文件补充。
 
 `cnequity.query.load("futures_trading_params", start=..., end=...)` 读取所有原始阶段。`futures_params("AP701", trade_date="2026-12-29")` 只从本地取交易可用参数，同日盘后结算不提前使用。可传 `revision` 固定修订，传带时区的 `as_of` 限制到当时已采集并公开的记录。历史 `futures_cost` 需指定单一合约和价格。
 

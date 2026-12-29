@@ -429,8 +429,10 @@ enabled = false
 exchanges = []
 options = true
 # Record daily exchange parameters and current order limits and fees.
-# Historical replays only read dated exchange publications.
+# Historical replays use dated reports, including Guosheng settlement margins.
 params = false
+# Local export of futures.get_trading_parameters for explicit --source rqdata.
+# rqdata_params = "futures-parameters.parquet"
 # DCE's own endpoints answer with an access challenge. "sina" fills its futures
 # from Sina (contracts listed from mid-2018; no turnover); "off" leaves DCE out;
 # "official" reads DCE itself and is only worth choosing where

@@ -93,6 +93,38 @@ sources:
     notes: 逐合约交易手续费、保证金参考快照，保留行级更新时间。 https://www.9qihuo.com/qihuoshouxufei
     derived: false
 
+  guosheng_futures:
+    owner: 国盛期货
+    access_type: public_http
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 按日期读取大商所、广期所结算表的交易所保证金率，排除公司保证金率。 https://www.guoshengqh.com/jiaoyitishi.html
+    derived: false
+
+  rqdata:
+    owner: 米筐科技
+    access_type: local_parquet
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: user_provided_export
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 仅读取用户已获授权的 futures.get_trading_parameters 本地导出文件。 https://www.ricequant.com/doc/rqdata/python/futures-mod
+    derived: false
+
   futures_exchange:
     owner: 上海期货交易所 / 上海国际能源交易中心 / 郑州商品交易所 / 中国金融期货交易所 / 广州期货交易所
     access_type: official_public_file_and_http_endpoint

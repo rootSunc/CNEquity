@@ -43,6 +43,7 @@ _OPTIONAL_FLAGS = {
     "_corporate_actions_eastmoney_date_repair": "ca_eastmoney_date_repair",
     "_valuation_fill_em_outage": "valuation_fill_em_outage",
     "_derivatives_refresh": "derivatives_refresh",
+    "futures_rqdata": "futures_rqdata",
 }
 _DATES_KEY = "_corporate_actions_eastmoney_date_repair"
 

@@ -1729,7 +1729,8 @@ _SPECS = [
         required=False,
         sources=Sources(
             primary_source="futures_exchange",
-            supplementary_sources=("shinny", "qihuo9"),
+            supplementary_sources=("shinny", "qihuo9", "guosheng_futures"),
+            repair_sources=("rqdata",),
         ),
         partition_col="trade_date",
         partition_granularity="month",
@@ -1748,7 +1749,11 @@ _SPECS = [
                 for kind in ("long", "short", "hedge_long", "hedge_short")
             },
         },
-        backfill=Backfill(backfill_refetch="derivatives", backfill_chunk_days=31),
+        backfill=Backfill(
+            backfill_refetch="derivatives",
+            backfill_chunk_days=31,
+            backfill_source_overrides=("rqdata",),
+        ),
         reconcile=Reconcile(
             reconciliation_lookback_days=2, reconciliation_lookback_mode="trading_day"
         ),

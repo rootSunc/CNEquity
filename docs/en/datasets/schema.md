@@ -313,7 +313,7 @@ This is `history_floor_date`, a different mechanism from the minute bars' `histo
 
 #### futures_trading_params
 
-Primary key `(symbol, trade_date, phase)`. Order limits and fee snapshots accumulate from first capture. Trading and settlement files are separate. See [opening costs](../query/realtime.md#futures-cost).
+Primary key `(symbol, trade_date, phase)`. Order limits and fee snapshots accumulate from first capture. Trading, settlement and imported reference records are separate. Public settlement reports for DCE and GFEX contain only exchange margin rates in this dataset. See [opening costs](../query/realtime.md#futures-cost).
 
 | Column | Type | Description |
 |--------|------|-------|
@@ -322,7 +322,7 @@ Primary key `(symbol, trade_date, phase)`. Order limits and fee snapshots accumu
 | exchange_code | string | Original contract code |
 | product | string | Product |
 | trade_date | date | Trading session |
-| phase | string | trading, settlement, orders or fees |
+| phase | string | trading, settlement, orders, fees or reference |
 | source_date | date | Report or snapshot update date |
 | published_at | timestamp | Source update time in UTC if known |
 | min_open_lots | int64 | Min lots to open per limit order |

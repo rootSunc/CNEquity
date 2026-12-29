@@ -296,15 +296,13 @@ def test_partial_sources_and_snapshot_window(monkeypatch):
     assert estimate(result, pl.DataFrame(), price=5000)["min_capital"][0] is None
 
 
-def test_no_snapshot_only_backfill():
+def test_dated_settlement_backfill():
     from cnequity.orchestrator.backfill_request import (
         BackfillRequest,
-        BackfillRequestError,
         validate,
     )
 
-    with pytest.raises(BackfillRequestError, match="DCE"):
-        validate(BackfillRequest(dataset=feeds.DATASET, exchanges=("DCE", "GFE")))
+    validate(BackfillRequest(dataset=feeds.DATASET, exchanges=("DCE", "GFE")))
 
 
 def test_flat_fee_survives_absent_quote():

@@ -64,6 +64,10 @@ def resolve_params(
         if row.get("published_at") and row["published_at"] > at:
             continue
         phase = row["phase"]
+        # The export combines pre-session quantities and post-close commissions.
+        # It has no publication time, so use it only after the session date.
+        if phase == "reference" and at.astimezone(SHANGHAI_TZ).date() <= day:
+            continue
         # The CFFEX schedule includes the whole contract list and is published
         # only when terms change. Its date alone does not establish intraday availability.
         if phase == "settlement" and (row["exchange"] != "CFE" or row["source_date"] >= day):
@@ -72,6 +76,11 @@ def resolve_params(
     result = []
     start = datetime.combine(previous, SNAPSHOT_CUTOFF, tzinfo=SHANGHAI_TZ)
     end = datetime.combine(day, SNAPSHOT_CUTOFF, tzinfo=SHANGHAI_TZ)
+
+    def stale(row: Row) -> bool:
+        stamp = row["published_at"]
+        return row["phase"] in ("orders", "fees") and (stamp is None or not start <= stamp < end)
+
     for symbol, group in groups.items():
         first = next(iter(group.values()))
         contract = parse_future_code(first["exchange_code"], first["exchange"], day)
@@ -98,6 +107,10 @@ def resolve_params(
                 group.get("trading") or group.get("settlement") or group.get("fees"),
             ),
         ):
+            if raw is None or stale(raw) or raw.get(fields[0]) is None:
+                reference = group.get("reference")
+                if reference is not None and any(reference.get(k) is not None for k in fields):
+                    raw = reference
             if raw is None:
                 issues.append("missing_" + kind)
                 continue
@@ -106,7 +119,7 @@ def resolve_params(
             out[kind + "_source"] = raw["source"]
             out[kind + "_date"] = raw["source_date"]
             out[kind + "_updated_at"] = stamp
-            if raw["phase"] in ("orders", "fees") and (stamp is None or not start <= stamp < end):
+            if stale(raw):
                 issues.append("stale_" + kind)
                 continue
             out.update({k: raw.get(k) for k in fields})
