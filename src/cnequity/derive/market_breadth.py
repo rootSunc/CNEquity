@@ -1,18 +1,21 @@
 """Recompute stored market breadth from the lake's current inputs, for ``cne derive``.
 
-The scheduled step (``steps.macro_risk``, weekly) computes the sessions since its
-last run and those of the last 45 days whose inputs changed. A change further back is this module's.
+The daily step (``steps.finalize``) computes :func:`days_due`: the sessions not stored
+yet and those of the last 45 days whose inputs changed. A change further back is
+``cne derive market_breadth``'s.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from collections.abc import Iterable
+from datetime import date, timedelta
 
 import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.schemas import data_version_for
 from cnequity.query.breadth import (
     MARKET_BREADTH_METRICS,
     _read_trading_status,
@@ -26,6 +29,7 @@ __all__ = [
     "MARKET_BREADTH_METRICS",
     "START",
     "compute_market_breadth",
+    "days_due",
     "derive_market_breadth",
     "validate_market_breadth_snapshot",
     "_read_trading_status",
@@ -82,19 +86,39 @@ def validate_market_breadth_snapshot(df: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
+def days_due(config: Config, through: date) -> list[date]:
+    """The sessions a daily run derives: not stored yet, or stored from inputs that changed.
+
+    Changed inputs are looked for ``derived_inputs.WINDOW_DAYS`` back. Missing
+    days are looked for as far, or from the watermark when the lake has been
+    idle longer; a lake without breadth gets every session it has bars for.
+    """
+    from cnequity.quality import derived_inputs
+    from cnequity.quality.verify import covered_through
+    from cnequity.storage.published import day_digests
+
+    window = max(START, through - timedelta(days=derived_inputs.WINDOW_DAYS))
+    mark = covered_through(config, "market_breadth")
+    first = START if mark is None else min(window, mark + timedelta(days=1))
+    held = {day for day in day_digests(config, "daily_bars") if first <= day <= through}
+    revised = derived_inputs.revised_days(config, "market_breadth", window, through)
+    return sorted((held - day_digests(config, "market_breadth").keys()) | (held & set(revised)))
+
+
 def derive_market_breadth(
     config: Config,
     *,
     start: date | None = None,
     end: date | None = None,
     full: bool = False,
+    days: Iterable[date] | None = None,
     output,
 ) -> dict:
     """Recompute ``market_breadth`` and write the days that come out different.
 
-    With *full*, or a window, every day with bars (within the window) is
-    recomputed. Otherwise only the days not stored yet and those whose input
-    rows are not the ones recorded when they were computed.
+    With *days*, exactly those. With *full*, or a window, every day with bars
+    (within the window) is recomputed. Otherwise only the days not stored yet
+    and those whose input rows are not the ones recorded when they were computed.
 
     ``records`` in the result is what each day was computed from, to publish
     with the rows. A stored day the inputs no longer give an answer for keeps
@@ -108,7 +132,9 @@ def derive_market_breadth(
     name = "market_breadth"
     first, last = max(start or START, START), end or shanghai_today()
     held = {day for day in day_digests(config, "daily_bars") if first <= day <= last}
-    if full or start or end:
+    if days is not None:
+        days = sorted(set(days))
+    elif full or start or end:
         days = sorted(held)
     else:
         stored_days = day_digests(config, name).keys()
@@ -126,7 +152,7 @@ def derive_market_breadth(
         else:
             computed.append(validate_market_breadth_snapshot(rows))
 
-    spec = DATASETS[name]
+    spec, version = DATASETS[name], data_version_for(name)
     label = partition_value_expr(pl.col("trade_date"), spec.partition_granularity).cast(pl.Utf8)
     fresh = pl.concat(computed) if computed else pl.DataFrame(schema={"trade_date": pl.Date})
     changed: set[date] = set()
@@ -146,13 +172,17 @@ def derive_market_breadth(
             different = set(mine["trade_date"])
         else:
             days_computed = pl.col("trade_date").is_in(mine["trade_date"].unique().to_list())
-            different = changed_days(name, stored.filter(days_computed), mine)
+            before = stored.filter(days_computed)
+            # An equal count under an earlier definition is rewritten too, or a
+            # reader could not tell which definition a day follows.
+            earlier = before.filter(pl.col("data_version") != version)
+            different = changed_days(name, before, mine) | set(earlier["trade_date"])
         if not different:
             continue
         rows = with_provenance(
             mine.filter(pl.col("trade_date").is_in(sorted(different))),
             source="derived",
-            data_version="v1",
+            data_version=version,
         )
         written += rows.height
         if stored is not None:

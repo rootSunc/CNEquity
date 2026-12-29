@@ -8,8 +8,8 @@ than in the published CLI — a composition is opinionated, changes with how one
 lake happens to be operated, and should not be something users depend on the
 exact behaviour of.
 
-Runs ``daily:core`` for the target date, then ``market_breadth`` + ``compact``
-(unless ``--core-only``). It never passes ``--backfill``: a full corporate-action
+Runs ``daily:core`` for the target date, then ``market_breadth`` + ``compact`` when
+that group did not bring breadth up to date (unless ``--core-only``). It never passes ``--backfill``: a full corporate-action
 scan is fragile on an overseas egress and this path exists to close a gap, not to
 re-derive history. ``--extra-group`` / ``--all-groups`` continue past EastMoney
 failures so a mainland box can refresh capital/research in one shot.
@@ -188,7 +188,9 @@ def run_catchup(
                 return 1
 
         if not core_only:
-            if fresh["market_breadth"]:
+            # The packaged core group computes breadth itself; a config that lists
+            # its own steps may not.
+            if gate_fresh(cfg, td, core_only=False)["market_breadth"]:
                 results["market_breadth"] = {"run_id": "", "status": "skipped_already_fresh"}
             else:
                 breadth = _run("daily:market_breadth", "breadth", ["market_breadth", "compact"])

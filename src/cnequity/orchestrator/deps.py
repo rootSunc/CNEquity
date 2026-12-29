@@ -7,11 +7,22 @@ from cnequity.orchestrator.registry import FINALIZE_STEP_GROUPS, STEP_REGISTRY, 
 FINALIZE_STEP_ORDER = (
     "compact",
     "derive_adj_factors",
+    "market_breadth",
     "derive_industry_index",
     "derive_futures_continuous",
     "derive_option_greeks",
     *(f"derive_{name}" for name in RESAMPLED_MINUTE_DATASETS),
     "ths_official_snapshot",
+    "audit",
+)
+
+#: The planned finalize steps a retry runs again even if they had succeeded:
+#: each reads bars or factors the retry may just have repaired.
+RETRY_FINALIZE_STEPS = (
+    "compact",
+    "derive_adj_factors",
+    "market_breadth",
+    "derive_industry_index",
     "audit",
 )
 

@@ -586,6 +586,7 @@ parallel = false
 steps = [
     "compact",
     "derive_adj_factors",
+    "market_breadth",
     "derive_industry_index",
     "ths_official_snapshot",
     "audit",
@@ -647,7 +648,7 @@ steps = [
   "instruments", "trading_calendar", "trading_status",
   "corporate_actions", "daily_bars", "index_bars", "financial_statement_items",
   "share_structure", "financial_statement_tdx_peer",
-  "compact", "derive_adj_factors", "derive_industry_index",
+  "compact", "derive_adj_factors", "market_breadth", "derive_industry_index",
   "ths_official_snapshot",
 ]
 
@@ -681,7 +682,7 @@ steps = [
 
 [job.daily.groups.macro_risk]
 parallel = true
-steps = ["macro_indicators", "market_breadth", "share_unlock_schedule", "commodity_bars",
+steps = ["macro_indicators", "share_unlock_schedule", "commodity_bars",
   "pledge_stats", "compact"]
 
 [job.daily.groups.research]

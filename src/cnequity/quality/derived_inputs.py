@@ -9,7 +9,9 @@ the planner's ``covered`` says only that rows are stored, so neither sees it.
 Each derivation records, per day, a digest of exactly the input rows it read
 (``_derived_inputs``, committed in the same snapshot as the rows it made, or
 on its own when the rows came out unchanged). A day whose record is missing
-or names other input rows than the lake holds now is derived again.
+or names other input rows than the lake holds now is derived again. So is one
+derived under an earlier ``data_version``: a definition change is a new version,
+and the version is part of the digest.
 """
 
 from __future__ import annotations
@@ -61,6 +63,7 @@ def input_digests(config, dataset: str, days: Iterable[date]) -> dict[date, str]
     Taken before deriving: an input that changes while the day is derived
     leaves a record that no longer matches, so the day is derived again.
     """
+    from cnequity.domain.schemas import DEFAULT_DATA_VERSION, data_version_for
     from cnequity.query.calendar import list_trading_dates
     from cnequity.storage.published import day_digests
 
@@ -70,11 +73,14 @@ def input_digests(config, dataset: str, days: Iterable[date]) -> dict[date, str]
     names = sorted({*SAME_DAY[dataset], *PRIOR_SESSION[dataset]})
     digests = {name: day_digests(config, name) for name in names}
     sessions = list_trading_dates(config, days[0] - timedelta(days=30), days[-1])
+    # The first version is left out: its records were written without one.
+    version = data_version_for(dataset)
+    definition = [] if version == DEFAULT_DATA_VERSION else [f"data_version={version}"]
     out: dict[date, str] = {}
     for day in days:
         at = bisect_left(sessions, day)
         prior = sessions[at - 1] if at else None
-        parts = [f"{name}={digests[name].get(day)}" for name in SAME_DAY[dataset]]
+        parts = definition + [f"{name}={digests[name].get(day)}" for name in SAME_DAY[dataset]]
         parts += [
             f"{name}@prior={digests[name].get(prior) if prior else None}"
             for name in PRIOR_SESSION[dataset]

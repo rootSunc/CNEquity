@@ -15,18 +15,9 @@ from cnequity.datasets.macro_indicators.source import (
     fetch_macro_indicators,
 )
 from cnequity.datasets.share_unlock_schedule.source import fetch_share_unlock_schedule
-from cnequity.derive.market_breadth import (
-    MARKET_BREADTH_METRICS,
-    compute_market_breadth,
-    validate_market_breadth_snapshot,
-)
-from cnequity.derive.market_breadth import (
-    START as BREADTH_START,
-)
 from cnequity.orchestrator.outcomes import InputUnavailableError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.quality.macro_checks import macro_revision_findings
-from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.steps.common import BACKFILL_START, add_findings, list_trading_dates, require_source
 from cnequity.steps.http_common import run_incremental_fetched
@@ -42,74 +33,6 @@ _REQUIRED_DAILY_MACRO_INDICATORS = frozenset({"cnbond_yield_10y", *SHIBOR_TENORS
 #: may therefore be pending; the next run's window picks it up. A session still
 #: missing once it has left the run day is a gap.
 DAILY_RATE_LOOKBACK_SESSIONS = 5
-_MARKET_BREADTH_METRICS = frozenset(MARKET_BREADTH_METRICS)
-
-
-def _existing_market_breadth_dates(config: Config, days: list[date]) -> set[date]:
-    """Only skip dates with a complete seven-metric breadth observation."""
-    if not days:
-        return set()
-
-    if not has_dataset(config, "market_breadth"):
-        return set()
-    try:
-        frame = scan_dataset(
-            config, "market_breadth", partition_col="trade_date", start=min(days), end=max(days)
-        ).collect()
-    except (FileNotFoundError, OSError, pl.exceptions.PolarsError, ValueError):
-        # A damaged existing partition is not complete evidence; let the
-        # backfill retry it and let compact/audit surface the damaged file.
-        return set()
-    required = {"trade_date", "metric_id", "value"}
-    if not required.issubset(frame.columns):
-        return set()
-    valid_metric = (
-        pl.col("metric_id").is_in(sorted(_MARKET_BREADTH_METRICS)) & pl.col("value").is_not_null()
-    )
-    complete = (
-        frame.group_by("trade_date")
-        .agg(
-            pl.col("metric_id").filter(valid_metric).n_unique().alias("metric_count"),
-            pl.len().alias("row_count"),
-        )
-        .filter(
-            (pl.col("metric_count") == len(_MARKET_BREADTH_METRICS))
-            & (pl.col("row_count") == len(_MARKET_BREADTH_METRICS))
-        )
-    )
-    if complete.is_empty():
-        return set()
-    wide = (
-        frame.filter(valid_metric)
-        .group_by("trade_date")
-        .agg(
-            [
-                pl.col("value").filter(pl.col("metric_id") == metric).first().alias(metric)
-                for metric in MARKET_BREADTH_METRICS
-            ]
-        )
-    )
-    valid = wide.filter(
-        (pl.col("total_count") > 0)
-        & (pl.col("advance_count") >= 0)
-        & (pl.col("decline_count") >= 0)
-        & (pl.col("flat_count") >= 0)
-        & (pl.col("limit_up_count") >= 0)
-        & (pl.col("limit_down_count") >= 0)
-        & (pl.col("advance_ratio") >= 0)
-        & (pl.col("advance_ratio") <= 1)
-        & (
-            pl.col("advance_count") + pl.col("decline_count") + pl.col("flat_count")
-            == pl.col("total_count")
-        )
-        & (pl.col("limit_up_count") <= pl.col("advance_count"))
-        & (pl.col("limit_down_count") <= pl.col("decline_count"))
-        & (
-            (pl.col("advance_ratio") - pl.col("advance_count") / pl.col("total_count")).abs()
-            <= 1e-6
-        )
-    )
-    return set(complete.join(valid.select("trade_date"), on="trade_date")["trade_date"])
 
 
 def _missing_daily_macro_indicators(df, trade_date: date) -> list[str]:
@@ -310,39 +233,6 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
         result["status"] = "degraded"
         result["batch_settled"] = True
     return result
-
-
-@register_step(
-    "market_breadth",
-    group="macro_risk",
-    depends_on=["daily_bars"],
-    optional_inputs=("adj_factors",),
-)
-def step_market_breadth(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    if backfill_of(config).active:
-        from cnequity.steps.common import walk_day_backfill
-
-        # Pure local computation from daily_bars — no network, no rate limit,
-        # so the floor is daily_bars' own start rather than a probed vendor date.
-        return walk_day_backfill(
-            config,
-            trade_date,
-            run_id,
-            "market_breadth",
-            lambda d: validate_market_breadth_snapshot(compute_market_breadth(config, d)),
-            source="derived",
-            floor=BREADTH_START,
-            existing_dates_fn=lambda days: _existing_market_breadth_dates(config, days),
-        )
-    return run_incremental_fetched(
-        config,
-        trade_date,
-        run_id,
-        "market_breadth",
-        lambda d: validate_market_breadth_snapshot(compute_market_breadth(config, d)),
-        source="derived",
-        allow_empty=True,
-    )
 
 
 @register_step("share_unlock_schedule", group="macro_risk", depends_on=["instruments"])

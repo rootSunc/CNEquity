@@ -17,7 +17,7 @@ from uuid import uuid4
 import polars as pl
 
 from cnequity.config import Config
-from cnequity.domain.schemas import with_provenance
+from cnequity.domain.schemas import data_version_for, with_provenance
 from cnequity.storage.derived_output import changed_days
 from cnequity.storage.repairs.cell_decisions import Case, decide_cells
 
@@ -131,7 +131,7 @@ def refresh(config: Config, dataset: str, days: Iterable[date]) -> int:
         with_provenance(
             rows.filter(pl.col("trade_date").is_in(sorted(changed))),
             source="derived",
-            data_version="v1",
+            data_version=data_version_for(dataset),
         ),
         run_id=f"decided-{dataset}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}",
         metadata={"reason": "cell_decisions", "days": len(changed)},

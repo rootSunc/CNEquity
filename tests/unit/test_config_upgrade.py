@@ -23,8 +23,8 @@ def _old_config(tmp_path, text: str | None = None):
     """The example as an older release shipped it: core without `ths_official_snapshot`."""
     text = text if text is not None else example_toml_text()
     text = text.replace(
-        '  "compact", "derive_adj_factors", "derive_industry_index",\n  "ths_official_snapshot",\n]',
-        '  "compact", "derive_adj_factors", "derive_industry_index",\n]',
+        '  "compact", "derive_adj_factors", "market_breadth", "derive_industry_index",\n  "ths_official_snapshot",\n]',
+        '  "compact", "derive_adj_factors", "market_breadth", "derive_industry_index",\n]',
     )
     # `cne config create` writes workers = 1 on macOS; the raw example does not.
     text = re.sub(r"(?m)^workers = \d+", "workers = 1", text)

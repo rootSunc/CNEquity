@@ -168,3 +168,18 @@ def test_a_missing_step_is_not_blocked_by_a_derive_it_cannot_name(tmp_path, monk
 
     assert "audit" in ran
     assert result["status"] == "success"
+
+
+def test_a_retry_that_repairs_the_bars_derives_breadth_again(tmp_path, monkeypatch):
+    """Breadth had succeeded on the bars held before the repair."""
+    engine = _engine(tmp_path)
+    plan = ["daily_bars", "compact", "derive_adj_factors", "market_breadth", "audit"]
+    run_id = _crashed_run(engine, plan=plan, reached=("daily_bars",))
+    for step in plan[1:]:
+        engine.manifest.start_batch(run_id, f"b-{step}", step, step)
+        engine.manifest.finish_batch(run_id, f"b-{step}", "success")
+    ran = _stub_steps(engine, monkeypatch)
+
+    engine.run_job("retry", TRADE_DATE, run_id=run_id, retry_failed_only=True)
+
+    assert ran == plan

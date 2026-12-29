@@ -17,6 +17,7 @@ from cnequity.domain.request_meter import request_meter_scope
 from cnequity.i18n import N_, NP_, Message
 from cnequity.orchestrator.backfill_scope import capture_backfill_scope, restore_backfill_scope
 from cnequity.orchestrator.deps import (
+    RETRY_FINALIZE_STEPS,
     committed_reads_in_run,
     step_execution_levels,
     validate_steps_registered,
@@ -1176,11 +1177,10 @@ class JobEngine:
         targeted run may contain only one source and compact; retrying it must
         not launch unrelated adjustment, industry or audit work.
         """
-        order = ("compact", "derive_adj_factors", "derive_industry_index", "audit")
         planned = self._planned_steps(run_id)
         if self._is_init_run(run_id) or not planned:
-            return order
-        return tuple(step for step in order if step == "compact" or step in planned)
+            return ("compact", "derive_adj_factors", "derive_industry_index", "audit")
+        return tuple(step for step in RETRY_FINALIZE_STEPS if step == "compact" or step in planned)
 
     def _steps_with_batches(self, run_id: str) -> set[str]:
         """Step names this run has a batch for, however that batch ended.

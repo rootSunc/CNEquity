@@ -99,11 +99,12 @@ def test_capital_group_runs_compact_last():
 
 def test_finalize_wave_order():
     levels = step_execution_levels(
-        ["compact", "derive_adj_factors", "derive_industry_index", "audit"]
+        ["audit", "market_breadth", "derive_industry_index", "compact", "derive_adj_factors"]
     )
     assert levels == [
         ["compact"],
         ["derive_adj_factors"],
+        ["market_breadth"],
         ["derive_industry_index"],
         ["audit"],
     ]

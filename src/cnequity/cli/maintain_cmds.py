@@ -214,7 +214,7 @@ def _list_derive_targets() -> None:
         click.echo(f"  {target}")
     click.echo(
         _(
-            "The daily update already computes adj_factors, industry_index and trading_status; the weekly macro_risk group computes market_breadth. "
+            "The daily update already computes adj_factors, industry_index, market_breadth and trading_status. "
             "A name is required to publish."
         )
     )
@@ -449,7 +449,7 @@ def derive(
     `derive_industry_index`); the suspension derivation for `trading_status` runs automatically after init
     and after `cne backfill daily_bars`, and `cne backfill corporate_actions` also recomputes factors for the affected securities.
     So running them here is a repair or covers an earlier window, not part of a normal day.
-    `market_breadth` is computed by the weekly `macro_risk` group, which checks only the last 45 days for changed inputs. Here every stored day is checked:
+    `market_breadth` is a daily step too, which checks only the last 45 days for changed inputs. Here every stored day is checked:
     without options, days not computed yet or whose bars, status or factors changed since are recomputed; `--full` or a window recomputes all of them.
     `adj_factor_source` arbitrates conflicts between factors and corporate actions with Baostock; securities
     where Sina is shown wrong and Baostock agrees with the other events switch their whole factor to Baostock with `--apply`.

@@ -2419,6 +2419,9 @@ _SPECS = [
     ),
     DatasetSpec(
         "market_breadth",
+        # v2: limit counts need a close at the board's limit price, moves are measured
+        # from the ex-rights reference, and a company that changed code counts once.
+        data_version="v2",
         coverage=Coverage("session", column="trade_date", inputs=("daily_bars", "trading_status")),
         read=ReadRules(coverage_end_contiguous=True),
         support="extended",

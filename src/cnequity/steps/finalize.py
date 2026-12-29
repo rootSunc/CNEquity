@@ -1,4 +1,4 @@
-"""Finalize steps: compact, derive_adj_factors, derive_industry_index, audit."""
+"""Finalize steps: compact, then what is derived from the published bars, then audit."""
 
 from __future__ import annotations
 
@@ -1282,10 +1282,70 @@ def step_derive_industry_index(
 
 
 @register_step(
+    "market_breadth",
+    group="finalize",
+    parallelizable=False,
+    depends_on=["compact", "derive_adj_factors"],
+    input_datasets=("daily_bars",),
+    optional_inputs=("trading_status", "adj_factors", "trading_calendar"),
+)
+def step_market_breadth(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
+    """Advance, decline and limit counts of the sessions that are due, after this run's bars."""
+    from cnequity.derive.market_breadth import days_due, derive_market_breadth
+    from cnequity.run_scope import backfill_of
+    from cnequity.storage.derived_output import DerivedOutput
+
+    name = "market_breadth"
+    window = backfill_of(config)
+    with DerivedOutput(config, name, run_id) as output:
+        inputs = capture_derive_inputs(config, name, trade_date=trade_date)
+        scope = (
+            {"start": window.start, "end": window.end or trade_date}
+            if window.active
+            else {"days": days_due(config, trade_date)}
+        )
+        summary = derive_market_breadth(config, output=output, **scope)
+        published = publish_derived_revision(
+            config,
+            name,
+            run_id,
+            trade_date,
+            output,
+            input_revisions=inputs,
+            records=summary.get("records"),
+        )
+    rows = int(summary["rows"])
+    out: dict = {"rows_read": rows, "rows_written": rows}
+    if published is not None:
+        out["dataset_revision"] = published
+        if published["coverage_status"] == CoverageStatus.PARTIAL:
+            # Every day was derived; only its input has gaps, and those are owed there.
+            out.update(coverage_status="partial", reason_code="input_coverage_limited")
+    if summary.get("note"):
+        out["note"] = summary["note"]
+    if without := summary.get("days_without_result"):
+        out["status"] = "warning"
+        out["context_updates"] = {
+            "audit_findings": [
+                {
+                    "dataset": name,
+                    "severity": "warning",
+                    "check": "derived_day_lost",
+                    "message": (
+                        f"{len(without)} stored day(s) can no longer be computed from the "
+                        f"lake's bars and were kept as they were; first {without[0]}"
+                    ),
+                }
+            ]
+        }
+    return out
+
+
+@register_step(
     "audit",
     group="finalize",
     parallelizable=False,
-    depends_on=["compact", "derive_adj_factors", "derive_industry_index"],
+    depends_on=["compact", "derive_adj_factors", "market_breadth", "derive_industry_index"],
 )
 def step_audit(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     from cnequity.quality.audit import run_audit

@@ -23,8 +23,8 @@ def _write(tmp_path, text: str):
 # `ths_official_snapshot` is scheduled twice in the example: in the core group
 # and in the finalize wave.
 CORE_WITH, CORE_WITHOUT = (
-    '  "compact", "derive_adj_factors", "derive_industry_index",\n  "ths_official_snapshot",\n]',
-    '  "compact", "derive_adj_factors", "derive_industry_index",\n]',
+    '  "compact", "derive_adj_factors", "market_breadth", "derive_industry_index",\n  "ths_official_snapshot",\n]',
+    '  "compact", "derive_adj_factors", "market_breadth", "derive_industry_index",\n]',
 )
 WAVE_WITH, WAVE_WITHOUT = '    "ths_official_snapshot",\n    "audit",', '    "audit",'
 
