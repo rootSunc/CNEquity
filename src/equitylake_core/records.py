@@ -540,15 +540,20 @@ def _revision(row) -> Revision:
     )
 
 
-def _all_records_sql() -> str:
-    """Every recorded revision, a ``_revisions`` row first when both tables name it."""
+def _all_records_sql(*, current: bool = False) -> str:
+    """Rank copies only for requested keys. Keep the primary table first."""
+    where = (
+        f"(dataset, revision_id) IN (SELECT dataset, revision_id FROM {CURRENT_TABLE})"
+        if current
+        else "dataset = ?"
+    )
     return (
         f"SELECT dataset, revision_id, {_RECEIPT}, snapshot FROM ("
         f"SELECT dataset, revision_id, {_RECEIPT}, snapshot_id AS snapshot, 0 AS rank "
         f"FROM {REVISIONS_TABLE} "
         f"UNION ALL SELECT dataset, revision_id, {_RECEIPT}, snapshot, 1 AS rank "
         f"FROM {HISTORY_TABLE} WHERE revision IS NOT NULL"
-        ") QUALIFY row_number() OVER (PARTITION BY dataset, revision_id "
+        f") WHERE {where} QUALIFY row_number() OVER (PARTITION BY dataset, revision_id "
         "ORDER BY rank, snapshot DESC NULLS LAST) = 1"
     )
 
@@ -568,24 +573,23 @@ class Records:
     #: Each dataset's current revision; a dataset whose record is missing maps to ``None``.
     current: dict[str, Revision | None]
     _history: dict[str, list[Revision]] = field(default_factory=dict)
-    _history_loaded: bool = False
 
     def history(self, dataset: str) -> list[Revision]:
         """Every recorded revision of *dataset*, oldest first."""
-        if not self._history_loaded:
-            # Every dataset in one query: each filtered query costs a full scan
-            # of the union, and an inventory asks for every dataset in turn.
-            def read(catalog: Catalog) -> list:
+        if dataset not in self._history:
+            # Receipts can include long partition lists. Bound the window sort
+            # to one dataset and avoid a second copy of the encoded metadata.
+            def read(catalog: Catalog) -> list[Revision]:
                 if not _has_model(catalog):
                     return []
-                return catalog.execute(
-                    _all_records_sql() + " ORDER BY dataset, revision"
-                ).fetchall()
+                cursor = catalog.execute(_all_records_sql() + " ORDER BY revision", [dataset])
+                result: list[Revision] = []
+                while batch := cursor.fetchmany(128):
+                    result.extend(_revision(row) for row in batch)
+                return result
 
-            for row in read_with(self.root, read):
-                self._history.setdefault(row[0], []).append(_revision(row))
-            self._history_loaded = True
-        return self._history.get(dataset, [])
+            self._history[dataset] = read_with(self.root, read)
+        return self._history[dataset]
 
     def revision_ids(self) -> set[tuple[str, str]]:
         """``(dataset, revision id)`` of every revision the catalog still holds rows for.
@@ -608,6 +612,10 @@ class Records:
 
     def find(self, dataset: str, revision: int | str) -> Revision | None:
         """The revision of *dataset* with this number or id."""
+        # Current pointers are resolved using the very same receipt precedence.
+        current = self.current.get(dataset)
+        if current is not None and isinstance(revision, str) and current.revision_id == revision:
+            return current
         for record in self.history(dataset):
             if (isinstance(revision, int) and record.revision == revision) or (
                 isinstance(revision, str) and record.revision_id == revision
@@ -667,7 +675,7 @@ def records(root: str | Path) -> Records | None:
             columns = ", ".join(f"r.{name}" for name, _ in RECEIPT_COLUMNS)
             rows = catalog.execute(
                 f"SELECT s.dataset, r.revision_id, {columns}, r.snapshot FROM {CURRENT_TABLE} s "
-                f"LEFT JOIN ({_all_records_sql()}) r "
+                f"LEFT JOIN ({_all_records_sql(current=True)}) r "
                 "ON r.dataset = s.dataset AND r.revision_id = s.revision_id"
             ).fetchall()
             current = {row[0]: (None if row[1] is None else _revision(row)) for row in rows}

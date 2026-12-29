@@ -117,6 +117,23 @@ def test_financial_statement_items_writes_staging(cfg, monkeypatch):
     assert pl.read_parquet(files[0])["source"].unique().to_list() == ["eastmoney_backfill"]
 
 
+def test_retry_candidates_keep_prefix_matches_and_staging_order(tmp_path):
+    files = [
+        tmp_path / "a" / "part-fsi-2024-03-31-RPT-A-2.parquet",
+        tmp_path / "a" / "part-fsi-2024-06-30-RPT-1.parquet",
+        tmp_path / "b" / "part-fsi-2024-03-31-RPT-3.parquet",
+        tmp_path / "b" / "part-fsi-2024-03-31-RPT-A-1.parquet",
+        tmp_path / "part-other-2024-03-31-RPT-4.parquet",
+        tmp_path / "part-fsi-bad.parquet",
+    ]
+    assert dict(fund._fsi_candidates(files, "fsi-")) == {
+        "2024-03-31|RPT": [files[0], files[2], files[3]],
+        "2024-03-31|RPT-A": [files[0], files[3]],
+        "2024-06-30|RPT": [files[1]],
+    }
+    assert not list(fund._fsi_candidates([], "fsi-"))
+
+
 def test_financial_report_failure_keeps_valid_unit_for_same_run_retry(cfg, monkeypatch):
     set_backfill(cfg, active=True, start=date(2024, 1, 1), end=date(2024, 3, 31))
     unit = "2024-03-31|RPT_LICO_FN_CPD"

@@ -86,11 +86,16 @@ class TypeUniverse:
 
 @dataclass(frozen=True)
 class LiquidUniverse:
-    """The *count* symbols with the largest dollar volume over the previous *trailing* sessions."""
+    """The *count* symbols with the largest dollar volume over the previous *trailing* sessions.
+
+    When *types* is non-empty, restricts the pool to securities whose
+    ``asset_type`` is in *types* (e.g. ``("CS",)`` to exclude ETFs).
+    """
 
     name: str
     trailing: int
     count: int
+    types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -232,6 +237,7 @@ def _available(registry: Registry, spec: DatasetSpec) -> tuple[str, str]:
 def _adjustment_macro(declared: AdjustmentSql, mode: str) -> str:
     factor = {
         "hfq": "f.factor",
+        "split_only": "f.factor",
         "total_return": "f.factor * f.dividend",
         "qfq": "f.factor / q.factor",
     }[mode]
@@ -342,7 +348,7 @@ def _pool_spans(declared: UniverseSql, pool: TypeUniverse | LiquidUniverse | Cap
             f"SELECT trade_date, {declared.symbol} FROM ("
             f"SELECT trade_date, {declared.symbol}, "
             f"row_number() OVER (PARTITION BY trade_date ORDER BY dollar DESC, {declared.symbol}) "
-            f"AS rank FROM ({_liquid_dollars(declared, pool.trailing)}) ranked"
+            f"AS rank FROM ({_liquid_dollars(declared, pool.trailing, pool.types)}) ranked"
             f") picked WHERE rank <= {int(pool.count)}"
         )
         return _runs(declared, picked)
@@ -389,16 +395,36 @@ def _sessions(declared: UniverseSql) -> str:
     )
 
 
-def _liquid_dollars(declared: UniverseSql, trailing: int) -> str:
+def _liquid_dollars(declared: UniverseSql, trailing: int, types: tuple[str, ...] = ()) -> str:
     time, symbol = declared.time, declared.symbol
+    if types:
+        held = _held(declared, types)
+        covers = (
+            f"(h.{declared.start} IS NULL OR b.{time} >= h.{declared.start}) AND "
+            f"(h.{declared.end} IS NULL OR b.{time} <= h.{declared.end})"
+        )
+        dollars = (
+            f"held AS ({held}), "
+            f"dollars AS ("
+            f"SELECT b.{time}, b.{symbol}, b.{declared.close} * b.{declared.volume} AS dollar "
+            f"FROM {declared.bars} b JOIN sessions s ON s.{time} = b.{time} "
+            f"JOIN held h ON h.{symbol} = b.{symbol} AND {covers} "
+            f"WHERE b.{time} IS NOT NULL AND b.{symbol} IS NOT NULL "
+            f"AND b.{declared.close} IS NOT NULL AND b.{declared.volume} IS NOT NULL"
+            f")"
+        )
+    else:
+        dollars = (
+            f"dollars AS ("
+            f"SELECT b.{time}, b.{symbol}, b.{declared.close} * b.{declared.volume} AS dollar "
+            f"FROM {declared.bars} b JOIN sessions s ON s.{time} = b.{time} "
+            f"WHERE b.{time} IS NOT NULL AND b.{symbol} IS NOT NULL "
+            f"AND b.{declared.close} IS NOT NULL AND b.{declared.volume} IS NOT NULL"
+            f")"
+        )
     return (
         f"WITH sessions AS ({_sessions(declared)}), "
-        f"dollars AS ("
-        f"SELECT b.{time}, b.{symbol}, b.{declared.close} * b.{declared.volume} AS dollar "
-        f"FROM {declared.bars} b JOIN sessions s ON s.{time} = b.{time} "
-        f"WHERE b.{time} IS NOT NULL AND b.{symbol} IS NOT NULL "
-        f"AND b.{declared.close} IS NOT NULL AND b.{declared.volume} IS NOT NULL"
-        f") "
+        f"{dollars} "
         f"SELECT cur.{time} AS trade_date, d.{symbol}, sum(d.dollar) AS dollar "
         f"FROM sessions cur "
         f"JOIN sessions prev ON prev.idx >= cur.idx - {int(trailing)} AND prev.idx < cur.idx "

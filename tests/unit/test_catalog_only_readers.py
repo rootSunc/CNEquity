@@ -114,6 +114,13 @@ def test_share_counts_are_empty_without_history_and_read_published_rows(cfg):
     from cnequity.query.share_counts import load_share_counts
 
     assert load_share_counts(cfg).is_empty()
+    assert load_share_counts(cfg).columns == ["symbol", "change_date", "total_shares"]
+    assert load_share_counts(cfg, all_vintages=True).columns == [
+        "symbol",
+        "change_date",
+        "announce_date",
+        "total_shares",
+    ]
     _seed(
         cfg,
         "share_structure",
@@ -129,3 +136,6 @@ def test_share_counts_are_empty_without_history_and_read_published_rows(cfg):
     catalog_read.close_all()
 
     assert load_share_counts(cfg).rows() == [("600000.SH", date(2023, 12, 29), 1.0e9)]
+    assert load_share_counts(cfg, all_vintages=True).rows() == [
+        ("600000.SH", date(2023, 12, 29), date(2023, 12, 29), 1.0e9)
+    ]

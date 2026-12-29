@@ -119,32 +119,39 @@ def read_with(root: str | Path, use: Callable[[Catalog], T], options: Options | 
     raise AssertionError("unreachable")
 
 
-def _file_ns(path: Path) -> int:
+def _file_stamp(path: Path) -> tuple[int, int]:
     try:
         if path.is_symlink() or not path.is_file():
-            return 0
-        return path.stat().st_mtime_ns
+            return (0, 0)
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
     except OSError:
-        return 0
+        return (0, 0)
 
 
 # Latest snapshot id while the catalog files are unchanged. ``per_snapshot``
 # asks on every small metadata read; the query is the same answer until a
 # commit replaces the database or its wal.
-_snapshot_at: dict[Path, tuple[tuple[int, int], int]] = {}
+_snapshot_at: dict[Path, tuple[tuple[tuple[int, int], tuple[int, int]], int]] = {}
+_MEMO_LIMIT = 512
 
 
 def _current_snapshot(catalog: Catalog) -> int:
     root = catalog.root
     stamp = (
-        _file_ns(root / CATALOG_FILE),
-        _file_ns(root / f"{CATALOG_FILE}-wal"),
+        _file_stamp(root / CATALOG_FILE),
+        _file_stamp(root / f"{CATALOG_FILE}-wal"),
     )
     found = _snapshot_at.get(root)
     if found is not None and found[0] == stamp:
         return found[1]
     value = int(catalog.snapshot())
-    _snapshot_at[root] = (stamp, value)
+    after = (
+        _file_stamp(root / CATALOG_FILE),
+        _file_stamp(root / f"{CATALOG_FILE}-wal"),
+    )
+    if after == stamp:
+        _snapshot_at[root] = (stamp, value)
     return value
 
 
@@ -178,6 +185,9 @@ def per_snapshot(
         else:
             value = compute(catalog)
         _memo[(root, key)] = (snapshot, value)
+        if len(_memo) > _MEMO_LIMIT:
+            oldest = next(iter(_memo))
+            _memo.pop(oldest, None)
         return value
 
     return read_with(root, use)

@@ -585,6 +585,7 @@ cne verify --kind
 cne verify --repair
 cne verify --runs
 cne verify --start
+cnequity.query.CNLake
 cnequity.query.DatasetState
 cnequity.query.MARKET_BREADTH_METRICS
 cnequity.query.PitMode
@@ -607,6 +608,7 @@ cnequity.query.load_profile
 cnequity.query.load_with_receipt
 cnequity.query.market_breadth_from_frames
 cnequity.query.market_breadth_symbols
+cnequity.query.open_lake
 cnequity.query.previous_close
 cnequity.query.profile_scope_hash
 cnequity.query.read_scope

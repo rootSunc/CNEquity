@@ -124,6 +124,7 @@ def test_the_daily_run_retries_owed_bars(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     cfg = SimpleNamespace(
+        data_root=tmp_path,
         schedule_groups={"core": SimpleNamespace(steps=["daily_bars"], cadence="daily")},
         events_groups={},
     )

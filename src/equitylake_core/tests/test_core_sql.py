@@ -69,7 +69,12 @@ def test_adjustment_macros_name_each_mode_and_keep_the_identity_filter():
         )
     )
     names = [statement.split("MACRO ", 1)[1].split("(", 1)[0] for statement in statements]
-    assert names == ["daily_bars_hfq", "daily_bars_qfq", "daily_bars_total_return"]
+    assert names == [
+        "daily_bars_hfq",
+        "daily_bars_qfq",
+        "daily_bars_total_return",
+        "daily_bars_split_only",
+    ]
     qfq = next(statement for statement in statements if "daily_bars_qfq" in statement)
     assert "when_issued" in qfq
     assert "adj_close" in qfq and "adj_volume" in qfq

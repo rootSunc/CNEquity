@@ -268,3 +268,19 @@ def test_file_lists_are_remembered_only_for_the_latest_snapshot(lake):
         # An older snapshot is not remembered: a cleaned-up file shows at once.
         Path(older[0]).unlink()
         assert reader.data_files("t", first) is None
+
+
+def test_guarded_batch_bounds_default_catalog_workers_and_memory(lake, monkeypatch):
+    monkeypatch.setenv("EQUITYLAKE_BATCH_OWNER", str(os.getpid()))
+    with Catalog(lake.root) as bounded:
+        assert bounded.con.execute("SELECT current_setting('threads')").fetchone() == (2,)
+        cap = bounded.con.execute(
+            "SELECT CAST(split_part(current_setting('memory_limit'), ' ', 1) AS DOUBLE)"
+        ).fetchone()
+        assert 300 < cap[0] <= 320
+    with Catalog(lake.root, threads=1, memory_limit="192MiB") as explicit:
+        assert explicit.con.execute("SELECT current_setting('threads')").fetchone() == (1,)
+        cap = explicit.con.execute(
+            "SELECT CAST(split_part(current_setting('memory_limit'), ' ', 1) AS DOUBLE)"
+        ).fetchone()
+        assert 175 < cap[0] <= 192

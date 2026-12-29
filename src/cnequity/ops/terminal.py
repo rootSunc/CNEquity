@@ -337,7 +337,10 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     os.environ[LAUNCH_SOURCE_ENV] = "terminal"
     error: BaseException | None = None
     try:
-        yield
+        from equitylake_core.app.batch import batch_slot
+
+        with batch_slot():
+            yield
     except BaseException as exc:
         error = exc
         raise

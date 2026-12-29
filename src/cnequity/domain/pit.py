@@ -28,9 +28,9 @@ from cnequity.domain.frames import is_blank
 from cnequity.domain.market_time import SHANGHAI_ZONE
 from equitylake_core.read import known_by
 
-PitMode = Literal["strict", "best_effort"]
-PitQuality = Literal["strict", "reconstructed", "snapshot_only", "not_applicable"]
-PIT_MODES: tuple[PitMode, ...] = ("strict", "best_effort")
+PitMode = Literal["strict", "published", "best_effort"]
+PitQuality = Literal["strict", "published", "reconstructed", "snapshot_only", "not_applicable"]
+PIT_MODES: tuple[PitMode, ...] = ("strict", "published", "best_effort")
 # ``not_applicable`` exists because the other three had to cover a case none of
 # them describes: a by-date dataset that makes no point-in-time claim at all.
 # That used to be spelled ``strict``, to keep the exported contract total, and
@@ -40,6 +40,7 @@ PIT_MODES: tuple[PitMode, ...] = ("strict", "best_effort")
 # it for this table".
 PIT_QUALITIES: tuple[PitQuality, ...] = (
     "strict",
+    "published",
     "reconstructed",
     "snapshot_only",
     "not_applicable",
@@ -257,12 +258,17 @@ def classify_pit_rows(
     such rows for exploratory use and marks them ``pit_is_exact=False``.
     """
 
-    if pit_mode not in ("strict", "best_effort"):
+    if pit_mode not in PIT_MODES:
         raise ValueError(f"unsupported pit_mode {pit_mode!r}")
     if df.is_empty():
+        empty_quality = (
+            "strict"
+            if pit_mode == "strict"
+            else ("published" if pit_mode == "published" else "reconstructed")
+        )
         return normalize_pit_storage_columns(df, dataset).with_columns(
             pl.lit(True if pit_mode == "strict" else False).alias("pit_is_exact"),
-            pl.lit("strict" if pit_mode == "strict" else "reconstructed").alias("pit_quality"),
+            pl.lit(empty_quality).alias("pit_quality"),
         )
 
     out = normalize_pit_storage_columns(df, dataset)
@@ -315,12 +321,26 @@ def classify_pit_rows(
         & observed.is_not_null()
         & (observed <= pl.lit(as_of))
     )
-    out = out.filter(visible if pit_mode == "best_effort" else exact).with_columns(
-        exact.alias("pit_is_exact")
-        if pit_mode == "best_effort"
-        else pl.lit(True).alias("pit_is_exact"),
+    is_original_filing = pl.lit(False)
+    if "source" in out.columns:
+        is_original_filing = (
+            pl.col("source").cast(pl.Utf8, strict=False).str.strip_chars().str.to_lowercase()
+            == "cninfo_original"
+        )
+    if "evidence" in out.columns:
+        from cnequity.domain.financial_statements import EVIDENCE_ORIGINAL_FILING
+
+        is_original_filing = is_original_filing | (
+            pl.col("evidence").cast(pl.Int8, strict=False) == EVIDENCE_ORIGINAL_FILING
+        )
+    published = exact | (visible & ~pl.col("__pit_is_reconstructed_source") & is_original_filing)
+    keep = exact if pit_mode == "strict" else (published if pit_mode == "published" else visible)
+    out = out.filter(keep).with_columns(
+        pl.lit(True).alias("pit_is_exact") if pit_mode == "strict" else exact.alias("pit_is_exact"),
         pl.when(exact)
         .then(pl.lit("strict"))
+        .when(published)
+        .then(pl.lit("published"))
         .otherwise(pl.lit("reconstructed"))
         .alias("pit_quality"),
     )

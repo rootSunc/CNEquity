@@ -206,7 +206,10 @@ def test_all_vintages_exposes_the_revision_history(tmp_path):
 def test_vintages_are_collapsed_per_item_not_globally(tmp_path):
     """Two different items must both survive; only same-key vintages collapse."""
     cfg = Config(data_root=tmp_path / "data")
-    net_profit = {**_row(_ORIGINAL, 12.0, "2024-04-20T09:00:00+00:00"), "item_code": "net_profit"}
+    net_profit = {
+        **_row(_ORIGINAL, 12.0, "2024-04-20T09:00:00+00:00"),
+        "item_code": "net_profit",
+    }
     _write_curated(
         cfg,
         [
@@ -263,7 +266,10 @@ def test_compact_persists_pit_columns_without_minting_a_revision(tmp_path):
     layer = tmp_path / "out" / "curated"
     _write_curated(cfg, [_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00+00:00")], layer)
     StagingWriter(cfg.staging_root).write_batch(
-        _DATASET, "run-1", "batch-0", _frame([_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00+00:00")])
+        _DATASET,
+        "run-1",
+        "batch-0",
+        _frame([_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00+00:00")]),
     )
     changed: list = []
     compact_dataset(
@@ -295,7 +301,10 @@ def test_refetch_with_new_fetched_at_stays_a_physical_no_op(tmp_path):
     out = layer / _DATASET / "report_period=2024Q1" / "part-merged.parquet"
 
     StagingWriter(cfg.staging_root).write_batch(
-        _DATASET, "run-1", "batch-0", _frame([_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00+00:00")])
+        _DATASET,
+        "run-1",
+        "batch-0",
+        _frame([_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00+00:00")]),
     )
     compact_dataset(
         cfg.staging_root,
@@ -310,7 +319,10 @@ def test_refetch_with_new_fetched_at_stays_a_physical_no_op(tmp_path):
 
     # Same fact, observed later.
     StagingWriter(cfg.staging_root).write_batch(
-        _DATASET, "run-2", "batch-0", _frame([_row(_ORIGINAL, 100.0, "2026-01-02T09:00:00+00:00")])
+        _DATASET,
+        "run-2",
+        "batch-0",
+        _frame([_row(_ORIGINAL, 100.0, "2026-01-02T09:00:00+00:00")]),
     )
     changed: list = []
     compact_dataset(
@@ -327,7 +339,10 @@ def test_refetch_with_new_fetched_at_stays_a_physical_no_op(tmp_path):
 
     # A real restatement must still be detected.
     StagingWriter(cfg.staging_root).write_batch(
-        _DATASET, "run-3", "batch-0", _frame([_row(_RESTATED, 80.0, "2026-01-03T09:00:00+00:00")])
+        _DATASET,
+        "run-3",
+        "batch-0",
+        _frame([_row(_RESTATED, 80.0, "2026-01-03T09:00:00+00:00")]),
     )
     real: list = []
     compact_dataset(
@@ -370,7 +385,9 @@ def test_revision_id_ignores_observation_time_but_tracks_value():
     assert revision_id_for_row(base) != revision_id_for_row(restated)
 
 
-def test_same_announce_date_correction_preserves_original_and_first_observation(tmp_path):
+def test_same_announce_date_correction_preserves_original_and_first_observation(
+    tmp_path,
+):
     cfg = Config(data_root=tmp_path)
     batches = [
         [_row(_ORIGINAL, 100.0, "2024-04-20T09:00:00Z")],
@@ -481,7 +498,9 @@ def test_copies_in_one_evidence_class_keep_the_later_observation(tmp_path):
     assert current["source"].to_list() == ["tdx_fin_backfill"]
 
 
-def test_a_later_sweep_under_any_name_does_not_outrank_a_copy_seen_at_the_time(tmp_path):
+def test_a_later_sweep_under_any_name_does_not_outrank_a_copy_seen_at_the_time(
+    tmp_path,
+):
     """Evidence is when a copy was observed, not what its source is called."""
     cfg = Config(data_root=tmp_path)
     _publish(
@@ -495,7 +514,9 @@ def test_a_later_sweep_under_any_name_does_not_outrank_a_copy_seen_at_the_time(t
     assert current["source"].to_list() == ["eastmoney"]
 
 
-def test_a_correction_read_within_the_reconciliation_window_replaces_the_first_read(tmp_path):
+def test_a_correction_read_within_the_reconciliation_window_replaces_the_first_read(
+    tmp_path,
+):
     cfg = Config(data_root=tmp_path)
     _publish(
         cfg,
@@ -544,3 +565,97 @@ def test_a_copy_in_the_current_data_shape_outranks_an_older_one(tmp_path):
     compact_into_lake(cfg, "share_structure", "run-shape", partition_col="change_date")
     current = load("share_structure", config=cfg, as_of="2026-12-01")
     assert current["float_a_shares"].to_list() == [800.0]
+
+
+def test_batched_history_preserves_vintages_and_release_context(tmp_path):
+    from datetime import datetime, timezone
+
+    from polars.testing import assert_frame_equal
+
+    from cnequity.query import dataset_state
+    from cnequity.query.history import iter_pit_history
+
+    cfg = Config(data_root=tmp_path / "scratch")
+    original = _sourced("ths_official", 100.0, "2024-04-21T09:00:00Z")
+    other = {
+        **original,
+        "item_code": "net_profit",
+        "source_published_at": datetime(2024, 4, 20, 10, tzinfo=timezone.utc),
+    }
+    _publish(
+        cfg,
+        [
+            {**original, "source_published_at": None},
+            other,
+            {**other, "report_period": "2023Q4", "source_published_at": None},
+            {**original, "symbol": "600000.SH"},
+            {**original, "announce_date": _RESTATED, "item_value": 90.0},
+        ],
+    )
+    revision = dataset_state(_DATASET, data_root=cfg.data_root).revision_id
+    for cutoff in (_ORIGINAL, _RESTATED):
+        expected = load(
+            _DATASET,
+            config=cfg,
+            revision=revision,
+            as_of=cutoff,
+            all_vintages=True,
+            pit_mode="best_effort",
+        )
+        seen = set()
+        parts = list(
+            iter_pit_history(
+                _DATASET,
+                data_root=cfg.data_root,
+                as_of=cutoff,
+                revision=revision,
+                items=["revenue"],
+                publication_context=True,
+                buckets=4,
+            )
+        )
+        for part in parts:
+            assert not seen.intersection(part["symbol"])
+            seen.update(part["symbol"])
+        keys = ["announce_date", "symbol", "report_period", "item_code"]
+        assert_frame_equal(
+            pl.concat(parts).sort(keys), expected.sort(keys), check_column_order=False
+        )
+        narrowed = list(
+            iter_pit_history(
+                _DATASET,
+                data_root=cfg.data_root,
+                as_of=cutoff,
+                revision=revision,
+                symbols=["000001.SZ"],
+                items=["revenue"],
+                buckets=2,
+            )
+        )
+        assert_frame_equal(
+            pl.concat(narrowed),
+            expected.filter((pl.col("symbol") == "000001.SZ") & (pl.col("item_code") == "revenue")),
+            check_column_order=False,
+        )
+
+
+def test_history_cache_must_wait_for_last_observation_in_shanghai(tmp_path):
+    from datetime import datetime, timezone
+
+    from cnequity.query.history import _last_event
+
+    path = tmp_path / "events.parquet"
+    pl.DataFrame(
+        {
+            "announce_date": [date(2024, 1, 1), date(2024, 1, 2)],
+            "observed_at": [datetime(2024, 2, 1, 16, tzinfo=timezone.utc), None],
+            "available_at": [None, datetime(2024, 1, 6, 8)],
+        }
+    ).write_parquet(path)
+    schema = (
+        ("announce_date", "DATE"),
+        ("available_at", "TIMESTAMP"),
+        ("observed_at", "TIMESTAMP WITH TIME ZONE"),
+    )
+    assert _last_event((str(path),), schema) == date(2024, 2, 2)
+    assert _last_event((str(path),), (("announce_date", "VARCHAR"),)) is None

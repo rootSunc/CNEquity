@@ -33,13 +33,11 @@ def _with_distribution_multiplier(
     if "asset_type" not in funds.columns:
         return joined
     fund_symbols = set(
-        funds.filter(pl.col("asset_type") == "etf").get_column("symbol").to_list()
+        funds.filter(pl.col("asset_type").is_in(["etf", "lof"])).get_column("symbol").to_list()
     ) & set(joined.get_column("symbol").unique().to_list())
     if not fund_symbols:
         return joined
-    actions = read(
-        "corporate_actions", start=start, end=end, symbols=sorted(fund_symbols), missing_ok=True
-    )
+    actions = read("corporate_actions", end=end, symbols=sorted(fund_symbols), missing_ok=True)
     if actions.is_empty():
         return joined
     payouts = (
@@ -285,6 +283,82 @@ def _hfq_ctes(
             )"""
 
 
+def _attach_split_factors(
+    factors: pl.DataFrame,
+    end: date | None,
+    factor_symbols: list[str] | None,
+    read: Read,
+) -> pl.DataFrame:
+    """Attach cumulative split-only price/share multipliers from ``corporate_actions``.
+
+    Cash dividends and rights allotments are excluded so ``split_only`` adjusts
+    purely for share-count splits (bonus shares, transfer shares, unit splits)
+    and supplies ``share_factor`` for ``adj_volume``.
+    """
+    if factors.is_empty():
+        return factors
+    try:
+        actions = read("corporate_actions", end=end, symbols=factor_symbols, missing_ok=True)
+    except Exception:
+        # Optional for hfq/qfq on legacy or minimal fixtures where corporate_actions
+        # is not pinned or predates the current schema.
+        return factors
+    if actions.is_empty():
+        return factors.with_columns(
+            pl.lit(1.0).alias("split_factor"),
+            pl.lit(1.0).alias("share_factor"),
+        )
+    bonus = (
+        pl.col("bonus_ratio").cast(pl.Float64, strict=False).fill_null(0.0)
+        if "bonus_ratio" in actions.columns
+        else pl.lit(0.0)
+    )
+    transfer = (
+        pl.col("transfer_ratio").cast(pl.Float64, strict=False).fill_null(0.0)
+        if "transfer_ratio" in actions.columns
+        else pl.lit(0.0)
+    )
+    unit_split = (
+        pl.col("split_factor").cast(pl.Float64, strict=False)
+        if "split_factor" in actions.columns
+        else pl.lit(None, dtype=pl.Float64)
+    )
+    step = (1.0 + bonus.clip(lower_bound=0.0) + transfer.clip(lower_bound=0.0)) * (
+        pl.when(unit_split.is_not_null() & (unit_split > 0)).then(unit_split).otherwise(1.0)
+    )
+    steps = (
+        actions.with_columns(step.alias("_step"))
+        .filter(pl.col("ex_date").is_not_null() & (pl.col("_step") != 1.0))
+        .group_by("symbol", "ex_date")
+        .agg(pl.col("_step").product().alias("_step"))
+        .sort("symbol", "ex_date")
+        .with_columns(pl.col("_step").cum_prod().over("symbol").alias("_cum_split"))
+        .select("symbol", "ex_date", "_cum_split")
+    )
+    if steps.is_empty():
+        return factors.with_columns(
+            pl.lit(1.0).alias("split_factor"),
+            pl.lit(1.0).alias("share_factor"),
+        )
+    ordered = factors.with_row_index("_f_row").sort("symbol", "trade_date")
+    joined = ordered.join_asof(
+        steps,
+        left_on="trade_date",
+        right_on="ex_date",
+        by="symbol",
+        strategy="backward",
+        check_sortedness=False,
+    )
+    return (
+        joined.with_columns(
+            pl.col("_cum_split").fill_null(1.0).alias("split_factor"),
+            pl.col("_cum_split").fill_null(1.0).alias("share_factor"),
+        )
+        .sort("_f_row")
+        .drop("_f_row", "ex_date", "_cum_split", strict=False)
+    )
+
+
 class ExchangeAdjustment:
     """Stored hfq factors, carried across suspensions; fund payouts for total return."""
 
@@ -292,6 +366,8 @@ class ExchangeAdjustment:
         if mode == "total_return":
             # Fund distributions and which securities are funds are read as well.
             return ("adj_factors", "corporate_actions", "instruments")
+        if mode == "split_only":
+            return ("adj_factors", "corporate_actions")
         return ("adj_factors",)
 
     def factors(
@@ -315,7 +391,8 @@ class ExchangeAdjustment:
                 )
         # The window can sit entirely inside a suspension whose last factor
         # was published earlier, so carry before declaring the table empty.
-        return _with_carried_suspension_factors(bars, factors, start, read)
+        carried = _with_carried_suspension_factors(bars, factors, start, read)
+        return _attach_split_factors(carried, end, factor_symbols, read)
 
     def reinvested(
         self, joined: pl.DataFrame, start: date | None, end: date | None, read: Read

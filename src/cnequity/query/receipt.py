@@ -28,10 +28,12 @@ from cnequity.query.reader import (
     _revision_for_dataset,
     load,
     read_dependencies,
+    read_scope,
     resolve_config,
 )
 from cnequity.query.state import DatasetState, dataset_state
 from cnequity.storage.revisions import RevisionStore
+from equitylake_core.catalog import pinned_snapshots
 
 logger = logging.getLogger(__name__)
 
@@ -150,49 +152,50 @@ def load_with_receipt(
     """
 
     cfg = resolve_config(config=config, data_root=data_root)
-    dependencies = _dependencies(dataset, options, cfg)
-    states = {name: dataset_state(name, config=cfg) for name in sorted(dependencies)}
-    selection = _merge_revision_selection(options.get("revision"), options.get("revision_map"))
-    pins: dict[str, int | str] = {}
-    for name in sorted(dependencies):
-        requested = (
-            _revision_for_dataset(selection, name, fallback_primary=name == dataset)
-            if name == dataset or isinstance(selection, Mapping)
-            else None
-        )
-        selected = requested if requested is not None else states[name].revision_id
-        if selected is not None:
-            pins[name] = selected
-    unpinned = sorted(dependencies - pins.keys())
-    if require_replayable and unpinned:
-        raise ReadReceiptError(f"no committed revision for: {', '.join(unpinned)}")
+    with pinned_snapshots(), read_scope(config=cfg):
+        dependencies = _dependencies(dataset, options, cfg)
+        states = {name: dataset_state(name, config=cfg) for name in sorted(dependencies)}
+        selection = _merge_revision_selection(options.get("revision"), options.get("revision_map"))
+        pins: dict[str, int | str] = {}
+        for name in sorted(dependencies):
+            requested = (
+                _revision_for_dataset(selection, name, fallback_primary=name == dataset)
+                if name == dataset or isinstance(selection, Mapping)
+                else None
+            )
+            selected = requested if requested is not None else states[name].revision_id
+            if selected is not None:
+                pins[name] = selected
+        unpinned = sorted(dependencies - pins.keys())
+        if require_replayable and unpinned:
+            raise ReadReceiptError(f"no committed revision for: {', '.join(unpinned)}")
 
-    identities: dict[str, dict[str, Any]] = {}
-    store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root, create=False)
-    for name in sorted(dependencies):
-        state = states[name]
-        if name in pins:
-            revision_id = store.revision_id(name, revision=pins[name])
-            if revision_id is None:
-                raise ReadReceiptError(f"revision unavailable: {name}/{pins[name]}")
-            identities[name] = _receipt_for_revision(cfg, name, revision_id, state)
-        else:
-            identities[name] = {
-                "revision": None,
-                "revision_id": None,
-                "revision_at": None,
-                "schema_version": state.schema_version,
-                "contract_fingerprint": state.contract_fingerprint,
-                "content_digest": None,
-                "revision_receipt": None,
-                "updated_at": state.updated_at,
-            }
+        identities: dict[str, dict[str, Any]] = {}
+        store = RevisionStore(cfg.meta_root, cfg.curated_root, cfg.derived_root, create=False)
+        for name in sorted(dependencies):
+            state = states[name]
+            if name in pins:
+                revision_id = store.revision_id(name, revision=pins[name])
+                if revision_id is None:
+                    raise ReadReceiptError(f"revision unavailable: {name}/{pins[name]}")
+                identities[name] = _receipt_for_revision(cfg, name, revision_id, state)
+            else:
+                identities[name] = {
+                    "revision": None,
+                    "revision_id": None,
+                    "revision_at": None,
+                    "schema_version": state.schema_version,
+                    "contract_fingerprint": state.contract_fingerprint,
+                    "content_digest": None,
+                    "revision_receipt": None,
+                    "updated_at": state.updated_at,
+                }
 
-    read_options = {**options, "revision": None, "revision_map": pins}
-    frame = load(dataset, config=cfg, **read_options)
-    for name in unpinned:
-        if dataset_state(name, config=cfg).updated_at != states[name].updated_at:
-            raise ReadReceiptError(f"unversioned dataset changed during read: {name}")
+        read_options = {**options, "revision": None, "revision_map": pins}
+        frame = load(dataset, config=cfg, **read_options)
+        for name in unpinned:
+            if dataset_state(name, config=cfg).updated_at != states[name].updated_at:
+                raise ReadReceiptError(f"unversioned dataset changed during read: {name}")
 
     date_column = DATE_COLUMNS.get(dataset)
     request_keys = (

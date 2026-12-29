@@ -24,10 +24,11 @@ from datetime import date
 
 import polars as pl
 
-from equitylake_core.market import Adjustment, Read
+from equitylake_core.market import Adjustment, AdjustmentUnavailable, Read
 
 __all__ = [
     "AdjustmentMissing",
+    "MODES",
     "apply",
 ]
 
@@ -35,8 +36,10 @@ logger = logging.getLogger(__name__)
 
 #: The modes every market offers. ``hfq`` and ``qfq`` use the market's standard
 #: price factor, anchored on the first and on the last bar; ``total_return``
-#: also reinvests cash payouts and is anchored like ``hfq``.
-MODES = ("hfq", "qfq", "total_return")
+#: also reinvests cash payouts and is anchored like ``hfq``; ``split_only``
+#: applies only split/spinoff price and share-count factors (no cash dividend
+#: reinvestment), anchored backward like ``hfq``.
+MODES = ("hfq", "qfq", "total_return", "split_only")
 
 
 class AdjustmentMissing(ValueError):
@@ -81,6 +84,13 @@ def apply(
             raw.append(pl.col("volume").cast(pl.Float64).alias("adj_volume"))
         return bars.with_columns(*raw, pl.lit(False).alias("adj_is_exact"))
 
+    if mode == "split_only":
+        if "split_factor" in factors.columns:
+            factors = factors.with_columns(pl.col("split_factor").alias("factor"))
+        elif "share_factor" in factors.columns:
+            factors = factors.with_columns(pl.col("share_factor").alias("factor"))
+        else:
+            raise AdjustmentUnavailable("market adjustment does not provide split_only factors")
     if mode == "qfq":
         factors = _anchored(factors, bars, time, end)
     joined = bars.join(

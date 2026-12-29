@@ -19,6 +19,8 @@ catalog cannot be read by another process while a writer has it attached.
 
 from __future__ import annotations
 
+import os
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -48,6 +50,7 @@ __all__ = [
     "lake_data_root",
     "METADATA",
     "pinned_snapshots",
+    "read_snapshot",
     "quote_identifier",
     "quote_literal",
     "REVISIONS_TABLE",
@@ -266,6 +269,48 @@ def _enable_wal(path: Path) -> None:
 #: :func:`pinned_snapshots`.
 _PINNED: ContextVar[dict | None] = ContextVar("equitylake_pinned_snapshots", default=None)
 _LIST_MISS = object()
+_READ_VERSIONS: ContextVar[dict[Path, int] | None] = ContextVar("read_versions", default=None)
+
+
+@dataclass
+class _SnapshotReader:
+    catalog: Catalog | None
+    pid: int
+    thread: int
+
+
+_READER: ContextVar[_SnapshotReader | None] = ContextVar("snapshot_reader", default=None)
+
+
+def _snapshot_reader(root: Path) -> Catalog | None:
+    """Borrow only the current thread's live, read-only snapshot connection."""
+    reader = _READER.get()
+    if reader is None or reader.pid != os.getpid() or reader.thread != threading.get_ident():
+        return None
+    catalog = reader.catalog
+    if catalog is None or catalog.root != root:
+        return None
+    return catalog
+
+
+@contextmanager
+def read_snapshot(root: str | Path, snapshot: int) -> Iterator[None]:
+    """Pin all default catalog reads of this root, including newly opened readers."""
+    key = Path(root).expanduser().resolve()
+    versions = _READ_VERSIONS.get() or {}
+    if versions.get(key, snapshot) != snapshot:
+        raise ValueError("conflicting snapshot for an already pinned lake")
+    with Catalog(key, read_only=True) as catalog, catalog.pin_snapshot(snapshot):
+        token = _READ_VERSIONS.set({**versions, key: snapshot})
+        reader = _SnapshotReader(catalog, os.getpid(), threading.get_ident())
+        binding = _READER.set(reader)
+        try:
+            yield
+        finally:
+            # Copied contexts can outlive the pin. Never retain a closed connection.
+            reader.catalog = None
+            _READER.reset(binding)
+            _READ_VERSIONS.reset(token)
 
 
 @contextmanager
@@ -381,7 +426,18 @@ class Catalog:
         if not create and not catalog_path.exists():
             raise CatalogError(f"no lake catalog at {catalog_path}")
         created = create and catalog_needs_initialization(catalog_path)
-        self.con = duckdb.connect()
+        # A guarded batch may open several catalogs. Limit each connection
+        # at creation, before DuckDB allocates its worker pool and buffers.
+        # An application supplying its own settings keeps those settings.
+        if os.environ.get("EQUITYLAKE_BATCH_OWNER"):
+            self.con = duckdb.connect(
+                config={
+                    "threads": 2 if threads is None else threads,
+                    "memory_limit": memory_limit or "320MiB",
+                }
+            )
+        else:
+            self.con = duckdb.connect()
         try:
             # Instants read back in UTC whatever zone this machine is in, and a
             # date taken from one (a partition, a filter) is the same everywhere.
@@ -489,6 +545,9 @@ class Catalog:
 
     def snapshot(self) -> int:
         """The number of the latest committed snapshot (held inside :func:`pinned_snapshots`)."""
+        versions = _READ_VERSIONS.get()
+        if self.read_only and versions and self.root in versions:
+            return versions[self.root]
         pinned = _PINNED.get() if self.read_only else None
         if pinned is not None and self in pinned:
             return pinned[self]
@@ -523,6 +582,10 @@ class Catalog:
     @contextmanager
     def pin_snapshot(self, snapshot: int | None = None) -> Iterator[int]:
         """Keep a snapshot readable until the operation using its files ends."""
+        versions = _READ_VERSIONS.get()
+        if self.read_only and versions and self.root in versions:
+            if snapshot is not None and snapshot != versions[self.root]:
+                raise ValueError("conflicting snapshot for an already pinned lake")
         with lake_operation(self.root):
             while True:
                 version = self.snapshot() if snapshot is None else snapshot

@@ -14,6 +14,15 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 | 0.3.4 | checked on the unreleased tree; package version still 0.30.0 | checked on the unreleased 0.2.0 tree |
 | 0.4.0 | 0.31.0 | 1.0.0 (unreleased) |
 | 0.4.1 | 0.32.0 | 1.0.0 (unreleased; full 836-test wheel check passed) |
+| 0.5.0 | 0.33.0 (unreleased) | 1.1.0 (unreleased) |
+
+0.5.0 is a minor bump:
+- Adds `split_only` to `equitylake_core.adjust.MODES` (and exports `MODES` in `adjust.__all__`), separating split/spinoff price and volume adjustment from cash dividend reinvestment.
+- Prunes non-partitioned and compacted data files via catalog column statistics (`ducklake_file_column_stats`) during date-range and `as_of` scans in `equitylake_core.read`.
+- Makes `Lake.scan(..., identify=True, symbols=None, as_of=...)` fail loud with `ValueError` when the dataset declares no `available` column (instead of silently ignoring `as_of`), and accepts the identity security column in `columns=`.
+- Adds optional `types` filtering to `equitylake_core.sql.LiquidUniverse` and `split_only` support to `adjustment_macros`.
+- Adds lightweight multi-lake snapshot pinning (`SnapshotPin`, `SnapshotBundle`, `capture_bundle`, `verify_bundle`) to `equitylake_core.research`.
+- Tightens `catalog_cache` file-stamp verification (`mtime_ns` + `size` with post-read recheck) and bounds the per-snapshot memo table.
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake
 written by 0.3.3, reads by window, columns, filter, snapshot and `as_of`

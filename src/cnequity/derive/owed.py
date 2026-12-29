@@ -19,43 +19,16 @@ settlers never take the same one.
 from __future__ import annotations
 
 import contextlib
-import json
-import logging
 import secrets
 import sys
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from cnequity.storage.owed import KINDS, Owed, directory, pending
+from cnequity.storage.owed import OWED_DIR as OWED_DIR
 from equitylake_core.files import write_json_atomic
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock, is_locked
-
-logger = logging.getLogger(__name__)
-
-OWED_DIR = Path("derivations") / "owed"
-
-#: What changed upstream: bars realign factors and re-derive suspensions over
-#: their changed months; actions refresh factors; a session decided by
-#: rule refreshes the tables computed from bars on that day (spans of one day).
-KINDS = ("daily_bars", "corporate_actions", "market_breadth", "industry_index")
-
-
-@dataclass
-class Owed:
-    path: Path
-    kind: str
-    symbols: list[str]
-    #: ``(first changed month, last changed month, window end)`` for bars.
-    spans: list[tuple[date, date, date]] = field(default_factory=list)
-    created_at: str = ""
-    command: str = ""
-    #: Set once the derivation ran to the end; the record is then removed.
-    settled: bool = False
-
-
-def directory(config) -> Path:
-    return Path(config.meta_root) / OWED_DIR
 
 
 def _lock_of(path: Path) -> Path:
@@ -107,34 +80,6 @@ def owe(
                 path.unlink(missing_ok=True)
     if debt.settled:
         _lock_of(path).unlink(missing_ok=True)
-
-
-def _read(path: Path) -> Owed | None:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return Owed(
-            path=path,
-            kind=str(raw["kind"]),
-            symbols=[str(s) for s in raw["symbols"]],
-            spans=[
-                tuple(date.fromisoformat(part) for part in span)  # type: ignore[misc]
-                for span in raw.get("spans") or []
-            ],
-            created_at=str(raw.get("created_at") or ""),
-            command=str(raw.get("command") or ""),
-        )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        logger.warning("unreadable owed derivation %s: %s", path, exc)
-        return None
-
-
-def pending(config) -> list[Owed]:
-    """Every owed derivation, oldest first, including ones whose owner still works."""
-    folder = directory(config)
-    if not folder.is_dir():
-        return []
-    found = [_read(path) for path in sorted(folder.glob("*.json"))]
-    return [debt for debt in found if debt is not None and debt.kind in KINDS]
 
 
 def abandoned(config) -> list[Owed]:

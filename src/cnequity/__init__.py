@@ -2,7 +2,7 @@
 
 from cnequity import _core_hooks  # noqa: F401 - installs the core's callbacks
 
-__version__ = "0.32.0"
+__version__ = "0.33.0"
 
 #: Realtime quotes at the top level (``cne.quote(...)``), imported on first use
 #: so ``import cnequity`` stays light.

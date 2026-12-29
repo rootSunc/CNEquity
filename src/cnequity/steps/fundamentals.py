@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 import polars as pl
@@ -576,7 +577,7 @@ def _backfill_valuation_metrics_locked(config: Config, trade_date: date, run_id:
 
     # Year-end share counts miss intra-year changes; the lake's own share
     # history gives the count effective on each session where it has one.
-    shares = load_share_counts(config)
+    shares = load_share_counts(config, all_vintages=True)
     spans = _spans_to_ask(config, todo, history_start, history_end)
     shares_from = dict(
         shares.filter(pl.col("total_shares") > 0)
@@ -873,6 +874,22 @@ def _fsi_unit_of(name: str, prefix: str) -> str | None:
     if len(period) != 10 or not report:
         return None
     return f"{period}|{report}"
+
+
+def _fsi_candidates(files: list[Path], prefix: str) -> Iterator[tuple[str, list[Path]]]:
+    """Restrict retry checks to one period, preserving the original file order."""
+    by_period: dict[str, list[Path]] = {}
+    head = f"part-{prefix}"
+    for path in files:
+        if path.name.startswith(head):
+            period = path.name[len(head) : len(head) + 10]
+            by_period.setdefault(period, []).append(path)
+    for paths in by_period.values():
+        units = {unit for path in paths if (unit := _fsi_unit_of(path.name, prefix)) is not None}
+        for unit in units:
+            # Older reports can have overlapping names. Keep the full prefix check.
+            start = head + unit.replace("|", "-", 1) + "-"
+            yield unit, [path for path in paths if path.name.startswith(start)]
 
 
 class _StagedUnits:
@@ -1422,18 +1439,12 @@ def _financial_statement_items(
     staged_files = StagingWriter(config.staging_root).list_run_files(
         "financial_statement_items", run_id
     )
-    staged_units = {_fsi_unit_of(path.name, unit_prefix) for path in staged_files} - {None}
     # A unit this run staged is named by its file. Only the units still backed
     # by a readable, valid file can be skipped on retry.
     recoverable_units: set[str] = set()
-    for unit in staged_units:
-        if "|" not in unit:
-            continue
+    for unit, candidates in _fsi_candidates(staged_files, unit_prefix):
         period, report = unit.split("|", 1)
-        prefix = f"part-{unit_prefix}{period}-{report}-"
-        for path in staged_files:
-            if not path.name.startswith(prefix):
-                continue
+        for path in candidates:
             try:
                 recovered = pl.read_parquet(path)
                 if valid_backfill_unit(recovered, period, report):
@@ -1510,7 +1521,7 @@ def _financial_statement_items(
             filings={
                 (symbol, period): day for symbol, period, day in known_filings(config).iter_rows()
             },
-            **({} if statements else {"statements": False}),
+            statements=statements,
         )
         if unit_stage_used:
             frames = [
@@ -1821,8 +1832,9 @@ def _run_shareholder_step(
         from cnequity.datasets.eastmoney_windows import ShareholderProgress
 
         progress = ShareholderProgress()
-        kwargs = {"archive_context": capture} if capture is not None else {}
-        kwargs["progress"] = progress
+        kwargs: dict[str, object] = {"progress": progress}
+        if capture is not None:
+            kwargs["archive_context"] = capture
         if symbols:
             kwargs["symbols"] = symbols
         from cnequity.sources.eastmoney_dc import RouteDown

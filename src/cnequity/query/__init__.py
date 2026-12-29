@@ -15,6 +15,7 @@ from cnequity.query.breadth import (
     market_breadth_from_frames,
     market_breadth_symbols,
 )
+from cnequity.query.lake import CNLake, open_lake
 from cnequity.query.market import (
     register_adjustment,
     register_read_scope,
@@ -53,6 +54,7 @@ __all__ = [
     "compute_market_breadth",
     "market_breadth_from_frames",
     "market_breadth_symbols",
+    "CNLake",
     "DatasetState",
     "dataset_schema",
     "dataset_state",
@@ -63,6 +65,7 @@ __all__ = [
     "load",
     "load_profile",
     "load_with_receipt",
+    "open_lake",
     "previous_close",
     "read_scope",
     "ProfileError",

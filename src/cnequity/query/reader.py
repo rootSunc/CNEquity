@@ -6,7 +6,7 @@ import functools
 import logging
 import os
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -55,7 +55,7 @@ from equitylake_core.read import latest as core_latest
 
 logger = logging.getLogger(__name__)
 
-AdjustType = Literal["qfq", "hfq", "total_return"]
+AdjustType = Literal["qfq", "hfq", "total_return", "split_only"]
 UniverseType = Literal["all_a_sh_sz"]
 #: A profile name, or the market's own profile object.
 UniverseProfileLike = str | object
@@ -158,6 +158,10 @@ def _revision_for_dataset(
 def _parse_date(value: str | date | None) -> date | None:
     if value is None:
         return None
+    if isinstance(value, datetime):
+        if value.utcoffset() is None:
+            raise ReaderError("datetime arguments must include a time zone offset")
+        return value
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value))
@@ -789,6 +793,8 @@ def load(
     revision: RevisionSelection | None = None,
     revision_map: Mapping[str, RevisionRef] | None = None,
     include_otc: bool = False,
+    columns: Sequence[str] | None = None,
+    sort: bool = True,
 ) -> pl.DataFrame:
     """Load a curated dataset with optional adjustment, universe, and PIT filters.
 
@@ -896,8 +902,10 @@ def load(
             raise ReaderError(f"unknown dataset {dataset!r}")
         symbols = _requested_symbols(dataset, symbols)
         effective_pit_mode: PitMode = "best_effort" if pit_mode is None else pit_mode
-        if effective_pit_mode not in ("strict", "best_effort"):
-            raise ReaderError(f"unsupported pit_mode {pit_mode!r}; use 'strict' or 'best_effort'")
+        if effective_pit_mode not in ("strict", "published", "best_effort"):
+            raise ReaderError(
+                f"unsupported pit_mode {pit_mode!r}; use 'strict', 'published', or 'best_effort'"
+            )
 
         spec = DATASETS[dataset]
         if scope is not None and not spec.read.universe_filter:
@@ -907,6 +915,8 @@ def load(
             )
         if adjust and spec.read.adjust_refusal:
             raise ReaderError(spec.read.adjust_refusal)
+        if adjust and dataset not in ADJUSTABLE_DATASETS:
+            raise ReaderError(f"adjust={adjust!r} is not supported for {dataset}")
         if adjust == "total_return" and not spec.read.total_return:
             supported = ", ".join(n for n, s in DATASETS.items() if s.read.total_return)
             raise ReaderError(f"adjust='total_return' applies to {supported} only")
@@ -914,6 +924,8 @@ def load(
         start_d = _parse_date(start)
         end_d = _parse_date(end)
         as_of_d = _parse_date(as_of)
+        if as_of_d is not None and dataset not in PIT_DATASETS and spec.read.as_of_rows is None:
+            raise ReaderError(f"{dataset} does not support as_of= point-in-time queries")
 
         dependencies = read_dependencies(
             dataset, cfg, adjust=adjust, scope=scope, include_otc=include_otc
@@ -966,7 +978,15 @@ def load(
                 c for c in (*PRIMARY_KEYS.get(dataset, []), "revision_id") if c not in leading
             ]
             sort_cols = [c for c in (*leading, *tie_break) if c in df.columns]
-            return df.sort(sort_cols) if sort_cols else df
+            if sort and sort_cols:
+                df = df.sort(sort_cols)
+            if columns is not None:
+                wanted = list(columns)
+                missing = [c for c in wanted if c not in df.columns]
+                if missing:
+                    raise ReaderError(f"{dataset} has no column(s) {', '.join(missing)}")
+                df = df.select(wanted)
+            return df
 
         if (also := spec.read.read_also) is not None:
             frames: list[pl.DataFrame] = []
@@ -1035,13 +1055,19 @@ def load(
         else:
             order = (DATE_COLUMNS.get(dataset), "symbol")
         sort_cols = [c for c in order if c and c in df.columns]
-        if sort_cols:
+        if sort and sort_cols:
             # The rest of the key breaks ties, so the order does not depend on
             # which files the rows came from or how they were scanned.
             sort_cols += [
                 c for c in PRIMARY_KEYS.get(dataset, []) if c in df.columns and c not in sort_cols
             ]
             df = df.sort(sort_cols, nulls_last=True)
+        if columns is not None:
+            wanted = list(columns)
+            missing = [c for c in wanted if c not in df.columns]
+            if missing:
+                raise ReaderError(f"{dataset} has no column(s) {', '.join(missing)}")
+            df = df.select(wanted)
         return df
 
 

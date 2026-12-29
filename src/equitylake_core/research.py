@@ -41,10 +41,14 @@ __all__ = [
     "LAKE",
     "MANIFEST",
     "Frozen",
+    "SnapshotBundle",
+    "SnapshotPin",
+    "capture_bundle",
     "freeze",
     "lake_root",
     "manifest",
     "verify",
+    "verify_bundle",
 ]
 
 FORMAT = "equitylake.research-snapshot"
@@ -63,6 +67,130 @@ class Frozen:
     snapshot: int
     datasets: tuple[str, ...]
     receipts: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class SnapshotPin:
+    """A lightweight reference to one lake at one catalog snapshot."""
+
+    market: str
+    root: str
+    snapshot: int
+    lake_id: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "market": self.market,
+            "root": self.root,
+            "snapshot": int(self.snapshot),
+        }
+        if self.lake_id is not None:
+            payload["lake_id"] = self.lake_id
+        return payload
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SnapshotPin:
+        return cls(
+            market=str(data["market"]),
+            root=str(data["root"]),
+            snapshot=int(data["snapshot"]),
+            lake_id=None if data.get("lake_id") is None else str(data["lake_id"]),
+        )
+
+
+@dataclass(frozen=True)
+class SnapshotBundle:
+    """A composite pin across one or more market lakes, without copying Parquet data."""
+
+    pins: tuple[SnapshotPin, ...]
+
+    def pin_for(self, market: str) -> SnapshotPin:
+        for pin in self.pins:
+            if pin.market == market:
+                return pin
+        raise KeyError(f"snapshot bundle has no pin for market {market!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "format": "equitylake.snapshot-bundle",
+            "format_version": 1,
+            "lakes": {pin.market: pin.to_dict() for pin in self.pins},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SnapshotBundle:
+        lakes = data.get("lakes")
+        if not isinstance(lakes, Mapping) or not lakes:
+            raise ValueError("snapshot bundle has no lakes")
+        return cls(
+            pins=tuple(
+                SnapshotPin.from_dict({**dict(item), "market": str(market)})
+                for market, item in sorted(lakes.items())
+            )
+        )
+
+
+def capture_bundle(
+    lakes: Mapping[str, Lake],
+    *,
+    snapshots: Mapping[str, int] | None = None,
+) -> SnapshotBundle:
+    """Capture the current (or requested) catalog snapshot of every lake in *lakes*."""
+    if not lakes:
+        raise ValueError("at least one lake is required")
+    requested = snapshots or {}
+    pins: list[SnapshotPin] = []
+    for market in sorted(lakes):
+        lake = lakes[market]
+        with lake_read(lake.root):
+            with lake.catalog() as catalog:
+                version = int(requested[market]) if market in requested else int(catalog.snapshot())
+                exists = catalog.execute(
+                    f"SELECT 1 FROM ducklake_snapshots({quote_literal(ALIAS)}) "
+                    "WHERE snapshot_id = ?",
+                    [version],
+                ).fetchone()
+                if exists is None:
+                    raise CatalogError(
+                        f"{market}: snapshot {version} has expired or does not exist"
+                    )
+            lake_id = None
+            record_path = lake.root / RECORD
+            if record_path.is_file():
+                try:
+                    rec = json.loads(record_path.read_text(encoding="utf-8"))
+                    if isinstance(rec, Mapping) and rec.get("lake_id"):
+                        lake_id = str(rec["lake_id"])
+                except (OSError, json.JSONDecodeError):
+                    lake_id = None
+        pins.append(
+            SnapshotPin(
+                market=market,
+                root=str(lake.root.resolve()),
+                snapshot=version,
+                lake_id=lake_id,
+            )
+        )
+    return SnapshotBundle(pins=tuple(pins))
+
+
+def verify_bundle(bundle: SnapshotBundle, lakes: Mapping[str, Lake]) -> None:
+    """Verify every pinned snapshot in *bundle* is still readable in *lakes*."""
+    for pin in bundle.pins:
+        if pin.market not in lakes:
+            raise KeyError(f"missing lake for market {pin.market!r}")
+        lake = lakes[pin.market]
+        with lake_read(lake.root):
+            with lake.catalog() as catalog:
+                exists = catalog.execute(
+                    f"SELECT 1 FROM ducklake_snapshots({quote_literal(ALIAS)}) "
+                    "WHERE snapshot_id = ?",
+                    [int(pin.snapshot)],
+                ).fetchone()
+                if exists is None:
+                    raise CatalogError(
+                        f"{pin.market}: snapshot {pin.snapshot} has expired or does not exist"
+                    )
 
 
 def lake_root(destination: str | Path) -> Path:

@@ -214,3 +214,23 @@ def test_data_contract_fingerprint_follows_the_rows_not_how_they_are_fetched(mon
     )
     assert contracts.data_contract_fingerprint("trading_status") != shape
     assert contracts.data_contract_fingerprint() != everything
+
+
+def test_pit_modes_follow_the_declared_contract_across_datasets():
+    current = build_contract()
+    current.pop("fingerprint", None)
+    supported = ["best_effort", "published", "strict"]
+    assert current["pit_contract"]["modes"] == supported
+    assert validate_contract(current, against_registry=True) == []
+    legacy = ["best_effort", "strict"]
+    first = next(iter(current["datasets"].values()))
+    first["pit_modes"] = legacy
+    assert any("pit_modes" in error for error in validate_contract(current))
+    for record in current["datasets"].values():
+        record["pit_modes"] = legacy
+    current["pit_contract"]["modes"] = legacy
+    assert validate_contract(current, against_registry=True) == []
+    first["pit_modes"] = supported
+    assert any("pit_modes" in error for error in validate_contract(current))
+    current["pit_contract"]["modes"] = ["strict"]
+    assert any("pit_contract.modes" in error for error in validate_contract(current))

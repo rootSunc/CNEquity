@@ -51,6 +51,7 @@ CONTRACT_VERSION = 1
 _PIT_GRADES = frozenset({"none", "strict", "partial"})
 _PIT_QUALITIES = frozenset(PIT_QUALITIES)
 _PIT_MODES = frozenset(PIT_MODES)
+_LEGACY_PIT_MODES = frozenset({"strict", "best_effort"})
 _HISTORY_MODES = frozenset({"by_date", "snapshot_with_backfill", "snapshot_only"})
 _COMPATIBILITY_POLICIES = frozenset({"additive", "append_only", "versioned", "deprecated"})
 
@@ -493,7 +494,9 @@ def _field(record: Mapping[str, Any], name: str, default: Any = None) -> Any:
     return default
 
 
-def _validate_record(name: str, record: Any) -> list[str]:
+def _validate_record(
+    name: str, record: Any, *, expected_modes: frozenset[str] = _PIT_MODES
+) -> list[str]:
     errors: list[str] = []
     if not isinstance(record, Mapping):
         return [f"datasets.{name}: record must be an object"]
@@ -574,9 +577,11 @@ def _validate_record(name: str, record: Any) -> list[str]:
             not isinstance(pit_modes, Sequence)
             or isinstance(pit_modes, (str, bytes))
             or not all(isinstance(mode, str) for mode in pit_modes)
-            or set(pit_modes) != _PIT_MODES
+            or len(pit_modes) != len(expected_modes)
+            or set(pit_modes) != expected_modes
         ):
-            errors.append(f"datasets.{name}.pit_modes: must contain exactly strict and best_effort")
+            required = ", ".join(sorted(expected_modes))
+            errors.append(f"datasets.{name}.pit_modes: must contain exactly {required}")
 
     pit_storage = _field(record, "pit_storage_columns")
     if pit_storage is not None and (
@@ -704,11 +709,22 @@ def validate_contract(
         elif reported_fingerprint != contract_fingerprint(document):
             errors.append("fingerprint: does not match contract contents")
 
+    # Released two-mode documents predate support for publication-time reads.
+    # Require the declared profile consistently across every dataset.
+    expected_modes = _PIT_MODES
+    pit_contract = document.get("pit_contract")
+    if pit_contract is not None:
+        declared = pit_contract.get("modes") if isinstance(pit_contract, Mapping) else None
+        if declared == sorted(_LEGACY_PIT_MODES):
+            expected_modes = _LEGACY_PIT_MODES
+        elif declared != sorted(_PIT_MODES):
+            errors.append("pit_contract.modes: unsupported point-in-time modes")
+
     for name in sorted(datasets, key=str):
         if not isinstance(name, str) or not name:
             errors.append("datasets: names must be non-empty strings")
             continue
-        errors.extend(_validate_record(name, datasets[name]))
+        errors.extend(_validate_record(name, datasets[name], expected_modes=expected_modes))
 
     if against_registry is None:
         against_registry = omitted
@@ -721,6 +737,7 @@ def validate_contract(
             errors.append(f"datasets.{name}: unknown registered dataset {name!r}")
         for name in sorted(current_names & contract_names):
             expected = dataset_contract(name)
+            expected["pit_modes"] = sorted(expected_modes)
             actual = datasets[name]
             if not isinstance(actual, Mapping):
                 continue

@@ -396,8 +396,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result_path = job_lock_path(args.locks, job.job_id).with_suffix(".result")
     outcome: dict[str, Any] | None = None
+    from equitylake_core.app.batch import batch_slot
+
     try:
-        with job_session(jobs, args.locks, job.job_id):
+        with job_session(jobs, args.locks, job.job_id), batch_slot():
             try:
                 outcome = execute(
                     job,

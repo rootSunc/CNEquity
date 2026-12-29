@@ -59,6 +59,47 @@ def _in_range(spec: DatasetSpec, path: str, home: Path, start: date | None, end:
     return (start is None or last >= start) and (end is None or first <= end)
 
 
+def _stat_date(value: str | None) -> date | None:
+    if not value or len(value) < 10:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def _prune_by_stats(
+    catalog: Catalog,
+    table: str,
+    files: list[str],
+    column: str,
+    *,
+    first: date | None = None,
+    last: date | None = None,
+    snapshot: int | None = None,
+) -> list[str]:
+    """Drop files whose catalog min/max statistics on *column* lie outside [first, last]."""
+    if not files or (first is None and last is None):
+        return files
+    stats = catalog.file_stats(table, column, snapshot)
+    if not stats:
+        return files
+    bounds = {item.path: (_stat_date(item.low), _stat_date(item.high)) for item in stats}
+    kept = []
+    for path in files:
+        found = bounds.get(path)
+        if found is None:
+            kept.append(path)
+            continue
+        low, high = found
+        if first is not None and high is not None and high < first:
+            continue
+        if last is not None and low is not None and low > last:
+            continue
+        kept.append(path)
+    return kept
+
+
 def load(
     catalog: Catalog,
     spec: DatasetSpec,
@@ -130,7 +171,20 @@ def rows(
             f"{spec.name} declares no availability, so it cannot be read as of a moment"
         )
     collapse = bool(spec.fact) and not versions
-    frame = scan(catalog, spec, start=start, end=end, snapshot=snapshot, where=where)
+    available_last: date | None = None
+    if moment is not None and isinstance(spec.available, str) and registry is not None:
+        available_last = (
+            moment.astimezone(registry.zone).date() if isinstance(moment, datetime) else moment
+        )
+    frame = _scan_table(
+        catalog,
+        spec,
+        start=start,
+        end=end,
+        snapshot=snapshot,
+        where=where,
+        available_last=available_last,
+    )
     if moment is not None or collapse:
         if registry is None:
             raise ValueError(f"{spec.name}: a read as of a moment needs the market's registry")
@@ -250,6 +304,28 @@ def scan(
     *table* reads another table holding this dataset's rows (a kept copy of
     an old version, say) instead of the one named after it.
     """
+    return _scan_table(
+        catalog,
+        spec,
+        start=start,
+        end=end,
+        snapshot=snapshot,
+        where=where,
+        table=table,
+    )
+
+
+def _scan_table(
+    catalog: Catalog,
+    spec: DatasetSpec,
+    *,
+    start: date | str | None = None,
+    end: date | str | None = None,
+    snapshot: int | None = None,
+    where: pl.Expr | None = None,
+    table: str | None = None,
+    available_last: date | None = None,
+) -> pl.LazyFrame:
     first, last = _day(start), _day(end)
     if (first is not None or last is not None) and spec.time is None:
         raise ValueError(f"{spec.name} has no time column to take a date range on")
@@ -275,6 +351,22 @@ def scan(
     else:
         home = catalog.table_dir(name)
         files = [path for path in files if _in_range(spec, path, home, first, last)]
+        if spec.time is not None and (first is not None or last is not None):
+            # Prune non-partitioned or compacted (e.g. merged/) files via catalog column stats.
+            needs_stats = any(
+                Path(path).parent == home or spec.period(Path(path).parent.name) is None
+                for path in files
+            )
+            if needs_stats:
+                files = _prune_by_stats(
+                    catalog, name, files, spec.time, first=first, last=last, snapshot=snapshot
+                )
+        if available_last is not None and isinstance(spec.available, str):
+            # Files whose minimum availability is strictly after the as_of date
+            # cannot contain any row known by that moment.
+            files = _prune_by_stats(
+                catalog, name, files, spec.available, last=available_last, snapshot=snapshot
+            )
         if not files:
             return schema.lazy()
         frame = pl.scan_parquet(

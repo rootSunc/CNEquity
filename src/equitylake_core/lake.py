@@ -44,7 +44,7 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -61,6 +61,7 @@ from equitylake_core.catalog import (
     DATA_LINK,
     Catalog,
     CatalogError,
+    _snapshot_reader,
     pinned_snapshots,
     quote_identifier,
     quote_literal,
@@ -420,6 +421,11 @@ class Lake:
     def catalog(self, *, read_only: bool = True) -> Catalog:
         return Catalog(self.root, read_only=read_only, **self.catalog_options)
 
+    def _read_catalog(self):
+        # A non-default configuration must keep its own resource settings.
+        reader = None if self.catalog_options else _snapshot_reader(self.root)
+        return nullcontext(reader) if reader is not None else self.catalog()
+
     def write(self, run: str | None = None) -> LakeWrite:
         """A write to this lake; use as a context manager. *run* names it in the records."""
         return LakeWrite(self, run)
@@ -471,6 +477,34 @@ class Lake:
             on=on,
             sort=sort,
         ).collect()
+
+    def load_session(
+        self, datasets: Iterable[str], *, day: date, snapshot: int
+    ) -> dict[str, pl.DataFrame]:
+        """Load unsorted, unadjusted daily tables using one pinned reader.
+
+        The reader is local to this call. No lazy frames or cached connections
+        escape the snapshot lock. Use the same missing-table rules as scan().
+        """
+        frames = {}
+        with self._read_catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
+            for name in datasets:
+                spec = self.registry[name]
+                try:
+                    frames[name] = load(
+                        catalog,
+                        spec,
+                        start=day,
+                        end=day,
+                        snapshot=version,
+                        sort=False,
+                        registry=self.registry,
+                    )
+                except duckdb.CatalogException as exc:
+                    if f"Table with name {name} does not exist at version" not in str(exc):
+                        raise
+                    frames[name] = empty(catalog, spec)
+        return frames
 
     def scan(
         self,
@@ -532,6 +566,10 @@ class Lake:
             where = held if where is None else held & where
         holder_day = None
         if resolving and as_of is not None:
+            if symbols is None and spec.available is None:
+                raise ValueError(
+                    f"{dataset} declares no availability, so it cannot be read as of a moment"
+                )
             moment = as_of_moment(as_of)
             holder_day = (
                 moment.astimezone(self.registry.zone).date()
@@ -541,7 +579,10 @@ class Lake:
             if spec.available is None:
                 as_of = None
         if columns is not None:
-            unknown = [column for column in columns if column not in spec.columns]
+            allowed = set(spec.columns)
+            if resolving and identity is not None:
+                allowed.add(identity.security)
+            unknown = [column for column in columns if column not in allowed]
             if unknown:
                 raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         whole = adjust is not None or resolving
@@ -561,7 +602,7 @@ class Lake:
         def collect() -> pl.DataFrame:
             with (
                 lake_operation(self.root),
-                self.catalog() as catalog,
+                self._read_catalog() as catalog,
                 catalog.pin_snapshot(snapshot) as version,
             ):
 
@@ -638,11 +679,15 @@ class Lake:
                     if keys:
                         frame = frame.sort(keys, maintain_order=True)
             wanted = list(spec.columns) if columns is None else list(columns)
-            security = [identity.security] if resolving and identity is not None else []
+            security = (
+                [identity.security]
+                if resolving and identity is not None and identity.security not in wanted
+                else []
+            )
             added = [
                 column
                 for column in frame.columns
-                if column not in spec.columns and column not in security
+                if column not in spec.columns and column not in wanted and column not in security
             ]
             if columns is None and not resolving:
                 return frame
@@ -666,7 +711,9 @@ class Lake:
         stack = ExitStack()
         try:
             stack.enter_context(lake_operation(self.root))
-            catalog = stack.enter_context(self.catalog())
+            # Planning ordinary scans can reuse the outer pin's catalog. Each
+            # scan still owns its lock, including scans collected after that pin.
+            catalog = stack.enter_context(self._read_catalog())
             version = stack.enter_context(catalog.pin_snapshot(snapshot))
             try:
                 frame = read_rows(
@@ -701,7 +748,7 @@ class Lake:
 
     def snapshot(self) -> int:
         """The version of the whole lake: the number of its latest snapshot."""
-        with self.catalog() as catalog:
+        with self._read_catalog() as catalog:
             return catalog.snapshot()
 
     def summary(self) -> list[DatasetSummary]:

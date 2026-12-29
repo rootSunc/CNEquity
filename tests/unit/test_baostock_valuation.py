@@ -556,12 +556,14 @@ def test_an_explicit_start_before_2016_is_honoured(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "cnequity.storage.repairs.valuation_orphans.purge_valuation_orphan_symbols", lambda _cfg: {}
     )
-    monkeypatch.setattr(
-        "cnequity.query.share_counts.load_share_counts",
-        lambda _cfg: pl.DataFrame(
+
+    def counts(_cfg, *, all_vintages):
+        assert all_vintages
+        return pl.DataFrame(
             {"symbol": ["600001.SH"], "change_date": [date(1998, 1, 22)], "total_shares": [2.0e9]}
-        ),
-    )
+        )
+
+    monkeypatch.setattr("cnequity.query.share_counts.load_share_counts", counts)
     seen: dict = {}
 
     def fetch(batch, start, end, **kwargs):

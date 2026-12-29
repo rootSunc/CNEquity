@@ -336,33 +336,92 @@ def _candidates(
                 ).filter(pl.col("value_num").is_not_null())
             )
 
-    items = [f[4:] for f in fields if f.startswith("fsi:")]
-    if items:
+    fsi_fields = [f for f in fields if f.startswith("fsi:")]
+    if fsi_fields:
+        # Support both explicit ``fsi:<statement_type>:<item_code>`` and
+        # unqualified ``fsi:<item_code>`` (deterministically preferring
+        # income > balance > cashflow > indicator when an item_code exists in
+        # multiple statements).
+        qualified: list[tuple[str, str, str]] = []
+        unqualified: list[str] = []
+        for field in fsi_fields:
+            rest = field[4:]
+            if ":" in rest:
+                stmt_type, item_code = rest.split(":", 1)
+                qualified.append((field, stmt_type, item_code))
+            else:
+                unqualified.append(rest)
+        item_codes = sorted({*unqualified, *(item for _, _, item in qualified)})
         fsi = read(
             "financial_statement_items",
             as_of=last,
             pit_mode="best_effort",
             all_vintages=True,
-            items=items,
+            items=item_codes,
         )
         if not fsi.is_empty():
             fsi = fsi.with_columns(_published_day(fsi, cutoff))
             avail = pl.max_horizontal(pl.col("announce_date"), pl.col("_published"))
-            add(
-                fsi.select(
-                    "symbol",
-                    pl.concat_str([pl.lit("fsi:"), pl.col("item_code")]).alias("field"),
-                    avail.alias("visible_from"),
-                    _period_end(pl.col("report_period")).alias("field_date"),
-                    pl.col("item_value").alias("value_num"),
-                    pl.col("report_period").alias("value_str"),
-                    pl.lit(None, dtype=pl.Utf8).alias("label"),
-                    "source",
-                    *(["evidence"] if "evidence" in fsi.columns else []),
-                    _observed_day(fsi),
-                    "_published",
-                ).filter(pl.col("value_num").is_not_null())
-            )
+            if unqualified:
+                stmt_rank = (
+                    pl.when(pl.col("statement_type") == "income")
+                    .then(0)
+                    .when(pl.col("statement_type") == "balance")
+                    .then(1)
+                    .when(pl.col("statement_type") == "cashflow")
+                    .then(2)
+                    .when(pl.col("statement_type") == "indicator")
+                    .then(3)
+                    .otherwise(9)
+                )
+                unq = fsi.filter(pl.col("item_code").is_in(unqualified))
+                if "statement_type" in unq.columns:
+                    # Keep the highest-priority statement for each (symbol, report_period, item_code, announce_date).
+                    unq = (
+                        unq.with_columns(stmt_rank.alias("_stmt_rank"))
+                        .sort("_stmt_rank")
+                        .unique(
+                            subset=["symbol", "report_period", "item_code", "announce_date"],
+                            keep="first",
+                        )
+                        .drop("_stmt_rank")
+                    )
+                add(
+                    unq.select(
+                        "symbol",
+                        pl.concat_str([pl.lit("fsi:"), pl.col("item_code")]).alias("field"),
+                        avail.alias("visible_from"),
+                        _period_end(pl.col("report_period")).alias("field_date"),
+                        pl.col("item_value").alias("value_num"),
+                        pl.col("report_period").alias("value_str"),
+                        pl.lit(None, dtype=pl.Utf8).alias("label"),
+                        "source",
+                        *(["evidence"] if "evidence" in unq.columns else []),
+                        _observed_day(unq),
+                        "_published",
+                    ).filter(pl.col("value_num").is_not_null())
+                )
+            for field, stmt_type, item_code in qualified:
+                sub = fsi.filter(
+                    (pl.col("item_code") == item_code) & (pl.col("statement_type") == stmt_type)
+                )
+                if sub.is_empty():
+                    continue
+                add(
+                    sub.select(
+                        "symbol",
+                        pl.lit(field).alias("field"),
+                        avail.alias("visible_from"),
+                        _period_end(pl.col("report_period")).alias("field_date"),
+                        pl.col("item_value").alias("value_num"),
+                        pl.col("report_period").alias("value_str"),
+                        pl.lit(None, dtype=pl.Utf8).alias("label"),
+                        "source",
+                        *(["evidence"] if "evidence" in sub.columns else []),
+                        _observed_day(sub),
+                        "_published",
+                    ).filter(pl.col("value_num").is_not_null())
+                )
 
     industry = [f for f in fields if f.startswith("industry.")]
     if industry:

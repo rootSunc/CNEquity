@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cnequity"
-version = "0.32.0"
+version = "0.33.0"
 description = "开源 A 股本地数据湖，用于量化研究、回测与 AI Agent | Open-source, self-hosted China A-share data lake for quant research, backtesting and AI agents"
 # Short PyPI page (absolute links only). GitHub keeps README.md / README.en.md.
 readme = "README.pypi.md"
@@ -61,7 +61,7 @@ dependencies = [
   # cnequity is tested on (CI job `tests (engine floor)`) and must be on PyPI;
   # the ceiling is the engine's next breaking line. A core patch release reaches
   # users without a cnequity release. scripts/dev/check_core_release.py checks both.
-  "equitylake-core>=0.4.1,<0.5",
+  "equitylake-core>=0.5.0,<0.6",
   "click>=8.1",
   "duckdb>=2.0",
   # The 0.25 floor existed only so mootdx (httpx>=0.25,<0.26) could co-resolve.
@@ -164,7 +164,7 @@ include = ["cnequity*"]
 # Python modules.  Ship this release's contract alongside the installed policy
 # so an offline consumer can retain the exact contract it was built with; no
 # code reads it.  Earlier contracts stay in the repository and the sdist.
-"share/cnequity/contracts" = ["contracts/v0.32.0.json"]
+"share/cnequity/contracts" = ["contracts/v0.33.0.json"]
 
 [tool.setuptools.package-data]
 cnequity = [

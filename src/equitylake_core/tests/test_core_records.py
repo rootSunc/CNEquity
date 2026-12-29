@@ -204,3 +204,17 @@ def test_content_digest_matches_the_market_receipt_digest():
         ).encode()
     ).hexdigest()
     assert records.content_digest("bars", 2, "f", files) == expected
+
+
+def test_current_pin_needs_no_history_and_history_is_lazy_by_dataset(lake):
+    _put(lake, date(2024, 1, 2), 1.0, run="one")
+    _put(lake, date(2024, 2, 1), 2.0, run="two")
+    held = records.records(lake.root)
+    tip = held.current["bars"]
+    assert held.find("bars", tip.revision_id) == tip
+    assert not held._history
+    assert held.history("missing") == []
+    assert "bars" not in held._history
+    assert [r.revision for r in held.history("bars")] == [1, 2]
+    assert held.find("bars", 1) == held.history("bars")[0]
+    assert held.history("bars")[-1] == tip

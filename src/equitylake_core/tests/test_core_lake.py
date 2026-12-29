@@ -505,3 +505,75 @@ def test_files_laid_out_some_other_way_are_not_written_over(lake):
         write.put("bars", _bars((date(2024, 1, 3), "A", 1.0, 2.0)))
         with pytest.raises(CatalogError, match="not laid out as a partition file"):
             write.commit()
+
+
+def test_session_uses_one_reader_and_preserves_old_snapshot(lake, monkeypatch):
+    day = date(2026, 12, 24)
+    later = date(2026, 12, 28)
+    _put(lake, "bars", _bars((day, "A", 1.0, 2.0), (later, "B", 2.0, 3.0)))
+    version = lake.snapshot()
+    _put(lake, "bars", _bars((day, "B", 6.0, 7.0)))
+    tables = ("bars", "filings")
+    expected = {
+        name: lake.load(name, start=day, end=day, sort=False, snapshot=version) for name in tables
+    }
+    assert expected["bars"].height == 1
+    assert expected["filings"].is_empty()
+    calls = []
+    original = lake.catalog
+
+    def opened(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(lake, "catalog", opened)
+    data = lake.load_session(tables, day=day, snapshot=version)
+    assert len(calls) == 1
+    assert data.keys() == expected.keys()
+    for name in tables:
+        assert data[name].equals(expected[name])
+    with pytest.raises(CatalogError):
+        lake.load_session(tables, day=day, snapshot=version + 1000)
+    assert lake.load_session(tables, day=day, snapshot=lake.snapshot())["bars"].height == 2
+
+
+def test_read_pin_shares_planning_only_on_its_own_thread(lake, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    from equitylake_core.catalog import read_snapshot
+
+    day = date(2026, 12, 24)
+    original = _bars((day, "A", 1.0, 2.0))
+    _put(lake, "bars", original)
+    version = lake.snapshot()
+    _put(lake, "bars", _bars((day, "B", 3.0, 4.0)))
+    calls = []
+    opened = Lake.catalog
+
+    def counted(self, **kwargs):
+        calls.append(self.root)
+        return opened(self, **kwargs)
+
+    monkeypatch.setattr(Lake, "catalog", counted)
+    with read_snapshot(lake.root, version):
+        saved = copy_context()
+        assert lake.snapshot() == version
+        assert lake.load_session(["bars"], day=day, snapshot=version)["bars"].equals(original)
+        assert lake.load("bars").equals(original)
+        assert lake.load("filings").is_empty()
+        with pytest.raises(ValueError, match="conflicting snapshot"):
+            lake.load("bars", snapshot=version + 1)
+        assert not calls
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(saved.run, lake.load, "bars").result().equals(original)
+        assert len(calls) == 1
+        custom = Lake(lake.root, REGISTRY, catalog_options={"threads": 1})
+        assert custom.load("bars").equals(original)
+        assert len(calls) == 2
+        delayed = lake.scan("bars")
+    with delayed:
+        assert delayed.collect().equals(original)
+    assert saved.run(lake.load, "bars").equals(original)
+    assert len(calls) == 3
+    assert lake.load("bars").height == 2

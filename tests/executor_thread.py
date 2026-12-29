@@ -11,8 +11,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 
-from cnequity import __version__
 from cnequity.ops import executor as cn_executor
+from cnequity.ops.environment import code_version
 from cnequity.ops.records import jobs_for, lock_dir
 from equitylake_core.app.executor import Executor, WorkerLaunch
 
@@ -31,7 +31,9 @@ def executor_in_thread(monkeypatch, rewrite: Callable[[WorkerLaunch], WorkerLaun
             table,
             lock_dir(config, setup_root),
             market,
-            code_version=__version__,
+            # Match the submitter even when an editable install has older metadata.
+            # A version handover would launch another executor without the test clock.
+            code_version=code_version(),
             idle_exit=2.0,
             poll=0.05,
         )

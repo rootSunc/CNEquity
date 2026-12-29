@@ -325,6 +325,15 @@ def is_cdr_symbol(code: str, exchange: str) -> bool:
     return exchange.upper() == "SH" and any(code.startswith(p) for p in CDR_PREFIXES)
 
 
+def is_cdr(symbol: str) -> bool:
+    """Recognize a depositary receipt by its qualified trading symbol."""
+    try:
+        info = parse_symbol(symbol)
+    except ValueError:
+        return False
+    return is_cdr_symbol(info.code, info.exchange)
+
+
 def is_etf_symbol(code: str, exchange: str) -> bool:
     """Whether *code* is an exchange-traded fund, LOF or REIT on SH/SZ."""
     if not isinstance(code, str) or len(code) != 6 or not code.isdigit():

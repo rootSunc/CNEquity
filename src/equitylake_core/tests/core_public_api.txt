@@ -1,5 +1,7 @@
 equitylake_core.adjust.AdjustmentMissing
+equitylake_core.adjust.MODES
 equitylake_core.adjust.apply
+equitylake_core.app.batch.batch_slot
 equitylake_core.app.cli.CONTEXT_SETTINGS
 equitylake_core.app.cli.ECHOED_BY_CLICK
 equitylake_core.app.cli.LocalizedHelpOption
@@ -119,6 +121,7 @@ equitylake_core.catalog.lake_data_root
 equitylake_core.catalog.pinned_snapshots
 equitylake_core.catalog.quote_identifier
 equitylake_core.catalog.quote_literal
+equitylake_core.catalog.read_snapshot
 equitylake_core.catalog_cache.Options
 equitylake_core.catalog_cache.T
 equitylake_core.catalog_cache.close_shared
@@ -352,6 +355,9 @@ equitylake_core.records.revision_read_snapshots
 equitylake_core.records.revision_snapshot
 equitylake_core.records.revision_snapshots
 equitylake_core.records.set_current
+equitylake_core.release.build_release
+equitylake_core.release.publish_release
+equitylake_core.release.release_lake_id
 equitylake_core.repairs.REMOVED
 equitylake_core.repairs.keep_removed
 equitylake_core.repairs.removed_path
@@ -364,10 +370,14 @@ equitylake_core.research.FORMAT_VERSION
 equitylake_core.research.Frozen
 equitylake_core.research.LAKE
 equitylake_core.research.MANIFEST
+equitylake_core.research.SnapshotBundle
+equitylake_core.research.SnapshotPin
+equitylake_core.research.capture_bundle
 equitylake_core.research.freeze
 equitylake_core.research.lake_root
 equitylake_core.research.manifest
 equitylake_core.research.verify
+equitylake_core.research.verify_bundle
 equitylake_core.retention.FILE_GRACE_HOURS
 equitylake_core.retention.RetentionPlan
 equitylake_core.retention.RetentionResult

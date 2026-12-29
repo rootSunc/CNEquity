@@ -58,13 +58,35 @@ def reconstruct_total_mv(frame: pl.DataFrame, shares: pl.DataFrame) -> pl.DataFr
     """
     if frame.is_empty() or "close" not in frame.columns:
         return frame
-    points = (
-        shares.select("symbol", pl.col("change_date").cast(pl.Date), "total_shares")
-        .filter(pl.col("total_shares") > 0)
-        .drop_nulls(["symbol", "change_date"])
-        .unique(subset=["symbol", "change_date"], keep="last")
-        .sort("symbol", "change_date")
-    )
+    has_ann = "announce_date" in shares.columns
+    if has_ann:
+        effective = pl.max_horizontal(
+            pl.col("change_date").cast(pl.Date),
+            pl.col("announce_date").cast(pl.Date),
+        ).alias("_effective_date")
+        points = (
+            shares.select(
+                "symbol",
+                pl.col("change_date").cast(pl.Date),
+                effective,
+                "total_shares",
+            )
+            .filter(pl.col("total_shares") > 0)
+            .drop_nulls(["symbol", "change_date", "_effective_date"])
+            .sort(["symbol", "_effective_date", "change_date"])
+            .unique(subset=["symbol", "_effective_date"], keep="last")
+            .sort("symbol", "_effective_date")
+        )
+        right_key = "_effective_date"
+    else:
+        points = (
+            shares.select("symbol", pl.col("change_date").cast(pl.Date), "total_shares")
+            .filter(pl.col("total_shares") > 0)
+            .drop_nulls(["symbol", "change_date"])
+            .unique(subset=["symbol", "change_date"], keep="last")
+            .sort("symbol", "change_date")
+        )
+        right_key = "change_date"
     if points.is_empty():
         return frame
     order = frame.with_row_index("__row")
@@ -74,7 +96,7 @@ def reconstruct_total_mv(frame: pl.DataFrame, shares: pl.DataFrame) -> pl.DataFr
         .join_asof(
             points,
             left_on="trade_date",
-            right_on="change_date",
+            right_on=right_key,
             by="symbol",
             strategy="backward",
             check_sortedness=False,

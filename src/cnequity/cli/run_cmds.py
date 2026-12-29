@@ -650,6 +650,14 @@ def _record_lost_snapshots(cfg, session: date) -> None:
         )
 
 
+def _publish_session(cfg, session: date, exit_code: int) -> None:
+    from cnequity.query.release import session_release
+
+    if (cfg.data_root / "lake" / "catalog.sqlite").is_file():
+        issues = (f"daily exit {exit_code}",) if exit_code else ()
+        session_release(cfg.data_root, session=session, publish=True, issues=issues)
+
+
 def _run_all_groups(
     cfg,
     engine: JobEngine,
@@ -825,6 +833,8 @@ def _run_all_groups(
         if exit_code == 1 or worst == 0:
             worst = exit_code
     attach_revision_retention(cfg, payload)
+    if ran and not backfill and (only is None or audit_after):
+        _publish_session(cfg, schedule_date, worst)
     emit_json(payload, indent=2, default=str)
     if worst:
         raise SystemExit(worst)
