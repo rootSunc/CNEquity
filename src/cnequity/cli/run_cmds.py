@@ -650,12 +650,44 @@ def _record_lost_snapshots(cfg, session: date) -> None:
         )
 
 
-def _publish_session(cfg, session: date, exit_code: int) -> None:
-    from cnequity.query.release import session_release
+#: The last closing table a daily update writes. Whichever group runs it, the
+#: session can be checked as soon as that group ends.
+_CLOSING_STEP = "market_breadth"
 
-    if (cfg.data_root / "lake" / "catalog.sqlite").is_file():
-        issues = (f"daily exit {exit_code}",) if exit_code else ()
-        session_release(cfg.data_root, session=session, publish=True, issues=issues)
+
+def _publish_session(cfg, session: date) -> dict | None:
+    """Check the session's closing tables and publish the verdict; never fails the update."""
+    from cnequity.services.session_release import session_release
+
+    if not (cfg.data_root / "lake" / "catalog.sqlite").is_file():
+        return None
+    try:
+        found = session_release(cfg.data_root, session=session, publish=True)
+    except Exception as exc:  # noqa: BLE001 — the update's own result must still be reported
+        logger.warning("the session release was not published", exc_info=True)
+        click.echo(
+            _("Session release: not published ({name}: {exc})").format(
+                name=type(exc).__name__, exc=exc
+            ),
+            err=True,
+        )
+        return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    if found["quality_gate_ok"]:
+        click.echo(
+            _("Session release: {session} is ready").format(session=found["session_date"]), err=True
+        )
+    else:
+        click.echo(
+            _("Session release: {session} is blocked: {issues}").format(
+                session=found["session_date"], issues="; ".join(found["quality_issues"])
+            ),
+            err=True,
+        )
+    keys = ("session_date", "release_id", "snapshot", "quality_gate_ok", "quality_issues")
+    return {
+        "status": "ready" if found["quality_gate_ok"] else "blocked",
+        **{key: found[key] for key in keys},
+    }
 
 
 def _run_all_groups(
@@ -793,6 +825,9 @@ def _run_all_groups(
         # Numeric max would hide a core failure behind a later advisory one.
         if exit_code == 1 or worst == 0:
             worst = exit_code
+        if _CLOSING_STEP in steps and not backfill:
+            # Readers of the close need not wait for news, rankings and research.
+            _publish_session(cfg, schedule_date)
     payload: dict = {"groups": results, "repairs": repairs}
     ran = [r for r in results if not str(r.get("status", "")).startswith("skipped")]
     if ran and not backfill:
@@ -834,7 +869,9 @@ def _run_all_groups(
             worst = exit_code
     attach_revision_retention(cfg, payload)
     if ran and not backfill and (only is None or audit_after):
-        _publish_session(cfg, schedule_date, worst)
+        # Again: the owed-bar retry and later groups may have changed a closing table.
+        if (release := _publish_session(cfg, schedule_date)) is not None:
+            payload["release"] = release
     emit_json(payload, indent=2, default=str)
     if worst:
         raise SystemExit(worst)

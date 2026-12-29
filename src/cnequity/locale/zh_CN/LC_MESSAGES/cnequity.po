@@ -5899,6 +5899,21 @@ msgstr "舆情 / 轮动"
 msgid "Service start date."
 msgstr "服务起点。"
 
+#: cnequity/cli/run_cmds.py
+#, python-brace-format
+msgid "Session release: not published ({name}: {exc})"
+msgstr "收盘发布：没有写入（{name}：{exc}）"
+
+#: cnequity/cli/run_cmds.py
+#, python-brace-format
+msgid "Session release: {session} is blocked: {issues}"
+msgstr "收盘发布：{session} 未通过检查：{issues}"
+
+#: cnequity/cli/run_cmds.py
+#, python-brace-format
+msgid "Session release: {session} is ready"
+msgstr "收盘发布：{session} 已就绪"
+
 #: cnequity/cli/realtime_cmds.py
 #, python-brace-format
 msgid "Session {date}: {state}"

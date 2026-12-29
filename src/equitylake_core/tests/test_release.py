@@ -6,59 +6,132 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
+from equitylake_core import release
 from equitylake_core.catalog import read_snapshot
 from equitylake_core.lake import Lake
-from equitylake_core.release import build_release, publish_release
+from equitylake_core.release import build_release, publish_release, stable_lake_id
 from equitylake_core.spec import DatasetSpec, Registry
 
+DAY = date(2026, 2, 4)
+NOW = datetime(2026, 2, 4, 22, tzinfo=timezone.utc)
 
-def test_atomic_session_and_read_scope(tmp_path):
-    spec = DatasetSpec(
-        name="bars",
+
+def _spec(name):
+    return DatasetSpec(
+        name=name,
         columns={"symbol": "VARCHAR", "trade_date": "DATE", "close": "DOUBLE"},
         key=("symbol", "trade_date"),
         time="trade_date",
     )
-    registry = Registry([spec], zone=timezone.utc)
-    lake = Lake.init(tmp_path, registry)
-    day = date(2026, 2, 4)
-    now = datetime(2026, 2, 4, 22, tzinfo=timezone.utc)
 
-    def put(value):
-        with lake.write() as writer:
-            writer.put(
-                "bars", pl.DataFrame({"symbol": ["ABC"], "trade_date": [day], "close": [value]})
-            )
-            writer.commit()
 
-    put(1.0)
-    first = lake.snapshot()
-    args = dict(root=tmp_path, market="us", session=day, snapshot=first)
-    assert not build_release(lake, required=["bars", "absent"], **args)["quality_gate_ok"]
-    initial = build_release(lake, required=["bars"], now=now, **args)
+@pytest.fixture
+def lake(tmp_path):
+    return Lake.init(tmp_path / "lake", Registry([_spec("bars"), _spec("news")], zone=timezone.utc))
+
+
+def put(lake, value, name="bars"):
+    with lake.write() as writer:
+        writer.put(name, pl.DataFrame({"symbol": ["ABC"], "trade_date": [DAY], "close": [value]}))
+        writer.commit()
+    return lake.snapshot()
+
+
+def build(lake, **changed):
+    args = dict(
+        lake_id="lake-1",
+        market="xx",
+        session=DAY,
+        snapshot=lake.snapshot(),
+        required=["bars"],
+        data_versions={"bars": "v1"},
+        now=NOW,
+    )
+    return build_release(lake, **{**args, **changed})
+
+
+def test_atomic_session_and_read_scope(lake, tmp_path):
+    first = put(lake, 1.0)
+    target = tmp_path / "meta" / "release.json"
+    target.parent.mkdir()
+    assert not build(lake, required=["bars", "absent"])["quality_gate_ok"]
+    initial = build(lake)
     assert initial["quality_gate_ok"]
-    path = publish_release(lake, tmp_path, initial)
-    repeated = build_release(lake, required=["bars"], now=now + timedelta(seconds=1), **args)
-    publish_release(lake, tmp_path, repeated)
-    assert json.loads(path.read_text()) == initial
+    assert publish_release(lake, target, initial) == initial
+    assert publish_release(lake, target, build(lake, now=NOW + timedelta(seconds=1))) == initial
+    assert json.loads(target.read_text()) == initial
 
-    put(2.0)
+    put(lake, 2.0)
     with pytest.raises(ValueError, match="snapshot changed"):
-        publish_release(lake, tmp_path, initial)
-    with read_snapshot(tmp_path, first):
+        publish_release(lake, target, initial)
+    with read_snapshot(lake.root, first):
         assert lake.snapshot() == first
         with pytest.raises(ValueError, match="conflicting"):
             lake.load("bars", snapshot=first + 1)
         assert lake.load("bars")["close"].item() == 1.0
-        with pytest.raises(ValueError, match="conflicting"), read_snapshot(tmp_path, first + 1):
+        with pytest.raises(ValueError, match="conflicting"), read_snapshot(lake.root, first + 1):
             pass
     assert lake.load("bars")["close"].item() == 2.0
-    args["snapshot"] = lake.snapshot()
-    current = build_release(lake, required=["bars"], **args)
+    current = build(lake)
     assert current["revisions"] != initial["revisions"]
     assert current["release_id"] != initial["release_id"]
-    publish_release(lake, tmp_path, current)
-    args["session"] = day - timedelta(days=1)
+    publish_release(lake, target, current)
     with pytest.raises(ValueError, match="backwards"):
-        publish_release(lake, tmp_path, build_release(lake, required=["bars"], **args))
-    assert json.loads(path.read_text()) == current
+        publish_release(lake, target, build(lake, session=DAY - timedelta(days=1)))
+    assert json.loads(target.read_text()) == current
+
+
+def test_the_release_names_each_table_at_its_revision_of_that_snapshot(lake):
+    snapshots = [put(lake, float(value)) for value in range(1, 6)]
+    recorded = {row["snapshot"]: row["revision_id"] for row in lake.revisions("bars")}
+    for snapshot in snapshots:
+        assert build(lake, snapshot=snapshot)["revisions"] == {"bars": recorded[snapshot]}
+
+
+def test_a_write_to_another_table_makes_no_new_release(lake, tmp_path, monkeypatch):
+    put(lake, 1.0)
+    target = tmp_path / "release.json"
+    initial = publish_release(lake, target, build(lake))
+    put(lake, 1.0, name="news")
+    later = build(lake)
+    assert later["snapshot"] > initial["snapshot"]
+    assert later["release_id"] == initial["release_id"]
+    assert publish_release(lake, target, later) == initial
+
+    # Retention expired the snapshot the file names: readers need one that exists.
+    monkeypatch.setattr(release, "live_snapshots", lambda catalog: {later["snapshot"]})
+    assert publish_release(lake, target, later) == later
+    assert json.loads(target.read_text()) == later
+
+
+def test_a_new_rule_version_or_verdict_is_a_new_release(lake):
+    put(lake, 1.0)
+    plain = build(lake)
+    assert build(lake, data_versions={"bars": "v2"})["release_id"] != plain["release_id"]
+    blocked = build(lake, issues=["bars: 1 symbol owed"])
+    assert not blocked["quality_gate_ok"]
+    assert blocked["release_id"] != plain["release_id"]
+    assert build(lake, lake_id="lake-2")["release_id"] != plain["release_id"]
+
+
+def test_labels_and_versions_are_checked(lake):
+    put(lake, 1.0)
+    for wrong in ({"market": " "}, {"lake_id": ""}, {"required": []}):
+        with pytest.raises(ValueError, match="needed"):
+            build(lake, **{"data_versions": {}, **wrong})
+    with pytest.raises(ValueError, match="not required: news"):
+        build(lake, data_versions={"news": "v1"})
+    with pytest.raises(ValueError, match="time zone"):
+        build(lake, now=datetime(2026, 2, 4))
+
+
+def test_a_lake_is_named_by_its_record_or_else_by_its_place(tmp_path):
+    record = tmp_path / "lake.json"
+    placed = stable_lake_id(record, tmp_path, prefix="xx")
+    assert placed.startswith("xx-path-")
+    assert placed == stable_lake_id(record, tmp_path / "." / "", prefix="xx")
+    assert placed != stable_lake_id(record, tmp_path / "other", prefix="xx")
+    record.write_text(json.dumps({"lake_id": " "}))
+    assert stable_lake_id(record, tmp_path, prefix="xx") == placed
+    record.write_text(json.dumps({"lake_id": "mine"}))
+    assert stable_lake_id(record, tmp_path, prefix="xx") == "mine"

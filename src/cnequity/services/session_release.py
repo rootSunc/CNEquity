@@ -1,4 +1,9 @@
-"""Checked daily publication for a local A-share lake."""
+"""Checked daily publication for a local A-share lake.
+
+Only the tables a closing read needs decide the verdict: whether they hold the
+session, whole, derived from the inputs the lake holds now. How the rest of
+the daily update went does not.
+"""
 
 from __future__ import annotations
 
@@ -9,12 +14,19 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.schemas import data_version_for
 from cnequity.domain.symbols import is_cdr
+from cnequity.meta_layout import LAKE_RECORD
+from cnequity.quality.derived_inputs import revised_days
+from cnequity.quality.planned_coverage import owed_cells, partial_days
 from cnequity.query.lake import open_lake
 from cnequity.storage.owed import pending
-from equitylake_core.release import build_release, publish_release
+from equitylake_core.release import build_release, publish_release, stable_lake_id
 
-__all__ = ["session_release"]
+__all__ = ["RELEASE_FILE", "session_release"]
+
+#: Where the release stands, under the data root.
+RELEASE_FILE = Path("meta") / "latest_release.json"
 
 _DAILY = ("daily_bars", "adj_factors", "index_bars", "market_breadth", "trading_status")
 _REQUIRED = (*_DAILY, "instruments", "trading_calendar")
@@ -26,9 +38,11 @@ def session_release(
     now: datetime | None = None,
     session: date | None = None,
     publish: bool = False,
-    issues: tuple[str, ...] = (),
 ) -> dict:
-    """Check the latest completed session. Only a publisher may move the release file."""
+    """Check the latest completed session; with *publish*, return the release that stands after it.
+
+    Only a publisher may move the release file.
+    """
     moment = now or datetime.now(timezone.utc)
     if moment.utcoffset() is None:
         raise ValueError("the session cutoff needs a time zone")
@@ -37,7 +51,7 @@ def session_release(
     config = Config(data_root=Path(root).expanduser().resolve())
     lake = open_lake(config)
     version = lake.snapshot()
-    problems = list(issues)
+    problems: list[str] = []
     calendar = lake.load(
         "trading_calendar",
         start=end - timedelta(days=30),
@@ -49,16 +63,8 @@ def session_release(
     day = session or (latest if isinstance(latest, date) else end)
     if day != latest or calendar.filter(pl.col("trade_date") == end).is_empty():
         problems.append("trading_calendar: session unavailable or out of date")
-    # Older compatible engines have only the single-table reader.
-    tables = _DAILY
-    if hasattr(lake, "load_session"):
-        frames = lake.load_session(tables, day=day, snapshot=version)
-    else:
-        frames = {
-            name: lake.load(name, start=day, end=day, snapshot=version, sort=False)
-            for name in tables
-        }
-    for name in tables:
+    frames = lake.load_session(_DAILY, day=day, snapshot=version)
+    for name in _DAILY:
         if frames[name].is_empty():
             problems.append(f"{name}: no rows for {day}")
     bars = frames["daily_bars"]
@@ -76,6 +82,13 @@ def session_release(
         frames["index_bars"].filter((pl.col("close") > 0) & pl.col("close").is_finite())["symbol"]
     ):
         problems.append("index_bars: missing benchmark close")
+    # A table can hold rows for the session and still be short of some.
+    if owed := owed_cells(config, "daily_bars", day, day):
+        problems.append(f"daily_bars: {len(owed)} symbol(s) still owed")
+    if day in partial_days(config, "trading_status"):
+        problems.append("trading_status: only part of the session was fetched")
+    if revised_days(config, "market_breadth", day, day):
+        problems.append("market_breadth: derived from earlier inputs or an earlier rule")
     problems.extend(
         f"pending derivation: {debt.kind}"
         for debt in pending(config)
@@ -83,14 +96,15 @@ def session_release(
     )
     payload = build_release(
         lake,
-        root=config.data_root,
+        lake_id=stable_lake_id(Path(config.meta_root) / LAKE_RECORD, config.data_root, prefix="cn"),
         market="cn",
         session=day,
         snapshot=version,
         required=_REQUIRED,
+        data_versions={name: data_version_for(name) for name in _REQUIRED},
         issues=problems,
         now=moment,
     )
     if publish:
-        publish_release(lake, config.data_root, payload)
+        return publish_release(lake, config.data_root / RELEASE_FILE, payload)
     return payload

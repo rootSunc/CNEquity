@@ -1,96 +1,129 @@
-"""Atomic, versioned publication of a completed market session."""
+"""Atomic, versioned publication of a completed market session.
+
+A release file names the last session whose required tables were checked, the
+snapshot to read them at, and the verdict. Its ``release_id`` follows from what
+a reader would see: the lake, the session, the required tables' revisions and
+data versions, and the verdict. A write to any other table makes no new release.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .catalog import ALIAS
 from .files import write_json_atomic
 from .lake import Lake
 from .lock import lake_lock
+from .records import CURRENT_TABLE, live_snapshots
 
-__all__ = ["build_release", "publish_release", "release_lake_id"]
+__all__ = ["build_release", "publish_release", "stable_lake_id"]
+
+SCHEMA_VERSION = 1
+
+#: What a release is identified by. The snapshot and the clock are left out.
+_IDENTITY = (
+    "schema_version",
+    "market",
+    "lake_id",
+    "session_date",
+    "revisions",
+    "data_versions",
+    "quality_gate_ok",
+    "quality_issues",
+)
 
 
-def release_lake_id(root: Path, market: str) -> str:
-    """Use a declared lake id, or bind an unlabelled lake to its canonical location."""
-    root = root.resolve()
-    record = root / ("meta/lake.json" if market == "cn" else "lake.json")
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def stable_lake_id(record: Path, root: Path, *, prefix: str) -> str:
+    """The ``lake_id`` the JSON file *record* declares, or one bound to where *root* is."""
     if record.is_file():
-        value = json.loads(record.read_text(encoding="utf-8")).get("lake_id")
-        if isinstance(value, str) and value.strip():
-            return value
-    digest = hashlib.sha256(json.dumps(str(root)).encode()).hexdigest()[:24]
-    return f"{market}-path-{digest}"
+        declared = json.loads(record.read_text(encoding="utf-8")).get("lake_id")
+        if isinstance(declared, str) and declared.strip():
+            return declared
+    return f"{prefix}-path-{_digest(str(root.resolve()))}"
 
 
 def build_release(
     lake: Lake,
     *,
-    root: Path,
+    lake_id: str,
     market: str,
     session: date,
     snapshot: int,
     required: Iterable[str],
+    data_versions: Mapping[str, str] | None = None,
     issues: Iterable[str] = (),
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Bind the required tables and quality verdict to a single checked snapshot."""
+    """Bind the required tables and quality verdict to a single checked snapshot.
+
+    *data_versions* names the rule version of the required tables that have one.
+    *market* and *lake_id* are the caller's labels; the engine does not read them.
+    """
     moment = now or datetime.now(timezone.utc)
     if moment.utcoffset() is None:
         raise ValueError("publication time must have a time zone")
     names = set(required)
-    if not names or market not in ("cn", "us"):
-        raise ValueError("a market and its required datasets are needed")
+    if not names or not market.strip() or not lake_id.strip():
+        raise ValueError("a market, a lake id and the required datasets are needed")
+    versions = dict(sorted((data_versions or {}).items()))
+    if unknown := sorted(versions.keys() - names):
+        raise ValueError(f"data versions of tables that are not required: {', '.join(unknown)}")
     with lake.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
+        # `_revisions` keeps every publish; this table names the current one.
         rows = catalog.execute(
-            "SELECT dataset, revision_id, snapshot_id FROM lake._revisions "
+            f"SELECT dataset, revision_id FROM {ALIAS}.{CURRENT_TABLE} "
             f"AT (VERSION => {int(version)})"
         ).fetchall()
-    revisions = {
-        name: str(revision or f"snapshot:{at}")
-        for name, revision, at in rows
-        if name in names and at is not None
-    }
+    revisions = {name: str(revision) for name, revision in sorted(rows) if name in names}
     problems = sorted(set(issues) | {f"missing revision: {n}" for n in names - revisions.keys()})
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "market": market,
-        "lake_id": release_lake_id(root, market),
+        "lake_id": lake_id,
         "session_date": session.isoformat(),
         "snapshot": version,
         "revisions": revisions,
-        "datasets_updated": sorted(revisions),
+        "data_versions": versions,
         "quality_gate_ok": not problems,
         "quality_issues": problems,
     }
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return {
         **payload,
-        "release_id": f"{market}-{digest[:24]}",
+        "release_id": f"{market}-{_digest({key: payload[key] for key in _IDENTITY})}",
         "published_at_utc": moment.astimezone(timezone.utc).isoformat(),
     }
 
 
-def publish_release(lake: Lake, root: Path, payload: dict[str, Any]) -> Path:
-    """Publish once. Refuse a moved catalog, a different lake or a session rollback."""
-    root = root.resolve()
-    target = root / "meta" / "latest_release.json"
+def publish_release(lake: Lake, target: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Write *payload* to *target* and return the release that stands there.
+
+    A release already published under the same id stays as it is, snapshot
+    included, for as long as the catalog holds that snapshot. Refuses a
+    catalog that moved during the checks and a session earlier than the
+    published one.
+    """
+    target = Path(target)
     if target.is_symlink() or target.parent.is_symlink():
         raise ValueError("unsafe release manifest path")
     with lake_lock(lake.root):
-        if payload["lake_id"] != release_lake_id(root, payload["market"]):
-            raise ValueError("release belongs to another lake")
         if lake.snapshot() != payload["snapshot"]:
             raise ValueError("snapshot changed during release checks")
         if target.is_file():
             previous = json.loads(target.read_text(encoding="utf-8"))
             if previous.get("session_date", "") > payload["session_date"]:
                 raise ValueError("release date would move backwards")
-            if all(previous.get(k) == v for k, v in payload.items() if k != "published_at_utc"):
-                return target
-        return write_json_atomic(target, payload, sort_keys=True, indent=2)
+            if previous.get("release_id") == payload["release_id"]:
+                with lake.catalog() as catalog:
+                    if previous.get("snapshot") in live_snapshots(catalog):
+                        return previous
+        write_json_atomic(target, payload, sort_keys=True, indent=2)
+        return payload

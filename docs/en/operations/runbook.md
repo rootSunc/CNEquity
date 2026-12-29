@@ -40,6 +40,26 @@ Freshness, coverage of the requested scope, and data quality are separate checks
 
 The Today tab in `cne serve` opens with the daily update, schedule, sources, writes, and failed jobs that still need a look. Coverage and freshness collapse to one line when nothing is behind; a gap or a stale dataset expands the range and the catch-up action. The job timeline sits beside recent jobs, with the last 14 sessions of daily groups below. Recent coverage gives the date range from the lake's coverage plan and opens a backfill preview for that range. Use the quality reports link to see existing findings.
 
+## Session release {#session-release}
+
+When the group that computes market breadth ends (`core` by default), the daily update checks the tables a reader of the close needs and writes the verdict to `meta/latest_release.json`. It checks once more when the whole update ends. A program that reads after the close should look at this file first: once `session_date` is the session it expects and `quality_gate_ok` is `true`, read at `snapshot`.
+
+The tables are `daily_bars`, `adj_factors`, `index_bars`, `market_breadth`, `trading_status`, `instruments` and `trading_calendar`. One that is missing, has no rows for the session, still owes securities or waits to be derived again fails the check, and `quality_issues` says why. Failures in other data, such as news and rankings, do not count.
+
+| Field | Meaning |
+|---|---|
+| `schema_version` | Format of this file, currently 1 |
+| `market`, `lake_id` | The market (`cn`) and the lake. The id is `lake_id` in `meta/lake.json`, or else follows from the data root's path |
+| `session_date` | The session that was checked |
+| `snapshot` | The lake snapshot that was checked |
+| `revisions` | Each table's revision at that snapshot |
+| `data_versions` | Each table's rule version, raised when its definition changes |
+| `quality_gate_ok`, `quality_issues` | Whether the check passed, and what failed |
+| `release_id` | Follows from everything above except `snapshot`: it stays the same while the closing data does, so use it to avoid processing a session twice |
+| `published_at_utc` | When it was written |
+
+While none of these tables changes, later updates keep the file and its snapshot. Once that snapshot has expired, only the snapshot number and the time are renewed.
+
 ## Backfill and retry {#backfill}
 
 Inspect the plan before sending requests to a provider. This example limits the scope to one symbol. Use dates that match the actual gap.

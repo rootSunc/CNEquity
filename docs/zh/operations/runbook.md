@@ -40,6 +40,26 @@ cne check
 
 `cne serve` 的「操作 → 今日」先给出日更、定时、数据源、写入和待处理失败。没有缺口或落后时，覆盖和新鲜度各占一行；有问题时再展开范围和补抓入口。时间线和最近任务并排，下面是近 14 个交易日的日更。「近期日线覆盖」按湖里的覆盖计划列出待补范围，支持从该范围打开回填预览。页面上的质量报告入口可查看已有检查结果。
 
+## 收盘发布清单 {#session-release}
+
+日更在算出市场宽度的那一组（默认 `core`）结束后检查收盘所需的表，把结论写入 `meta/latest_release.json`；全部日更结束时再检查一次。要在收盘后读数的程序，先看这个文件：`session_date` 是期望的交易日，且 `quality_gate_ok` 为 `true`，再按 `snapshot` 读取。
+
+检查的表是 `daily_bars`、`adj_factors`、`index_bars`、`market_breadth`、`trading_status`、`instruments` 和 `trading_calendar`。缺失、没有当天的行、仍有欠缺证券或待重算时不通过，原因列在 `quality_issues`；新闻、热榜等其他数据失败不影响结论。
+
+| 字段 | 含义 |
+|---|---|
+| `schema_version` | 清单格式，当前为 1 |
+| `market`、`lake_id` | 市场（`cn`）和湖的标识。标识取自 `meta/lake.json` 的 `lake_id`，没有时由数据目录的路径生成 |
+| `session_date` | 检查的交易日 |
+| `snapshot` | 通过检查的湖快照 |
+| `revisions` | 各表在该快照的版本 |
+| `data_versions` | 各表的口径版本，口径变化时提升 |
+| `quality_gate_ok`、`quality_issues` | 是否通过，以及未通过的原因 |
+| `release_id` | 由以上除 `snapshot` 外的内容得出；收盘数据没变就不变，可用来避免重复处理 |
+| `published_at_utc` | 写入时间 |
+
+这些表没有变化时，日更保留原清单和原快照；原快照过期后只更新快照号和写入时间。
+
 ## 补数与重试 {#backfill}
 
 先查看计划，再执行需要的数据源请求。以下是缩小到一个标的的例子，日期应替换成实际缺口。
