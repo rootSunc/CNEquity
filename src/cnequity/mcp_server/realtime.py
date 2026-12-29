@@ -381,12 +381,65 @@ def get_futures_quote(
     descending: bool = True,
     top: int | None = None,
     depth: bool = False,
+    mode: str = "quote",
+    capital: float | None = None,
+    price: float | None = None,
+    margin_rate: float | None = None,
+    fee_rate: float | None = None,
+    fee_per_lot: float | None = None,
+    side: str = "long",
+    affordable_only: bool = False,
 ) -> dict:
     """Futures quotes: of the contracts named, or of a board ranked by *sort*."""
     wanted = _symbols(symbols) if symbols else []
     if bool(wanted) == bool(board):
         raise ToolError("give symbols (e.g. ['RB2705', 'IF2701']) or a board, not both")
     client = _client(config)
+    if mode not in ("quote", "params", "cost"):
+        raise ToolError("mode must be quote, params or cost")
+    if mode != "cost" and (
+        side != "long"
+        or affordable_only
+        or any(x is not None for x in (capital, price, margin_rate, fee_rate, fee_per_lot))
+    ):
+        raise ToolError("budget, side and rate options require cost mode")
+    if mode != "quote":
+        from dataclasses import replace
+
+        from cnequity.domain.futures_cost import COST, PARAMS
+
+        if depth or len(wanted) > MAX_SYMBOLS:
+            raise ToolError(f"params and cost take up to {MAX_SYMBOLS} symbols without depth")
+        cut = _top(top) if not wanted or top is not None else len(wanted)
+
+        def ask():
+            if mode == "params":
+                result = client.futures_params_with_receipt(wanted or None, board=board)
+            else:
+                result = client.futures_cost_with_receipt(
+                    wanted or None,
+                    board=board,
+                    capital=capital,
+                    price=price,
+                    margin_rate=margin_rate,
+                    fee_rate=fee_rate,
+                    fee_per_lot=fee_per_lot,
+                    side=side,
+                    affordable_only=affordable_only,
+                )
+            frame = result.frame
+            if sort != "volume":
+                if sort not in frame.columns:
+                    raise ToolError(f"unknown column {sort}")
+                frame = frame.sort(sort, descending=descending, nulls_last=True)
+            return replace(result, frame=frame.head(cut))
+
+        return _answer(
+            ask,
+            False,
+            columns=tuple(PARAMS) + tuple(COST),
+            units="Fees, margin and capital in CNY, rates as fractions, sizes in lots. Budget checks do not confirm eligibility.",
+        )
     if wanted:
         if len(wanted) > MAX_SYMBOLS:
             raise ToolError(f"at most {MAX_SYMBOLS} symbols per call, got {len(wanted)}")

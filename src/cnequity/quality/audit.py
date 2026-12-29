@@ -639,6 +639,7 @@ _CHECKS: tuple[_Check, ...] = (
         "minute_bars_5m",
         "trade_ticks",
         "futures_bars",
+        "futures_trading_params",
         "futures_contracts",
         "option_bars",
         "option_contracts",

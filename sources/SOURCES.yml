@@ -61,6 +61,38 @@ sources:
       注意上交所不公布融券余额（rqylje 恒为空），SH 行的 short_balance 因此为 null，不做本地推算。
     derived: false
 
+  shinny:
+    owner: 信易科技
+    access_type: public_http
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 逐合约限价开平仓手数快照，仅按实际观测日采集。 https://openmd.shinnytech.com/t/md/symbols/latest_slim.json
+    derived: false
+
+  qihuo9:
+    owner: 九期网
+    access_type: public_http
+    tos_url: unknown
+    tos_reviewed_at: unknown
+    authentication: none_observed
+    personal_use: unknown
+    commercial_use: unknown
+    cache_allowed: unknown
+    redistribution: unknown
+    rate_limit: unknown
+    retained_payloads: unknown
+    legal_status: unknown
+    notes: 逐合约交易手续费、保证金参考快照，保留行级更新时间。 https://www.9qihuo.com/qihuoshouxufei
+    derived: false
+
   futures_exchange:
     owner: 上海期货交易所 / 上海国际能源交易中心 / 郑州商品交易所 / 中国金融期货交易所 / 广州期货交易所
     access_type: official_public_file_and_http_endpoint

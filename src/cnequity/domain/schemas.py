@@ -261,6 +261,34 @@ OPTION_CONTRACTS_SCHEMA = {
     "fetched_at": FETCHED_AT_DTYPE,
 }
 
+# Per-contract observations. Order limits and vendor rates are snapshots.
+# Keep them separate from the exchange's trading and settlement files.
+FUTURES_TRADING_PARAMS_SCHEMA = {
+    "symbol": pl.Utf8,
+    "exchange": pl.Utf8,
+    "exchange_code": pl.Utf8,
+    "product": pl.Utf8,
+    "trade_date": pl.Date,
+    "phase": pl.Utf8,
+    "source_date": pl.Date,
+    "published_at": FETCHED_AT_DTYPE,
+    "min_open_lots": pl.Int64,
+    "min_close_lots": pl.Int64,
+    "max_open_lots": pl.Int64,
+    "max_close_lots": pl.Int64,
+    **{
+        f"{kind}_margin_rate": pl.Float64 for kind in ("long", "short", "hedge_long", "hedge_short")
+    },
+    **{
+        f"{kind}_fee_{basis}": pl.Float64
+        for kind in ("open", "close", "close_today", "hedge")
+        for basis in ("rate", "per_lot")
+    },
+    "source": pl.Utf8,
+    "data_version": pl.Utf8,
+    "fetched_at": FETCHED_AT_DTYPE,
+}
+
 FUTURES_BARS_SCHEMA = {
     "symbol": pl.Utf8,
     "exchange": pl.Utf8,
@@ -1532,6 +1560,7 @@ DATASET_SCHEMAS = {
     "commodity_bars": COMMODITY_BARS_SCHEMA,
     "futures_contracts": FUTURES_CONTRACTS_SCHEMA,
     "option_contracts": OPTION_CONTRACTS_SCHEMA,
+    "futures_trading_params": FUTURES_TRADING_PARAMS_SCHEMA,
     "futures_bars": FUTURES_BARS_SCHEMA,
     "option_bars": OPTION_BARS_SCHEMA,
     "futures_continuous": FUTURES_CONTINUOUS_SCHEMA,
@@ -1627,6 +1656,7 @@ PRIMARY_KEYS = {
     "commodity_bars": ["symbol", "trade_date"],
     "futures_contracts": ["symbol"],
     "option_contracts": ["symbol"],
+    "futures_trading_params": ["symbol", "trade_date", "phase"],
     "futures_bars": ["symbol", "trade_date"],
     "option_bars": ["symbol", "trade_date"],
     "futures_continuous": ["symbol", "series", "trade_date"],
@@ -2152,6 +2182,26 @@ def validate_dataframe(
                     f"dataset '{dataset}': required string columns cannot be blank: {detail}"
                 )
 
+    if dataset == "futures_trading_params":
+        invalid = [
+            ~pl.col("phase").is_in(["trading", "settlement", "orders", "fees"]),
+            pl.col("source_date") > pl.col("trade_date"),
+            (pl.col("phase") == "orders") & pl.col("published_at").is_null(),
+            (pl.col("phase") == "fees") & pl.col("published_at").is_null(),
+            *(
+                pl.col(f"min_{side}_lots") > pl.col(f"max_{side}_lots")
+                for side in ("open", "close")
+            ),
+        ]
+        for name in normalized.columns:
+            if name.endswith("_lots"):
+                invalid.append(pl.col(name) <= 0)
+            elif name.endswith("_margin_rate"):
+                invalid.append(~pl.col(name).is_between(0, 1, closed="right"))
+            elif "_fee_" in name:
+                invalid.append(pl.col(name) < 0)
+        if normalized.select(pl.any_horizontal(invalid).any()).item():
+            raise SchemaValidationError("invalid futures trading parameters")
     _validate_finite_values(normalized, dataset)
     _validate_bar_semantics(normalized, dataset)
     _validate_derivative_bar_semantics(normalized, dataset)

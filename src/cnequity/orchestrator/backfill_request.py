@@ -25,7 +25,13 @@ from cnequity.i18n import _
 
 #: Fetched from exchange files with the derivatives switches turned on.
 DERIVATIVE_DATASETS = frozenset(
-    {"futures_bars", "option_bars", "futures_contracts", "option_contracts"}
+    {
+        "futures_trading_params",
+        "futures_bars",
+        "option_bars",
+        "futures_contracts",
+        "option_contracts",
+    }
 )
 
 
@@ -169,6 +175,16 @@ def validate(request: BackfillRequest) -> None:
     if request.exchanges and not derivatives:
         raise BackfillRequestError(_("--exchange / --refresh only apply to derivatives datasets"))
     if derivatives:
+        if (
+            request.dataset == "futures_trading_params"
+            and request.exchanges
+            and set(request.exchanges) <= {"DCE", "GFE"}
+        ):
+            raise BackfillRequestError(
+                _(
+                    "DCE and GFE only have live parameter snapshots. Choose SHF, INE, CZC or CFE for backfill."
+                )
+            )
         if request.outstanding:
             raise BackfillRequestError(
                 _(

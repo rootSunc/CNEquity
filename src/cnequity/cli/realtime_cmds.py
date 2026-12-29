@@ -148,6 +148,22 @@ _STATES = {
     help=N_("Quote a whole board instead of symbols, ranked by --sort."),
 )
 @click.option(
+    "--params",
+    "params_only",
+    is_flag=True,
+    help=N_("Show current futures order limits, fees and margin rates."),
+)
+@click.option(
+    "--cost", is_flag=True, help=N_("Estimate opening a minimum-size futures limit order.")
+)
+@click.option("--affordable-only", is_flag=True, help=N_("Only show estimates within --capital."))
+@click.option("--side", type=click.Choice(("long", "short")))
+@click.option("--capital", type=float, help=N_("Budget in yuan for --cost."))
+@click.option("--price", type=float, help=N_("Price for a single contract for --cost."))
+@click.option("--margin-rate", type=float, help=N_("Account margin fraction for --cost."))
+@click.option("--fee-rate", type=float, help=N_("Opening fee fraction for --cost."))
+@click.option("--fee-per-lot", type=float, help=N_("Opening fee in yuan per lot for --cost."))
+@click.option(
     "--futures",
     is_flag=True,
     help=N_(
@@ -264,6 +280,15 @@ def quote_cmd(
     symbol_file: str | None,
     board: str | None,
     futures: bool,
+    params_only: bool,
+    cost: bool,
+    capital: float | None,
+    price: float | None,
+    margin_rate: float | None,
+    fee_rate: float | None,
+    fee_per_lot: float | None,
+    side: str | None,
+    affordable_only: bool,
     sectors: str | None,
     pool: str | None,
     window: float | None,
@@ -323,6 +348,30 @@ def quote_cmd(
         raise click.UsageError(_("give symbols or --board, not both"))
     following = interval is not None or stream
     options = bool(wanted and all(map(is_option, wanted)))
+    if not cost and (
+        affordable_only
+        or any(x is not None for x in (price, side, capital, margin_rate, fee_rate, fee_per_lot))
+    ):
+        raise click.UsageError(_("Futures cost options require --cost"))
+    if params_only or cost:
+        if (params_only and cost) or any(
+            (
+                chain,
+                options,
+                following,
+                depth,
+                sectors,
+                pool,
+                intraday,
+                ticks,
+                every,
+                window is not None,
+                source != "auto",
+            )
+        ):
+            raise click.UsageError(_("Use --params or --cost with futures contracts or a board"))
+        if not wanted and not board:
+            board = "all"
     if expiry is not None and chain is None:
         raise click.UsageError(_("--expiry goes with --chain"))
     if chain is not None or options:
@@ -376,6 +425,51 @@ def quote_cmd(
 
     try:
         with Client(config) as client:
+            if params_only or cost:
+                if cost:
+                    side = side or "long"
+                    result = client.futures_cost_with_receipt(
+                        wanted or None,
+                        board=board,
+                        capital=capital,
+                        price=price,
+                        margin_rate=margin_rate,
+                        fee_rate=fee_rate,
+                        fee_per_lot=fee_per_lot,
+                        side=side,
+                        affordable_only=affordable_only,
+                    )
+                    columns = (
+                        "symbol",
+                        "price",
+                        "min_open_lots",
+                        "min_open_fee",
+                        "min_margin",
+                        "min_capital",
+                        "within_budget",
+                        "cost_status",
+                    )
+                else:
+                    result = client.futures_params_with_receipt(wanted or None, board=board)
+                    columns = (
+                        "symbol",
+                        "min_open_lots",
+                        "max_open_lots",
+                        "open_fee_rate",
+                        "open_fee_per_lot",
+                        "long_margin_rate",
+                        "short_margin_rate",
+                        "params_status",
+                    )
+                _emit(
+                    _cut(result.frame, sort, asc, top),
+                    result.receipt,
+                    fmt=fmt,
+                    depth=False,
+                    columns=columns,
+                    exact=True,
+                )
+                return
             if window is not None:
                 asked = {
                     "board": board,

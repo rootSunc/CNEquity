@@ -88,6 +88,26 @@ function shell() {
         </div>
       </section>
       <details class="rt-about"><summary>${tr("关于本页", "About this page")}</summary><p class="panel-note">${tr("当场从行情源取，不写入湖。价格未复权。交易时段每 3 秒更新自选。", "Fetched from the vendors just now and not written to the lake. Prices are unadjusted. The watchlist refreshes every 3 seconds while the session is live.")}</p></details>
+      <section class="surface-panel report-panel rt-cost">
+        <details class="rt-market-body">
+          <summary>${tr("期货开仓资金估算", "Futures opening costs")}</summary>
+          <form id="rt-cost" class="action-row">
+            <label>${tr("交易所或品种", "Exchange or product")}
+              <input name="board" list="rt-exchanges" placeholder="all / shf / rb" autocomplete="off">
+            </label>
+            <datalist id="rt-exchanges">${["all","shf","ine","czc","dce","gfe","cfe"].map(key => `<option value="${key}"></option>`).join("")}</datalist>
+            <label>${tr("方向", "Side")}
+              <select name="side"><option value="long">${tr("做多","Long")}</option><option value="short">${tr("做空","Short")}</option></select>
+            </label>
+            <label>${tr("预算（元）", "Budget (CNY)")}
+              <input type="number" min="0" step="0.01" name="capital" placeholder="${tr("不限", "Any")}">
+            </label>
+            <button type="submit" class="button button-primary">${tr("估算", "Estimate")}</button>
+          </form>
+          <p class="panel-note">${tr("按最小限价开仓手数、最新成交价和一般持仓费率估算，金额单位为元。填写预算后只显示预算内的合约。实际保证金、手续费和交易权限以期货公司为准。", "Minimum limit order at the latest trade and general margin rates, in CNY. A budget filters to estimates within it. Your broker sets actual fees, margin and permissions.")}</p>
+          <div id="rt-cost-result" aria-live="polite"></div>
+        </details>
+      </section>
       <div class="rt-desk">
         <section class="surface-panel report-panel rt-watch">
           <div class="panel-header">
@@ -233,6 +253,39 @@ export async function renderRealtime(ctx) {
   setPage(shell(), "realtime");
   const root = document.getElementById("rt-page");
   if (!root) return;
+
+  root.querySelector("#rt-cost").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const out = root.querySelector("#rt-cost-result");
+    const data = new FormData(form);
+    const query = new URLSearchParams({ mode: "cost", board: data.get("board").trim() || "all", side: data.get("side"), top: "200" });
+    if (data.get("capital")) {
+      query.set("capital", data.get("capital"));
+      query.set("affordable_only", "true");
+    }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    out.textContent = tr("正在获取合约参数，首次查询可能需要几分钟…", "Loading contract terms. The first request may take several minutes…");
+    try {
+      const result = await api(`/api/realtime/futures?${query}`);
+      if (page !== state) return;
+      const lines = records(result).map(row => {
+        const cells = [row.min_capital, row.min_open_lots, row.min_open_fee, row.min_margin, row.price]
+          .map(x => `<td class="n">${x == null ? "—" : esc(Number(x).toLocaleString(undefined, { maximumFractionDigits: 4 }))}</td>`).join("");
+        return `<tr><td>${esc(row.symbol)}</td>${cells}<td>${esc(row.cost_status === "ok" ? row.source : [row.cost_status, row.params_status].filter(x => x !== "ok").join(" · "))}</td></tr>`;
+      });
+      const amounts = [tr("所需资金", "Required"), tr("最小开仓手数", "Min lots"), tr("开仓手续费", "Opening fee"), tr("保证金", "Margin"), tr("价格", "Price")];
+      const headings = [tr("合约", "Contract"), ...amounts.map(h => ({ h, n: true })), tr("来源或缺失原因", "Sources or issue")];
+      out.innerHTML = `<p class="panel-note">${esc(result.session.date)} · ${tr("按所需资金从低到高，最多 200 条", "Lowest estimates first, up to 200 rows")}</p>` +
+        dataTable(headings, lines, tr("没有符合条件的估算，请检查预算和数据覆盖。", "No estimates match. Check budget and coverage.")) +
+        (result.notes || []).map(note => `<p class="panel-note">${esc(note)}</p>`).join("");
+    } catch (error) {
+      out.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   const watchSet = () => new Set([...state.book.keys(), ...state.symbols]);
 

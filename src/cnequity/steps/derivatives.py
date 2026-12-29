@@ -566,3 +566,72 @@ def step_futures_contracts(config: Config, trade_date: date, run_id: str, contex
 def step_option_contracts(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     """Option contract table, rebuilt from observed bars and reference files."""
     return _run_contracts(config, run_id, "option_contracts")
+
+
+@register_step("futures_trading_params", group="derivatives", requires_workers=False)
+def step_futures_trading_params(
+    config: Config, trade_date: date, run_id: str, context: dict
+) -> dict:
+    """Archive dated exchange files. Only a live collection can add order and fee snapshots."""
+    from cnequity.datasets.derivatives.params import DATASET, read_day
+    from cnequity.domain.derivatives import EXCHANGES
+    from cnequity.domain.market_time import shanghai_now
+    from cnequity.orchestrator.source_gaps import record_source_gap
+    from cnequity.storage.published import published
+
+    if not is_dataset_enabled(DATASET, config):
+        return {"rows_written": 0, "note": "[futures].params disabled"}
+    exchanges = set(config.futures_exchanges or EXCHANGES)
+    if config.futures_dce_route == "off":
+        exchanges.discard("DCE")
+    dated = exchanges & {"SHF", "INE", "CZC", "CFE"}
+    backfill = backfill_of(config).active
+    if backfill and not dated:
+        raise SourceUnavailableError("DCE and GFE parameter snapshots have no historical route")
+
+    def fetch(day: date) -> pl.DataFrame:
+        now = shanghai_now()
+        current = not backfill and day == now.date()
+        frame, errors = read_day(day, exchanges, config=config, snapshots=current, now=now)
+        if frame.is_empty():
+            raise SourceUnavailableError(
+                f"{DATASET} {day}: " + ("; ".join(errors) or "no dated parameter source")
+            )
+        if errors:
+            record_source_gap(DATASET, "; ".join(errors), frame=frame, dates=[day])
+        return frame
+
+    def covered(days: list[date]) -> set[date]:
+        if not days or run_flags_of(config).derivatives_refresh:
+            return set()
+        history = published(config, DATASET).scan()
+        if history is None:
+            return set()
+        expected = {(e, "settlement") for e in dated} | {
+            (e, "trading") for e in dated & {"SHF", "INE"}
+        }
+        seen: dict[date, set[tuple[str, str]]] = {}
+        rows = (
+            history.filter(pl.col("trade_date").is_between(min(days), max(days)))
+            .select("trade_date", "exchange", "phase")
+            .unique()
+            .collect()
+        )
+        for day, exchange, phase in rows.iter_rows():
+            seen.setdefault(day, set()).add((exchange, phase))
+        return {day for day, found in seen.items() if expected <= found}
+
+    if backfill:
+        return walk_day_backfill(
+            config,
+            trade_date,
+            run_id,
+            DATASET,
+            fetch,
+            source=SOURCE,
+            floor=None,
+            existing_dates_fn=covered,
+        )
+    if not dated:
+        return write_fetched(config, run_id, DATASET, fetch(trade_date), source=SOURCE)
+    return run_incremental_fetched(config, trade_date, run_id, DATASET, fetch, source=SOURCE)

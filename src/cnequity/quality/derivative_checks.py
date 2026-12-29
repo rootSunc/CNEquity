@@ -421,6 +421,36 @@ def _lost_notes(config: Config, dataset: str, exchange: str, days: list[date]) -
 def derivative_findings(config: Config) -> list[dict]:
     """Audit findings for the enabled futures/option datasets."""
     findings: list[dict] = []
+    if is_dataset_enabled("futures_trading_params", config):
+        params = _scan(config, "futures_trading_params")
+        if params is not None:
+            from cnequity.domain.schemas import SchemaValidationError, validate_dataframe
+
+            try:
+                recent = params.filter(
+                    pl.col("trade_date").rank("dense", descending=True) <= 3
+                ).collect()
+                validate_dataframe(recent, "futures_trading_params")
+                orders = recent.filter(pl.col("phase") == "orders")
+                unknown = orders.filter(pl.col("min_open_lots").is_null())
+                if unknown.height:
+                    findings.append(
+                        {
+                            "dataset": "futures_trading_params",
+                            "severity": "warning",
+                            "check": "unknown_open_lots",
+                            "message": f"{unknown.height} observations lack the minimum opening size",
+                        }
+                    )
+            except SchemaValidationError as exc:
+                findings.append(
+                    {
+                        "dataset": "futures_trading_params",
+                        "severity": "error",
+                        "check": "invalid_futures_params",
+                        "message": str(exc),
+                    }
+                )
     for dataset in DERIVATIVE_BAR_CONTRACTS:
         if not is_dataset_enabled(dataset, config):
             continue

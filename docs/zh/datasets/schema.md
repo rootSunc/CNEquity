@@ -22,7 +22,7 @@
 | **L6 宏观** | [`macro_indicators`](#macro_indicators) · [`market_breadth`](#market_breadth) |
 | **L7 舆情 / 轮动** | [`popularity_ranks`](#popularity_ranks) · [`strongest_sectors`](#strongest_sectors) · [`investor_qa`](#investor_qa) · [`sentiment_scores`](#sentiment_scores) · [`hot_rank`](#hot_rank) · [`sector_bars`](#sector_bars) · [`sector_fund_flow`](#sector_fund_flow) · [`sector_fund_flow_ths`](#sector_fund_flow_ths) · [`news_headlines`](#news_headlines) · [`flash_news_wire`](#flash_news_wire) · [`economic_calendar`](#economic_calendar) · [`economic_events`](#economic_events) · [`market_holidays`](#market_holidays) |
 | **L8 风险合规** | [`pledge_stats`](#pledge_stats) · [`share_unlock_schedule`](#share_unlock_schedule) · [`regulatory_events`](#regulatory_events) |
-| **L9 衍生品** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
+| **L9 衍生品** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_trading_params`](#futures_trading_params) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
 
 <!-- schema-tier-index:end -->
 
@@ -303,6 +303,40 @@
 
 
 **容量。** 行数随标的范围、交易活跃度和频率增长；压缩率及最终磁盘占用还受原始归档、staging 和版本保留影响。默认 `scope = "index:000300.SH"` 只取一个指数的成分股，扩大到全市场前应从小样的实际分区大小估算。
+
+#### futures_trading_params
+
+主键为 `(symbol, trade_date, phase)`。限价手数与费率快照从采集当日开始积累。交易和结算文件独立保存，查询示例见[开仓资金](../query/realtime.md#futures-cost)。
+
+| 列 | 类型 | 说明 |
+|--------|------|-------|
+| symbol | string | 合约代码 |
+| exchange | string | 交易所 |
+| exchange_code | string | 来源原始合约代码 |
+| product | string | 品种代码 |
+| trade_date | date | 交易日 |
+| phase | string | 交易 trading、结算 settlement、限价手数 orders、补充费率 fees |
+| source_date | date | 文件日期或快照更新日 |
+| published_at | timestamp | 来源更新时间（UTC），未知为空 |
+| min_open_lots | int64 | 每笔限价开仓最小手数 |
+| min_close_lots | int64 | 每笔限价平仓最小手数 |
+| max_open_lots | int64 | 每笔限价开仓最大手数 |
+| max_close_lots | int64 | 每笔限价平仓最大手数 |
+| long_margin_rate | float64 | 一般多头保证金率，小数 |
+| short_margin_rate | float64 | 一般空头保证金率，小数 |
+| hedge_long_margin_rate | float64 | 套保多头保证金率，小数 |
+| hedge_short_margin_rate | float64 | 套保空头保证金率，小数 |
+| open_fee_rate | float64 | 开仓手续费率，小数 |
+| open_fee_per_lot | float64 | 开仓固定手续费，元/手 |
+| close_fee_rate | float64 | 平昨手续费率，小数 |
+| close_fee_per_lot | float64 | 平昨固定手续费，元/手 |
+| close_today_fee_rate | float64 | 平今手续费率，小数 |
+| close_today_fee_per_lot | float64 | 平今固定手续费，元/手 |
+| hedge_fee_rate | float64 | 套保交易手续费率，小数 |
+| hedge_fee_per_lot | float64 | 套保交易固定手续费，元/手 |
+| source | string | 发布者标识 |
+| data_version | string | 数据版本 |
+| fetched_at | timestamp | 采集时间（UTC） |
 
 #### futures_bars
 

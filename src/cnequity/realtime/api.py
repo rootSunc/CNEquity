@@ -81,6 +81,10 @@ __all__ = [
     "futures_intraday_with_receipt",
     "futures_market",
     "futures_market_with_receipt",
+    "futures_params",
+    "futures_params_with_receipt",
+    "futures_cost",
+    "futures_cost_with_receipt",
     "futures_quote",
     "futures_quote_with_receipt",
     "futures_watch",
@@ -504,6 +508,28 @@ class Client:
                 )
             return self._futures
 
+    def futures_params(self, symbols: Symbols | None = None, **options) -> Frame:
+        """Current limit order sizes, rates and margins, or the lake snapshot for trade_date."""
+        return as_output(self.futures_params_with_receipt(symbols, **options).frame, self.output)
+
+    def futures_params_with_receipt(
+        self, symbols: Symbols | None = None, **options
+    ) -> RealtimeResult:
+        from cnequity.realtime.params import parameters
+
+        return parameters(self, symbols, **options)
+
+    def futures_cost(self, symbols: Symbols | None = None, **options) -> Frame:
+        """Estimate the minimum opening margin and fee. Capital tests the budget only."""
+        return as_output(self.futures_cost_with_receipt(symbols, **options).frame, self.output)
+
+    def futures_cost_with_receipt(
+        self, symbols: Symbols | None = None, **options
+    ) -> RealtimeResult:
+        from cnequity.realtime.params import cost
+
+        return cost(self, symbols, **options)
+
     def futures_quote(self, symbols: Symbols, *, depth: bool = False) -> Frame:
         """The current quote of each futures contract (``RB2705``, ``rb2705.SHFE``, ``SA705``)."""
         return as_output(self.futures_quote_with_receipt(symbols, depth=depth).frame, self.output)
@@ -887,6 +913,32 @@ def movers_with_receipt(
 ) -> RealtimeResult:
     """:func:`movers` with its receipt; *options* as :meth:`Client.movers_with_receipt`."""
     return _shared_client(config).movers_with_receipt(window, **options)
+
+
+def futures_params(
+    symbols: Symbols | None = None, *, output: str = "polars", config=None, **options
+) -> Frame:
+    """Current limit order sizes, rates and margins, or the lake snapshot for trade_date."""
+    return _shared_client(config, output).futures_params(symbols, **options)
+
+
+def futures_params_with_receipt(
+    symbols: Symbols | None = None, *, config=None, **options
+) -> RealtimeResult:
+    return _shared_client(config).futures_params_with_receipt(symbols, **options)
+
+
+def futures_cost(
+    symbols: Symbols | None = None, *, output: str = "polars", config=None, **options
+) -> Frame:
+    """Estimate the minimum opening margin and fee. Capital tests the budget only."""
+    return _shared_client(config, output).futures_cost(symbols, **options)
+
+
+def futures_cost_with_receipt(
+    symbols: Symbols | None = None, *, config=None, **options
+) -> RealtimeResult:
+    return _shared_client(config).futures_cost_with_receipt(symbols, **options)
 
 
 def futures_quote(

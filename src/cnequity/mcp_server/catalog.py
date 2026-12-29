@@ -402,11 +402,24 @@ TOOLS += [
             "settlement, open/high/low, settle, volume and open interest (lots, one side), "
             "amount, VWAP, CFFEX price limits. Each row's session_state is its own "
             "product's: night sessions differ by product. For history use query_bars on "
-            "futures_bars."
+            "futures_bars. Set mode=params for minimum opening lots, fees and margins, "
+            "or cost for estimated capital at minimum size, lowest first. "
+            "A budget check does not confirm trading eligibility."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "mode": {"type": "string", "enum": ["quote", "params", "cost"]},
+                "affordable_only": {
+                    "type": "boolean",
+                    "description": "Require an estimate within capital.",
+                },
+                "side": {"type": "string", "enum": ["long", "short"]},
+                "capital": {"type": "number", "description": "Budget in yuan."},
+                "price": {"type": "number", "description": "Price for a single contract."},
+                "margin_rate": {"type": "number", "description": "Account margin fraction."},
+                "fee_rate": {"type": "number", "description": "Opening fee fraction."},
+                "fee_per_lot": {"type": "number", "description": "Opening fee in yuan per lot."},
                 "symbols": {
                     "type": "array",
                     "items": {"type": "string"},

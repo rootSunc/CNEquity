@@ -174,6 +174,7 @@ def test_futures_and_options_are_one_tier_beside_the_equity_spine():
     family = {
         "futures_contracts",
         "option_contracts",
+        "futures_trading_params",
         "futures_bars",
         "option_bars",
         "futures_continuous",
@@ -352,6 +353,7 @@ def test_optional_captures_are_switched_by_their_entry():
     assert {name for name in DATASETS if not is_dataset_enabled(name, off)} == switched
     on = SimpleNamespace(
         futures_enabled=True,
+        futures_params=True,
         trade_ticks_enabled=True,
         quote_snapshots_enabled=True,
         minute_bars_enabled=True,

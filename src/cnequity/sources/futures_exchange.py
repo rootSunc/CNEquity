@@ -25,6 +25,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -125,16 +126,19 @@ def check_circuit(url: str, *, config=None, source: str = SOURCE) -> None:
         raise FuturesSourceBlocked(f"{host}: circuit open; do not retry in this run")
 
 
-def check_response(resp, url: str, *, config=None, source: str = SOURCE) -> None:
+def check_response(
+    resp, url: str, *, config=None, source: str = SOURCE, page_marker: bytes | None = None
+) -> None:
     from equitylake_core.files import write_json_atomic
 
     code = resp.status_code
-    html = resp.content.lstrip().lower().startswith((b"<!doctype html", b"<html"))
+    html = resp.content[:256].lstrip().lower().startswith((b"<!doctype html", b"<html"))
+    unexpected_html = html and not (page_marker and page_marker in resp.content)
     if (
         code in (403, 412, 429, 456)
         or 500 <= code < 600
         or looks_like_challenge(code, resp.content)
-        or (code == 200 and html)
+        or (code == 200 and unexpected_html)
     ):
         seconds = 300.0
         retry_after = resp.headers.get("Retry-After", "")
@@ -162,7 +166,7 @@ def check_response(resp, url: str, *, config=None, source: str = SOURCE) -> None
         raise FuturesDayUnavailable(f"{url}: HTTP {code}")
     if code != 200:
         raise FuturesPayloadError(f"{url}: HTTP {code}")
-    if resp.content.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+    if unexpected_html:
         raise FuturesPayloadError(f"{url}: HTML instead of market data")
 
 
@@ -179,6 +183,8 @@ def fetch_bytes(
     as_of: date | None = None,
     client=None,
     params: dict | None = None,
+    page_marker: bytes | None = None,
+    extract: Callable[[httpx.Response], bytes] | None = None,
 ) -> bytes:
     """Paced, single-flight, cached public market-data requests.
 
@@ -197,6 +203,8 @@ def fetch_bytes(
 
         ttl = _MAX_DISK_TTL_SECONDS if (shanghai_today() - as_of).days > 7 else 3600
     identity = json.dumps([method, url, data, json_body, params, follow_redirects], sort_keys=True)
+    if page_marker or extract:
+        identity += str((page_marker, extract.__name__ if extract else None))
     key = hashlib.sha256(identity.encode()).hexdigest()
     cache_root = config.meta_root / "derivatives" / "http_cache" if config else None
     path = cache_root / f"{key}.json" if cache_root else None
@@ -269,6 +277,8 @@ def fetch_bytes(
             data=data,
             json_body=json_body,
             params=params,
+            page_marker=page_marker,
+            extract=extract,
         )
         if config is not None and run_flags_of(config).derivatives_refresh:
             refreshed.add(key)
@@ -290,7 +300,20 @@ def fetch_bytes(
         return body
 
 
-def _send(client, method, url, *, config, source, host, data, json_body, params) -> bytes:
+def _send(
+    client,
+    method,
+    url,
+    *,
+    config,
+    source,
+    host,
+    data,
+    json_body,
+    params,
+    page_marker=None,
+    extract=None,
+) -> bytes:
     """One request on the core protocol: a dropped connection is asked again once.
 
     The transport takes the host's pacing lease, re-checks the circuit, and
@@ -315,8 +338,8 @@ def _send(client, method, url, *, config, source, host, data, json_body, params)
             except httpx.HTTPError as exc:
                 raise FuturesPayloadError(f"{url}: {type(exc).__name__}: {exc}") from exc
             record_http_response(config, pacing, resp)
-        check_response(resp, url, config=config, source=source)
-        return Response(200, bytes(resp.content))
+        check_response(resp, url, config=config, source=source, page_marker=page_marker)
+        return Response(200, extract(resp) if extract else bytes(resp.content))
 
     fetcher = Fetcher(
         {pacing: Policy(pacing, attempts=_NETWORK_ATTEMPTS, transport=resending(transport))},

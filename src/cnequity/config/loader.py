@@ -330,6 +330,7 @@ class Config:
     futures_enabled: bool = False
     futures_exchanges: list[str] = field(default_factory=list)
     futures_options: bool = True
+    futures_params: bool = False
     # DCE's own endpoints answer with an access challenge; "sina" fills its
     # futures from Sina, "off" leaves DCE out.
     futures_dce_route: str = "sina"
@@ -1163,6 +1164,7 @@ _OPTIONS: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
     ("futures_enabled", "futures.enabled", bool),
     ("futures_exchanges", "futures.exchanges", _exchange_codes),
     ("futures_options", "futures.options", bool),
+    ("futures_params", "futures.params", bool),
     ("futures_dce_route", "futures.dce_route", _lowered),
     ("research_holdout_start", "research.holdout_start", _optional_date),
     ("failover_enabled", "failover.enabled", bool),

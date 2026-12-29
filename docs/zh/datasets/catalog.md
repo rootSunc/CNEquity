@@ -162,6 +162,7 @@ cne contract diff old-contract.json dataset-contract.json
 | commodity_bars | extended | sina | by_date | sina_kline+sina_global | — |
 | futures_contracts | optional | futures_exchange | by_date | — | — |
 | option_contracts | optional | futures_exchange | by_date | — | — |
+| futures_trading_params | optional | futures_exchange | by_date | — | — |
 | futures_bars | optional | futures_exchange | by_date | — | 2002-01-07 |
 | option_bars | optional | futures_exchange | by_date | — | 2017-04-19 |
 | futures_continuous | optional | derived | by_date | — | — |

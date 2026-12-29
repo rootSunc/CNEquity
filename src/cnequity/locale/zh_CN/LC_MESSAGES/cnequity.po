@@ -1574,6 +1574,10 @@ msgstr ""
 msgid "Accept this lake: freshness, quality and size in one verdict."
 msgstr "验收这个湖：新鲜度与覆盖、数据质量、规模，一条命令给出结论。"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Account margin fraction for --cost."
+msgstr "--cost 使用的账户保证金率，按小数填写。"
+
 #: cnequity/cli/ths_official_cmds.py
 msgid "Actually write. Without it, only fetch and report, changing nothing."
 msgstr "真正写入。不加它只抓取并报告，不改任何东西。"
@@ -1933,6 +1937,10 @@ msgstr ""
 #: cnequity/cli/consume_cmds.py
 msgid "Browse only. Do not register the write endpoints of the operations page and storage cleanup."
 msgstr "只浏览。不注册操作页和存储清理的写入口。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Budget in yuan for --cost."
+msgstr "--cost 使用的预算，单位为元。"
 
 #: cnequity/cli/quality_cmds.py
 #, python-brace-format
@@ -2473,6 +2481,10 @@ msgstr ""
 msgid "Cross-check with the THS official API (needs a key)."
 msgstr "用同花顺官方 API 交叉核对（需要密钥）。"
 
+#: cnequity/orchestrator/backfill_request.py
+msgid "DCE and GFE only have live parameter snapshots. Choose SHF, INE, CZC or CFE for backfill."
+msgstr "大商所和广期所仅有实时参数快照。历史回补请选择 SHF、INE、CZC 或 CFE。"
+
 #: cnequity/diagnostics/source_health.py
 msgid "DCE website (per-contract daily quotes, dce_route = official)"
 msgstr "大商所官网（逐合约日行情，dce_route = official）"
@@ -2889,6 +2901,10 @@ msgstr "错误："
 msgid "Errored"
 msgstr "执行出错"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Estimate opening a minimum-size futures limit order."
+msgstr "估算期货最小限价开仓量所需的资金。"
+
 #: cnequity/cli/quality_cmds.py
 msgid "Evaluate historical source-probe records, and output event payloads."
 msgstr "评估历史源探测记录，并输出事件载荷。"
@@ -3281,6 +3297,10 @@ msgstr "基本面"
 #: cnequity/ops/settings.py
 msgid "Futures and options"
 msgstr "期货与期权"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Futures cost options require --cost"
+msgstr "资金估算选项需要配合 --cost 使用"
 
 #: cnequity/diagnostics/source_health.py
 msgid "GFEX website (per-contract daily quotes)"
@@ -4403,6 +4423,10 @@ msgstr "只列出要加的步骤和调度组，不写任何文件。"
 msgid "Only missing daily bars in this date range"
 msgstr "只补该日期范围内缺失的证券日线"
 
+#: cnequity/cli/realtime_cmds.py
+msgid "Only show estimates within --capital."
+msgstr "仅显示估算金额在 --capital 预算内的合约。"
+
 #: cnequity/ops/catalog.py
 msgid "Only the due full audit"
 msgstr "只运行已到期的全湖审计"
@@ -4487,6 +4511,14 @@ msgstr ""
 "  cne mcp --config /path/to/cnequity.toml --http --token <随机串>\n"
 "\n"
 "MCP 工具只读，不提供 serve 的操作页和网页确认清理。这些工具只查询湖；采集从 CLI 或 serve 的操作页发起。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Opening fee fraction for --cost."
+msgstr "--cost 使用的开仓手续费率，按小数填写。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Opening fee in yuan per lot for --cost."
+msgstr "--cost 使用的每手固定开仓手续费，单位为元。"
 
 #: cnequity/domain/datasets.py
 msgid "Optional"
@@ -4750,6 +4782,10 @@ msgstr ""
 #: cnequity/cli/storage_cmds.py
 msgid "Preview which historical revisions retention would expire now; deletes nothing."
 msgstr "预览自动清理现在会让哪些历史修订过期；不删除数据。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Price for a single contract for --cost."
+msgstr "--cost 估算单个合约时使用的价格。"
 
 #: cnequity/domain/datasets.py
 msgid "Prices"
@@ -5892,6 +5928,10 @@ msgstr "这里看不出克隆共享的数据块，删除实际释放的空间可
 #, python-brace-format
 msgid "Shared risk-control surface: {radius} (the {count} endpoints below go down together)"
 msgstr "共用风控面：{radius}（下面 {count} 个端点会一起挂）"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Show current futures order limits, fees and margin rates."
+msgstr "显示当前期货申报手数限制、手续费与保证金率。"
 
 #: cnequity/cli/storage_cmds.py
 msgid "Show disk use, manage old versions, export Parquet."
@@ -7343,6 +7383,10 @@ msgstr "用法："
 #: cnequity/cli/repair_cmds.py
 msgid "Use --history or --show alone, without changing data."
 msgstr "请单独使用 --history 或 --show 查看记录，不能同时修改数据。"
+
+#: cnequity/cli/realtime_cmds.py
+msgid "Use --params or --cost with futures contracts or a board"
+msgstr "请将 --params 或 --cost 与期货合约或板块一起使用"
 
 #: cnequity/cli/consume_cmds.py
 msgid "Use Streamable HTTP instead, listening on /mcp. For clients that only accept a remote URL (such as ChatGPT), used with a tunnel."

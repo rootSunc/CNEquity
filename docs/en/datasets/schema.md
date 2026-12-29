@@ -22,7 +22,7 @@ Core (`core`) datasets are expanded below by default; other tiers (`extended`, `
 | **L6 Macro** | [`macro_indicators`](#macro_indicators) · [`market_breadth`](#market_breadth) |
 | **L7 Sentiment / rotation** | [`popularity_ranks`](#popularity_ranks) · [`strongest_sectors`](#strongest_sectors) · [`investor_qa`](#investor_qa) · [`sentiment_scores`](#sentiment_scores) · [`hot_rank`](#hot_rank) · [`sector_bars`](#sector_bars) · [`sector_fund_flow`](#sector_fund_flow) · [`sector_fund_flow_ths`](#sector_fund_flow_ths) · [`news_headlines`](#news_headlines) · [`flash_news_wire`](#flash_news_wire) · [`economic_calendar`](#economic_calendar) · [`economic_events`](#economic_events) · [`market_holidays`](#market_holidays) |
 | **L8 Risk and compliance** | [`pledge_stats`](#pledge_stats) · [`share_unlock_schedule`](#share_unlock_schedule) · [`regulatory_events`](#regulatory_events) |
-| **L9 Derivatives** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
+| **L9 Derivatives** | [`futures_member_positions`](#futures_member_positions) · [`commodity_bars`](#commodity_bars) · [`futures_contracts`](#futures_contracts) · [`option_contracts`](#option_contracts) · [`futures_trading_params`](#futures_trading_params) · [`futures_bars`](#futures_bars) · [`option_bars`](#option_bars) · [`futures_continuous`](#futures_continuous) · [`option_greeks`](#option_greeks) |
 
 <!-- schema-tier-index:end -->
 
@@ -310,6 +310,40 @@ This is `history_floor_date`, a different mechanism from the minute bars' `histo
 
 
 **Capacity.** Row counts grow with the instrument scope, trading activity and frequency; compression ratio and final disk usage also depend on raw archives, staging and version retention. The default `scope = "index:000300.SH"` takes only one index's constituents; before expanding to the whole market, estimate from the actual partition sizes of a small sample.
+
+#### futures_trading_params
+
+Primary key `(symbol, trade_date, phase)`. Order limits and fee snapshots accumulate from first capture. Trading and settlement files are separate. See [opening costs](../query/realtime.md#futures-cost).
+
+| Column | Type | Description |
+|--------|------|-------|
+| symbol | string | Contract symbol |
+| exchange | string | Exchange |
+| exchange_code | string | Original contract code |
+| product | string | Product |
+| trade_date | date | Trading session |
+| phase | string | trading, settlement, orders or fees |
+| source_date | date | Report or snapshot update date |
+| published_at | timestamp | Source update time in UTC if known |
+| min_open_lots | int64 | Min lots to open per limit order |
+| min_close_lots | int64 | Min lots to close per limit order |
+| max_open_lots | int64 | Max lots to open per limit order |
+| max_close_lots | int64 | Max lots to close per limit order |
+| long_margin_rate | float64 | General long margin fraction |
+| short_margin_rate | float64 | General short margin fraction |
+| hedge_long_margin_rate | float64 | Hedge long margin fraction |
+| hedge_short_margin_rate | float64 | Hedge short margin fraction |
+| open_fee_rate | float64 | Opening fee as a fraction of turnover |
+| open_fee_per_lot | float64 | Opening fee in CNY per lot |
+| close_fee_rate | float64 | Close prior positions fee as a fraction of turnover |
+| close_fee_per_lot | float64 | Close prior positions fee in CNY per lot |
+| close_today_fee_rate | float64 | Close today fee as a fraction of turnover |
+| close_today_fee_per_lot | float64 | Close today fee in CNY per lot |
+| hedge_fee_rate | float64 | Hedging fee as a fraction of turnover |
+| hedge_fee_per_lot | float64 | Hedging fee in CNY per lot |
+| source | string | Source identifier |
+| data_version | string | Data version |
+| fetched_at | timestamp | Capture time in UTC |
 
 #### futures_bars
 

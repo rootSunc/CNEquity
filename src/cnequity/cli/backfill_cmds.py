@@ -245,6 +245,8 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
         import uuid
 
         cfg.futures_enabled = True
+        if dataset == "futures_trading_params":
+            cfg.futures_params = True
         if dataset.startswith("option_"):
             cfg.futures_options = True
         if request.exchanges:
@@ -316,7 +318,7 @@ def run_backfill(config_path: str, request: BackfillRequest) -> None:
                 end_d and end_d.isoformat(),
                 None if symbols is None else ",".join(symbols),
             )
-            if derivatives
+            if derivatives and dataset != "futures_trading_params"
             else _backfill_plan(
                 cfg, dataset, start_d, end_d, symbols, request.workers, plan_modes(request)
             )
@@ -891,7 +893,16 @@ def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> 
             **cooldown_status(cfg.rate_limit_root, name),
             **effective_source_policy(cfg, name, names),
         }
-    if dataset == "margin_trading":
+    if dataset == "futures_trading_params":
+        from cnequity.domain.derivatives import EXCHANGES
+
+        selected = set(cfg.futures_exchanges or EXCHANGES)
+        routing = {
+            "dated": sorted(selected & {"SHF", "INE", "CZC", "CFE"}),
+            "snapshot_only": sorted(selected & {"DCE", "GFE"}),
+            "excluded_from_replay": ["orders", "fees"],
+        }
+    elif dataset == "margin_trading":
         routing = {
             "selected": cfg.margin_trading_source,
             "source_enabled": statuses.get(cfg.margin_trading_source, {}).get("enabled"),

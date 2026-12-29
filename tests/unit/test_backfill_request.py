@@ -78,6 +78,7 @@ def test_declared_capabilities_are_the_ones_the_command_had():
         name: DATASETS[name].backfill.backfill_refetch for name in _declaring("backfill_refetch")
     } == {
         "futures_bars": "derivatives",
+        "futures_trading_params": "derivatives",
         "option_bars": "derivatives",
         "financial_statement_items": "scope",
         "share_structure": "scope",

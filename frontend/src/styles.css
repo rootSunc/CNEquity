@@ -959,7 +959,22 @@ a.ops-cell:hover { outline: 1.5px solid var(--fg); outline-offset: 1px; }
   align-items: start;
 }
 .rt-desk .report-panel, .rt-watch, .rt-inspect { margin-bottom: 0; }
-.rt-market { margin-bottom: 24px; }
+.rt-market, .rt-cost { margin-bottom: 24px; }
+#rt-cost { align-items: flex-end; margin-bottom: 12px; }
+#rt-cost label { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-sm); }
+#rt-cost input, #rt-cost select {
+  min-height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+}
+.rt-cost th, .rt-cost td.n { white-space: nowrap; }
+@media (max-width: 640px) {
+  #rt-cost { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rt-cost th, .rt-cost td { padding-inline: 8px; }
+}
 .rt-about { margin: 0 0 16px; }
 .rt-about > summary, .rt-market-body > summary { cursor: pointer; color: var(--muted); font-size: var(--text-sm); }
 .rt-market-body[open] > summary { margin-bottom: 12px; }

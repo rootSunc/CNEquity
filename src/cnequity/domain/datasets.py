@@ -1721,6 +1721,38 @@ _SPECS = [
         watermark=False,
         required=False,
     ),
+    DatasetSpec(
+        "futures_trading_params",
+        tier="L9",
+        enable_switch="futures_params",
+        support="optional",
+        required=False,
+        sources=Sources(
+            primary_source="futures_exchange",
+            supplementary_sources=("shinny", "qihuo9"),
+        ),
+        partition_col="trade_date",
+        partition_granularity="month",
+        value_rules=ValueRules(non_null=("exchange", "product", "exchange_code", "source_date")),
+        unit_contract={
+            "min_open_lots": "contract_single_sided",
+            "min_close_lots": "contract_single_sided",
+            "max_open_lots": "contract_single_sided",
+            "max_close_lots": "contract_single_sided",
+            **{
+                f"{kind}_fee_rate": "fraction" for kind in ("open", "close", "close_today", "hedge")
+            },
+            **{f"{kind}_fee_per_lot": "CNY" for kind in ("open", "close", "close_today", "hedge")},
+            **{
+                f"{kind}_margin_rate": "fraction"
+                for kind in ("long", "short", "hedge_long", "hedge_short")
+            },
+        },
+        backfill=Backfill(backfill_refetch="derivatives", backfill_chunk_days=31),
+        reconcile=Reconcile(
+            reconciliation_lookback_days=2, reconciliation_lookback_mode="trading_day"
+        ),
+    ),
     # Per-contract daily bars from the exchanges' own session files. Several
     # exchanges feed one dataset, so a session can arrive partly: the ones that
     # published are written and the reconciliation tail comes back for the
@@ -3200,6 +3232,9 @@ def _minute_frequency(frequency: str):
 #: config without a field reads its default, as the CLI and tests always have.
 _SWITCHES = {
     "futures": lambda c: bool(getattr(c, "futures_enabled", False)),
+    "futures_params": lambda c: bool(
+        getattr(c, "futures_enabled", False) and getattr(c, "futures_params", False)
+    ),
     "futures_options": lambda c: bool(
         getattr(c, "futures_enabled", False) and getattr(c, "futures_options", True)
     ),

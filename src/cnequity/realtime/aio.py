@@ -42,6 +42,8 @@ __all__ = [
     "abars",
     "afutures_intraday",
     "afutures_market",
+    "afutures_params",
+    "afutures_cost",
     "afutures_quote",
     "afutures_watch",
     "aintraday",
@@ -148,6 +150,22 @@ class AsyncClient:
     async def bars(self, symbols: Symbols, **options) -> Frame:
         """See :meth:`Client.bars` for *options* (start, end, adjust, include_now, freq)."""
         return await _run(self.sync.bars, symbols, **options)
+
+    async def futures_params(self, symbols: Symbols | None = None, **options) -> Frame:
+        return await _run(self.sync.futures_params, symbols, **options)
+
+    async def futures_params_with_receipt(
+        self, symbols: Symbols | None = None, **options
+    ) -> RealtimeResult:
+        return await _run(self.sync.futures_params_with_receipt, symbols, **options)
+
+    async def futures_cost(self, symbols: Symbols | None = None, **options) -> Frame:
+        return await _run(self.sync.futures_cost, symbols, **options)
+
+    async def futures_cost_with_receipt(
+        self, symbols: Symbols | None = None, **options
+    ) -> RealtimeResult:
+        return await _run(self.sync.futures_cost_with_receipt, symbols, **options)
 
     async def futures_quote(self, symbols: Symbols, *, depth: bool = False) -> Frame:
         return await _run(self.sync.futures_quote, symbols, depth=depth)
@@ -307,6 +325,18 @@ async def aticks(
 async def abars(symbols: Symbols, *, output: str = "polars", config=None, **options) -> Frame:
     """:func:`cnequity.realtime.bars`, awaited."""
     return await _run(_shared_client(config, output).bars, symbols, **options)
+
+
+async def afutures_params(
+    symbols: Symbols | None = None, *, output: str = "polars", config=None, **options
+) -> Frame:
+    return await _run(_shared_client(config, output).futures_params, symbols, **options)
+
+
+async def afutures_cost(
+    symbols: Symbols | None = None, *, output: str = "polars", config=None, **options
+) -> Frame:
+    return await _run(_shared_client(config, output).futures_cost, symbols, **options)
 
 
 async def afutures_quote(

@@ -1,18 +1,18 @@
 {
   "architecture/overview.md": "477673e3956c4ab6f243880fbdefbc5984a67dd460c0117ab228f826e845133b",
   "datasets/catalog.md": "8e84b539bc66e490dde60c6b68a394107aab6aba80e5c3f6a732ecc8ab1a493c",
-  "datasets/schema.md": "a70d064459d89fa2f2615963d054a617aa16ff2ae6413a2f1e6f0a8c5c33ed5e",
+  "datasets/schema.md": "67da33c1863fce173c0d5466059bbfa54073756ef44cf77129e3643de4566e56",
   "getting-started/configuration.md": "b7a402cdf8283cae5d509e01d1b325caba31b3d53cf53db7a20f87d366e30630",
   "getting-started/installation.md": "763bec57962e07b632eebb9154cd2c1c7dce870f16aaf2937bf126f4fce379c3",
   "getting-started/quickstart.md": "3c87d06782d9876605aa3353bfafb1531b0e75b7aea24c506884efc2fab52f70",
   "getting-started/upgrade-0.25.md": "a92af5f5d5f69fa943a9f6314ecd680f0ddfc13f1091b43f5f5f547120d945e1",
-  "index.md": "cfef884d021bc090128d13c48c25fc680a4540436715a181c6b68dc5c5c14548",
+  "index.md": "5d1ae48a365f9bfeda74b11c344ebb2be802ef6415a1cff11e7f66cfd2669ed1",
   "legal-and-data-sources.md": "14050be4a3b741ab1288a33bf09527e2e7e9420a2a993091425c193f93f12665",
   "operations/runbook.md": "9abfe6243cbd174c1fdeb227ecd59d1f3b76bd49b0d4d065d65d9f462b872005",
   "operations/troubleshooting.md": "1e4ecb2f4973e471bda2269442a026aa6d79dbb6f2866fa37f9088c06d560ad7",
   "query/examples.md": "65edacbbb53f0b1457ee777edb2012ee324378807efc09ab0055314f63e5f017",
   "query/guide.md": "38f01e5338e98957f1016e1f578d8cea035804458f72f9404aa23653eb0641f0",
-  "query/mcp.md": "ea16f3466978f085459a7cae53bb7b719a0b86154a2fe2f273f5e32c6bd72579",
+  "query/mcp.md": "0b76b17640af10d7ec5309a1034b044e955c87ba1e2b2ff1f0d7a5a7aabd5df5",
   "query/python-api.md": "91462c8faa0ebab23b07b464e86f940ac2135921b678ac635ebe77b204c3df6c",
-  "query/realtime.md": "6b53a1419e8f028280f703d8c42aba5f274674d8f8b346ff7312bf3b3d622b36"
+  "query/realtime.md": "a7b843335d0a90b8799e114ad405531a5bbec24938c356f2fc107631ee355e9d"
 }

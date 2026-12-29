@@ -128,6 +128,7 @@ const DATASETS = {
   commodity_bars: ["商品主连", "Commodity bars"],
   futures_contracts: ["期货合约", "Futures contracts"],
   option_contracts: ["期权合约", "Option contracts"],
+  futures_trading_params: ["期货交易参数", "Futures trading parameters"],
   futures_bars: ["期货日线", "Futures bars"],
   option_bars: ["期权日线", "Option bars"],
   futures_continuous: ["期货连续", "Continuous futures"],

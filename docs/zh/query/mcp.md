@@ -77,7 +77,7 @@ HTTP 模式每个 `POST /mcp` 直接返回 JSON，不开 SSE 流，不建会话�
 | `get_market_snapshot` | 整个板块（all、sh、sz、bj、main、chinext、star、etf、cb）的实时行情，按一列排序后取前 `top` 行（默认 20，最多 200） |
 | `get_intraday` | 一只证券当天的分时，每分钟一根（共 240 根）；`every` 取 5、15、30、60 合并成更粗的分钟线；期货合约也可以，夜盘在前，带持仓量 |
 | `get_ticks` | 一只证券当天最新的逐笔成交（默认 100 笔，最多 2,000 笔）：时间、价格、量额、主动买卖方向；沪深股票和基金才有，指数和北交所没有 |
-| `get_futures_quote` | 期货实时行情（六家交易所，取自新浪）：最多 80 个合约，如 `RB2705`、`SA705`，或按 `sort` 排序的一个板块（all、一家交易所或一个品种）；`prev_close` 是昨结算价，每一行带自己品种的 `session_state` |
+| `get_futures_quote` | 期货实时行情（六家交易所，取自新浪）：最多 80 个合约，如 `RB2705`、`SA705`，或按 `sort` 排序的一个板块（all、一家交易所或一个品种）；`prev_close` 是昨结算价，每一行带自己品种的 `session_state`。传 `mode=params` 查最小开平仓手数与费率，`mode=cost` 估算开仓资金，支持 `capital` 和 `affordable_only`。 |
 | `get_options` | 期权实时行情（商品、股指、ETF，取自新浪）：给 `underlying`（如 `cu2702`、`000300`、`510300`）和 `expiry` 得到整条期权链，带隐含波动率和希腊字母；或给 `symbols` 查最多 80 个合约 |
 | `get_sectors` | 板块实时排行（取自腾讯）：`kind` 取 industry、industry_l2、concept 或 region，按一列排序后取前 `top` 行；带上涨家数、成交额、主力净流入估算和领涨股 |
 | `get_limit_pool` | 涨停（up）、炸板（broken）、跌停（down）的股票，带封单和连板数，按封单金额排序；`counts` 是截断前的总数 |

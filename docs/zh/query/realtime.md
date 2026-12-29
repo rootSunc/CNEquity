@@ -345,6 +345,39 @@ cne.futures_intraday(symbol, *, every=1, config=None) -> polars.DataFrame
 
 命令行里，`cne quote rb2705 IF2701` 在所有代码都是期货合约时自动切换到期货；`--board shf`（或任一交易所）和 `--futures` 也会切换。AI agent 用 `get_futures_quote`。
 
+### 期货交易参数与开仓资金 {#futures-cost}
+
+```python
+import cnequity as cne
+
+cne.futures_params("AP701")                  # 最小开平仓手数、手续费、保证金率
+cne.futures_params(board="czc")              # 一家交易所，也可以填品种代码
+cne.futures_cost(capital=5000, affordable_only=True)
+cne.futures_cost("rb2705", price=3000, side="short",
+                 margin_rate=0.12, fee_rate=0.0001, fee_per_lot=1)
+```
+
+```bash
+cne quote AP701 --params
+cne quote --board all --cost --capital 5000 --affordable-only --top 20
+```
+
+控制台「行情」页展开「期货开仓资金估算」，提交时才取数。MCP 的 `get_futures_quote` 和 HTTP 的 `/api/realtime/futures` 使用 `mode=params` 或 `mode=cost`，支持 `symbols` 或 `board`。Python 另有 `*_with_receipt` 和异步写法。首次读取[信易合约目录](https://openmd.shinnytech.com/t/md/symbols/latest_slim.json)可能需要几分钟，本机缓存提取的限价手数。普通行情不触发这些请求。
+
+按单个合约、一般持仓、最小限价开仓量估算。合约价值为价格 × 乘数 × `min_open_lots`。默认使用同一交易日的最新成交价，可用 `price` 指定一个合约的价格。方向 `side` 默认为 `long`，做空传 `short`。
+
+- `min_margin` 是合约价值乘对应方向的保证金率，`margin_rate` 可覆盖。
+- `min_open_fee` 是合约价值乘开仓费率，再加每手固定费用乘手数。传入 `fee_rate` 或 `fee_per_lot` 会整体替换开仓手续费标准，未传的一项按零。所有比例按小数填写，万分之一填 `0.0001`。
+- `min_capital` 是上述两项之和，单位为元。传入 `capital` 后，`within_budget` 标记是否在预算内，`affordable_only=True` 仅保留符合预算的合约。不会把多个合约的资金合并使用。结果不包含滑点、平仓费和风险预留，账户权限、实际费率和冻结额以期货公司为准。
+
+开平仓手数取自逐合约限价指令字段。上期所和上期能源优先使用交易参数中的保证金，中金所使用已发布的较早日期的最近合约参数表。其他费率、保证金参考[九期网](https://www.9qihuo.com/qihuoshouxufei)，保留各行更新时间。查看 `order_source`、`fee_source`、`margin_source` 和对应的 `*_updated_at`。仅使用上一交易日 18 时起至当日 18 时前（北京时间）更新的快照。过期、缺少手数或价格时查看 `params_status` 和 `cost_status`，未知金额和预算判断留空。
+
+#### 保存与回放 {#futures-param-history}
+
+在 `[futures]` 下同时打开 `enabled = true` 和 `params = true`，日更采集 [futures_trading_params](../datasets/schema.md#futures_trading_params)。自定义日更步骤需加入同名步骤。按交易日回补有日期的文件，例如 `cne backfill futures_trading_params --start 2026-12-21 --end 2026-12-25`。上期所（含上期能源）有交易与结算两种参数，郑商所有结算参数，中金所按最近一份不晚于目标日的结算表保存并保留原表日期。大商所和广期所仅积累观测快照。历史手数和补充费率只从实际采集开始，最新快照不能补以前的空白。
+
+`cnequity.query.load("futures_trading_params", start=..., end=...)` 读取所有原始阶段。`futures_params("AP701", trade_date="2026-12-29")` 只从本地取交易可用参数，同日盘后结算不提前使用。可传 `revision` 固定修订，传带时区的 `as_of` 限制到当时已采集并公开的记录。历史 `futures_cost` 需指定单一合约和价格。
+
 ### 期货分时 {#futures-intraday}
 
 `cne.futures_intraday("rb2705")` 给出一个合约当前交易日的分时，列和写法同[股票分时](#intraday)，另加 `open_interest`、`product` 和 `exchange`。不同的地方：

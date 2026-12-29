@@ -428,6 +428,9 @@ enabled = false
 # "INE" is accepted as the SHF route, which joins the two where needed).
 exchanges = []
 options = true
+# Record daily exchange parameters and current order limits and fees.
+# Historical replays only read dated exchange publications.
+params = false
 # DCE's own endpoints answer with an access challenge. "sina" fills its futures
 # from Sina (contracts listed from mid-2018; no turnover); "off" leaves DCE out;
 # "official" reads DCE itself and is only worth choosing where
@@ -697,6 +700,7 @@ steps = ["etf_profiles", "institutional_holdings", "analyst_consensus",
 parallel = true
 steps = [
   "futures_bars", "option_bars", "futures_contracts", "option_contracts",
+  "futures_trading_params",
   "compact", "derive_futures_continuous", "derive_option_greeks",
 ]
 

@@ -30,6 +30,7 @@ _SETTINGS = (
     "futures_enabled",
     "futures_exchanges",
     "futures_options",
+    "futures_params",
 )
 #: Stored under its old attribute name so runs recorded before the backfill
 #: window became one value restore the same way.

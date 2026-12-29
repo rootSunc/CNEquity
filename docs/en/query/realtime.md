@@ -345,6 +345,39 @@ The columns are the stock quote's, plus `open_interest`, `settle` (null until th
 
 On the command line, `cne quote rb2705 IF2701` switches to futures by itself when every symbol is a contract; `--board shf` (or any exchange) and `--futures` do too. Agents use `get_futures_quote`.
 
+### Futures terms and opening costs {#futures-cost}
+
+```python
+import cnequity as cne
+
+cne.futures_params("AP701")                  # opening and closing sizes, fees, margins
+cne.futures_params(board="czc")              # an exchange or a product code
+cne.futures_cost(capital=5000, affordable_only=True)
+cne.futures_cost("rb2705", price=3000, side="short",
+                 margin_rate=0.12, fee_rate=0.0001, fee_per_lot=1)
+```
+
+```bash
+cne quote AP701 --params
+cne quote --board all --cost --capital 5000 --affordable-only --top 20
+```
+
+Open “Futures opening costs” on the Quotes page and submit to fetch. The MCP tool `get_futures_quote` and HTTP endpoint `/api/realtime/futures` take `mode=params` or `mode=cost` with `symbols` or `board`. Python also provides `*_with_receipt` and async forms. The first [Shinny directory](https://openmd.shinnytech.com/t/md/symbols/latest_slim.json) download can take minutes. The client caches the extracted limit order sizes locally. Ordinary quotes do not trigger this download.
+
+Each estimate covers one minimum-size opening limit order for a general position. The contract value is price × multiplier × `min_open_lots`. The default price is the latest trade in the same session. Pass `price` for one contract to use your own price. Set `side` to `long` (default) or `short`.
+
+- `min_margin` is value times the margin rate for the chosen side. Override with `margin_rate`.
+- `min_open_fee` is value times the opening rate plus the per-lot charge times the number of lots. Passing either `fee_rate` or `fee_per_lot` replaces the entire fee schedule for this estimate, with the other component defaulting to zero. Rates are fractions, so one basis point is `0.0001`.
+- `min_capital` adds those amounts in CNY. With `capital`, `within_budget` indicates whether each individual estimate fits. Set `affordable_only=True` to filter. Estimates exclude slippage, closing costs and reserves. Your broker determines permissions, fees and actual frozen funds.
+
+Order sizes come from contract-specific opening and closing limit order fields. SHFE and INE use trading margins when available. CFFEX uses the nearest earlier published schedule. Other fees and margins use [9qihuo](https://www.9qihuo.com/qihuoshouxufei) with row timestamps. Check `order_source`, `fee_source`, `margin_source` and their `*_updated_at` timestamps. The snapshot window runs from 18:00 on the preceding trading day up to 18:00 on the requested day, Shanghai time. Check `params_status` and `cost_status` for stale data, missing sizes and missing prices. Unavailable amounts and budget decisions stay null.
+
+#### Saving and replaying terms {#futures-param-history}
+
+Set both `enabled = true` and `params = true` in `[futures]` for daily [futures_trading_params](../datasets/schema.md#futures_trading_params) collection. Add that step to custom schedules. Replay dated files with `cne backfill futures_trading_params --start 2026-12-21 --end 2026-12-25`. SHFE (including INE) publishes trading and settlement files. CZCE publishes settlements. CFFEX uses the last settlement table dated on or before the requested day and retains the original date. DCE and GFEX are snapshot only. Order sizes and supplementary fees accumulate from first capture. Current observations never fill historical gaps.
+
+Use `cnequity.query.load("futures_trading_params", start=..., end=...)` for all phases. `futures_params("AP701", trade_date="2026-12-29")` reads local trading terms only, excluding same-day settlements. Pass `revision` to pin the data and a timezone-aware `as_of` to limit the result to records captured and published by then. Historical `futures_cost` requires one contract and an explicit price.
+
 ### The futures minute line {#futures-intraday}
 
 `cne.futures_intraday("rb2705")` gives one contract's minute line for the current trading day. The columns and parameters are those of the [stock minute line](#intraday), plus `open_interest`, `product`, and `exchange`. The differences:
