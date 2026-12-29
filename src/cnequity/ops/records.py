@@ -12,6 +12,7 @@ once, on first use, and left where they are.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -72,6 +73,14 @@ LABELS = {
     "refused": N_("Not started"),
 }
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
+
+
+def job_slot(exclusion: str) -> contextlib.AbstractContextManager[None]:
+    """The machine's batch slot for a job that writes; checks and reports run beside it."""
+    from equitylake_core.app.batch import batch_slot
+
+    return batch_slot() if exclusion in WRITE_CLASSES else contextlib.nullcontext()
+
 
 #: Job priorities; the executor claims a higher one first among waiting jobs.
 #: P0: today's run, whose snapshots are lost if missed. P1: its follow-ups.

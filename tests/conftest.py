@@ -59,6 +59,9 @@ def _arm_subprocess_network_guard() -> None:
     # Commands run in-process without taking a turn in the lake's job queue;
     # the tests of that queue switch it back on.
     os.environ["CNE_RUN_DIRECT"] = "1"
+    # The batch slot is one per user: parallel test workers would queue behind
+    # each other, and behind the developer's own jobs.
+    os.environ["EQUITYLAKE_BATCH_SLOT"] = "0"
     # A command must not look the network up, or wait for one, under test;
     # `test_network_outage.py` switches the wait back on.
     os.environ["CNE_OFFLINE_WAIT_SECONDS"] = "0"

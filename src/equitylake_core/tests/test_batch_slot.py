@@ -34,6 +34,7 @@ def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
     monkeypatch.setattr(batch, "_pressure", lambda: 1)
     monkeypatch.delenv(batch._OWNER, raising=False)
+    monkeypatch.delenv(batch._SWITCH, raising=False)
     assert min(batch._memory(os.getpid())) > 0
     with pytest.raises(RuntimeError, match="test failure"):
         with batch.batch_slot(timeout=0), batch.batch_slot(timeout=0):
@@ -42,6 +43,14 @@ def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
     assert batch._OWNER not in os.environ
     with batch._acquire(0):
         pass
+
+
+def test_the_switch_runs_without_a_slot(monkeypatch):
+    monkeypatch.setenv(batch._SWITCH, "0")
+    monkeypatch.delenv(batch._OWNER, raising=False)
+    monkeypatch.setattr(batch, "_acquire", lambda timeout: pytest.fail("slot taken"))
+    with batch.batch_slot():
+        assert batch._OWNER not in os.environ
 
 
 def test_budget_interrupts_own_process(monkeypatch):

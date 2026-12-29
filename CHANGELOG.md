@@ -24,7 +24,7 @@
 - 修复：换过代码的公司不再被当成两只股票。000022/001872、000043/001914、300114/302132、600849/601607、601313/601360 和改为 920 代码的北交所公司，新旧代码在湖里都有同一段行情；股票池读取和 `market_breadth` 现在每天只算一次，记在新代码下，湖内行情不删，单独读旧代码照常返回。300114.SZ → 302132.SZ 按公告登记（2025-02-17 生效），`instruments.prev_symbol` 会补上沪深的旧代码。已有的 `market_breadth` 历史要运行一次 `cne derive market_breadth --full` 重算。
 - 修复：东财把 2010 年以前的多数财报标成次年报告的日期，按 `as_of` 读取会晚一年才看到。`financial_statement_items` 现在按财报预约披露表或同一份报告其他报表的日期还原真实披露日，采集与回补同样按此记日期。新命令 `cne repair statement-dates` 预览并修正湖内已有数据，日常维护也会自动执行；数值与来源不变，改过日期的行标为重建，严格时点读取不采用。没有日期证据的报告期保留较晚的日期。
 
-- 在 macOS 上为批处理提供同一用户共享的串行队列、内存压力检查和进程树内存预算。
+- 在 macOS 上为写湖的任务提供同一用户共享的串行队列、内存压力检查和进程树内存预算；只读检查和报告不排队。设环境变量 `EQUITYLAKE_BATCH_SLOT=0` 可关闭。
 - 新增 `cnequity.query.history.iter_pit_history`，可按证券分批读取指定版本的财报与股东披露历史，保留更正记录，支持筛选科目并保留公告发布时间信息。
 - 新增统一内核湖入口 `cnequity.query.open_lake` / `CNLake`，支持按湖级快照 `snapshot`、`columns`、`where`、`sort` 与独立股票池资格掩码 `eligibility_mask` 查询（全量报价不删行）。
 - `load()` 新增 `pit_mode="published"`（接受原始公告 PDF 与实时观测、排除厂商回填）、`adjust="split_only"`（纯拆股/送转复权并产出 `adj_volume`）、`columns` 与 `sort` 参数；对不支持 `as_of` 或 `adjust` 的数据集改为显式报错，不再静默忽略。

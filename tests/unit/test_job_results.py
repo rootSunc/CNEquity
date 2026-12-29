@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 
 from cnequity.cli._shared import emit_json
 from cnequity.ops.job import classify, read_result
+from cnequity.ops.records import WRITE_CLASSES, job_slot
 
 
 def test_emit_json_prints_as_before_and_hands_the_result_over(tmp_path, monkeypatch, capsys):
@@ -35,3 +37,23 @@ def test_an_unreadable_result_falls_back_to_the_output(tmp_path):
     broken.write_text("{not json", encoding="utf-8")
     assert read_result(broken) is None
     assert read_result(tmp_path / "missing.result") is None
+
+
+def test_only_a_writing_job_takes_the_machine_slot(monkeypatch):
+    """Every job took it once, so a freshness check waited for the whole daily update."""
+    taken = []
+
+    @contextlib.contextmanager
+    def slot():
+        taken.append(True)
+        yield
+
+    monkeypatch.setattr("equitylake_core.app.batch.batch_slot", slot)
+    for exclusion in ("read", "report", ""):
+        with job_slot(exclusion):
+            pass
+    assert taken == []
+    for exclusion in WRITE_CLASSES:
+        with job_slot(exclusion):
+            pass
+    assert len(taken) == len(WRITE_CLASSES)

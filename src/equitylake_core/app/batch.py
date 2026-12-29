@@ -17,6 +17,8 @@ from pathlib import Path
 __all__ = ["batch_slot"]
 
 _OWNER = "EQUITYLAKE_BATCH_OWNER"
+#: Set to 0 to run without the shared slot and its memory budget.
+_SWITCH = "EQUITYLAKE_BATCH_SLOT"
 _MIB = 1024**2
 _local = threading.local()
 
@@ -136,8 +138,13 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int = 1792) -> Iterator[None
     Enter after claiming the application job, before any expensive read. Reuse
     a parent's budget only in its actual descendants. The monitor requests
     normal interruption so transaction rollback and job cleanup can run.
+    ``EQUITYLAKE_BATCH_SLOT=0`` in the environment turns all of it off.
     """
-    if sys.platform != "darwin" or getattr(_local, "pid", None) == os.getpid():
+    if (
+        sys.platform != "darwin"
+        or os.environ.get(_SWITCH) == "0"
+        or getattr(_local, "pid", None) == os.getpid()
+    ):
         yield
         return
     if not 0 <= timeout < float("inf") or not isinstance(limit_mib, int) or limit_mib < 1:

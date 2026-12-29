@@ -283,7 +283,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     from cnequity.i18n import current_language
     from cnequity.ops.environment import code_version
     from cnequity.ops.executor import CNMarket
-    from cnequity.ops.records import COMMAND_KIND, job_priority, jobs_for, lock_dir
+    from cnequity.ops.records import COMMAND_KIND, job_priority, job_slot, jobs_for, lock_dir
     from equitylake_core.app.executor import JobCancelled, run_here
 
     table = jobs_for(config)
@@ -337,9 +337,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     os.environ[LAUNCH_SOURCE_ENV] = "terminal"
     error: BaseException | None = None
     try:
-        from equitylake_core.app.batch import batch_slot
-
-        with batch_slot():
+        with job_slot(exclusion):
             yield
     except BaseException as exc:
         error = exc

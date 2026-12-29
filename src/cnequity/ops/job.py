@@ -28,6 +28,7 @@ from typing import Any
 
 from cnequity.i18n import _
 from cnequity.ops.preflight import mark_due_daily_session
+from cnequity.ops.records import job_slot
 from cnequity.orchestrator.run_table import RUNS
 from cnequity.sqlite_readonly import connect_readonly
 from cnequity.terminal_log import configured_log_secrets, redact_log_text
@@ -396,10 +397,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result_path = job_lock_path(args.locks, job.job_id).with_suffix(".result")
     outcome: dict[str, Any] | None = None
-    from equitylake_core.app.batch import batch_slot
-
     try:
-        with job_session(jobs, args.locks, job.job_id), batch_slot():
+        with job_session(jobs, args.locks, job.job_id), job_slot(job.exclusion):
             try:
                 outcome = execute(
                     job,
