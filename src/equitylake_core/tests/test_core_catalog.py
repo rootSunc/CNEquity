@@ -278,6 +278,12 @@ def test_guarded_batch_bounds_default_catalog_workers_and_memory(lake, monkeypat
             "SELECT CAST(split_part(current_setting('memory_limit'), ' ', 1) AS DOUBLE)"
         ).fetchone()
         assert 300 < cap[0] <= 320
+    # A job that states its budget gets a share of it: whole-table checks need gigabytes.
+    monkeypatch.setenv("EQUITYLAKE_BATCH_LIMIT_MIB", "3072")
+    with Catalog(lake.root) as shared:
+        assert shared.con.execute("SELECT current_setting('memory_limit')").fetchone() == (
+            "1.0 GiB",
+        )
     with Catalog(lake.root, threads=1, memory_limit="192MiB") as explicit:
         assert explicit.con.execute("SELECT current_setting('threads')").fetchone() == (1,)
         cap = explicit.con.execute(

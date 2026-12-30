@@ -331,6 +331,12 @@ def pinned_snapshots() -> Iterator[None]:
             _PINNED.reset(token)
 
 
+def _batch_memory() -> str:
+    """A connection's default inside a guarded batch: a third of the job's budget."""
+    budget = os.environ.get("EQUITYLAKE_BATCH_LIMIT_MIB", "")
+    return f"{max(320, int(budget) // 3)}MiB" if budget.isdecimal() else "320MiB"
+
+
 class Catalog:
     """One open connection to a lake directory.
 
@@ -433,7 +439,7 @@ class Catalog:
             self.con = duckdb.connect(
                 config={
                     "threads": 2 if threads is None else threads,
-                    "memory_limit": memory_limit or "320MiB",
+                    "memory_limit": memory_limit or _batch_memory(),
                 }
             )
         else:

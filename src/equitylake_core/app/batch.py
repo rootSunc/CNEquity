@@ -17,6 +17,8 @@ from pathlib import Path
 __all__ = ["batch_slot"]
 
 _OWNER = "EQUITYLAKE_BATCH_OWNER"
+#: The running job's budget in MiB, from which its database connections take their default.
+_LIMIT = "EQUITYLAKE_BATCH_LIMIT_MIB"
 #: Set to 0 to run without the shared slot and its memory budget.
 _SWITCH = "EQUITYLAKE_BATCH_SLOT"
 _MIB = 1024**2
@@ -179,11 +181,13 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
         try:
             _local.pid = pid
             os.environ[_OWNER] = str(pid)
+            os.environ[_LIMIT] = str(limit_mib)
             yield
         finally:
             stop.set()
             monitor.join()
             _local.pid = None
+            os.environ.pop(_LIMIT, None)
             if owner is None:
                 os.environ.pop(_OWNER, None)
             else:

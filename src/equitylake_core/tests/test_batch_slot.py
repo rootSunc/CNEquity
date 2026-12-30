@@ -104,3 +104,14 @@ def test_only_lasting_critical_pressure_interrupts(monkeypatch, levels, interrup
     monkeypatch.setattr(batch.os, "kill", lambda *args: notified.append(args))
     batch._watch(1000, 40, stop)
     assert notified == ([(1000, batch.signal.SIGINT)] if interrupted else [])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS batch slot")
+def test_a_running_job_states_its_budget_and_takes_it_back(monkeypatch, tmp_path):
+    monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
+    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.delenv("EQUITYLAKE_BATCH_OWNER", raising=False)
+    monkeypatch.delenv("EQUITYLAKE_BATCH_SLOT", raising=False)
+    with batch.batch_slot(timeout=0, limit_mib=6144):
+        assert os.environ["EQUITYLAKE_BATCH_LIMIT_MIB"] == "6144"
+    assert "EQUITYLAKE_BATCH_LIMIT_MIB" not in os.environ
