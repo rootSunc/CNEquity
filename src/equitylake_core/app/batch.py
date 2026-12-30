@@ -20,6 +20,12 @@ _OWNER = "EQUITYLAKE_BATCH_OWNER"
 #: Set to 0 to run without the shared slot and its memory budget.
 _SWITCH = "EQUITYLAKE_BATCH_SLOT"
 _MIB = 1024**2
+#: macOS pressure levels: 1 normal, 2 warning, 4 critical.
+_NORMAL, _CRITICAL = 1, 4
+#: How long a start waits for other programs to leave the warning level.
+_PATIENCE = 300
+#: How long pressure stays critical before the job gives way.
+_GRACE = 10
 _local = threading.local()
 
 
@@ -82,7 +88,7 @@ def _lock_file() -> Path:
 
 
 @contextlib.contextmanager
-def _acquire(timeout: float) -> Iterator[None]:
+def _acquire(timeout: float, patience: float = _PATIENCE) -> Iterator[None]:
     import fcntl
 
     fd = os.open(_lock_file(), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -90,19 +96,22 @@ def _acquire(timeout: float) -> Iterator[None]:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             raise OSError("unsafe batch lock")
-        end = time.monotonic() + timeout
+        start = time.monotonic()
+        end, calm = start + timeout, start + min(patience, timeout)
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 pass
             else:
-                if _pressure() == 1:
+                # A warning is common on a machine in use, so it only delays the start.
+                level = _pressure()
+                if level == _NORMAL or (level < _CRITICAL and time.monotonic() >= calm):
                     break
                 fcntl.flock(fd, fcntl.LOCK_UN)
             remaining = end - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError("batch slot busy or memory pressure elevated")
+                raise TimeoutError("batch slot busy or memory pressure critical")
             time.sleep(min(0.5, remaining))
         yield
     finally:
@@ -110,17 +119,17 @@ def _acquire(timeout: float) -> Iterator[None]:
 
 
 def _watch(pid: int, budget: int, stop: threading.Event) -> None:
-    warning_since = None
+    critical_since = None
     while not stop.wait(0.1):
         try:
             rss, footprint = _memory(pid)
             level = _pressure()
-            if level == 1:
-                warning_since = None
-            elif warning_since is None:
-                warning_since = time.monotonic()
-            if max(rss, footprint) <= budget and level < 4:
-                if warning_since is None or time.monotonic() - warning_since < 2:
+            if level < _CRITICAL:
+                critical_since = None
+            elif critical_since is None:
+                critical_since = time.monotonic()
+            if max(rss, footprint) <= budget:
+                if critical_since is None or time.monotonic() - critical_since < _GRACE:
                     continue
             reason = f"rss={rss // _MIB} MiB footprint={footprint // _MIB} MiB pressure={level}"
         except OSError as exc:
@@ -132,12 +141,14 @@ def _watch(pid: int, budget: int, stop: threading.Event) -> None:
 
 
 @contextlib.contextmanager
-def batch_slot(*, timeout: float = 3600, limit_mib: int = 1792) -> Iterator[None]:
+def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterator[None]:
     """Serialize a foreground job and its children on macOS.
 
     Enter after claiming the application job, before any expensive read. Reuse
     a parent's budget only in its actual descendants. The monitor requests
-    normal interruption so transaction rollback and job cleanup can run.
+    normal interruption so transaction rollback and job cleanup can run: when the
+    job passes *limit_mib* (default: half of the machine's memory), or when memory
+    pressure stays critical. Pressure at the warning level only delays the start.
     ``EQUITYLAKE_BATCH_SLOT=0`` in the environment turns all of it off.
     """
     if (
@@ -147,6 +158,8 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int = 1792) -> Iterator[None
     ):
         yield
         return
+    if limit_mib is None:
+        limit_mib = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2 // _MIB
     if not 0 <= timeout < float("inf") or not isinstance(limit_mib, int) or limit_mib < 1:
         raise ValueError("invalid batch timeout or memory limit")
     owner = os.environ.get(_OWNER)

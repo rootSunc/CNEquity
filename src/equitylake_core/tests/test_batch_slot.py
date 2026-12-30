@@ -19,7 +19,7 @@ def test_recursive_accounting_visits_each_child_once(monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
 def test_pressure_and_busy_lock_reject_before_start(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
-    monkeypatch.setattr(batch, "_pressure", lambda: 2)
+    monkeypatch.setattr(batch, "_pressure", lambda: 4)
     with pytest.raises(TimeoutError), batch._acquire(0):
         pytest.fail("unexpected admission")
     monkeypatch.setattr(batch, "_pressure", lambda: 1)
@@ -62,15 +62,45 @@ def test_budget_interrupts_own_process(monkeypatch):
     assert notified == [(1000, batch.signal.SIGINT)]
 
 
-@pytest.mark.parametrize("levels", [(4,), (2, 1, 2, 2, 2)])
-def test_system_pressure_interrupts_even_below_budget(monkeypatch, levels):
+@pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
+def test_a_warning_delays_the_start_and_does_not_refuse_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
+    monkeypatch.setattr(batch, "_pressure", lambda: 2)
+    now, naps = [0.0], []
+    monkeypatch.setattr(
+        batch,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: now[0],
+            sleep=lambda s: (naps.append(s), now.__setitem__(0, now[0] + s)),
+        ),
+    )
+    with batch._acquire(3600, patience=60):
+        assert sum(naps) == 60
+    naps.clear()
+    with batch._acquire(0):
+        assert naps == []
+
+
+@pytest.mark.parametrize(
+    ("levels", "interrupted"),
+    [((4, 4, 4), True), ((2, 2, 2, 2), False), ((4, 2, 4, 2), False)],
+)
+def test_only_lasting_critical_pressure_interrupts(monkeypatch, levels, interrupted):
     notified = []
-    timeline = iter(levels)
-    clock = iter((0, 0, 5, 5, 6, 7))
-    monkeypatch.setattr(batch, "_pressure", lambda: next(timeline))
+    stop = threading.Event()
+    timeline = list(levels)
+    clock = iter(range(0, 1000, 6))
+
+    def pressure():
+        level = timeline.pop(0)
+        if not timeline and not interrupted:
+            stop.set()
+        return level
+
+    monkeypatch.setattr(batch, "_pressure", pressure)
     monkeypatch.setattr(batch, "_memory", lambda pid: (3, 5))
     monkeypatch.setattr(batch, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     monkeypatch.setattr(batch.os, "kill", lambda *args: notified.append(args))
-    batch._watch(1000, 40, threading.Event())
-    assert notified == [(1000, batch.signal.SIGINT)]
-    assert list(timeline) == []
+    batch._watch(1000, 40, stop)
+    assert notified == ([(1000, batch.signal.SIGINT)] if interrupted else [])
