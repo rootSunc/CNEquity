@@ -1,5 +1,6 @@
 """The session release speaks for the closing tables, not for the rest of the day."""
 
+import contextlib
 import json
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from cnequity.cli import run_cmds
 from cnequity.config import Config
 from cnequity.services import session_release as release
 
-DAY = date(2026, 12, 25)
+PRIOR, DAY = date(2026, 12, 24), date(2026, 12, 25)
 SUNDAY = date(2026, 12, 27)
 NOW = datetime(2026, 12, 28, 4, tzinfo=timezone.utc)
 
@@ -23,12 +24,14 @@ def lake(tmp_path, monkeypatch):
     state = SimpleNamespace(
         root=tmp_path,
         owed=[],
+        prior={},
+        begins=PRIOR,
         partial=set(),
         revised=[],
         pending=[],
         data={
             "trading_calendar": pl.DataFrame(
-                {"trade_date": [DAY, SUNDAY], "is_trading": [True, False]}
+                {"trade_date": [PRIOR, DAY, SUNDAY], "is_trading": [True, True, False]}
             ),
             "trading_status": pl.DataFrame({"symbol": ["000001.SZ"]}),
             "daily_bars": pl.DataFrame({"symbol": ["000001.SZ"], "volume": [20]}),
@@ -45,14 +48,21 @@ def lake(tmp_path, monkeypatch):
         return state.data[name]
 
     def load_session(names, *, day, snapshot):
-        assert (day, snapshot) == (DAY, 9)
-        return {name: state.data[name] for name in names}
+        assert snapshot == 9 and day in (PRIOR, DAY)
+        held = state.data if day == DAY else state.data | state.prior
+        return {name: held[name] for name in names}
 
     opened = SimpleNamespace(snapshot=lambda: 9, load=load, load_session=load_session)
     monkeypatch.setattr(release, "open_lake", lambda cfg: opened)
     monkeypatch.setattr(release, "build_release", lambda lake, **kwargs: kwargs)
     monkeypatch.setattr(release, "pending", lambda cfg: state.pending)
-    monkeypatch.setattr(release, "owed_cells", lambda cfg, name, start, end: state.owed)
+    monkeypatch.setattr(
+        release,
+        "owed_cells",
+        lambda cfg, name, start, end: [k for k in state.owed if k[1] == start],
+    )
+    monkeypatch.setattr(release, "ledger", lambda cfg: contextlib.nullcontext())
+    monkeypatch.setattr(release, "lake_history_start", lambda *_: state.begins)
     monkeypatch.setattr(release, "partial_days", lambda cfg, name: state.partial)
     monkeypatch.setattr(release, "revised_days", lambda cfg, name, start, end: state.revised)
     return state
@@ -104,6 +114,40 @@ def test_rows_still_owed_or_to_be_derived_again_block(lake):
     ]
 
 
+def _many(count):
+    return [f"{n:06d}.SZ" for n in range(1, count + 1)]
+
+
+@pytest.mark.parametrize("day", [PRIOR, DAY])
+def test_traded_symbols_without_a_status_block(lake, day):
+    """360 stocks had bars a session late and no status; the release said it was whole."""
+    bars = pl.DataFrame({"symbol": _many(60), "volume": [20] * 60})
+    factors = pl.DataFrame({"symbol": _many(60), "adjust_type": ["hfq"] * 60, "factor": [1.1] * 60})
+    if day == DAY:
+        lake.prior = dict(lake.data)
+        lake.data |= {"daily_bars": bars, "adj_factors": factors}
+    else:
+        lake.prior = {"daily_bars": bars}
+    assert problems(lake) == [f"trading_status: 59 traded symbol(s) without a status on {day}"]
+
+
+def test_a_prior_session_short_of_many_stocks_blocks(lake):
+    lake.owed = [(symbol, PRIOR) for symbol in _many(60)]
+    assert problems(lake) == [f"daily_bars: 60 stock(s) still owed for {PRIOR}"]
+
+
+def test_a_few_stocks_or_any_funds_owed_for_the_prior_session_do_not(lake):
+    funds = [f"{159000 + n}.SZ" for n in range(60)]
+    lake.owed = [(symbol, PRIOR) for symbol in [*_many(3), *funds]]
+    assert not problems(lake)
+
+
+def test_a_session_before_the_lake_begins_is_not_judged(lake):
+    lake.begins = DAY
+    lake.owed = [(symbol, PRIOR) for symbol in _many(60)]
+    assert not problems(lake)
+
+
 # ---------------------------------------------------------------- the daily update
 
 
@@ -135,7 +179,7 @@ def daily(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run_cmds, "_run_same_day_first", lambda *_: None)
     monkeypatch.setattr(run_cmds, "_retry_owed_bars", lambda *_: seen.append("owed bars"))
     monkeypatch.setattr(run_cmds, "attach_revision_retention", lambda *_: None)
-    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", lambda *_: [])
+    monkeypatch.setattr("cnequity.services.late_inputs.settle", lambda *_: None)
 
     def run(statuses=(), **kwargs):
         engine = Engine(dict(statuses), seen)
@@ -160,7 +204,7 @@ def daily(tmp_path, monkeypatch, capsys):
         }
 
     monkeypatch.setattr(release, "session_release", publish)
-    return SimpleNamespace(run=run, seen=seen)
+    return SimpleNamespace(run=run, seen=seen, config=config)
 
 
 def test_the_close_is_released_before_the_other_groups_run(daily):
@@ -176,10 +220,14 @@ def test_the_close_is_released_before_the_other_groups_run(daily):
     assert (code, payload["release"]["status"]) == (0, "ready")
 
 
-def test_breadth_is_derived_again_when_the_owed_bars_changed_its_inputs(daily, monkeypatch):
-    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", lambda *_: [DAY])
-    code, _payload = daily.run()
-    assert code == 0
+def test_days_whose_inputs_the_owed_bars_changed_are_derived_before_the_release(daily, monkeypatch):
+    def settle(cfg, engine, session):
+        assert session == DAY
+        return engine.run_job("daily:closing")
+
+    monkeypatch.setattr("cnequity.services.late_inputs.settle", settle)
+    code, payload = daily.run()
+    assert (code, payload["late_inputs"]["status"]) == (0, "success")
     assert daily.seen[-3:] == ["owed bars", "daily:closing", "release"]
 
 
@@ -187,9 +235,34 @@ def test_a_failed_second_derivation_is_left_to_the_release_check(daily, monkeypa
     def broken(*_):
         raise RuntimeError("no inputs")
 
-    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", broken)
-    code, _payload = daily.run()
+    monkeypatch.setattr("cnequity.services.late_inputs.settle", broken)
+    code, payload = daily.run()
     assert (code, daily.seen[-1]) == (0, "release")
+    assert payload["late_inputs"]["error"] == "RuntimeError: no inputs"
+
+
+@pytest.mark.parametrize(
+    ("settled", "named", "published"),
+    [
+        ({"status": "success"}, DAY, True),
+        ({"status": "success"}, PRIOR, False),
+        ({"status": "success"}, None, False),
+        (None, DAY, False),
+    ],
+)
+def test_maintenance_only_rewrites_the_release_that_names_the_session(
+    daily, monkeypatch, settled, named, published
+):
+    monkeypatch.setattr(run_cmds, "JobEngine", lambda cfg: Engine({}, daily.seen))
+    monkeypatch.setattr(run_cmds, "shanghai_today", lambda: SUNDAY)
+    monkeypatch.setattr(run_cmds, "last_trading_day", lambda *_, **__: DAY)
+    monkeypatch.setattr("cnequity.services.late_inputs.settle", lambda *_: settled)
+    if named is not None:
+        path = daily.config.data_root / release.RELEASE_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"session_date": named.isoformat()}))
+    assert run_cmds.settle_after_repairs(daily.config) == settled
+    assert ("release" in daily.seen) is published
 
 
 def test_a_failed_side_group_does_not_hold_the_close_back(daily):

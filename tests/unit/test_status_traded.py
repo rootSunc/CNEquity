@@ -456,3 +456,84 @@ def test_beijing_legacy_labels_require_exact_pairs_and_prefer_own_history():
         ("430017.BJ", day, False),
         ("870726.BJ", day, True),
     ]
+
+
+def _late_session(tmp_path, readings, *, asset_type="stock"):
+    """A lake with a bar on D2 only, no status that day, and *readings* around it."""
+    cfg = Config(data_root=tmp_path / "late")
+    symbol = "689009.SH" if asset_type == "cdr" else "000001.SZ"
+    frames = {
+        "instruments": pl.DataFrame(
+            {
+                "symbol": [symbol],
+                "asset_type": [asset_type],
+                "list_date": [D1],
+                "delist_date": [None],
+            },
+            schema_overrides={"list_date": pl.Date, "delist_date": pl.Date},
+        ),
+        "daily_bars": pl.DataFrame(
+            [
+                dict(
+                    symbol=symbol,
+                    trade_date=D2,
+                    open=10.0,
+                    high=10.0,
+                    low=10.0,
+                    close=10.0,
+                    pre_close=10.0,
+                    volume=100,
+                    amount=1000.0,
+                    source="exchange",
+                    data_version="v2",
+                    fetched_at=FETCHED,
+                )
+            ],
+            schema=DATASET_SCHEMAS["daily_bars"],
+        ),
+        "trading_status": pl.DataFrame(
+            [
+                _status(symbol, day, source=source) | {"risk_warning": label}
+                for day, source, label in readings
+            ],
+            schema=DATASET_SCHEMAS["trading_status"],
+        ),
+    }
+    for name, frame in frames.items():
+        root = cfg.curated_root / name
+        root = root if name == "instruments" else root / "trade_date=2026-07"
+        root.mkdir(parents=True)
+        frame.write_parquet(root / "part.parquet")
+        _commit(cfg, name)
+    return cfg
+
+
+@pytest.mark.parametrize(
+    ("readings", "label"),
+    [
+        ([(D1, "exchange", True), (date(2026, 7, 3), "exchange", True)], True),
+        ([(D1, "exchange", False), (date(2026, 7, 3), "exchange", False)], False),
+        # The label changed around the session: either could hold on it.
+        ([(D1, "exchange", True), (date(2026, 7, 3), "exchange", False)], None),
+        ([(D1, "exchange", True)], None),
+        # A carried row repeats an earlier session and is no reading of its own.
+        ([(D1, "exchange", True), (date(2026, 7, 3), "exchange_cached", True)], None),
+        # Too far away to speak for the session.
+        ([(D1, "exchange", True), (date(2026, 7, 20), "exchange", True)], None),
+    ],
+)
+def test_a_session_nobody_read_takes_the_label_both_sides_agree_on(
+    tmp_path, settle, readings, label
+):
+    cfg = _late_session(tmp_path, readings)
+    settle(cfg)
+    report = repair_status_traded(cfg, start=D2, end=D2, apply=True)
+    assert (report["rows"], report["stock_rows_from_neighbours"]) == (1, int(label is not None))
+    [row] = load("trading_status", config=cfg).filter(pl.col("trade_date") == D2).to_dicts()
+    assert (row["source"], row["risk_warning"]) == (DERIVED_TRADED_SOURCE, label)
+
+
+def test_a_depositary_receipt_that_traded_gets_its_status(tmp_path):
+    cfg = _late_session(tmp_path, [(D1, "exchange", False)], asset_type="cdr")
+    plan = repair_status_traded(cfg, start=D2, end=D2)
+    assert (plan["rows"], plan["exclusions"]) == (1, {})

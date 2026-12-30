@@ -344,6 +344,20 @@ def maintain(config_path: str, groups: str | None, notify: bool, full_audit_only
                 "{repair}: {rows} suspect rows kept, evidence incomplete (see the log)"
             ).format(repair=outcome["repair"], rows=outcome["held"])
             click.echo(f"  {line}", err=True)
+    # The rows filled above can be inputs of days already derived; the audit reads the result.
+    from cnequity.cli.run_cmds import settle_after_repairs
+
+    try:
+        late = settle_after_repairs(cfg)
+    except Exception as exc:  # noqa: BLE001 — reported; the next daily update derives them
+        late = {"error": f"{type(exc).__name__}: {exc}"}
+        click.echo(f"  {late['error']}", err=True)
+    if late is not None and (late.get("error") or late["status"] != "success"):
+        notes.append(
+            _("Schedule group {name}: {status}").format(
+                name="closing", status=late.get("error") or late["status"]
+            )
+        )
     for label, args, gating in (audit, *_CHECKS):
         argv = list(args)
         if args[0] == "status" and gate_groups:

@@ -1,19 +1,30 @@
-"""Reconstruct trading from prints and ST only from dated name evidence."""
+"""Reconstruct trading from prints, and ST only from dated evidence.
+
+That is a dated name, or the same reading in the sessions on both sides.
+"""
 
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.bse_codes import legacy_symbol_map
+from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import with_provenance
 from cnequity.domain.security_identifiers import IDENTIFIER_CHANGES
-from cnequity.domain.trading_status import DERIVED_TRADED_SOURCE, STATUS_NORMAL
+from cnequity.domain.trading_status import (
+    CARRY_SESSIONS,
+    DERIVED_TRADED_SOURCE,
+    STATUS_NORMAL,
+    risk_warning_value_expr,
+    trusted_evidence_expr,
+)
 from cnequity.quality.trading_status_coverage import KEY, traded_status_evidence
+from cnequity.query.calendar import list_trading_dates
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.read_context import ReadContext
@@ -89,6 +100,73 @@ def _dated_labels(stocks: pl.DataFrame, names: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _bracketed_labels(config: Config, stocks: pl.DataFrame, context: ReadContext) -> pl.DataFrame:
+    """Labels read first-hand alike within ``CARRY_SESSIONS`` before and after a session.
+
+    A session nobody read has no board to ask again. The designation changes by
+    announcement, not back and forth within days, so two equal readings around the
+    session also hold on it; two that differ leave it unknown.
+    """
+    if stocks.is_empty() or not has_dataset(config, "trading_status", context=context):
+        return stocks.select(*KEY).head(0).with_columns(risk_warning=pl.lit(None, pl.Boolean))
+    days = sorted(stocks["trade_date"].unique().to_list())
+    span = timedelta(days=30)  # longer than any closure
+    first, last = days[0] - span, days[-1] + span
+    sessions = list_trading_dates(config, first, last)
+    at = {day: n for n, day in enumerate(sessions)}
+    around = {
+        day
+        for n in (at[day] for day in days if day in at)
+        for day in sessions[max(0, n - CARRY_SESSIONS) : n + CARRY_SESSIONS + 1]
+    }
+    status = scan_dataset(
+        config,
+        "trading_status",
+        context=context,
+        partition_col="trade_date",
+        start=first,
+        end=last,
+    ).filter(
+        pl.col("trade_date").is_in(sorted(around))
+        & pl.col("symbol").is_in(stocks["symbol"].unique().to_list())
+    )
+    schema = status.collect_schema()
+    readings = (
+        dedupe_lazy_by_primary_key(status, "trading_status")
+        .filter(trusted_evidence_expr(schema))
+        .select(*KEY, risk_warning_value_expr(schema.names()).alias("label"))
+        .drop_nulls("label")
+        .collect()
+        .with_columns(n=pl.col("trade_date").replace_strict(at, return_dtype=pl.Int64))
+        .select("symbol", "n", "label")
+        .sort("n")
+    )
+    wanted = (
+        stocks.filter(pl.col("trade_date").is_in(list(at)))
+        .select(*KEY, n=pl.col("trade_date").replace_strict(at, return_dtype=pl.Int64))
+        .sort("n")
+    )
+    before = wanted.join_asof(
+        readings.rename({"label": "before"}),
+        on="n",
+        by="symbol",
+        strategy="backward",
+        tolerance=CARRY_SESSIONS,
+        check_sortedness=False,
+    )
+    both = before.join_asof(
+        readings.rename({"label": "after"}),
+        on="n",
+        by="symbol",
+        strategy="forward",
+        tolerance=CARRY_SESSIONS,
+        check_sortedness=False,
+    )
+    return both.filter(pl.col("before") == pl.col("after")).select(
+        *KEY, risk_warning=pl.col("before")
+    )
+
+
 def repair_status_traded(config: Config, *, start: date, end: date, apply: bool = False) -> dict:
     """Preview without writes, or publish additive rows under the mutation lock.
 
@@ -136,14 +214,19 @@ def repair_status_traded(config: Config, *, start: date, end: date, apply: bool 
                 config, "name_history", context=context, hive=False, canonical="name_history"
             ).collect()
             labels = _dated_labels(stocks, names)
+        named = labels.height, labels["risk_warning"].sum()
+        around = _bracketed_labels(config, stocks.join(labels, on=KEY, how="anti"), context)
+        labels = pl.concat([labels, around])
         updates = candidates.join(labels, on=KEY, how="left").filter(
             ~pl.col("has_status")
             | (pl.col("asset_class") == "etf")
             | pl.col("risk_warning").is_not_null()
         )
         counts = {
-            "stock_rows_from_names": labels.height,
-            "st_rows_from_names": labels["risk_warning"].sum(),
+            "stock_rows_from_names": named[0],
+            "st_rows_from_names": named[1],
+            "stock_rows_from_neighbours": around.height,
+            "st_rows_from_neighbours": around["risk_warning"].sum(),
         }
         excluded = evidence.filter(pl.col("exclusion").is_not_null()).group_by("exclusion")
         exclusions = dict(excluded.len().sort("exclusion").collect().iter_rows())

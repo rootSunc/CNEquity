@@ -87,11 +87,11 @@ def traded_status_evidence(
         .then(pl.lit("etf"))
         .when((pl.col("asset_type") == "stock") & pl.col("symbol").str.ends_with(".BJ"))
         .then(pl.lit("bse_stock"))
-        .when(pl.col("asset_type") == "stock")
+        .when(pl.col("asset_type").is_in(["stock", "cdr"]))
         .then(pl.lit("sh_sz_stock"))
         .otherwise(pl.lit("other_or_unknown"))
         .alias("asset_class"),
-        pl.when(~pl.col("asset_type").is_in(["stock", "etf"]).fill_null(False))
+        pl.when(~pl.col("asset_type").is_in(["stock", "cdr", "etf"]).fill_null(False))
         .then(pl.lit("unsupported_or_missing_instrument"))
         .when(pl.col("list_date").is_null())
         .then(pl.lit("unknown_listing_date"))

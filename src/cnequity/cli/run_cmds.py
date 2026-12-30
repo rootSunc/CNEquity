@@ -9,11 +9,12 @@ the late stale-only pass — is `run maintain` and the packaged timer
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import sys
 from collections.abc import Collection
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import click
@@ -655,26 +656,50 @@ def _record_lost_snapshots(cfg, session: date) -> None:
 _CLOSING_STEP = "market_breadth"
 
 
-def _rederive_closing(cfg, engine: JobEngine, session: date) -> None:
-    """Derive breadth again when the owed-bar retry changed the rows it was counted from.
+def _settle_late_inputs(cfg, engine: JobEngine, session: date) -> dict | None:
+    """Derive again what rows filled after the derivation changed; None when nothing was.
 
-    Without this the session's release is blocked until the next daily update.
+    Without this those days stay wrong, and the session's release blocked, until the
+    next daily update.
     """
-    from cnequity.derive.market_breadth import days_due
+    from cnequity.services import late_inputs
 
     try:
-        if not days_due(cfg, session):
-            return
-        status = engine.run_job(
-            "daily:closing",
-            trade_date=session,
-            waves=[WaveConfig(name="closing", parallel=False, steps=[_CLOSING_STEP])],
-        )["status"]
+        result = late_inputs.settle(cfg, engine, session)
     except RunLockError as exc:
         raise click.ClickException(str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 — the groups already ran; the release check reports it
-        status = f"{type(exc).__name__}: {exc}"
-    click.echo(_("Schedule group {name}: {status}").format(name="closing", status=status), err=True)
+        result = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    if result is not None:
+        status = result.get("error") or result["status"]
+        click.echo(
+            _("Schedule group {name}: {status}").format(name="closing", status=status), err=True
+        )
+    return result
+
+
+def settle_after_repairs(cfg) -> dict | None:
+    """The same after maintenance, whose repairs can change the inputs of days already derived.
+
+    A release is only written again for the session it already names: maintenance may run
+    before the day's update, which is the one to publish a new session.
+    """
+    import cnequity.steps  # noqa: F401 — registers the steps the engine runs
+    from cnequity.services.session_release import RELEASE_FILE
+
+    today = shanghai_today()
+    session = last_trading_day(cfg, today, include_staging=True)
+    if session == today and not is_session_final(today):
+        session = last_trading_day(cfg, today - timedelta(days=1), include_staging=True)
+    result = _settle_late_inputs(cfg, JobEngine(cfg), session)
+    if result is not None:
+        try:
+            named = json.loads((cfg.data_root / RELEASE_FILE).read_text("utf-8"))["session_date"]
+        except (OSError, ValueError, KeyError):
+            named = None
+        if named == session.isoformat():
+            _publish_session(cfg, session)
+    return result
 
 
 def _publish_session(cfg, session: date) -> dict | None:
@@ -857,8 +882,8 @@ def _run_all_groups(
     ran = [r for r in results if not str(r.get("status", "")).startswith("skipped")]
     if ran and not backfill:
         payload["owed_bars"] = _retry_owed_bars(cfg, schedule_date)
-        if any(_CLOSING_STEP in steps for steps in due.values()):
-            _rederive_closing(cfg, engine, schedule_date)
+        if (late := _settle_late_inputs(cfg, engine, schedule_date)) is not None:
+            payload["late_inputs"] = late
     if audit_after and ran:
         try:
             audit = engine.run_job(

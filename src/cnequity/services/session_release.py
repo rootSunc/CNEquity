@@ -15,10 +15,16 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.schemas import data_version_for
-from cnequity.domain.symbols import is_cdr
+from cnequity.domain.symbols import filter_ingest_universe, is_cdr
 from cnequity.meta_layout import LAKE_RECORD, META_DIR, RELEASE_RECORD
+from cnequity.quality.cross_checks import STATUS_BARS_ERROR_CONFLICTS
 from cnequity.quality.derived_inputs import revised_days
-from cnequity.quality.planned_coverage import owed_cells, partial_days
+from cnequity.quality.planned_coverage import (
+    lake_history_start,
+    ledger,
+    owed_cells,
+    partial_days,
+)
 from cnequity.query.lake import open_lake
 from cnequity.storage.owed import pending
 from equitylake_core.release import build_release, publish_release, stable_lake_id
@@ -32,6 +38,33 @@ _DAILY = ("daily_bars", "adj_factors", "index_bars", "market_breadth", "trading_
 _REQUIRED = (*_DAILY, "instruments", "trading_calendar")
 #: Named in the release, so that a new one follows when it lands, but never holding it back.
 _FOLLOWS = ("valuation_metrics",)
+
+
+def _prior_session_problems(config: Config, lake, day: date, version) -> list[str]:
+    """What the session before lacks: breadth and limit prices of *day* are counted from it.
+
+    A few names can stay owed for days, until a source tells a halt from a missing
+    bar, so only as many as the audit calls an error hold the release back.
+    """
+    problems = []
+    with ledger(config) as catalog:
+        begins = lake_history_start(config, catalog, "daily_bars", day)
+    if begins is None or begins > day:
+        return []
+    owed = [symbol for symbol, _day in owed_cells(config, "daily_bars", day, day)]
+    owed = filter_ingest_universe(owed, "all_a")
+    if len(owed) > STATUS_BARS_ERROR_CONFLICTS:
+        problems.append(f"daily_bars: {len(owed)} stock(s) still owed for {day}")
+    frames = lake.load_session(("daily_bars", "trading_status"), day=day, snapshot=version)
+    return [*problems, *_status_problems(frames, day)]
+
+
+def _status_problems(frames: dict[str, pl.DataFrame], day: date) -> list[str]:
+    traded = set(frames["daily_bars"].filter(pl.col("volume") > 0)["symbol"])
+    without = traded - set(frames["trading_status"]["symbol"])
+    if len(without) <= STATUS_BARS_ERROR_CONFLICTS:
+        return []
+    return [f"trading_status: {len(without)} traded symbol(s) without a status on {day}"]
 
 
 def session_release(
@@ -89,6 +122,11 @@ def session_release(
         problems.append(f"daily_bars: {len(owed)} symbol(s) still owed")
     if day in partial_days(config, "trading_status"):
         problems.append("trading_status: only part of the session was fetched")
+    if not frames["trading_status"].is_empty():
+        problems.extend(_status_problems(frames, day))
+    prior = calendar.filter(pl.col("is_trading") & (pl.col("trade_date") < day))["trade_date"].max()
+    if isinstance(prior, date):
+        problems.extend(_prior_session_problems(config, lake, prior, version))
     if revised_days(config, "market_breadth", day, day):
         problems.append("market_breadth: derived from earlier inputs or an earlier rule")
     problems.extend(
