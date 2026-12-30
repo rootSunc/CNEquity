@@ -1,7 +1,12 @@
 equitylake_core.adjust.AdjustmentMissing
 equitylake_core.adjust.MODES
 equitylake_core.adjust.apply
+equitylake_core.app.batch.MemoryGuard
 equitylake_core.app.batch.batch_slot
+equitylake_core.app.batch.child_environment
+equitylake_core.app.batch.hold_slot
+equitylake_core.app.batch.memory_pressure
+equitylake_core.app.batch.process_memory
 equitylake_core.app.cli.CONTEXT_SETTINGS
 equitylake_core.app.cli.ECHOED_BY_CLICK
 equitylake_core.app.cli.LocalizedHelpOption

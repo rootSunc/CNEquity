@@ -1,4 +1,9 @@
-"""One local batch slot across data roots. Only macOS supplies these counters."""
+"""One local batch slot across data roots. Only macOS supplies these counters.
+
+A job runs under :func:`batch_slot`. A program that starts its job in a child process, and
+must not be stopped with it, takes :func:`hold_slot` instead, gives the child
+:func:`child_environment`, and asks a :class:`MemoryGuard` when to stop it.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +19,14 @@ from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
-__all__ = ["batch_slot"]
+__all__ = [
+    "MemoryGuard",
+    "batch_slot",
+    "child_environment",
+    "hold_slot",
+    "memory_pressure",
+    "process_memory",
+]
 
 _OWNER = "EQUITYLAKE_BATCH_OWNER"
 #: The running job's budget in MiB, from which its database connections take their default.
@@ -40,7 +52,8 @@ def _lib():
     return ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 
 
-def _pressure() -> int:
+def memory_pressure() -> int:
+    """The macOS memory pressure level: 1 normal, 2 warning, 4 critical."""
     result = ctypes.c_int()
     size = ctypes.c_size_t(ctypes.sizeof(result))
     if ctypes.CDLL(None).sysctlbyname(
@@ -71,7 +84,8 @@ def _tree(pid: int) -> Iterator[int]:
             stack.extend(_children(current))
 
 
-def _memory(pid: int) -> tuple[int, int]:
+def process_memory(pid: int) -> tuple[int, int]:
+    """Resident and charged bytes of a process and all its descendants, on macOS."""
     # rusage_info_v4: resident_size and phys_footprint after the 16-byte UUID
     # and six 64-bit counters. A child can disappear between the two calls.
     rss = footprint = 0
@@ -124,7 +138,7 @@ def _acquire(
                 pass
             else:
                 # A warning is common on a machine in use, so it only delays the start.
-                level = _pressure()
+                level = memory_pressure()
                 if level == _NORMAL or (level < _CRITICAL and time.monotonic() >= calm):
                     break
                 fcntl.flock(fd, fcntl.LOCK_UN)
@@ -137,26 +151,93 @@ def _acquire(
         os.close(fd)
 
 
-def _watch(pid: int, budget: int, stop: threading.Event, grace: float = _GRACE) -> None:
-    critical_since = None
+class MemoryGuard:
+    """Says when a job and its children must stop, for whoever can stop them.
+
+    They must when they pass *limit_mib*, or when memory pressure stays critical. A small
+    job gives way to that pressure sooner than a large one. Ask often: how long the
+    pressure has lasted is measured between the calls.
+    """
+
+    def __init__(self, pid: int, limit_mib: int) -> None:
+        self.pid = pid
+        self.limit_mib = limit_mib
+        self._grace = _SMALL_GRACE if _is_small(limit_mib) else _GRACE
+        self._critical_since: float | None = None
+
+    def breach(self) -> str | None:
+        """Why the job must stop now, or None. Raises ``OSError`` if memory cannot be read."""
+        rss, footprint = process_memory(self.pid)
+        level = memory_pressure()
+        now = time.monotonic()
+        if level < _CRITICAL:
+            self._critical_since = None
+        elif self._critical_since is None:
+            self._critical_since = now
+        lasting = self._critical_since is not None and now - self._critical_since >= self._grace
+        if max(rss, footprint) <= self.limit_mib * _MIB and not lasting:
+            return None
+        return (
+            f"rss={rss // _MIB} MiB footprint={footprint // _MIB} MiB "
+            f"budget={self.limit_mib} MiB pressure={level}"
+        )
+
+
+def _watch(guard: MemoryGuard, stop: threading.Event) -> None:
     while not stop.wait(0.1):
         try:
-            rss, footprint = _memory(pid)
-            level = _pressure()
-            if level < _CRITICAL:
-                critical_since = None
-            elif critical_since is None:
-                critical_since = time.monotonic()
-            if max(rss, footprint) <= budget:
-                if critical_since is None or time.monotonic() - critical_since < grace:
-                    continue
-            reason = f"rss={rss // _MIB} MiB footprint={footprint // _MIB} MiB pressure={level}"
+            reason = guard.breach()
         except OSError as exc:
             reason = str(exc)
+        if reason is None:
+            continue
         if not stop.is_set():
             print(f"Batch interrupted by memory guard ({reason})", file=sys.stderr, flush=True)
-            os.kill(pid, signal.SIGINT)
+            os.kill(guard.pid, signal.SIGINT)
         return
+
+
+def _check(timeout: float, limit_mib: int) -> None:
+    if not 0 <= timeout < float("inf") or not isinstance(limit_mib, int) or limit_mib < 1:
+        raise ValueError("invalid batch timeout or memory limit")
+
+
+def _needs_no_slot() -> bool:
+    """Whether there is no slot here, or this process already runs inside one."""
+    if sys.platform != "darwin" or os.environ.get(_SWITCH) == "0":
+        return True
+    pid = os.getpid()
+    if getattr(_local, "pid", None) == pid:
+        return True
+    owner = os.environ.get(_OWNER, "")
+    if not (owner.isdecimal() and len(owner) <= 10 and 1 < int(owner) < 2**31):
+        return False
+    return int(owner) != pid and pid in _tree(int(owner))
+
+
+def child_environment(limit_mib: int) -> dict[str, str]:
+    """What tells a child process that this process holds the slot it runs in, and its budget.
+
+    Put it in the child's environment only. In this process's own it would lend the slot to
+    every other child.
+    """
+    return {_OWNER: str(os.getpid()), _LIMIT: str(limit_mib)}
+
+
+@contextlib.contextmanager
+def hold_slot(*, timeout: float, limit_mib: int) -> Iterator[None]:
+    """Take the slot :func:`batch_slot` takes, for a job in a child process.
+
+    Nothing is watched and this process's environment stays as it is: the caller stops the
+    child when a :class:`MemoryGuard` says so. Raises ``TimeoutError`` when the slot stays
+    busy or memory pressure critical.
+    """
+    _check(timeout, limit_mib)
+    if _needs_no_slot():
+        yield
+        return
+    with _acquire(timeout, limit_mib=limit_mib):
+        yield
 
 
 @contextlib.contextmanager
@@ -172,38 +253,28 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
     slot, so a short job need not wait for a long one; it gives way first.
     ``EQUITYLAKE_BATCH_SLOT=0`` in the environment turns all of it off.
     """
-    if (
-        sys.platform != "darwin"
-        or os.environ.get(_SWITCH) == "0"
-        or getattr(_local, "pid", None) == os.getpid()
-    ):
+    if limit_mib is None:
+        limit_mib = _memory_mib() // 2 if sys.platform == "darwin" else 1
+    _check(timeout, limit_mib)
+    if _needs_no_slot():
         yield
         return
-    if limit_mib is None:
-        limit_mib = _memory_mib() // 2
-    if not 0 <= timeout < float("inf") or not isinstance(limit_mib, int) or limit_mib < 1:
-        raise ValueError("invalid batch timeout or memory limit")
     owner = os.environ.get(_OWNER)
-    if owner and owner.isdecimal() and 1 < int(owner) < 2**31:
-        if int(owner) != os.getpid() and os.getpid() in _tree(int(owner)):
-            yield
-            return
     with _acquire(timeout, limit_mib=limit_mib):
         pid = os.getpid()
-        if max(_memory(pid)) > limit_mib * _MIB:
+        if max(process_memory(pid)) > limit_mib * _MIB:
             raise MemoryError("process already over batch memory limit")
         stop = threading.Event()
         monitor = threading.Thread(
             target=_watch,
-            args=(pid, limit_mib * _MIB, stop, _SMALL_GRACE if _is_small(limit_mib) else _GRACE),
+            args=(MemoryGuard(pid, limit_mib), stop),
             daemon=True,
             name="batch-memory",
         )
         monitor.start()
         try:
             _local.pid = pid
-            os.environ[_OWNER] = str(pid)
-            os.environ[_LIMIT] = str(limit_mib)
+            os.environ.update(child_environment(limit_mib))
             yield
         finally:
             stop.set()

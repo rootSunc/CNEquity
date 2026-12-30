@@ -1,6 +1,7 @@
 """Small deterministic tests for batch admission, inherited slots and accounting."""
 
 import os
+import subprocess
 import sys
 import threading
 from types import SimpleNamespace
@@ -19,10 +20,10 @@ def test_recursive_accounting_visits_each_child_once(monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
 def test_pressure_and_busy_lock_reject_before_start(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
-    monkeypatch.setattr(batch, "_pressure", lambda: 4)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 4)
     with pytest.raises(TimeoutError), batch._acquire(0):
         pytest.fail("unexpected admission")
-    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     with batch._acquire(0), pytest.raises(TimeoutError), batch._acquire(0):
         pytest.fail("overlap")
     with batch._acquire(0):
@@ -32,10 +33,10 @@ def test_pressure_and_busy_lock_reject_before_start(tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS footprint counters")
 def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
-    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     monkeypatch.delenv(batch._OWNER, raising=False)
     monkeypatch.delenv(batch._SWITCH, raising=False)
-    assert min(batch._memory(os.getpid())) > 0
+    assert min(batch.process_memory(os.getpid())) > 0
     with pytest.raises(RuntimeError, match="test failure"):
         with batch.batch_slot(timeout=0), batch.batch_slot(timeout=0):
             assert os.environ[batch._OWNER] == str(os.getpid())
@@ -48,7 +49,7 @@ def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
 def test_a_small_job_runs_beside_a_large_one_but_not_beside_another(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
-    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     monkeypatch.setattr(batch, "_memory_mib", lambda: 8000)
     with batch._acquire(0, limit_mib=4000), batch._acquire(0, limit_mib=1000):
         for limit in (None, 1001, 1000):
@@ -58,14 +59,15 @@ def test_a_small_job_runs_beside_a_large_one_but_not_beside_another(tmp_path, mo
 
 def test_a_small_job_gives_way_sooner(monkeypatch):
     waited = {}
-    for name, grace in (("large", batch._GRACE), ("small", batch._SMALL_GRACE)):
+    monkeypatch.setattr(batch, "_memory_mib", lambda: 8000)
+    for name, limit in (("large", 4000), ("small", 1000)):
         clock = iter(range(1000))
         polls = []
-        monkeypatch.setattr(batch, "_pressure", lambda polls=polls: polls.append(4) or 4)
-        monkeypatch.setattr(batch, "_memory", lambda pid: (3, 5))
+        monkeypatch.setattr(batch, "memory_pressure", lambda polls=polls: polls.append(4) or 4)
+        monkeypatch.setattr(batch, "process_memory", lambda pid: (3, 5))
         monkeypatch.setattr(batch, "time", SimpleNamespace(monotonic=lambda c=clock: next(c)))
         monkeypatch.setattr(batch.os, "kill", lambda *args: None)
-        batch._watch(1000, 40, threading.Event(), grace)
+        batch._watch(batch.MemoryGuard(1000, limit), threading.Event())
         waited[name] = len(polls)
     assert waited["small"] < waited["large"]
 
@@ -80,17 +82,17 @@ def test_the_switch_runs_without_a_slot(monkeypatch):
 
 def test_budget_interrupts_own_process(monkeypatch):
     notified = []
-    monkeypatch.setattr(batch, "_memory", lambda pid: (25, 45))
-    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "process_memory", lambda pid: (25 << 20, 45 << 20))
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     monkeypatch.setattr(batch.os, "kill", lambda *args: notified.append(args))
-    batch._watch(1000, 40, threading.Event())
+    batch._watch(batch.MemoryGuard(1000, 40), threading.Event())
     assert notified == [(1000, batch.signal.SIGINT)]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
 def test_a_warning_delays_the_start_and_does_not_refuse_it(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot")
-    monkeypatch.setattr(batch, "_pressure", lambda: 2)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 2)
     now, naps = [0.0], []
     monkeypatch.setattr(
         batch,
@@ -123,20 +125,52 @@ def test_only_lasting_critical_pressure_interrupts(monkeypatch, levels, interrup
             stop.set()
         return level
 
-    monkeypatch.setattr(batch, "_pressure", pressure)
-    monkeypatch.setattr(batch, "_memory", lambda pid: (3, 5))
+    monkeypatch.setattr(batch, "memory_pressure", pressure)
+    monkeypatch.setattr(batch, "process_memory", lambda pid: (3, 5))
     monkeypatch.setattr(batch, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     monkeypatch.setattr(batch.os, "kill", lambda *args: notified.append(args))
-    batch._watch(1000, 40, stop)
+    batch._watch(batch.MemoryGuard(1000, 40), stop)
     assert notified == ([(1000, batch.signal.SIGINT)] if interrupted else [])
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS batch slot")
 def test_a_running_job_states_its_budget_and_takes_it_back(monkeypatch, tmp_path):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
-    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     monkeypatch.delenv("EQUITYLAKE_BATCH_OWNER", raising=False)
     monkeypatch.delenv("EQUITYLAKE_BATCH_SLOT", raising=False)
     with batch.batch_slot(timeout=0, limit_mib=6144):
         assert os.environ["EQUITYLAKE_BATCH_LIMIT_MIB"] == "6144"
     assert "EQUITYLAKE_BATCH_LIMIT_MIB" not in os.environ
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS batch slot")
+def test_a_held_slot_is_lent_to_the_named_child_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
+    monkeypatch.delenv("EQUITYLAKE_BATCH_OWNER", raising=False)
+    monkeypatch.delenv("EQUITYLAKE_BATCH_SLOT", raising=False)
+    probe = (
+        "from equitylake_core.app import batch\n"
+        f"batch._lock_file = lambda: __import__('pathlib').Path({str(tmp_path / 'slot.lock')!r})\n"
+        "batch.memory_pressure = lambda: 1\n"
+        "with batch.batch_slot(timeout=0, limit_mib=64000): print('in')\n"
+    )
+
+    def child(extra):
+        return subprocess.run(
+            [sys.executable, "-c", probe], env=os.environ | extra, capture_output=True, text=True
+        )
+
+    before = dict(os.environ)
+    with batch.hold_slot(timeout=0, limit_mib=64000):
+        assert dict(os.environ) == before
+        assert child(batch.child_environment(64000)).stdout == "in\n"
+        assert "TimeoutError" in child({}).stderr
+    assert child({}).stdout == "in\n"
+
+
+@pytest.mark.parametrize("bad", [{"timeout": -1, "limit_mib": 1}, {"timeout": 0, "limit_mib": 0}])
+def test_a_slot_needs_a_sane_budget(bad):
+    with pytest.raises(ValueError), batch.hold_slot(**bad):
+        pytest.fail("unexpected admission")
