@@ -655,6 +655,28 @@ def _record_lost_snapshots(cfg, session: date) -> None:
 _CLOSING_STEP = "market_breadth"
 
 
+def _rederive_closing(cfg, engine: JobEngine, session: date) -> None:
+    """Derive breadth again when the owed-bar retry changed the rows it was counted from.
+
+    Without this the session's release is blocked until the next daily update.
+    """
+    from cnequity.derive.market_breadth import days_due
+
+    try:
+        if not days_due(cfg, session):
+            return
+        status = engine.run_job(
+            "daily:closing",
+            trade_date=session,
+            waves=[WaveConfig(name="closing", parallel=False, steps=[_CLOSING_STEP])],
+        )["status"]
+    except RunLockError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — the groups already ran; the release check reports it
+        status = f"{type(exc).__name__}: {exc}"
+    click.echo(_("Schedule group {name}: {status}").format(name="closing", status=status), err=True)
+
+
 def _publish_session(cfg, session: date) -> dict | None:
     """Check the session's closing tables and publish the verdict; never fails the update."""
     from cnequity.services.session_release import session_release
@@ -832,6 +854,8 @@ def _run_all_groups(
     ran = [r for r in results if not str(r.get("status", "")).startswith("skipped")]
     if ran and not backfill:
         payload["owed_bars"] = _retry_owed_bars(cfg, schedule_date)
+        if any(_CLOSING_STEP in steps for steps in due.values()):
+            _rederive_closing(cfg, engine, schedule_date)
     if audit_after and ran:
         try:
             audit = engine.run_job(

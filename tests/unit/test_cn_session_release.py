@@ -134,6 +134,7 @@ def daily(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run_cmds, "_run_same_day_first", lambda *_: None)
     monkeypatch.setattr(run_cmds, "_retry_owed_bars", lambda *_: seen.append("owed bars"))
     monkeypatch.setattr(run_cmds, "attach_revision_retention", lambda *_: None)
+    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", lambda *_: [])
 
     def run(statuses=(), **kwargs):
         engine = Engine(dict(statuses), seen)
@@ -165,6 +166,22 @@ def test_the_close_is_released_before_the_other_groups_run(daily):
     code, payload = daily.run()
     assert daily.seen == ["daily:core", "release", "daily:research", "owed bars", "release"]
     assert (code, payload["release"]["status"]) == (0, "ready")
+
+
+def test_breadth_is_derived_again_when_the_owed_bars_changed_its_inputs(daily, monkeypatch):
+    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", lambda *_: [DAY])
+    code, _payload = daily.run()
+    assert code == 0
+    assert daily.seen[-3:] == ["owed bars", "daily:closing", "release"]
+
+
+def test_a_failed_second_derivation_is_left_to_the_release_check(daily, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("no inputs")
+
+    monkeypatch.setattr("cnequity.derive.market_breadth.days_due", broken)
+    code, _payload = daily.run()
+    assert (code, daily.seen[-1]) == (0, "release")
 
 
 def test_a_failed_side_group_does_not_hold_the_close_back(daily):
