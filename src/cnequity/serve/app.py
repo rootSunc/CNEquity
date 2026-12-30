@@ -568,6 +568,7 @@ def activate_lake(app: FastAPI, config: Config) -> None:
 def reload_lake_config(app: FastAPI) -> Config:
     """Point the running server at the config file after a settings write."""
     from cnequity.config import load_config
+    from cnequity.mcp_server import realtime
     from cnequity.ops.catalog import OpsError
 
     path = app.state.config_path
@@ -579,6 +580,8 @@ def reload_lake_config(app: FastAPI) -> Config:
         raise OpsError(
             _("The config was written, but the service could not reload it; restart serve.")
         ) from exc
+    if app.state.config is not None:
+        realtime.release(app.state.config)
     app.state.config = config
     if app.state.view is not None:
         app.state.view.config = config

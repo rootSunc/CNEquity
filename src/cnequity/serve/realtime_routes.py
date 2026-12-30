@@ -36,6 +36,8 @@ def _config(request: Request):
 def _call(fn, *args, **kwargs) -> dict:
     try:
         return fn(*args, **kwargs)
+    except rt.NoSourceAnswered as exc:
+        raise HTTPException(503, str(exc)) from None
     except ToolError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -216,7 +218,9 @@ def install_realtime_routes(app: FastAPI) -> None:
                 if await request.is_disconnected():
                     return
                 try:
-                    payload = await run_in_threadpool(rt.get_quote, config, symbols=wanted)
+                    # Read again each round: a settings write replaces the config.
+                    now = request.app.state.config or config
+                    payload = await run_in_threadpool(rt.get_quote, now, symbols=wanted)
                 except ToolError as exc:
                     yield f"event: error\ndata: {json.dumps({'detail': str(exc)})}\n\n"
                     return

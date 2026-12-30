@@ -497,13 +497,15 @@ def test_serve_intraday_and_ticks(served, fake):
     assert body["columns"][0] == "time" and body["last"] == 3
 
 
-def test_serve_realtime_errors_are_400(served, fake):
-    from equitylake_core.realtime import RealtimeUnavailable
-
+def test_serve_says_503_when_no_source_answers_and_400_for_a_bad_question(served, fake):
     fake.error = RealtimeUnavailable("all sources down")
     response = served.get("/api/realtime/quote", params={"symbols": "600519"})
-    assert response.status_code == 400
+    assert response.status_code == 503
     assert "no realtime source" in response.json()["detail"]
+    with served.stream("GET", "/api/stream/realtime", params={"symbols": "600519"}) as stream:
+        assert stream.status_code == 503
+    fake.error = UnknownSymbol("moon")
+    assert served.get("/api/realtime/quote", params={"symbols": "moon"}).status_code == 400
 
 
 def test_serve_stream_ends_when_the_session_is_closed(served, fake):

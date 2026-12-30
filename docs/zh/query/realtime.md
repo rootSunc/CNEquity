@@ -54,7 +54,7 @@ cne.quote(symbols, *, depth=False, source="auto", config=None) -> polars.DataFra
 |---|---|
 | `symbols` | 一个代码或代码列表，写法见上文；每次最多 800 只 |
 | `depth` | 为 `True` 时附加五档盘口：`bid1`–`bid5`、`ask1`–`ask5` 和对应的 `bid_vol1`… `ask_vol5` |
-| `source` | `auto` 按默认顺序选源；也可以只问一家：`tencent`、`sina`、`tdx_protocol` |
+| `source` | `auto` 按默认顺序选源，跳过配置中关闭的源；也可以只问一家：`tencent`、`sina`、`tdx_protocol` |
 | `config` | 湖的配置或配置文件路径；默认按 `load()` 的顺序查找，找不到就不用湖。`config=False` 明确不用湖 |
 
 行的顺序与传入的顺序一致，重复的代码只返回一行。哪家都没给出行情的代码不出现在结果里，原因写在凭证的 `missing` 里；全部没有结果时抛 `RealtimeUnavailable`。1 秒内重复查同一只代码直接用上次的结果，不再请求。
@@ -619,7 +619,7 @@ interval = 10                # 秒；自选至少 3，全市场默认 60、至�
 | `GET /api/realtime/options?underlying=510300&expiry=2701` 或 `?symbols=IO2701C3900` | 期权链（可加 `sort`、`top`），或最多 80 个合约的行情 |
 | `GET /api/stream/realtime?symbols=…&interval=3` | 服务器推送事件：第一帧是全部行，之后只推有变化的行；午休时继续，收盘后发 `end` 事件并结束；间隔至少 3 秒 |
 
-参数有误或没有源给出行情时返回 400。设置了 `--token` 时同样需要令牌。
+参数有误返回 400；没有源给出行情时返回 503，`detail` 写明每个源是请求失败还是已在配置中关闭。设置了 `--token` 时同样需要令牌。
 
 ## 错误 {#errors}
 

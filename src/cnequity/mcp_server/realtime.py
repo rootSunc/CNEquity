@@ -267,8 +267,16 @@ MOVER_UNITS = (
 #: The most trades one ``get_ticks`` call returns.
 MAX_TICKS = 2000
 
+#: One client per config object. A client keeps its config, so an id stays that
+#: config's for as long as it is here.
 _clients: dict[int, Any] = {}
 _lock = threading.Lock()
+#: Seconds a released client stays open for the calls already using it.
+RELEASE_AFTER = 60.0
+
+
+class NoSourceAnswered(ToolError):
+    """The question was fine; every source was down, resting or switched off."""
 
 
 def _client(config: Config):
@@ -279,6 +287,17 @@ def _client(config: Config):
         if client is None:
             client = _clients[id(config)] = Client(config, limits=LIMITS)
         return client
+
+
+def release(config: Config) -> None:
+    """Close *config*'s client, if it has one: that config has been replaced."""
+    with _lock:
+        client = _clients.pop(id(config), None)
+    if client is None:
+        return
+    closing = threading.Timer(RELEASE_AFTER, client.close)
+    closing.daemon = True
+    closing.start()
 
 
 def get_quote(config: Config, *, symbols: Any, depth: bool = False) -> dict:
@@ -616,7 +635,7 @@ def _answer(ask, depth: bool, *, columns=COLUMNS, units: str = UNITS) -> dict:
     except (RealtimeLimitError, ValueError) as exc:
         raise ToolError(str(exc)) from None
     except RealtimeUnavailable as exc:
-        raise ToolError(f"no realtime source answered: {exc}") from None
+        raise NoSourceAnswered(f"no realtime source answered: {exc}") from None
     return payload(result, depth=depth, columns=columns, units=units)
 
 

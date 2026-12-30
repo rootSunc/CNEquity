@@ -54,7 +54,7 @@ cne.quote(symbols, *, depth=False, source="auto", config=None) -> polars.DataFra
 |---|---|
 | `symbols` | One symbol or a list, spelled as above; at most 800 per call |
 | `depth` | When `True`, adds the five-level book: `bid1`–`bid5`, `ask1`–`ask5`, and `bid_vol1` … `ask_vol5` |
-| `source` | `auto` picks sources in the default order; or ask one only: `tencent`, `sina`, `tdx_protocol` |
+| `source` | `auto` picks sources in the default order, skipping any switched off in the config; or ask one only: `tencent`, `sina`, `tdx_protocol` |
 | `config` | The lake's config or the path to its config file. By default it is found the way `load()` finds it, and no lake is used when there is none; `config=False` asks for no lake |
 
 Rows come in the order asked, and a symbol given twice comes back once. A symbol no source answers is left out and named, with the reason, in the receipt's `missing`; when none is answered, `RealtimeUnavailable` is raised. Asking for the same symbol again within a second reuses the last answer without a request.
@@ -619,7 +619,7 @@ A missed stretch cannot be recovered, because no vendor replays its quote page. 
 | `GET /api/realtime/options?underlying=510300&expiry=2701` or `?symbols=IO2701C3900` | An option chain (with `sort` and `top`), or quotes for up to 80 contracts |
 | `GET /api/stream/realtime?symbols=…&interval=3` | Server-sent events. The first frame has every row, later frames only rows that changed. The stream continues through the lunch break and sends an `end` event after the close. The interval is at least 3 seconds |
 
-A bad argument, or no source answering, returns 400. With `--token` set, a token is required here too.
+A bad argument returns 400. No source answering returns 503, and `detail` says for each source whether it failed or is switched off in the config. With `--token` set, a token is required here too.
 
 ## Errors {#errors}
 
