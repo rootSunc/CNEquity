@@ -47,14 +47,33 @@ def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
-def test_a_small_job_runs_beside_a_large_one_but_not_beside_another(tmp_path, monkeypatch):
+def test_two_small_jobs_run_beside_a_large_one_and_no_third(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
     monkeypatch.setattr(batch, "memory_pressure", lambda: 1)
     monkeypatch.setattr(batch, "_memory_mib", lambda: 8000)
     with batch._acquire(0, limit_mib=4000), batch._acquire(0, limit_mib=1000):
-        for limit in (None, 1001, 1000):
-            with pytest.raises(TimeoutError), batch._acquire(0, limit_mib=limit):
-                pytest.fail("overlap")
+        with batch._acquire(0, limit_mib=1000):
+            for limit in (None, 1001, 1000):
+                with pytest.raises(TimeoutError), batch._acquire(0, limit_mib=limit):
+                    pytest.fail("overlap")
+        with batch._acquire(0, limit_mib=1000):
+            pass
+    # Installs from before the second small slot hold this one.
+    assert (tmp_path / "slot-small.lock").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
+def test_a_small_job_starts_at_a_warning_but_not_at_critical(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
+    monkeypatch.setattr(batch, "_memory_mib", lambda: 8000)
+    clock = SimpleNamespace(monotonic=lambda: 0.0, sleep=lambda s: pytest.fail("waited"))
+    monkeypatch.setattr(batch, "time", clock)
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 2)
+    with batch._acquire(3600, limit_mib=1000):
+        pass
+    monkeypatch.setattr(batch, "memory_pressure", lambda: 4)
+    with pytest.raises(TimeoutError), batch._acquire(0, limit_mib=1000):
+        pytest.fail("unexpected admission")
 
 
 def test_a_small_job_gives_way_sooner(monkeypatch):

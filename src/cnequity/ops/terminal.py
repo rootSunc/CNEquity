@@ -343,7 +343,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     os.environ[LAUNCH_SOURCE_ENV] = "terminal"
     error: BaseException | None = None
     try:
-        with job_slot(exclusion, config):
+        with job_slot(exclusion, config, _ARGS.get()):
             yield
     except BaseException as exc:
         error = exc

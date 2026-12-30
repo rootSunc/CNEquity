@@ -406,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     result_path = job_lock_path(args.locks, job.job_id).with_suffix(".result")
     outcome: dict[str, Any] | None = None
     try:
-        slot = job_slot(job.exclusion, _config_or_none(job.payload))
+        slot = job_slot(job.exclusion, _config_or_none(job.payload), job.payload.get("argv"))
         with job_session(jobs, args.locks, job.job_id), slot:
             try:
                 outcome = execute(

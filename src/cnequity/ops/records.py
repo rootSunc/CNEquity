@@ -21,6 +21,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -76,16 +77,42 @@ LABELS = {
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
 
 
-def job_slot(exclusion: str, config=None) -> contextlib.AbstractContextManager[None]:
-    """The machine's batch slot for a job that writes a market.
+#: Event steps that fetch one short feed and fit the small budget. Walking the
+#: announcements does not, so a run with any other step stays a large job.
+_LIGHT_STEPS = frozenset({"news_headlines", "flash_news_wire", "compact"})
+_LIGHT_LIMIT_MIB = 3072
+
+
+def _is_light(argv: Sequence[str] | None, config) -> bool:
+    """Whether ``cne`` *argv* runs one event group made of light steps only."""
+    words = list(argv or ())
+    if words[:2] != ["run", "events"]:
+        return False
+    name = None
+    for at, word in enumerate(words):
+        if word == "--group" and at + 1 < len(words):
+            name = words[at + 1]
+        elif word.startswith("--group="):
+            name = word.partition("=")[2]
+    group = (getattr(config, "events_groups", None) or {}).get(name)
+    return group is not None and bool(group.steps) and _LIGHT_STEPS.issuperset(group.steps)
+
+
+def job_slot(
+    exclusion: str, config=None, argv: Sequence[str] | None = None
+) -> contextlib.AbstractContextManager[None]:
+    """The machine's batch slot for a job that writes a market, running ``cne`` *argv*.
 
     Checks and reports run beside it, and so does a job on a demo or sample lake: a few
-    symbols need no memory budget, and the slot can wait minutes for a busy machine.
+    symbols need no memory budget, and the slot can wait for a busy machine. A news run
+    states a small budget, so it does not queue behind a daily update.
     """
     from equitylake_core.app.batch import batch_slot
 
     if exclusion not in WRITE_CLASSES or is_trial_lake(config):
         return contextlib.nullcontext()
+    if _is_light(argv, config):
+        return batch_slot(limit_mib=_LIGHT_LIMIT_MIB)
     return batch_slot()
 
 

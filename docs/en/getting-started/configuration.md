@@ -167,7 +167,7 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 | `CNE_SOURCE_VANTAGE` | Override `[source_health].vantage` for one run |
 | `CNE_ALLOW_SLEEP` | `1` lets the system go to idle sleep while `cne init` runs |
 | `CNE_SKIP_PREFLIGHT` | `1` skips the network preflight of `cne init`, like `--no-preflight` |
-| `EQUITYLAKE_BATCH_SLOT` | `0` lets jobs that write a lake on macOS run without queueing and without a memory limit. By default one user's jobs run in turn and wait up to 5 minutes to start while system memory is tight; demo and sample lakes do not queue |
+| `EQUITYLAKE_BATCH_SLOT` | `0` lets jobs that write a lake on macOS run without queueing and without a memory limit. By default one user's jobs run in turn and wait up to 1 minute to start while system memory is tight; an event group that only fetches news has a 3 GB budget and, from 24 GB of memory, neither queues behind them nor waits; demo and sample lakes do not queue |
 | `EQUITYLAKE_EXTENSION_DIR`, `EQUITYLAKE_EXTENSION_MIRROR` | A local directory or mirror for the DuckDB extensions the catalog needs, when the official extension site is unreachable |
 | `EQUITYLAKE_READ_CACHE` | `0` turns off this machine's read cache; it is on by default |
 

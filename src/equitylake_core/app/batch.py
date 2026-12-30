@@ -36,13 +36,16 @@ _SWITCH = "EQUITYLAKE_BATCH_SLOT"
 _MIB = 1024**2
 #: macOS pressure levels: 1 normal, 2 warning, 4 critical.
 _NORMAL, _CRITICAL = 1, 4
-#: How long a start waits for other programs to leave the warning level.
-_PATIENCE = 300
+#: How long a large job's start waits for other programs to leave the warning level.
+#: Longer gains little: a machine in use can stay there all day.
+_PATIENCE = 60
 #: How long pressure stays critical before the job gives way.
 _GRACE = 10
-#: A job whose budget is at most this share of memory runs beside a large one, in a
-#: slot of its own, and is the first to give way.
+#: A job whose budget is at most this share of memory runs beside a large one, in one
+#: of the small slots. It starts at the warning level too, and is the first to give way.
 _SMALL_SHARE = 8
+#: How many small jobs run at once: with a large one they stay within 3/4 of memory.
+_SMALL_SLOTS = 2
 _SMALL_GRACE = 3
 _local = threading.local()
 
@@ -115,40 +118,68 @@ def _lock_file() -> Path:
     return Path(root) / f"equity-batch-{os.getuid()}.lock"
 
 
+def _slot_files(limit_mib: int | None) -> list[Path]:
+    path = _lock_file()
+    if not _is_small(limit_mib):
+        return [path]
+    # The first keeps the name earlier versions use, so they and this one see each other.
+    names = ["small", *(f"small-{n}" for n in range(2, _SMALL_SLOTS + 1))]
+    return [path.with_name(f"{path.stem}-{name}{path.suffix}") for name in names]
+
+
+def _open_slot(path: Path) -> int:
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        os.close(fd)
+        raise OSError("unsafe batch lock")
+    return fd
+
+
+def _unlock(fd: int) -> None:
+    import fcntl
+
+    fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _lock_one(fds: list[int]) -> int | None:
+    import fcntl
+
+    for fd in fds:
+        with contextlib.suppress(BlockingIOError):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+    return None
+
+
 @contextlib.contextmanager
 def _acquire(
     timeout: float, patience: float = _PATIENCE, *, limit_mib: int | None = None
 ) -> Iterator[None]:
-    import fcntl
-
-    path = _lock_file()
-    if _is_small(limit_mib):
-        path = path.with_name(f"{path.stem}-small{path.suffix}")
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fds: list[int] = []
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise OSError("unsafe batch lock")
+        for path in _slot_files(limit_mib):
+            fds.append(_open_slot(path))
+        if _is_small(limit_mib):
+            patience = 0
         start = time.monotonic()
         end, calm = start + timeout, start + min(patience, timeout)
         while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                pass
-            else:
-                # A warning is common on a machine in use, so it only delays the start.
+            held = _lock_one(fds)
+            if held is not None:
+                # A warning is common on a machine in use, so it only delays a large start.
                 level = memory_pressure()
                 if level == _NORMAL or (level < _CRITICAL and time.monotonic() >= calm):
                     break
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                _unlock(held)
             remaining = end - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("batch slot busy or memory pressure critical")
             time.sleep(min(0.5, remaining))
         yield
     finally:
-        os.close(fd)
+        for fd in fds:
+            os.close(fd)
 
 
 class MemoryGuard:
@@ -248,9 +279,10 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
     a parent's budget only in its actual descendants. The monitor requests
     normal interruption so transaction rollback and job cleanup can run: when the
     job passes *limit_mib* (default: half of the machine's memory), or when memory
-    pressure stays critical. Pressure at the warning level only delays the start.
-    A job whose *limit_mib* is at most an eighth of the machine's memory takes a second
-    slot, so a short job need not wait for a long one; it gives way first.
+    pressure stays critical. Pressure at the warning level only delays the start, by at
+    most a minute. A job whose *limit_mib* is at most an eighth of the machine's memory
+    takes one of two small slots instead: it waits neither for a large job nor at the
+    warning level, and gives way first.
     ``EQUITYLAKE_BATCH_SLOT=0`` in the environment turns all of it off.
     """
     if limit_mib is None:

@@ -167,7 +167,7 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
 | `CNE_ALLOW_SLEEP` | 设为 `1` 时，`cne init` 运行期间不阻止系统空闲睡眠 |
 | `CNE_SKIP_PREFLIGHT` | 设为 `1` 时跳过 `cne init` 的网络预检，等同 `--no-preflight` |
-| `EQUITYLAKE_BATCH_SLOT` | 设为 `0` 时，macOS 上写湖的任务不排队，也不受内存上限约束。默认同一用户的写湖任务依次运行，系统内存紧张时最多等 5 分钟再开始；演示湖和样例湖不排队 |
+| `EQUITYLAKE_BATCH_SLOT` | 设为 `0` 时，macOS 上写湖的任务不排队，也不受内存上限约束。默认同一用户的写湖任务依次运行，系统内存紧张时最多等 1 分钟再开始；只抓新闻快讯的事件组预算为 3 GB，物理内存 24 GB 起不排在它们后面，也不等；演示湖和样例湖不排队 |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |
 | `EQUITYLAKE_READ_CACHE` | 设为 `0` 时不使用本机的读缓存，默认使用 |
 

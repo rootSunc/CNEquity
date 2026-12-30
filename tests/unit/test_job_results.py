@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+from types import SimpleNamespace
+
+import pytest
 
 from cnequity.cli._shared import emit_json
 from cnequity.ops.job import classify, read_result
@@ -57,3 +60,34 @@ def test_only_a_writing_job_takes_the_machine_slot(monkeypatch):
         with job_slot(exclusion):
             pass
     assert len(taken) == len(WRITE_CLASSES)
+
+
+@pytest.mark.parametrize(
+    ("argv", "small"),
+    [
+        (["run", "events", "--group", "news"], True),
+        (["run", "events", "--group=news", "--config", "c.toml"], True),
+        (["run", "events", "--group", "filings"], False),
+        (["run", "events", "--group", "gone"], False),
+        (["run", "events"], False),
+        (["sync", "--group", "news"], False),
+        (None, False),
+    ],
+)
+def test_only_a_news_run_states_a_small_budget(monkeypatch, argv, small):
+    """A news run took the large slot and waited an hour behind the daily update."""
+    limits = []
+    monkeypatch.setattr(
+        "equitylake_core.app.batch.batch_slot",
+        lambda limit_mib=None: limits.append(limit_mib) or contextlib.nullcontext(),
+    )
+    config = SimpleNamespace(
+        lake_profile=None,
+        events_groups={
+            "news": SimpleNamespace(steps=["news_headlines", "flash_news_wire", "compact"]),
+            "filings": SimpleNamespace(steps=["announcement_index", "news_headlines", "compact"]),
+        },
+    )
+    with job_slot("ingest-events", config, argv):
+        pass
+    assert [limit is not None for limit in limits] == [small]
