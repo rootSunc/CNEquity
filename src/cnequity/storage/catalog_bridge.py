@@ -14,7 +14,7 @@ from cnequity.config.resources import resources_for
 from cnequity.config.retention import revision_keep, revision_keep_days
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.schemas import PRIMARY_KEYS
-from cnequity.meta_layout import LAKE_DIR, lake_dir
+from cnequity.meta_layout import LAKE_DIR, RELEASE_RECORD, lake_dir
 from cnequity.storage.revisions import RevisionStore
 from equitylake_core.catalog import (
     Catalog,
@@ -25,6 +25,7 @@ from equitylake_core.lock import LockTimeout, lake_files, lake_mutation_lock, la
 from equitylake_core.records import (
     current_revision_id,
 )
+from equitylake_core.release import released_objects
 from equitylake_core.retention import FILE_GRACE_HOURS, apply_retention, delete_orphans
 
 
@@ -211,8 +212,9 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
 
     Keeps, of every dataset, the revisions among its ``keep`` (or
     ``[storage.retention].keep_generations``) newest that were current within
-    ``[storage.retention].keep_days``, and every revision a lifecycle hold
-    protects (see :func:`plan_retention`).
+    ``[storage.retention].keep_days``, every revision a lifecycle hold
+    protects (see :func:`plan_retention`), and the snapshot the session
+    release names, which its readers may still ask for.
     """
     from cnequity.storage.lifecycle import LifecycleStore
     from equitylake_core.catalog import CATALOG_FILE
@@ -240,7 +242,11 @@ def catalog_retention(config, *, apply: bool, keep: int | None = None) -> dict |
             **resources_for(config, "maintenance").options(scratch=root / "tmp"),
         ) as catalog:
             result = apply_retention(
-                catalog, keep=keep, held=held, keep_days=keep_days, apply=apply
+                catalog,
+                keep=keep,
+                held=held | released_objects(Path(config.meta_root) / RELEASE_RECORD),
+                keep_days=keep_days,
+                apply=apply,
             )
             # An archived pre-0.25 revision exists only for its hold. Without
             # the hold registry (keep 0) nothing is known to be released.

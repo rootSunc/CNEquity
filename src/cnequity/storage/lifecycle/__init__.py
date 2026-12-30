@@ -24,13 +24,15 @@ from pathlib import Path
 from typing import Any
 
 from cnequity.config.retention import DEFAULT_KEEP_GENERATIONS, revision_keep
-from cnequity.meta_layout import lake_dir
+from cnequity.meta_layout import RELEASE_RECORD, lake_dir
 from cnequity.storage.revisions import (
     _reject_symlink_path,
     sha256_file,
 )
 from equitylake_core.files import write_json_atomic
+from equitylake_core.holds import snapshot_object
 from equitylake_core.lock import lake_mutation_lock
+from equitylake_core.release import released_objects
 
 _TOKEN = re.compile(r"[a-zA-Z0-9_-]+\Z")
 
@@ -527,8 +529,11 @@ class LifecycleStore:
             if keep:
                 for obj in _recent(valid, keep):
                     obj["blocked_reasons"].append("recent_generation")
+        released = released_objects(self.meta / RELEASE_RECORD)
         for obj in objects:
             oid = obj["object_id"]
+            if snapshot_object(obj["snapshot"]) in released:
+                obj["blocked_reasons"].append("session_release")
             if obj["current"]:
                 obj["blocked_reasons"].append("current_generation")
             obj["holds"] = registry["holds"].get(oid, []) if registry else []

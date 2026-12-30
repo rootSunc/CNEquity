@@ -27,6 +27,8 @@ META_DIR = "meta"
 MANIFEST_FILE = Path("manifest.db")
 LAKE_RECORD = Path("lake.json")
 STORAGE_RECORD = Path("storage.json")
+#: The last session whose closing tables were checked, and the snapshot to read it at.
+RELEASE_RECORD = Path("latest_release.json")
 SCHEDULER = Path("scheduler")
 SCHEDULER_MARKERS = SCHEDULER / "markers"
 WEB_SCHEDULER = SCHEDULER / "web"

@@ -16,7 +16,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.schemas import data_version_for
 from cnequity.domain.symbols import is_cdr
-from cnequity.meta_layout import LAKE_RECORD
+from cnequity.meta_layout import LAKE_RECORD, META_DIR, RELEASE_RECORD
 from cnequity.quality.derived_inputs import revised_days
 from cnequity.quality.planned_coverage import owed_cells, partial_days
 from cnequity.query.lake import open_lake
@@ -26,7 +26,7 @@ from equitylake_core.release import build_release, publish_release, stable_lake_
 __all__ = ["RELEASE_FILE", "session_release"]
 
 #: Where the release stands, under the data root.
-RELEASE_FILE = Path("meta") / "latest_release.json"
+RELEASE_FILE = Path(META_DIR) / RELEASE_RECORD
 
 _DAILY = ("daily_bars", "adj_factors", "index_bars", "market_breadth", "trading_status")
 _REQUIRED = (*_DAILY, "instruments", "trading_calendar")

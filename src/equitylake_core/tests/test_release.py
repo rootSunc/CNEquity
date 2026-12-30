@@ -9,7 +9,12 @@ import pytest
 from equitylake_core import release
 from equitylake_core.catalog import read_snapshot
 from equitylake_core.lake import Lake
-from equitylake_core.release import build_release, publish_release, stable_lake_id
+from equitylake_core.release import (
+    build_release,
+    publish_release,
+    released_objects,
+    stable_lake_id,
+)
 from equitylake_core.spec import DatasetSpec, Registry
 
 DAY = date(2026, 2, 4)
@@ -146,3 +151,44 @@ def test_a_table_that_only_follows_renews_the_release_and_never_blocks_it(lake):
     landed = build(lake, also=["news", "absent"])
     assert landed["quality_gate_ok"] and landed["revisions"]["news"]
     assert landed["release_id"] != without["release_id"]
+
+
+def test_retention_keeps_the_released_snapshot_until_the_next_release(lake, tmp_path):
+    from equitylake_core.retention import apply_retention
+
+    target = tmp_path / "meta" / "release.json"
+    assert released_objects(target) == set()
+
+    def expire():
+        with lake.catalog(read_only=False) as catalog:
+            apply_retention(catalog, keep=1, held=released_objects(target), keep_days=0, apply=True)
+
+    first = put(lake, 1.0)
+    publish_release(lake, target, build(lake))
+    # Later writes of any table pass the release by; its readers still ask for its snapshot.
+    for value in (2.0, 3.0):
+        put(lake, value)
+    put(lake, 1.0, "news")
+    expire()
+    assert lake.load("bars", snapshot=first)["close"].to_list() == [1.0]
+
+    second = put(lake, 4.0)
+    publish_release(lake, target, build(lake))
+    put(lake, 5.0)
+    expire()
+    assert lake.load("bars", snapshot=second)["close"].to_list() == [4.0]
+    with lake.catalog() as catalog:
+        assert first not in {
+            row[0]
+            for row in catalog.execute(
+                "SELECT snapshot_id FROM ducklake_snapshots('lake')"
+            ).fetchall()
+        }
+
+
+@pytest.mark.parametrize("text", ["{", "[]", "{}", '{"snapshot": "3"}', '{"snapshot": true}'])
+def test_retention_refuses_a_release_it_cannot_read(tmp_path, text):
+    target = tmp_path / "release.json"
+    target.write_text(text)
+    with pytest.raises(ValueError):
+        released_objects(target)

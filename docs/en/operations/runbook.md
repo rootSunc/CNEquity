@@ -42,7 +42,7 @@ The Today tab in `cne serve` opens with the daily update, schedule, sources, wri
 
 ## Session release {#session-release}
 
-When the group that computes market breadth ends (`core` by default), the daily update checks the tables a reader of the close needs and writes the verdict to `meta/latest_release.json`. It checks again after each later group and when the whole update ends. A program that reads after the close should look at this file first: once `session_date` is the session it expects and `quality_gate_ok` is `true`, read at `snapshot`.
+When the group that computes market breadth ends (`core` by default), the daily update checks the tables a reader of the close needs and writes the verdict to `meta/latest_release.json`. It checks again after each later group and when the whole update ends. A program that reads after the close should look at this file first: once `session_date` is the session it expects and `quality_gate_ok` is `true`, read at `snapshot`. Retention keeps that snapshot until a newer release replaces it.
 
 The tables are `daily_bars`, `adj_factors`, `index_bars`, `market_breadth`, `trading_status`, `instruments` and `trading_calendar`. One that is missing, has no rows for the session, still owes securities or waits to be derived again fails the check, and `quality_issues` says why. Failures in other data, such as news and rankings, do not count.
 

@@ -8,6 +8,7 @@ const reasonText = code => ({
   current_generation: tr("当前版本", "Current version"),
   recent_generation: tr(`最近 ${keepCount} 版`, `Latest ${keepCount} revisions`),
   explicit_hold: tr("审计或人工保留", "Audit or manual hold"),
+  session_release: tr("收盘发布清单正在使用", "Named by the session release"),
   incomplete_batches: tr("仍有未完成批次", "Incomplete batches remain"),
   not_compacted: tr("尚未成功合并", "Not successfully compacted"),
   running: tr("运行中", "Running"),

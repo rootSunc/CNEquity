@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from tests.catalog_seed import publish_rows
 from cnequity.cli._shared import attach_revision_retention
 from cnequity.config import Config, load_config
 from cnequity.config.bootstrap import path_for_toml
+from cnequity.meta_layout import RELEASE_RECORD
 from cnequity.query import catalog_read, load
 from cnequity.storage.catalog_bridge import catalog_retention, lake_root
 from cnequity.storage.lifecycle import LifecycleError, LifecycleStore
@@ -109,6 +111,39 @@ def test_retention_keeps_a_held_revision_and_the_current_one(tmp_path):
 
     assert _retained(cfg, revisions) == [True, False, False, False, True]
     assert _close(cfg, revisions[0]) == [10.0]
+
+
+def _release(cfg: Config, snapshot: int) -> None:
+    path = cfg.meta_root / RELEASE_RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"snapshot": snapshot}), encoding="utf-8")
+
+
+def test_retention_keeps_the_snapshot_the_session_release_names(tmp_path):
+    cfg, revisions = _lake(tmp_path)
+    cfg.revision_keep_generations = 1
+    with Catalog(lake_root(cfg), read_only=True) as catalog:
+        released, _ = revision_snapshot(catalog, "daily_bars", revisions[1].revision_id)
+    _release(cfg, released)
+
+    apply_configured_revision_retention(cfg)
+
+    assert _retained(cfg, revisions) == [False, True, False, False, True]
+    assert _close(cfg, revisions[1]) == [11.0]
+
+
+def test_the_released_snapshot_cannot_be_picked_for_deletion(tmp_path):
+    cfg, revisions = _lake(tmp_path, 3)
+    with Catalog(lake_root(cfg), read_only=True) as catalog:
+        released, _ = revision_snapshot(catalog, "daily_bars", revisions[0].revision_id)
+    _release(cfg, released)
+    store = LifecycleStore(cfg.meta_root)
+    oid = f"revision/daily_bars/{revisions[0].revision_id}"
+
+    held = {o["object_id"]: o["blocked_reasons"] for o in store.inspect(keep=1)["objects"]}
+    assert held[oid] == ["session_release"]
+    with pytest.raises(LifecycleError):
+        store.plan(selected_ids=[oid], keep=1)
 
 
 def _imported_notes(tmp_path, cfg):

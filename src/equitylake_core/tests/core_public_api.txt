@@ -357,6 +357,7 @@ equitylake_core.records.revision_snapshots
 equitylake_core.records.set_current
 equitylake_core.release.build_release
 equitylake_core.release.publish_release
+equitylake_core.release.released_objects
 equitylake_core.release.stable_lake_id
 equitylake_core.repairs.REMOVED
 equitylake_core.repairs.keep_removed

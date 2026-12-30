@@ -17,11 +17,12 @@ from typing import Any
 
 from .catalog import ALIAS
 from .files import write_json_atomic
+from .holds import snapshot_object
 from .lake import Lake
 from .lock import lake_lock
 from .records import CURRENT_TABLE, live_snapshots
 
-__all__ = ["build_release", "publish_release", "stable_lake_id"]
+__all__ = ["build_release", "publish_release", "released_objects", "stable_lake_id"]
 
 SCHEMA_VERSION = 1
 
@@ -130,3 +131,20 @@ def publish_release(lake: Lake, target: Path, payload: dict[str, Any]) -> dict[s
                         return previous
         write_json_atomic(target, payload, sort_keys=True, indent=2)
         return payload
+
+
+def released_objects(target: Path) -> set[str]:
+    """What retention must keep for the readers of the release at *target*.
+
+    Pass it to retention with the lake's other holds, reading it under the lake
+    lock. The release's snapshot then stays until a newer release replaces it.
+    Without a release file there is nothing to keep.
+    """
+    try:
+        payload = json.loads(Path(target).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    snapshot = payload.get("snapshot") if isinstance(payload, dict) else None
+    if not isinstance(snapshot, int) or isinstance(snapshot, bool):
+        raise ValueError(f"{target} is not a session release")
+    return {snapshot_object(snapshot)}
