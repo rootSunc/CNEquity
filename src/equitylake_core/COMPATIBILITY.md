@@ -23,6 +23,7 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 - Adds optional `types` filtering to `equitylake_core.sql.LiquidUniverse` and `split_only` support to `adjustment_macros`.
 - Adds lightweight multi-lake snapshot pinning (`SnapshotPin`, `SnapshotBundle`, `capture_bundle`, `verify_bundle`) to `equitylake_core.research`.
 - Adds `equitylake_core.release`: `build_release` binds the caller's required tables, their current revisions and rule versions, and the check result to one snapshot. `publish_release` writes that to the path the caller names, atomically, and keeps the published release while none of it changed. `stable_lake_id` names a lake by its record or its place.
+- Adds `equitylake_core.source.Policy.disabled` and `SourceDisabled`: a source the user switched off is refused before a request is sent, waited for or counted. `RealtimeClient` skips such a source, records why in its `Attempt`, and does not count it as a failure; a pushed watch whose vendor is off is polled.
 - Tightens `catalog_cache` file-stamp verification (`mtime_ns` + `size` with post-read recheck) and bounds the per-snapshot memo table.
 
 0.3.4 adds public names and keeps the 0.3.3 `Lake.load` arguments. On one lake

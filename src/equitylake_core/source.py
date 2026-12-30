@@ -64,6 +64,7 @@ __all__ = [
     "Response",
     "Retry",
     "Source",
+    "SourceDisabled",
     "Transport",
 ]
 
@@ -82,6 +83,10 @@ class FetchError(RuntimeError):
 
 class BudgetExhausted(FetchError):
     """The source's request budget for this run is spent; the rest stays a gap."""
+
+
+class SourceDisabled(FetchError):
+    """The market has switched the source off (``Policy.disabled``); nothing was sent."""
 
 
 class Retry(Exception):
@@ -173,6 +178,10 @@ class Policy:
     concurrency: int = 1
     #: How this source's requests are sent; ``None`` is the fetcher's own.
     transport: Transport | None = None
+    #: Why the source may not be asked at all (its user switched it off);
+    #: ``None`` when it may. A request to it then ends in
+    #: :class:`SourceDisabled` before anything is sent, waited for or counted.
+    disabled: str | None = None
 
 
 def http_transport(
@@ -222,6 +231,11 @@ class Fetcher:
         #: Requests answered from the archive (``reuse_within``), by source.
         self.reused: dict[str, int] = {}
 
+    def disabled(self, source: str) -> str | None:
+        """Why *source* may not be asked; ``None`` when it may, or is not one of this fetcher's."""
+        policy = self.policies.get(source)
+        return None if policy is None else policy.disabled
+
     def _start(self, request: Request, policy: Policy) -> None:
         """Wait until this request may start: ``min_interval`` after the source's last start.
 
@@ -257,6 +271,8 @@ class Fetcher:
         kept = self._reuse(request, check)
         if kept is not None:
             return kept
+        if policy.disabled is not None:
+            raise SourceDisabled(request, policy.disabled)
         if request.params:
             sep = "&" if "?" in request.url else "?"
             url = request.url + sep + urllib.parse.urlencode(request.params)

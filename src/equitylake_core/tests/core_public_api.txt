@@ -412,6 +412,7 @@ equitylake_core.source.Request
 equitylake_core.source.Response
 equitylake_core.source.Retry
 equitylake_core.source.Source
+equitylake_core.source.SourceDisabled
 equitylake_core.source.Transport
 equitylake_core.source.gather
 equitylake_core.source.http_transport

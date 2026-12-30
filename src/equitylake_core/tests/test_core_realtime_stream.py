@@ -287,6 +287,17 @@ def test_the_other_sources_answer_when_the_streams_vendor_does_not(hubs):
     rounds.close()
 
 
+def test_a_stream_whose_vendor_is_switched_off_is_never_opened(hubs):
+    book = {"AAA": [quote("AAA", 10.0)]}
+    off = Vendor("a", book)
+    off.disabled = "switched off"
+    source = Pusher(book)
+    (only,) = watch(watching(hubs, [off, Vendor("b", book)], source), ["AAA"], rounds=1)
+    assert only.frame["source"].to_list() == ["b"]
+    assert "a: switched off" in only.receipt.warnings[0]
+    assert source.lines == [] and off.sent == []
+
+
 def test_a_closed_session_gives_one_frame_and_opens_nothing(hubs):
     source = Pusher({})
     vendor = Vendor("a", {"AAA": [quote("AAA", 10.0)]})

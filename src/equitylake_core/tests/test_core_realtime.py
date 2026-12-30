@@ -86,6 +86,7 @@ class Vendor:
         self.only = covers
         self.batch = batch
         self.down = False
+        self.disabled: str | None = None
         self.sent: list[str] = []
 
     def covers(self, kind, symbol):
@@ -122,7 +123,7 @@ class Vendor:
         return pl.DataFrame(rows) if rows else pl.DataFrame()
 
     def policy(self):
-        return Policy(self.name, attempts=1, transport=self.transport)
+        return Policy(self.name, attempts=1, transport=self.transport, disabled=self.disabled)
 
 
 def quote(symbol, last, prev=10.0, **extra):
@@ -209,6 +210,38 @@ def test_every_source_failing_raises_with_each_reason():
     assert "first" in message and "HTTP 503" in message
     assert "second" in message and "unreadable body" in message
     assert [a.source for a in caught.value.attempts] == ["first", "second"]
+
+
+def test_a_source_switched_off_is_skipped_and_the_next_one_answers():
+    book = {"AAA": [quote("AAA", 11.0)]}
+    off, on = Vendor("off", book), Vendor("on", book)
+    off.disabled = "switched off"
+    result = client(off, on).quote("AAA")
+    assert result.frame["source"].to_list() == ["on"] and off.sent == []
+    skipped, asked = result.receipt.attempts
+    assert (skipped.source, skipped.asked, skipped.skipped) == ("off", 0, "switched off")
+    assert skipped.errors == () and asked.answered == 1
+
+
+def test_every_source_switched_off_says_so_however_often_it_is_asked():
+    """Being off is not failing: it never becomes "resting after failed calls"."""
+    first, second = Vendor("first", {}), Vendor("second", {})
+    first.disabled = second.disabled = "switched off"
+    rt = client(first, second)
+    for source in ("auto", "auto", "auto", "auto", "first"):
+        with pytest.raises(RealtimeUnavailable, match="first: switched off") as caught:
+            rt.quote("AAA", source=source)
+        assert {a.skipped for a in caught.value.attempts} == {"switched off"}
+    assert first.sent == second.sent == []
+
+
+def test_a_symbol_left_over_names_the_source_that_was_switched_off():
+    off = Vendor("off", {"BBB": [quote("BBB", 9.0)]})
+    off.disabled = "switched off"
+    on = Vendor("on", {"AAA": [quote("AAA", 11.0)]}, covers={"AAA"})
+    result = client(on, off).quote(["AAA", "BBB"])
+    assert result.frame["symbol"].to_list() == ["AAA"]
+    assert result.receipt.missing == {"BBB": "off: switched off"}
 
 
 def test_a_quote_is_reused_for_its_ttl_and_the_age_is_reported():

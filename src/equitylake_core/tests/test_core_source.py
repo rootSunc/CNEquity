@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from equitylake_core.raw import RawArchive
@@ -12,6 +14,7 @@ from equitylake_core.source import (
     Policy,
     Request,
     Response,
+    SourceDisabled,
 )
 
 REQUEST = Request(
@@ -97,6 +100,27 @@ def test_a_spent_budget_sends_nothing_more():
     with pytest.raises(BudgetExhausted, match="budget of 1"):
         fetcher.fetch(REQUEST)
     assert len(wire.sent) == 1
+
+
+def test_a_source_switched_off_is_refused_before_anything_is_sent_waited_for_or_counted():
+    wire = Wire()
+    fetcher = wire.fetcher(Policy("vendor", min_interval=5.0, budget=1, disabled="off in config"))
+    with pytest.raises(SourceDisabled, match="vendor bars/2024-01-02: off in config"):
+        fetcher.fetch(REQUEST)
+    (answer,) = fetcher.fetch_all([REQUEST])
+    assert isinstance(answer, SourceDisabled) and isinstance(answer, FetchError)
+    assert wire.sent == [] and wire.slept == [] and fetcher.requests == {}
+    assert fetcher.disabled("vendor") == "off in config"
+    assert fetcher.disabled("someone else") is None
+
+
+def test_an_archived_answer_still_serves_a_source_switched_off():
+    class Kept:
+        def fresh(self, source, key, max_age):
+            return b"kept"
+
+    fetcher = Wire().fetcher(Policy("vendor", disabled="off in config"), archive=Kept())
+    assert fetcher.fetch(replace(REQUEST, reuse_within=60.0)) == b"kept"
 
 
 def test_pages_follow_what_each_body_says_comes_next():

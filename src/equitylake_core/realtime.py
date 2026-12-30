@@ -354,7 +354,7 @@ class Attempt:
     answered: int
     #: Why requests failed, one line each.
     errors: tuple[str, ...] = ()
-    #: Why it was not asked at all (resting after failures).
+    #: Why it was not asked at all (switched off, or resting after failures).
     skipped: str | None = None
 
 
@@ -645,6 +645,8 @@ class RealtimeClient:
         subscription: StreamSubscription | None = None
         if strangers := [symbol for symbol in symbols if not hub.source.covers(symbol)]:
             refused = f"{vendor} does not push {', '.join(strangers[:3])}"
+        elif disabled := self.fetcher.disabled(vendor):
+            refused = f"{vendor}: {disabled}"
         else:
             try:
                 subscription = hub.subscribe(symbols)
@@ -925,9 +927,12 @@ class RealtimeClient:
         for item in self._candidates(kind, options, source):
             if not remaining:
                 break
-            resting = self._resting(item.name)
-            if resting is not None:
-                routed.attempts.append(Attempt(item.name, 0, 0, skipped=resting))
+            skipped = self.fetcher.disabled(item.name) or self._resting(item.name)
+            if skipped is not None:
+                routed.attempts.append(Attempt(item.name, 0, 0, skipped=skipped))
+                for symbol in remaining:
+                    if item.covers(kind, symbol):
+                        reasons[symbol] = f"{item.name}: {skipped}"
                 continue
             mine = [symbol for symbol in remaining if item.covers(kind, symbol)]
             for symbol in remaining:
