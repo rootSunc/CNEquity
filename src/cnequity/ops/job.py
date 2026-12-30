@@ -309,6 +309,14 @@ def _run(argv: list[str], *, config=None) -> tuple[int | None, str | None, str]:
         return None, "error", redact_log_text(f"{type(exc).__name__}: {exc}", secrets)
 
 
+def _config_or_none(payload: Mapping[str, Any]):
+    """The job's config, or None when it does not load, which :func:`execute` reports."""
+    try:
+        return _load_config(payload)
+    except Exception:  # noqa: BLE001 — reported as the job's outcome
+        return None
+
+
 def execute(job: Job, *, result_path: Path, link_run=None) -> dict[str, Any]:
     """Run *job*'s command and return the outcome to report.
 
@@ -398,7 +406,8 @@ def main(argv: list[str] | None = None) -> int:
     result_path = job_lock_path(args.locks, job.job_id).with_suffix(".result")
     outcome: dict[str, Any] | None = None
     try:
-        with job_session(jobs, args.locks, job.job_id), job_slot(job.exclusion):
+        slot = job_slot(job.exclusion, _config_or_none(job.payload))
+        with job_session(jobs, args.locks, job.job_id), slot:
             try:
                 outcome = execute(
                     job,

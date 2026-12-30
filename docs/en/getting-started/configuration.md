@@ -48,7 +48,7 @@ A full config without `extends` still works, with missing keys falling back to b
 
 | Section | Meaning |
 |---|---|
-| `[data]` | `root`: the lake root. Use different paths for different lakes (production, demo) |
+| `[data]` | `root`: the lake root. Use different paths for different lakes (production, demo). `profile` is written by `cne init --profile demo` or `sample` and marks a demo or sample lake; a full lake has none |
 | `[duckdb]` | `path` (accepts the `{data.root}` placeholder), `memory_limit` (default 2GB), `threads`: resources for query connections. `threads` is unset by default, so queries use every core |
 | `[duckdb.<workload>]` | Optional overrides of `memory_limit`, `threads`, `temp_directory`, and `max_temp_directory_size` for `write`, `audit`, `export`, and `maintenance` connections. Built-in values: 4GB for write and export, 512MB and one thread for audit, 8GB for maintenance |
 | `[query]` | `scan_budget_rows` (default 4000000): the most rows dashboard browsing and MCP `query_dataset` may select before paging |
@@ -59,12 +59,16 @@ A full config without `extends` still works, with missing keys falling back to b
 | Section | Meaning |
 |---|---|
 | `[universe]` | `ingest`: the security classes the daily update covers, `all_a` (Shanghai, Shenzhen, and Beijing A shares, default), `all_a_sh_sz`, or `all_instruments`. It limits what is fetched and is unrelated to research universes; ST, suspended, CDR, and delisted stocks are always kept. `ingest_listed_funds` and `ingest_eligible_etfs` add ETFs and LOFs |
-| `[datasets]` | `best_effort`: best-effort datasets are not scheduled unless listed here (`["all"]` enables all of them). Datasets not enabled show freshness `removed` rather than stale |
+| `[datasets]` | `best_effort`: best-effort datasets are not scheduled unless listed here (`["all"]` enables all of them). `fund_flow_ths` and `sector_fund_flow` are in no default schedule group; add them to one with `steps_add`. Datasets not enabled show freshness `removed` rather than stale |
 | `[datasets.history_from]` | Where this lake's history of a dataset begins, such as `fund_flow = 2023-09-11`; the planner stops counting earlier days as gaps. Move the date earlier to backfill further back |
 | `[datasets.history_until]` | For a dataset whose only source has stopped, where its history ends; later days are no longer owed. Remove the line once a new source is set up |
 | `[incremental]` | `deep_reconciliation_dow` (default 6): the weekday of the weekly deep reconciliation, 0 for every run |
 | `[minute_bars]`, `[trade_ticks]`, `[futures]` | Minute bars, ticks, and futures and options, off by default. Request volume and disk use grow with scope; check usage on a small scope first |
 | `[quote_snapshots]` | Intraday quote recording, off by default: `scope` (`watchlist` uses the codes in `symbols`, `all` every A-share) and `interval` (seconds; a watchlist defaults to 10, at least 3; the whole market to 60, at least 30). `cne schedule` starts `cne realtime record` on trading days and the daily update publishes it; a missed stretch cannot be recovered, see [Realtime quotes](../query/realtime.md#record) |
+| `[financial_statement_items]` | `statements`: who writes the three statements, `dmsk` (default, 30 items) or `f10` (every item) |
+| `[margin_trading]` | `source`: margin detail from `exchange` (default, the SSE and SZSE) or `eastmoney` |
+| `[adj_factors]` | Source and types of adjustment factors, and their cross-check against corporate actions: `crosscheck_enabled`, `crosscheck_tolerance_bps` (default 50), `crosscheck_error_bps` (default 200) |
+| `[sentiment]` | `use_snownlp` (default off; the daily update scores with the lexicon only) and `news_symbol_limit` (default 50, the most securities whose news is fetched on demand) |
 | `[orchestrator]` | Concurrency and retries: `workers`, `tdx_daily_workers`, `source_concurrency` (in-flight requests per source), `batch_size`, `max_retries`, `batch_stale_seconds`, `batch_stall_seconds` |
 | `[on_demand]` | Datasets fetched on demand (default `stock_news`, `research_reports`), triggered by `cne query --dataset X --symbol Y` |
 | `[raw_archive]` | Raw source responses are compressed into `meta/raw`. Request credentials, proxy settings, cookies, and authorization headers are never archived. Register large originals in an external directory with `cne storage raw-external`. `pack_after_days` (default 7, 0 off): `cne run maintain` packs each day older than this into two Parquet files, read in place; preview or run it with `cne storage raw-pack`. The audit re-parses the last 7 days of archived announcement-index, margin, concept-board and industry-membership answers and warns when they do not match the published rows |
@@ -73,7 +77,7 @@ A full config without `extends` still works, with missing keys falling back to b
 
 Each `[sources.<name>]` section controls one source or request channel. `enabled` and `min_interval_seconds` (the cross-process request interval) are common to all of them; EastMoney adds per-host pacing, daily budgets, circuit breakers, and proxy settings, and Baostock adds batch cooldowns. The template comments explain each key. These are conservative client settings, not safe quotas promised by the sources. Write `enabled = false` for sources you do not use instead of deleting their section: a source the config does not mention is on, except `tushare` and `ths_official`, which need your own credential and start off. Switching a source off switches off all its channels (`ths` includes `ths_pages`, `sina` includes `sina_bars`), and ingestion, audits, and realtime quotes stop sending it requests. For TDX, write `enabled = false` under `[tdx_protocol]`.
 
-`[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts). `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically (daily bars compare against Sina batch quotes, about 8 requests for the market). `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
+`[tdx_protocol]` controls the TDX market data protocol (hosts, pacing, timeouts), and `[tdx_protocol.hosts]` lists the hosts probed first; the demo lake uses the same list. `[failover]` configures primary and backup source snapshots and comparisons and never switches the primary source automatically (daily bars compare against Sina batch quotes, about 8 requests for the market). `[exchange_audit]` compares daily bars with the closing prices the exchanges publish; its findings are advisory and never fail a run.
 
 The EastMoney datacenter breaker trips after 3 refused or dropped requests in a row (`datacenter_breaker_strikes`) and is shared by every process. Server errors and dropped connections rest the source for 5, 15, then 60 minutes; an explicit refusal (403, 429, or "system busy" through every retry) rests it for an hour, and a second one until the next day. When the rest ends, one request tests the source, and an answer reopens it. Failures caused by this machine being offline or asleep do not count.
 
@@ -156,10 +160,14 @@ DuckDB spills what exceeds a limit to its temporary directory, which is slower b
 | Variable | Purpose |
 |---|---|
 | `CNE_CONFIG` | Config path, lower precedence than `--config` |
+| `CNE_LANG` | Interface language: `zh_CN` or `en`; follows the system language by default |
 | `CNE_LOG_DIR` | Command log directory, default `{data.root}/logs`. Log files are named `cne-<command>-<UTC time>-<pid>.log` |
 | `CNE_OFFLINE_WAIT_SECONDS` | How many seconds a command that writes the lake waits while this machine is offline, default 1800; 0 never waits, and requests fail at once |
 | `CNE_RATE_LIMIT_ROOT` | Directory of the shared pacing, cooldown, and budget ledgers |
 | `CNE_SOURCE_VANTAGE` | Override `[source_health].vantage` for one run |
+| `CNE_ALLOW_SLEEP` | `1` lets the system go to idle sleep while `cne init` runs |
+| `CNE_SKIP_PREFLIGHT` | `1` skips the network preflight of `cne init`, like `--no-preflight` |
+| `EQUITYLAKE_BATCH_SLOT` | `0` lets jobs that write a lake on macOS run without queueing and without a memory limit. By default one user's jobs run in turn and wait up to 5 minutes to start while system memory is tight; demo and sample lakes do not queue |
 | `EQUITYLAKE_EXTENSION_DIR`, `EQUITYLAKE_EXTENSION_MIRROR` | A local directory or mirror for the DuckDB extensions the catalog needs, when the official extension site is unreachable |
 | `EQUITYLAKE_READ_CACHE` | `0` turns off this machine's read cache; it is on by default |
 

@@ -683,7 +683,7 @@ def _guard_mcp_data_root(cfg, config_path: str) -> None:
         return
     raise click.ClickException(
         _(
-            "This lake has no published data.\n  config:    {value}\n  data.root: {data_root}\nIf this is not your lake: `data.root` is a relative path, resolved against the working directory the client launched this process from. Write both `--config` and `[data].root` as absolute paths.\nIf this really is your lake and it really is empty: `cne init` builds one, `cne init --profile demo` makes a 5-symbol sample in thirty seconds, and `--live` serves symbol lookup and unadjusted daily bars straight from the source with no lake at all."
+            "This lake has no published data.\n  config:    {value}\n  data.root: {data_root}\nIf this is not your lake: `data.root` is a relative path, resolved against the working directory the client launched this process from. Write both `--config` and `[data].root` as absolute paths.\nIf this really is your lake and it really is empty: `cne init` builds one, `cne init --profile demo` builds a 5-stock demo lake in about a minute, and `--live` serves symbol lookup and unadjusted daily bars straight from the source with no lake at all."
         ).format(
             value=resolve_config_path(config_path).resolve(),
             data_root=cfg.data_root,

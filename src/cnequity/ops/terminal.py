@@ -28,6 +28,7 @@ from typing import Any
 
 import click
 
+from cnequity.config.trial import TRIAL_PROFILES
 from cnequity.i18n import N_, _
 
 #: Set inside a job (an executor's worker, or a terminal command that took its
@@ -105,8 +106,13 @@ def _retry(params: dict[str, Any], config) -> str | None:
     )
 
 
+def _init(params: dict[str, Any], config) -> str | None:
+    # A demo or sample builds a lake of its own, not the one *config* names.
+    return None if params.get("profile") in TRIAL_PROFILES else "init"
+
+
 QUEUED: dict[str, Rule] = {
-    "init": _always("init"),
+    "init": _init,
     "sync": _sync,
     "backfill": lambda params, config: None if params.get("plan") else "lake-write",
     "derive": lambda params, config: "lake-write" if params.get("name") else None,
@@ -337,7 +343,7 @@ def _own_job(ctx: click.Context, config, exclusion: str, name: str) -> Iterator[
     os.environ[LAUNCH_SOURCE_ENV] = "terminal"
     error: BaseException | None = None
     try:
-        with job_slot(exclusion):
+        with job_slot(exclusion, config):
             yield
     except BaseException as exc:
         error = exc

@@ -14,7 +14,7 @@ cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER 
 
 `sample` 将合成数据写入 `data/cnequity-sample/`。结果中的 `source=mock` 表明它只适用于安装和查询验证。
 
-还没有其他配置时，`cne query`、`status`、`check` 和 `serve` 会自动打开当前目录下的演示湖或样例湖，并提示用的是哪一个；两个都有时用演示湖。已有正式配置，或换了目录，就要加 `--config configs/cnequity.sample.toml`。采集和写入命令、MCP 服务与 Python 的 `load()` 始终要指明配置。
+还没有其他配置时，`cne query`、`status`、`check`、`serve`、`doctor` 和 `cne mcp --print-config` 会自动打开当前目录下的演示湖或样例湖，并提示用的是哪一个；两个都有时用演示湖。已有正式配置，或换了目录，就要加 `--config configs/cnequity.sample.toml`。采集和写入命令、MCP 服务与 Python 的 `load()` 始终要指明配置。
 
 !!! tip "完全离线的机器"
 
@@ -24,7 +24,7 @@ cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER 
 
 | 命令 | 范围 |
 |---|---|
-| `cne init --profile demo` | 用真实来源采集少量标的和近期日线，写入独立 demo 湖，配置为 `configs/cnequity.demo.toml`。 |
+| `cne init --profile demo` | 用真实来源采集 5 只股票最近 30 个交易日的日线，约 1 分钟，写入独立的演示湖，配置为 `configs/cnequity.demo.toml`。 |
 | `cne init` | `quick`，在配置的证券范围内建立最近约三年的主干数据。 |
 | `cne init --profile full` | 同一证券范围，更深的历史。默认回填起点为 2016-01-01，实际覆盖依数据集和来源而定。 |
 

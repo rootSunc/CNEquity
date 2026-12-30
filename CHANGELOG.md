@@ -7,6 +7,10 @@
 - 修复：配置中关闭腾讯或新浪后，实时行情自动选源直接报错，`cne serve` 返回 500（#87）。现在自动跳过已关闭的源，改问下一个；都不可用时抛 `RealtimeUnavailable`，凭证的 `attempts` 写明哪个源被关闭。报价、分时、逐笔、板块、期货、期权和推送一致。
 - 修复：`[tdx_protocol] enabled = false` 时，实时行情和部分采集步骤仍会连接通达信。
 - 变更：来源是否启用改由同一条规则判断。没写进配置的来源一律视为开启，只有 `tushare` 和 `ths_official` 默认关闭；此前 `exchange`、`cninfo`、`bse`、`eastmoney`、`ths`、`sina`、`baostock`、`nbs` 在部分步骤里按关闭处理。使用 `extends = "builtin"` 或完整模板的配置不受影响；自行精简的配置若不想请求某个来源，请写明 `enabled = false`。
+- 修复：`cne init --profile demo|sample` 不再登记到正式湖的任务队列，也不占它的初始化锁；此前已有正式湖时，试用会和它互相等待。演示湖和样例湖上的任务在 macOS 上不再排批处理队列，内存紧张时此前要静默等 5 分钟。
+- 修复：没有写 `extends` 的配置省略 `[sources.eastmoney].timeout_sec` 和 `[raw_archive].max_payload_bytes` 时，现在取模板的值（30 秒、32 MB）；此前是 15 秒和不限大小。
+- 修复：`economic_calendar`、`economic_events`、`market_holidays` 写进 `[datasets].best_effort` 后仍不会采集；现在随 `macro_risk` 组运行，没写的湖照旧不采集。
+- 改进：模板补上 `[sources.tencent]`、`[sources.tdx_fin]`、`[sources.jin10]` 和 `js_runtime`；演示湖改用模板里的通达信主机。配置文档补齐缺少的配置段和环境变量。
 - 变更：`cne serve` 的实时接口在没有源给出行情时返回 503，参数有误仍返回 400；此前两者都是 400。
 - 修复：在操作页保存设置后，旧配置的实时行情连接没有关闭；同花顺官方数据源在启用前无法检查密钥。
 

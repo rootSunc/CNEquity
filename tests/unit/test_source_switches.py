@@ -209,18 +209,24 @@ def test_with_every_source_off_nothing_is_sent_and_the_error_says_why(tmp_path, 
 
 
 @pytest.mark.parametrize("research", [False, True])
-def test_a_demo_lake_asks_nobody_but_tdx(tmp_path, research):
-    from cnequity.cli.demo import _write_demo_toml, _write_sample_toml
-    from cnequity.domain.source_defaults import DEFAULT_SOURCE_INTERVALS
+def test_building_a_demo_asks_few_sources_and_its_config_switches_none_off(tmp_path, research):
+    """The docs have the reader derive factors and open the quotes page on these lakes."""
+    from cnequity.cli.demo import _load_written_config, _write_demo_toml, _write_sample_toml
+    from cnequity.domain.source_defaults import DEFAULT_SOURCE_INTERVALS, OPT_IN_SOURCES
 
-    _write_demo_toml(tmp_path / "demo.toml", tmp_path / "demo", research=research)
-    demo = load_config(tmp_path / "demo.toml")
     names = set(DEFAULT_SOURCE_INTERVALS) | {"tdx_protocol"}
-    on = {name for name in names if source_enabled(demo, name)}
-    assert on == {"tdx_protocol"} | ({"sina", "sina_bars"} if research else set())
-    _write_sample_toml(tmp_path / "sample.toml", tmp_path / "sample")
-    sample = load_config(tmp_path / "sample.toml")
-    assert not any(source_enabled(sample, name) for name in names)
+
+    def on(config):
+        return {name for name in names if source_enabled(config, name)}
+
+    demo, sample = tmp_path / "demo.toml", tmp_path / "sample.toml"
+    _write_demo_toml(demo, tmp_path / "demo")
+    _write_sample_toml(sample, tmp_path / "sample")
+    building = on(_load_written_config(demo, research=research))
+    assert building == {"tdx_protocol", "bse"} | ({"sina"} if research else set())
+    assert on(_load_written_config(sample)) == set()
+    assert on(load_config(demo)) == names - OPT_IN_SOURCES
+    assert on(load_config(sample)) == names - OPT_IN_SOURCES - {"tdx_protocol"}
 
 
 @pytest.mark.parametrize("source", sorted(KEYED_SOURCES))

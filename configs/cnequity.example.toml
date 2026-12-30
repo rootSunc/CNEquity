@@ -62,7 +62,7 @@ deep_reconciliation_dow = 6
 # appends one line per affected run to `meta/quality/audit_gate.jsonl`, which
 # is what to read before switching this to "block" — a gate turned on without
 # knowing how often it fires is a gate that gets turned off again.
-# Only `error` gates; the 32 checks that emit `warning` never do.
+# Only `error` gates; checks that emit `warning` never do.
 audit_gate = "shadow"
 # Full offline audit of the candidate batch before publishing any pointer.
 # block rejects new errors relative to the committed baseline; shadow reports only.
@@ -141,6 +141,9 @@ datacenter_max_concurrency = 2
 # Keep history and daily bars on one provider's index base; do not splice
 # another provider's board index prices into this series.
 enabled = true
+# Path of Deno, which computes the token 同花顺's data pages (fund_flow_ths) ask
+# for. Unset: found on PATH, then in the usual install locations.
+# js_runtime = "/opt/homebrew/bin/deno"
 # d.10jqka.com.cn (kline). This is a conservative client setting, not an
 # upstream quota or a guarantee against refusals. Keep the board cache enabled.
 min_interval_seconds = 1.0
@@ -227,6 +230,23 @@ min_interval_seconds = 1.0
 # far the per-symbol backstop reaches behind it.
 # Raise it only if you have evidence that Sina revises settled BJ bars.
 reconciliation_lookback_days = 1
+
+# Tencent quotes: the first source realtime quotes ask, before Sina and TDX.
+# No dataset is collected from it.
+[sources.tencent]
+enabled = true
+min_interval_seconds = 0.3
+
+# TDX's financial report packages over HTTP, a peer the financial statements are
+# checked against. `[tdx_protocol]` is the quote protocol and does not switch it.
+[sources.tdx_fin]
+enabled = true
+min_interval_seconds = 1.0
+
+# Jin10 (金十数据) — economic_calendar, economic_events and market_holidays.
+[sources.jin10]
+enabled = true
+min_interval_seconds = 1.0
 
 # BSE official current quote snapshot; primary source for current BJ tip bars
 # and turnover. It is not a history source; historical BJ windows still use Sina.
@@ -546,6 +566,7 @@ ingest_listed_funds = false
 # fail often (news, popularity ranks). The schedule
 # groups below skip them, and freshness reports them as removed, not stale.
 # `cnequity.query.list_datasets()` shows each dataset's support level.
+# `fund_flow_ths` and `sector_fund_flow` are in no group: add one with steps_add.
 #   best_effort = ["all"]
 #   best_effort = ["news_headlines", "flash_news_wire", "hot_rank"]
 # A group's own steps_add naming one also turns it on.
@@ -683,7 +704,8 @@ steps = [
 [job.daily.groups.macro_risk]
 parallel = true
 steps = ["macro_indicators", "share_unlock_schedule", "commodity_bars",
-  "pledge_stats", "compact"]
+  "pledge_stats", "economic_calendar", "economic_events", "market_holidays",
+  "compact"]
 
 [job.daily.groups.research]
 parallel = true

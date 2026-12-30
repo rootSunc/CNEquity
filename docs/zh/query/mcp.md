@@ -8,7 +8,7 @@ description: 把本地 A 股数据湖通过只读 MCP 接给 Claude、ChatGPT、
 
 ```bash
 cne mcp --config /abs/path/to/cnequity.toml            # 已有湖
-cne init --profile demo                                 # 还没有湖：先建一个 5 只股票的小样例
+cne init --profile demo                                 # 还没有湖：先建一个 5 只股票的演示湖
 cne mcp --config /abs/path/to/cnequity.toml --live      # 不建湖：现取现给，不落盘，能力有限
 ```
 

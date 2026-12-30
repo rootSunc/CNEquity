@@ -8,7 +8,7 @@ description: Connect a local China A-share data lake to Claude, ChatGPT, Cursor,
 
 ```bash
 cne mcp --config /abs/path/to/cnequity.toml            # an existing lake
-cne init --profile demo                                 # no lake yet: build a 5-symbol sample first
+cne init --profile demo                                 # no lake yet: build a 5-stock demo lake first
 cne mcp --config /abs/path/to/cnequity.toml --live      # no lake: fetch on demand without writing, limited scope
 ```
 

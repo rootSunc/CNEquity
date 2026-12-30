@@ -19,6 +19,7 @@ from pathlib import Path
 
 import click
 import polars as pl
+import tomllib
 
 from cnequity.cli._shared import (
     DEMO_CONFIG,
@@ -29,7 +30,8 @@ from cnequity.cli._shared import (
     shell_path,
     star_hint_once,
 )
-from cnequity.config import Config, WaveConfig
+from cnequity.config import Config, WaveConfig, load_config
+from cnequity.config.bootstrap import example_toml_text, path_for_toml
 from cnequity.domain.market_time import shanghai_now, shanghai_today
 from cnequity.domain.schemas import validate_dataframe, with_provenance
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_INTERVALS
@@ -106,26 +108,32 @@ def _write_demo_config(path: Path, text: str, *, force: bool) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _demo_sources(*, research: bool = False) -> dict[str, bool]:
-    """Every source off but Sina's under *research*: the demo asks TDX, the sample nobody.
+def _run_sources(profile: str | None, *, research: bool = False) -> dict[str, bool]:
+    """The sources *this command* asks. The config it writes switches none off.
 
-    A source a config does not name is on, so each is named.
+    Later commands on the lake (`cne derive adj_factors`, the quotes page) ask their
+    usual sources. Building it, a sample asks nobody and a demo asks TDX, BSE for the
+    market listing, and Sina for the factors of `--research`.
     """
     switches = dict.fromkeys(sorted(DEFAULT_SOURCE_INTERVALS), False)
-    return {**switches, "sina": research, "sina_bars": research}
+    return {**switches, "bse": profile == "demo", "sina": research}
 
 
-def _sources_toml(*, research: bool = False) -> str:
-    lines = [f"{name} = {str(on).lower()}" for name, on in _demo_sources(research=research).items()]
-    return "\n".join(["[sources]", *lines])
+def _load_written_config(path: Path, *, research: bool = False) -> Config:
+    """The config just written, narrowed to what this command may ask."""
+    cfg = load_config(path)
+    cfg.sources = _run_sources(cfg.lake_profile, research=research)
+    return cfg
 
 
-def _write_demo_toml(
-    path: Path, data_root: Path, *, force: bool = False, research: bool = False
-) -> None:
+def _tdx_hosts_toml() -> str:
+    """The `[tdx_protocol.hosts]` of the packaged template: one host pool for every lake."""
+    hosts = tomllib.loads(example_toml_text())["tdx_protocol"]["hosts"]["standard"]
+    return "\n".join(["[tdx_protocol.hosts]", "standard = [", *(f'    "{h}",' for h in hosts), "]"])
+
+
+def _write_demo_toml(path: Path, data_root: Path, *, force: bool = False) -> None:
     """Persist a tiny config so follow-up ``cne query --config …`` works."""
-    from cnequity.config.bootstrap import path_for_toml
-
     # POSIX form + TOML escape: bare ``C:\Users\…`` is invalid TOML (``\U`` etc.).
     root = path_for_toml(data_root)
     text = f"""# Auto-written by `cne init --profile demo`. Safe to delete with the demo data_root.
@@ -145,15 +153,13 @@ allow_mock = false
 min_interval_ms = 20
 servers = "auto"
 
-{_sources_toml(research=research)}
+{_tdx_hosts_toml()}
 """
     _write_demo_config(path, text, force=force)
 
 
 def _write_sample_toml(path: Path, data_root: Path, *, force: bool = False) -> None:
     """Persist a read-only config for the generated, explicitly synthetic lake."""
-    from cnequity.config.bootstrap import path_for_toml
-
     root = path_for_toml(data_root)
     text = f"""# Auto-written by `cne init --profile sample`.
 # The rows are synthetic and carry source=mock. Never use this lake for research.
@@ -168,42 +174,8 @@ batch_size = 50
 [tdx_protocol]
 enabled = false
 allow_mock = false
-
-{_sources_toml()}
 """
     _write_demo_config(path, text, force=force)
-
-
-def _demo_config(
-    data_root: Path, config_path: Path | None = None, *, research: bool = False
-) -> Config:
-    """Minimal real-source config (workers=1, no mock, TDX only).
-
-    ``research`` also enables Sina, which serves the hfq factors the research
-    view derives; without it ``--research`` died on "source disabled".
-    """
-    return Config(
-        data_root=data_root.resolve(),
-        lake_profile="demo",
-        workers=1,
-        batch_size=50,
-        tdx_enabled=True,
-        tdx_allow_mock=False,
-        tdx_min_interval_ms=20,
-        tdx_servers="auto",
-        # Prefer known-good CN hosts (same pool as the example config).
-        tdx_host_pool=[
-            "120.76.1.198:7709",
-            "123.125.108.101:7709",
-            "114.141.177.118:7709",
-            "27.151.2.113:7709",
-            "182.118.8.9:7709",
-        ],
-        sources=_demo_sources(research=research),
-        failover_enabled=False,
-        daily_waves=[WaveConfig(name="demo", parallel=False, steps=["daily_bars", "compact"])],
-        config_path=config_path,
-    )
 
 
 def _probe_tdx(cfg: Config) -> None:
@@ -745,9 +717,7 @@ def run_sample_demo(
     _banner("1/3", _("Preparing an offline sample lake at {data_root}").format(data_root=data_root))
     click.echo(_("Offline sample: the prices are synthetic, not market data."))
     _write_sample_toml(config_out, data_root, force=force)
-    cfg = _demo_config(data_root, config_path=config_out.resolve())
-    cfg.lake_profile = "sample"
-    cfg.tdx_enabled = False
+    cfg = _load_written_config(config_out)
     init_data_layout(cfg)
 
     _banner(
@@ -825,8 +795,8 @@ def run_demo(
     config_out = config_out or Path(DEMO_CONFIG)
     steps = 8 if research and intraday else 7 if (research or intraday) else 6
     _banner(f"1/{steps}", _("Preparing a demo lake at {data_root}").format(data_root=data_root))
-    _write_demo_toml(config_out, data_root, force=force, research=research)
-    cfg = _demo_config(data_root, config_path=config_out.resolve(), research=research)
+    _write_demo_toml(config_out, data_root, force=force)
+    cfg = _load_written_config(config_out, research=research)
     init_data_layout(cfg)
     attach_log_file(cfg, "init-demo")
     click.echo(f"data_root = {cfg.data_root}")

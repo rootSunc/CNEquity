@@ -7058,13 +7058,13 @@ msgid ""
 "  config:    {value}\n"
 "  data.root: {data_root}\n"
 "If this is not your lake: `data.root` is a relative path, resolved against the working directory the client launched this process from. Write both `--config` and `[data].root` as absolute paths.\n"
-"If this really is your lake and it really is empty: `cne init` builds one, `cne init --profile demo` makes a 5-symbol sample in thirty seconds, and `--live` serves symbol lookup and unadjusted daily bars straight from the source with no lake at all."
+"If this really is your lake and it really is empty: `cne init` builds one, `cne init --profile demo` builds a 5-stock demo lake in about a minute, and `--live` serves symbol lookup and unadjusted daily bars straight from the source with no lake at all."
 msgstr ""
 "这个湖还没有已发布的数据。\n"
 "  配置：     {value}\n"
 "  data.root：{data_root}\n"
 "如果这不是你的湖：`data.root` 是相对路径，会相对客户端拉起这个进程时的工作目录解析。请把 `--config` 和 `[data].root` 都写成绝对路径。\n"
-"如果这确实是你的湖、而且它真的是空的：`cne init` 会建一个，`cne init --profile demo` 三十秒内做出一个 5 只票的样例，而 `--live` 不需要湖也能直接从源头提供标的查找和未复权日线。"
+"如果这确实是你的湖、而且它真的是空的：`cne init` 会建一个，`cne init --profile demo` 约一分钟建好一个 5 只股票的演示湖，而 `--live` 不需要湖也能直接从源头提供标的查找和未复权日线。"
 
 #: cnequity/cli/storage_cmds.py
 #, python-brace-format

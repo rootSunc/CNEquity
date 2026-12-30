@@ -48,7 +48,7 @@ enabled = false
 
 | 段 | 说明 |
 |---|---|
-| `[data]` | `root`：湖根目录。不同的湖（正式湖、演示湖）用不同路径 |
+| `[data]` | `root`：湖根目录。不同的湖（正式湖、演示湖）用不同路径。`profile` 由 `cne init --profile demo` 或 `sample` 写入，标明这是演示湖或样例湖，正式湖不写 |
 | `[duckdb]` | `path`（支持 `{data.root}` 占位符）、`memory_limit`（默认 2GB）、`threads`：查询连接的资源。`threads` 默认不设上限，用满全部核 |
 | `[duckdb.<工作负载>]` | 可选，分别覆盖 `write`、`audit`、`export`、`maintenance` 连接的 `memory_limit`、`threads`、`temp_directory`、`max_temp_directory_size`。内置值：写入和导出 4GB，审计 512MB 单线程，维护 8GB |
 | `[query]` | `scan_budget_rows`（默认 4000000）：控制台数据浏览和 MCP `query_dataset` 在分页前可选中的行数上限 |
@@ -59,12 +59,16 @@ enabled = false
 | 段 | 说明 |
 |---|---|
 | `[universe]` | `ingest`：日更覆盖的证券类别，`all_a`（沪深北 A 股，默认）、`all_a_sh_sz`、`all_instruments`。它只约束取数范围，与研究用的股票池无关；ST、停牌、CDR 和退市股始终保留。`ingest_listed_funds`、`ingest_eligible_etfs` 追加 ETF/LOF |
-| `[datasets]` | `best_effort`：尽力而为档的数据集默认不调度，列在这里才启用（`["all"]` 全部启用）。未启用的数据集新鲜度显示为 `removed` 而不是落后 |
+| `[datasets]` | `best_effort`：尽力而为档的数据集默认不调度，列在这里才启用（`["all"]` 全部启用）。`fund_flow_ths` 和 `sector_fund_flow` 不在默认的调度组里，另用 `steps_add` 加进一个组。未启用的数据集新鲜度显示为 `removed` 而不是落后 |
 | `[datasets.history_from]` | 按数据集写这个湖的历史从哪天开始，如 `fund_flow = 2023-09-11`；规划器不再把更早的日子算作缺口，改早即可往前补 |
 | `[datasets.history_until]` | 唯一来源已经停止的数据集，写历史到哪天为止；之后的日子不再算欠着，接上新来源后删掉这一行 |
 | `[incremental]` | `deep_reconciliation_dow`（默认 6）：每周做一次深度对账的星期，0 每次都做 |
 | `[minute_bars]`、`[trade_ticks]`、`[futures]` | 分钟线、分笔、期货与期权，默认关闭。请求量和磁盘量随范围增长，先在小范围核对用量 |
 | `[quote_snapshots]` | 盘中行情快照录制，默认关闭：`scope`（`watchlist` 用 `symbols` 里的代码，`all` 为全部 A 股）、`interval`（秒，自选默认 10、至少 3；全市场默认 60、至少 30）。`cne schedule` 在交易日自动启动 `cne realtime record`，日更发布；漏录的时段补不回来，见[实时行情](../query/realtime.md#record) |
+| `[financial_statement_items]` | `statements`：三张报表由谁写入，`dmsk`（默认，30 个科目）或 `f10`（全部科目） |
+| `[margin_trading]` | `source`：融资融券明细取自 `exchange`（默认，沪深交易所）或 `eastmoney` |
+| `[adj_factors]` | 复权因子的来源和类型，以及与公司行动的交叉核对：`crosscheck_enabled`、`crosscheck_tolerance_bps`（默认 50）、`crosscheck_error_bps`（默认 200） |
+| `[sentiment]` | `use_snownlp`（默认关闭，日更只用词典打分）、`news_symbol_limit`（默认 50，按需抓新闻的证券数上限） |
 | `[orchestrator]` | 并发与重试：`workers`、`tdx_daily_workers`、`source_concurrency`（每个来源的在途请求上限）、`batch_size`、`max_retries`、`batch_stale_seconds`、`batch_stall_seconds` |
 | `[on_demand]` | 按需抓取的数据集（默认 `stock_news`、`research_reports`），由 `cne query --dataset X --symbol Y` 触发 |
 | `[raw_archive]` | 来源原始响应压缩存到 `meta/raw`。请求凭证、代理设置、Cookie 和 authorization 头一律不存档。大原文可用 `cne storage raw-external` 登记到外置目录。`pack_after_days`（默认 7，0 关闭）：`cne run maintain` 把早于这个天数的日期各打包成两个 Parquet 文件，原地读取，可用 `cne storage raw-pack` 预览或手动执行。审计会把最近 7 天公告索引、两融、概念板块和行业成分的存档响应重新解析，与已发布的行比对，对不上就报警告 |
@@ -73,7 +77,7 @@ enabled = false
 
 `[sources.<名称>]` 每段管一个来源或请求通道：`enabled` 和 `min_interval_seconds`（跨进程的请求间隔）是共同的键，东方财富另有分主机的限速、每日预算、熔断和代理设置，Baostock 有批次冷却。模板注释说明了每个键。这些是客户端的保守设置，不是来源承诺的安全配额；不用的来源写 `enabled = false`，不要靠删配置段表示关闭：没写的来源视为开启，只有需要自备凭证的 `tushare` 和 `ths_official` 默认关闭。关闭一个来源会连同它的所有通道一起关（关 `ths` 也就关了 `ths_pages`，关 `sina` 也就关了 `sina_bars`），采集、审计和实时行情都不再向它发请求。通达信在 `[tdx_protocol]` 下写 `enabled = false`。
 
-`[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
+`[tdx_protocol]` 管通达信行情协议（主机、限速、超时），`[tdx_protocol.hosts]` 是优先探测的主机，演示湖用同一份；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
 
 东方财富数据中心连续 3 次（`datacenter_breaker_strikes`）拒绝或断开请求后会熔断，各进程共用：服务器错误或断线依次停 5、15、60 分钟，明确拒绝（403、429、反复返回“系统繁忙”）先停一小时，再被拒则停到第二天。到时先放一个请求试探，成功即恢复。本机离线或睡眠造成的失败不计入。
 
@@ -156,10 +160,14 @@ memory_limit = "2GB"    # 8GB 机器可用 "4GB"
 | 变量 | 作用 |
 |---|---|
 | `CNE_CONFIG` | 配置路径，优先级低于 `--config` |
+| `CNE_LANG` | 界面语言：`zh_CN` 或 `en`，默认跟随系统语言 |
 | `CNE_LOG_DIR` | 命令日志目录，默认 `{data.root}/logs`。日志文件名为 `cne-<命令>-<UTC 时间>-<进程号>.log` |
 | `CNE_OFFLINE_WAIT_SECONDS` | 写湖的命令在本机离线时最多等待的秒数，默认 1800；0 表示不等，请求直接失败 |
 | `CNE_RATE_LIMIT_ROOT` | 共享限速、冷却和预算账本的目录 |
 | `CNE_SOURCE_VANTAGE` | 单次运行覆盖 `[source_health].vantage` |
+| `CNE_ALLOW_SLEEP` | 设为 `1` 时，`cne init` 运行期间不阻止系统空闲睡眠 |
+| `CNE_SKIP_PREFLIGHT` | 设为 `1` 时跳过 `cne init` 的网络预检，等同 `--no-preflight` |
+| `EQUITYLAKE_BATCH_SLOT` | 设为 `0` 时，macOS 上写湖的任务不排队，也不受内存上限约束。默认同一用户的写湖任务依次运行，系统内存紧张时最多等 5 分钟再开始；演示湖和样例湖不排队 |
 | `EQUITYLAKE_EXTENSION_DIR`、`EQUITYLAKE_EXTENSION_MIRROR` | 湖目录需要的 DuckDB 扩展的本地目录或镜像，官方扩展站点连不上时使用 |
 | `EQUITYLAKE_READ_CACHE` | 设为 `0` 时不使用本机的读缓存，默认使用 |
 

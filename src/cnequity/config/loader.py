@@ -49,6 +49,7 @@ DEFAULT_MAX_RETRIES = 3
 DEFAULT_RETRY_BACKOFF_SECONDS = 5
 DEFAULT_BATCH_STALE_SECONDS = 3600
 DEFAULT_BATCH_STALL_SECONDS = 600
+DEFAULT_RAW_PAYLOAD_BYTES = 32 * 1024 * 1024
 
 try:
     import tomllib
@@ -160,7 +161,7 @@ class Config:
     eastmoney_proxy: str | None = field(default=None, repr=False)
     # Per-request timeout for EastMoneyClient (connect+read). Keep modest so
     # overseas daily groups fail fast instead of 30s × max_retries hangs.
-    eastmoney_timeout_sec: float = 15.0
+    eastmoney_timeout_sec: float = 30.0
     # baostock free-API pacing (full-market history sweeps).
     baostock_batch_size: int = 20
     baostock_batch_rest_seconds: float = 120.0
@@ -385,7 +386,7 @@ class Config:
     raw_archive_enabled: bool = True
     raw_archive_datasets: list[str] = field(default_factory=list)
     raw_archive_compression: str = "gzip"
-    raw_archive_max_payload_bytes: int | None = 32 * 1024 * 1024
+    raw_archive_max_payload_bytes: int | None = DEFAULT_RAW_PAYLOAD_BYTES
     # `cne run maintain` packs archive days at least this old into two Parquet
     # files each (storage/raw_pack.py); 0 leaves every day as loose files.
     raw_archive_pack_after_days: int = 7
@@ -1506,7 +1507,7 @@ def load_config(path: str | Path) -> Config:
         raw_archive_max_payload_bytes=(
             int(raw_archive_raw["max_payload_bytes"])
             if raw_archive_raw.get("max_payload_bytes") is not None
-            else None
+            else DEFAULT_RAW_PAYLOAD_BYTES
         ),
         sources=sources,
         source_intervals=source_intervals,

@@ -46,6 +46,9 @@ def test_every_command_is_queued_or_direct():
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
+        (["init"], "init"),
+        (["init", "--profile", "demo"], None),
+        (["init", "--profile", "sample"], None),
         (["sync"], "ingest-daily"),
         (["sync", "--plan"], None),
         (["sync", "--datasets", "daily_bars"], "ingest-daily"),
@@ -218,3 +221,21 @@ def test_a_command_that_started_a_run_and_failed_still_counts(queued, monkeypatc
     assert CliRunner().invoke(cli, args).exit_code == 1
     [job] = jobs_for(config).list()
     assert public_record(config, job)["state"] == "error"
+
+
+@pytest.mark.parametrize(("profile", "waits"), [(None, True), ("demo", False), ("sample", False)])
+def test_a_job_on_a_trial_lake_takes_no_batch_slot(config, monkeypatch, profile, waits):
+    """The slot can wait minutes for a busy machine; five symbols need no memory budget."""
+    import contextlib
+
+    from cnequity.ops.records import job_slot
+
+    taken = []
+    monkeypatch.setattr(
+        "equitylake_core.app.batch.batch_slot",
+        lambda: taken.append(True) or contextlib.nullcontext(),
+    )
+    config.lake_profile = profile
+    with job_slot("lake-write", config):
+        pass
+    assert bool(taken) is waits

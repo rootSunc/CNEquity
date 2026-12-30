@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from cnequity.config.trial import is_trial_lake
 from cnequity.i18n import N_, _
 from cnequity.serve.display import en, local, zh
 from equitylake_core.app.jobs import Job, Jobs, JobState, shown_state
@@ -75,11 +76,17 @@ LABELS = {
 WRITE_CLASSES = frozenset({"ingest-daily", "ingest-events", "lake-write", "init"})
 
 
-def job_slot(exclusion: str) -> contextlib.AbstractContextManager[None]:
-    """The machine's batch slot for a job that writes; checks and reports run beside it."""
+def job_slot(exclusion: str, config=None) -> contextlib.AbstractContextManager[None]:
+    """The machine's batch slot for a job that writes a market.
+
+    Checks and reports run beside it, and so does a job on a demo or sample lake: a few
+    symbols need no memory budget, and the slot can wait minutes for a busy machine.
+    """
     from equitylake_core.app.batch import batch_slot
 
-    return batch_slot() if exclusion in WRITE_CLASSES else contextlib.nullcontext()
+    if exclusion not in WRITE_CLASSES or is_trial_lake(config):
+        return contextlib.nullcontext()
+    return batch_slot()
 
 
 #: Job priorities; the executor claims a higher one first among waiting jobs.

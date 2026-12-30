@@ -14,7 +14,7 @@ cne query --sql "SELECT symbol, trade_date, close, source FROM daily_bars ORDER 
 
 The sample writes synthetic data to `data/cnequity-sample/`. The result identifies its rows as `source=mock`, for checking installation and queries.
 
-While no other config exists, `cne query`, `status`, `check`, and `serve` open the demo or sample lake in the working directory and say which one they used; the demo lake wins when both exist. Once you have a real config, or from another directory, add `--config configs/cnequity.sample.toml`. Commands that fetch or write, the MCP server, and `load()` in Python always need the config named.
+While no other config exists, `cne query`, `status`, `check`, `serve`, `doctor`, and `cne mcp --print-config` open the demo or sample lake in the working directory and say which one they used; the demo lake wins when both exist. Once you have a real config, or from another directory, add `--config configs/cnequity.sample.toml`. Commands that fetch or write, the MCP server, and `load()` in Python always need the config named.
 
 !!! tip "Fully offline machines"
 
@@ -24,7 +24,7 @@ While no other config exists, `cne query`, `status`, `check`, and `serve` open t
 
 | Command | Scope |
 |---|---|
-| `cne init --profile demo` | Collect recent daily bars for a few symbols from real sources into a separate demo lake, with its config in `configs/cnequity.demo.toml`. |
+| `cne init --profile demo` | Collect the last 30 trading days of daily bars for 5 stocks from real sources into a separate demo lake, in about a minute, with its config in `configs/cnequity.demo.toml`. |
 | `cne init` | The `quick` profile, with about three years of baseline data across the configured universe. |
 | `cne init --profile full` | The same universe with deeper history. The default backfill starts on 2016-01-01, with actual coverage varying by dataset and source. |
 

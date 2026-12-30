@@ -268,13 +268,13 @@ class EastMoneyClient:
         self._last_request = 0.0
         self._proxy = None
         self._proxy_hosts: tuple[str, ...] = ()
-        timeout = 15.0 if timeout_sec is None else float(timeout_sec)
+        timeout = 30.0 if timeout_sec is None else float(timeout_sec)
         if config is not None:
             if getattr(config, "eastmoney_proxy", None):
                 self._proxy = config.eastmoney_proxy
                 self._proxy_hosts = tuple(getattr(config, "eastmoney_proxy_hosts", ()) or ())
             if timeout_sec is None:
-                timeout = float(getattr(config, "eastmoney_timeout_sec", 15.0) or 15.0)
+                timeout = float(getattr(config, "eastmoney_timeout_sec", 30.0) or 30.0)
         self._timeout = timeout
         self.last_route_outcome: dict[str, object] = {}
         self._direct_client: httpx.Client | None = None
