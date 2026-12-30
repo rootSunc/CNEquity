@@ -30,6 +30,8 @@ RELEASE_FILE = Path("meta") / "latest_release.json"
 
 _DAILY = ("daily_bars", "adj_factors", "index_bars", "market_breadth", "trading_status")
 _REQUIRED = (*_DAILY, "instruments", "trading_calendar")
+#: Named in the release, so that a new one follows when it lands, but never holding it back.
+_FOLLOWS = ("valuation_metrics",)
 
 
 def session_release(
@@ -101,7 +103,8 @@ def session_release(
         session=day,
         snapshot=version,
         required=_REQUIRED,
-        data_versions={name: data_version_for(name) for name in _REQUIRED},
+        also=_FOLLOWS,
+        data_versions={name: data_version_for(name) for name in (*_REQUIRED, *_FOLLOWS)},
         issues=problems,
         now=moment,
     )

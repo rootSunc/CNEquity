@@ -28,6 +28,10 @@ _NORMAL, _CRITICAL = 1, 4
 _PATIENCE = 300
 #: How long pressure stays critical before the job gives way.
 _GRACE = 10
+#: A job whose budget is at most this share of memory runs beside a large one, in a
+#: slot of its own, and is the first to give way.
+_SMALL_SHARE = 8
+_SMALL_GRACE = 3
 _local = threading.local()
 
 
@@ -81,6 +85,14 @@ def _memory(pid: int) -> tuple[int, int]:
     return rss, footprint
 
 
+def _memory_mib() -> int:
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // _MIB
+
+
+def _is_small(limit_mib: int | None) -> bool:
+    return limit_mib is not None and limit_mib * _SMALL_SHARE <= _memory_mib()
+
+
 def _lock_file() -> Path:
     # _CS_DARWIN_USER_TEMP_DIR stays the same when a child overrides TMPDIR.
     root = os.confstr(65537)
@@ -90,10 +102,15 @@ def _lock_file() -> Path:
 
 
 @contextlib.contextmanager
-def _acquire(timeout: float, patience: float = _PATIENCE) -> Iterator[None]:
+def _acquire(
+    timeout: float, patience: float = _PATIENCE, *, limit_mib: int | None = None
+) -> Iterator[None]:
     import fcntl
 
-    fd = os.open(_lock_file(), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    path = _lock_file()
+    if _is_small(limit_mib):
+        path = path.with_name(f"{path.stem}-small{path.suffix}")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
@@ -120,7 +137,7 @@ def _acquire(timeout: float, patience: float = _PATIENCE) -> Iterator[None]:
         os.close(fd)
 
 
-def _watch(pid: int, budget: int, stop: threading.Event) -> None:
+def _watch(pid: int, budget: int, stop: threading.Event, grace: float = _GRACE) -> None:
     critical_since = None
     while not stop.wait(0.1):
         try:
@@ -131,7 +148,7 @@ def _watch(pid: int, budget: int, stop: threading.Event) -> None:
             elif critical_since is None:
                 critical_since = time.monotonic()
             if max(rss, footprint) <= budget:
-                if critical_since is None or time.monotonic() - critical_since < _GRACE:
+                if critical_since is None or time.monotonic() - critical_since < grace:
                     continue
             reason = f"rss={rss // _MIB} MiB footprint={footprint // _MIB} MiB pressure={level}"
         except OSError as exc:
@@ -151,6 +168,8 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
     normal interruption so transaction rollback and job cleanup can run: when the
     job passes *limit_mib* (default: half of the machine's memory), or when memory
     pressure stays critical. Pressure at the warning level only delays the start.
+    A job whose *limit_mib* is at most an eighth of the machine's memory takes a second
+    slot, so a short job need not wait for a long one; it gives way first.
     ``EQUITYLAKE_BATCH_SLOT=0`` in the environment turns all of it off.
     """
     if (
@@ -161,7 +180,7 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
         yield
         return
     if limit_mib is None:
-        limit_mib = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2 // _MIB
+        limit_mib = _memory_mib() // 2
     if not 0 <= timeout < float("inf") or not isinstance(limit_mib, int) or limit_mib < 1:
         raise ValueError("invalid batch timeout or memory limit")
     owner = os.environ.get(_OWNER)
@@ -169,13 +188,16 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
         if int(owner) != os.getpid() and os.getpid() in _tree(int(owner)):
             yield
             return
-    with _acquire(timeout):
+    with _acquire(timeout, limit_mib=limit_mib):
         pid = os.getpid()
         if max(_memory(pid)) > limit_mib * _MIB:
             raise MemoryError("process already over batch memory limit")
         stop = threading.Event()
         monitor = threading.Thread(
-            target=_watch, args=(pid, limit_mib * _MIB, stop), daemon=True, name="batch-memory"
+            target=_watch,
+            args=(pid, limit_mib * _MIB, stop, _SMALL_GRACE if _is_small(limit_mib) else _GRACE),
+            daemon=True,
+            name="batch-memory",
         )
         monitor.start()
         try:

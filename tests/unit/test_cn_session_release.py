@@ -66,7 +66,8 @@ def test_a_whole_session_passes_and_names_its_rule_versions(lake):
     checked = release.session_release(lake.root, now=NOW)
     assert checked["session"] == DAY
     assert not checked["issues"]
-    assert set(checked["data_versions"]) == set(checked["required"])
+    assert set(checked["data_versions"]) == {*checked["required"], *checked["also"]}
+    assert checked["also"] == ("valuation_metrics",)
     assert checked["data_versions"]["market_breadth"] == "v2"
     assert checked["lake_id"].startswith("cn-path-")
 
@@ -164,7 +165,14 @@ def daily(tmp_path, monkeypatch, capsys):
 
 def test_the_close_is_released_before_the_other_groups_run(daily):
     code, payload = daily.run()
-    assert daily.seen == ["daily:core", "release", "daily:research", "owed bars", "release"]
+    assert daily.seen == [
+        "daily:core",
+        "release",
+        "daily:research",
+        "release",
+        "owed bars",
+        "release",
+    ]
     assert (code, payload["release"]["status"]) == (0, "ready")
 
 

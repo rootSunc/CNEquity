@@ -42,9 +42,11 @@ cne check
 
 ## 收盘发布清单 {#session-release}
 
-日更在算出市场宽度的那一组（默认 `core`）结束后检查收盘所需的表，把结论写入 `meta/latest_release.json`；全部日更结束时再检查一次。要在收盘后读数的程序，先看这个文件：`session_date` 是期望的交易日，且 `quality_gate_ok` 为 `true`，再按 `snapshot` 读取。
+日更在算出市场宽度的那一组（默认 `core`）结束后检查收盘所需的表，把结论写入 `meta/latest_release.json`；之后每组结束和全部日更结束时各再检查一次。要在收盘后读数的程序，先看这个文件：`session_date` 是期望的交易日，且 `quality_gate_ok` 为 `true`，再按 `snapshot` 读取。
 
 检查的表是 `daily_bars`、`adj_factors`、`index_bars`、`market_breadth`、`trading_status`、`instruments` 和 `trading_calendar`。缺失、没有当天的行、仍有欠缺证券或待重算时不通过，原因列在 `quality_issues`；新闻、热榜等其他数据失败不影响结论。
+
+`valuation_metrics` 通常在首份清单之后才落湖。它的版本也列在 `revisions` 里，落湖后清单随即更新，但缺少它不影响结论；要用当天估值的程序，自行确认快照里有当天的行。
 
 | 字段 | 含义 |
 |---|---|

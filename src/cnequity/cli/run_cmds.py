@@ -771,6 +771,7 @@ def _run_all_groups(
         for name, group in selected
     }
     delivered: set[str] = set()
+    closed = False
     if not backfill:
         _record_lost_snapshots(cfg, schedule_date)
         first = _run_same_day_first(cfg, engine, session, selected, due)
@@ -847,8 +848,10 @@ def _run_all_groups(
         # Numeric max would hide a core failure behind a later advisory one.
         if exit_code == 1 or worst == 0:
             worst = exit_code
-        if _CLOSING_STEP in steps and not backfill:
-            # Readers of the close need not wait for news, rankings and research.
+        closed = closed or _CLOSING_STEP in steps
+        if closed and not backfill:
+            # Readers of the close need not wait for news, rankings and research. A later
+            # group publishes a new release only when a table the release names changed.
             _publish_session(cfg, schedule_date)
     payload: dict = {"groups": results, "repairs": repairs}
     ran = [r for r in results if not str(r.get("status", "")).startswith("skipped")]

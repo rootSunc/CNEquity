@@ -59,31 +59,34 @@ def build_release(
     session: date,
     snapshot: int,
     required: Iterable[str],
+    also: Iterable[str] = (),
     data_versions: Mapping[str, str] | None = None,
     issues: Iterable[str] = (),
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Bind the required tables and quality verdict to a single checked snapshot.
 
-    *data_versions* names the rule version of the required tables that have one.
+    *also* names tables a change in which makes a new release, but which a lake may lack.
+    *data_versions* names the rule version of the named tables that have one.
     *market* and *lake_id* are the caller's labels; the engine does not read them.
     """
     moment = now or datetime.now(timezone.utc)
     if moment.utcoffset() is None:
         raise ValueError("publication time must have a time zone")
-    names = set(required)
+    names, follows = set(required), set(also)
     if not names or not market.strip() or not lake_id.strip():
         raise ValueError("a market, a lake id and the required datasets are needed")
     versions = dict(sorted((data_versions or {}).items()))
-    if unknown := sorted(versions.keys() - names):
-        raise ValueError(f"data versions of tables that are not required: {', '.join(unknown)}")
+    if unknown := sorted(versions.keys() - names - follows):
+        raise ValueError(f"data versions of tables that are not named: {', '.join(unknown)}")
     with lake.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
         # `_revisions` keeps every publish; this table names the current one.
         rows = catalog.execute(
             f"SELECT dataset, revision_id FROM {ALIAS}.{CURRENT_TABLE} "
             f"AT (VERSION => {int(version)})"
         ).fetchall()
-    revisions = {name: str(revision) for name, revision in sorted(rows) if name in names}
+    revisions = {name: str(revision) for name, revision in sorted(rows) if name in names | follows}
+    versions = {n: v for n, v in versions.items() if n in names or n in revisions}
     problems = sorted(set(issues) | {f"missing revision: {n}" for n in names - revisions.keys()})
     payload = {
         "schema_version": SCHEMA_VERSION,

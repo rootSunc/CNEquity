@@ -45,6 +45,31 @@ def test_slot_nesting_and_release_after_error(tmp_path, monkeypatch):
         pass
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")
+def test_a_small_job_runs_beside_a_large_one_but_not_beside_another(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch, "_lock_file", lambda: tmp_path / "slot.lock")
+    monkeypatch.setattr(batch, "_pressure", lambda: 1)
+    monkeypatch.setattr(batch, "_memory_mib", lambda: 8000)
+    with batch._acquire(0, limit_mib=4000), batch._acquire(0, limit_mib=1000):
+        for limit in (None, 1001, 1000):
+            with pytest.raises(TimeoutError), batch._acquire(0, limit_mib=limit):
+                pytest.fail("overlap")
+
+
+def test_a_small_job_gives_way_sooner(monkeypatch):
+    waited = {}
+    for name, grace in (("large", batch._GRACE), ("small", batch._SMALL_GRACE)):
+        clock = iter(range(1000))
+        polls = []
+        monkeypatch.setattr(batch, "_pressure", lambda polls=polls: polls.append(4) or 4)
+        monkeypatch.setattr(batch, "_memory", lambda pid: (3, 5))
+        monkeypatch.setattr(batch, "time", SimpleNamespace(monotonic=lambda c=clock: next(c)))
+        monkeypatch.setattr(batch.os, "kill", lambda *args: None)
+        batch._watch(1000, 40, threading.Event(), grace)
+        waited[name] = len(polls)
+    assert waited["small"] < waited["large"]
+
+
 def test_the_switch_runs_without_a_slot(monkeypatch):
     monkeypatch.setenv(batch._SWITCH, "0")
     monkeypatch.delenv(batch._OWNER, raising=False)

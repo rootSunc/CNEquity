@@ -119,7 +119,7 @@ def test_labels_and_versions_are_checked(lake):
     for wrong in ({"market": " "}, {"lake_id": ""}, {"required": []}):
         with pytest.raises(ValueError, match="needed"):
             build(lake, **{"data_versions": {}, **wrong})
-    with pytest.raises(ValueError, match="not required: news"):
+    with pytest.raises(ValueError, match="not named: news"):
         build(lake, data_versions={"news": "v1"})
     with pytest.raises(ValueError, match="time zone"):
         build(lake, now=datetime(2026, 2, 4))
@@ -135,3 +135,14 @@ def test_a_lake_is_named_by_its_record_or_else_by_its_place(tmp_path):
     assert stable_lake_id(record, tmp_path, prefix="xx") == placed
     record.write_text(json.dumps({"lake_id": "mine"}))
     assert stable_lake_id(record, tmp_path, prefix="xx") == "mine"
+
+
+def test_a_table_that_only_follows_renews_the_release_and_never_blocks_it(lake):
+    put(lake, 1.0)
+    without = build(lake, also=["news", "absent"], data_versions={"bars": "v1", "absent": "v1"})
+    assert without["quality_gate_ok"] and without["data_versions"] == {"bars": "v1"}
+    assert set(without["revisions"]) <= {"bars", "news"}
+    put(lake, 1.0, "news")
+    landed = build(lake, also=["news", "absent"])
+    assert landed["quality_gate_ok"] and landed["revisions"]["news"]
+    assert landed["release_id"] != without["release_id"]
