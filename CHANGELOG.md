@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 修复：Windows 可编辑安装启用原生定时任务时，解析 `direct_url.json` 的本地 `file://` 路径在盘符前多出分隔符，导致无法读取 Git 提交和建立固定副本（#88）；同时兼容转义字符、`localhost` 与 UNC 路径，并统一子进程 UTF-8 解码。
 - 修复：配置中关闭腾讯或新浪后，实时行情自动选源直接报错，`cne serve` 返回 500（#87）。现在自动跳过已关闭的源，改问下一个；都不可用时抛 `RealtimeUnavailable`，凭证的 `attempts` 写明哪个源被关闭。报价、分时、逐笔、板块、期货、期权和推送一致。
 - 修复：`[tdx_protocol] enabled = false` 时，实时行情和部分采集步骤仍会连接通达信。
 - 变更：来源是否启用改由同一条规则判断。没写进配置的来源一律视为开启，只有 `tushare` 和 `ths_official` 默认关闭；此前 `exchange`、`cninfo`、`bse`、`eastmoney`、`ths`、`sina`、`baostock`、`nbs` 在部分步骤里按关闭处理。使用 `extends = "builtin"` 或完整模板的配置不受影响；自行精简的配置若不想请求某个来源，请写明 `enabled = false`。

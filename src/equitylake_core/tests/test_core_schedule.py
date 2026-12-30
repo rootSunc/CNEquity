@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -310,3 +312,137 @@ def test_installed_names_a_version(monkeypatch):
     assert install.installed("no-such-package-here") == "not installed"
     assert install.installed("polars")[0].isdigit()
     assert install.installed_from("/nowhere/bin/market", "market") is None
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("file:///C:/example/repo", r"C:\example\repo"),
+        ("file:///c:/example/repo", r"c:\example\repo"),
+        ("file:///C%3A/example/repo", r"C:\example\repo"),
+        ("file:///C|/example/repo", r"C:\example\repo"),
+        ("file://localhost/C:/example/repo", r"C:\example\repo"),
+        ("file:///C:/my%20repo/a%23b%3Fc%3Bd/%E4%B8%AD%E6%96%87", "C:\\my repo\\a#b?c;d\\中文"),
+        ("file:///C:/", "C:\\"),
+        ("file:///C:", "C:\\"),
+        ("file://server/share/repo", r"\\server\share\repo"),
+        ("file://server/my%20share/my%20repo", r"\\server\my share\my repo"),
+        ("file:////server/share/repo", r"\\server\share\repo"),
+        ("file://///server/share/repo", r"\\server\share\repo"),
+        ("https://example.com/repo.git", None),
+        ("", None),
+    ],
+)
+def test_file_uri_to_text_handles_windows_paths(uri, expected):
+    assert install._file_uri_to_text(uri, windows=True) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        r"C:\example\repo",
+        "C:\\my repo\\a#b?c;d\\中文",
+        r"\\server\share\repo",
+        r"\\server\my share\my repo",
+    ],
+)
+def test_windows_as_uri_round_trips_through_file_uri_to_text(raw):
+    expected = PureWindowsPath(raw)
+    converted = install._file_uri_to_text(expected.as_uri(), windows=True)
+    assert converted is not None
+    assert PureWindowsPath(converted) == expected
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("file:///opt/my%20repo/a%23b%3Fc;d/%E4%B8%AD%E6%96%87", "/opt/my repo/a#b?c;d/中文"),
+        ("file://localhost/opt/repo", "/opt/repo"),
+        ("file://server/share/repo", None),
+        ("https://example.com/repo.git", None),
+        ("", None),
+    ],
+)
+def test_file_uri_to_text_handles_posix_paths(uri, expected):
+    assert install._file_uri_to_text(uri, windows=False) == expected
+
+
+def test_editable_and_installed_round_trip_through_direct_url(tmp_path, monkeypatch):
+    checkout = (tmp_path / "my repo #1").resolve()
+    checkout.mkdir()
+    direct_url = json.dumps({"url": checkout.as_uri(), "dir_info": {"editable": True}})
+
+    class _FakeDist:
+        version = "1.2.3"
+
+        def read_text(self, filename):
+            return direct_url if filename == "direct_url.json" else None
+
+    monkeypatch.setattr(install, "distribution", lambda name: _FakeDist())
+    assert install.editable("market") == checkout
+
+    seen: list[Path] = []
+
+    def fake_git(folder, *arguments):
+        seen.append(folder)
+        if arguments[0] == "rev-parse":
+            return "0123456789abcdef0123456789abcdef01234567\n"
+        return " M README.md\n"
+
+    monkeypatch.setattr(install, "_git", fake_git)
+    assert install.installed("market") == "1.2.3@0123456789ab+edits"
+    assert seen == [checkout, checkout]
+
+
+def test_editable_direct_url_reads_real_git_commit(tmp_path, monkeypatch):
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    checkout = (tmp_path / "my repo #1").resolve()
+    checkout.mkdir()
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run(
+        [
+            *git,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-q",
+            "-m",
+            "init",
+        ],
+        check=True,
+    )
+    expected = subprocess.run(
+        [*git, "rev-parse", "HEAD"], check=True, capture_output=True, encoding="utf-8"
+    ).stdout.strip()[:12]
+    direct_url = json.dumps({"url": checkout.as_uri(), "dir_info": {"editable": True}})
+
+    class _FakeDist:
+        version = "1.2.3"
+
+        def read_text(self, filename):
+            return direct_url if filename == "direct_url.json" else None
+
+    monkeypatch.setattr(install, "distribution", lambda name: _FakeDist())
+    assert install.editable("market") == checkout
+    assert install.installed("market") == f"1.2.3@{expected}"
+
+
+def test_editable_and_installed_ignore_non_file_direct_url(monkeypatch):
+    direct_url = json.dumps({"url": "https://example.com/repo.git", "dir_info": {"editable": True}})
+
+    class _FakeDist:
+        version = "1.2.3"
+
+        def read_text(self, filename):
+            return direct_url if filename == "direct_url.json" else None
+
+    monkeypatch.setattr(install, "distribution", lambda name: _FakeDist())
+    assert install.editable("market") is None
+    assert install.installed("market") == "1.2.3"

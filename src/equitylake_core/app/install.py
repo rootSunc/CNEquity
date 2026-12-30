@@ -32,7 +32,7 @@ import tempfile
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlsplit
 
 __all__ = [
     "editable",
@@ -55,7 +55,11 @@ class InstallError(RuntimeError):
 def _git(folder: Path, *arguments: str) -> str | None:
     try:
         done = subprocess.run(
-            ["git", "-C", str(folder), *arguments], capture_output=True, text=True, timeout=10
+            ["git", "-C", str(folder), *arguments],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -70,12 +74,52 @@ def _origin(name: str) -> dict | None:
     return json.loads(source) if source else None
 
 
+def _file_uri_to_text(url: str, *, windows: bool) -> str | None:
+    """Convert a ``file:`` URI (RFC 8089 / PEP 610) to a filesystem path string."""
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() != "file":
+        return None
+    netloc = unquote(parsed.netloc)
+    path = unquote(parsed.path)
+    is_local = not netloc or netloc.lower() == "localhost"
+    if not windows:
+        if not is_local or not path:
+            return None
+        return path
+    if not is_local:
+        return f"\\\\{netloc}" + path.replace("/", "\\")
+    if path.startswith("///"):
+        rest = path.lstrip("/").replace("/", "\\")
+        return f"\\\\{rest}" if rest else None
+    if path.startswith("//"):
+        return path.replace("/", "\\")
+    rest = path[1:] if path.startswith("/") else path
+    if (
+        len(rest) >= 2
+        and rest[0].isascii()
+        and rest[0].isalpha()
+        and rest[1] in (":", "|")
+        and (len(rest) == 2 or rest[2] in ("/", "\\"))
+    ):
+        tail = rest[2:].replace("/", "\\") or "\\"
+        return f"{rest[0]}:{tail}"
+    if not path:
+        return None
+    return path.replace("/", "\\")
+
+
+def _file_uri_to_path(url: str) -> Path | None:
+    text = _file_uri_to_text(url, windows=sys.platform == "win32")
+    return Path(text) if text is not None else None
+
+
 def editable(name: str) -> Path | None:
     """The checkout *name* runs from in editable mode, if it does."""
     origin = _origin(name)
     if not origin or not (origin.get("dir_info") or {}).get("editable"):
         return None
-    return Path(unquote(urlparse(origin["url"]).path))
+    url = origin.get("url")
+    return _file_uri_to_path(url) if isinstance(url, str) else None
 
 
 def installed(name: str) -> str:
@@ -90,11 +134,13 @@ def installed(name: str) -> str:
     if vcs.get("commit_id"):
         commit = str(vcs["commit_id"])[:12]
     elif (origin.get("dir_info") or {}).get("editable"):
-        folder = Path(unquote(urlparse(origin["url"]).path))
-        head = _git(folder, "rev-parse", "HEAD")
-        if head:
-            edits = _git(folder, "status", "--porcelain", "--untracked-files=no")
-            commit = head.strip()[:12] + ("+edits" if edits else "")
+        url = origin.get("url")
+        folder = _file_uri_to_path(url) if isinstance(url, str) else None
+        if folder is not None:
+            head = _git(folder, "rev-parse", "HEAD")
+            if head:
+                edits = _git(folder, "status", "--porcelain", "--untracked-files=no")
+                commit = head.strip()[:12] + ("+edits" if edits else "")
     return f"{version}@{commit}" if commit else version
 
 
@@ -145,7 +191,11 @@ def tool_script(tools: Path, package: str, script: str) -> Path:
 
 def _run(arguments: list[str], env: dict[str, str] | None = None) -> str:
     done = subprocess.run(
-        arguments, capture_output=True, text=True, env={**os.environ, **env} if env else None
+        arguments,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, **env} if env else None,
     )
     if done.returncode != 0:
         raise InstallError(f"{' '.join(arguments)}: {(done.stderr or done.stdout).strip()}")
@@ -350,9 +400,10 @@ def installed_from(executable: str, package: str) -> str | None:
     )
     try:
         done = subprocess.run(
-            [str(python), "-c", probe, package],
+            [str(python), "-X", "utf8", "-c", probe, package],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
