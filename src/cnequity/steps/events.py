@@ -23,6 +23,7 @@ from cnequity.datasets.corporate_actions.source import (
 from cnequity.datasets.corporate_actions.ths import fetch_corporate_actions_ths
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.schemas import with_provenance
+from cnequity.domain.source_routes import require_source, source_enabled
 from cnequity.domain.symbols import filter_ingest_universe
 from cnequity.orchestrator.manifest import Manifest
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
@@ -45,7 +46,6 @@ from cnequity.steps.common import (
     incremental_trade_dates,
     instrument_metadata,
     load_symbols,
-    require_source,
 )
 from cnequity.steps.http_common import (
     run_incremental_fetched,
@@ -409,7 +409,7 @@ def _heal_unrecorded_ex_events(config: Config, trade_date: date, run_id: str, ra
     time this runs, and an unreachable peer must not turn a good day into a
     failed step.
     """
-    if not config.sources.get("tdx_protocol", True):
+    if not source_enabled(config, "tdx_protocol"):
         return 0
     try:
         suspects = unexplained_factor_steps(config, upto=trade_date)
@@ -772,7 +772,7 @@ def _sweep_unswept_fund_history(
     same receipt as a backfill chunk, so a fund is swept once. Best effort: an
     unreachable TDX leaves the funds owed for the next run.
     """
-    if not _funds_ingested(config) or not config.sources.get("tdx_protocol", True):
+    if not _funds_ingested(config) or not source_enabled(config, "tdx_protocol"):
         return 0, None
     try:
         from cnequity.steps.bars.bar_scope import _daily_fund_bar_symbols
@@ -1130,7 +1130,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
             df = with_provenance(df, source=_CANONICAL_BACKFILL, data_version="v1")
 
         if run_flags_of(config).ca_baostock_repair:
-            if not config.sources.get("baostock", False):
+            if not source_enabled(config, "baostock"):
                 raise RuntimeError(
                     "corporate_actions: the Baostock delisted-actions repair requires the baostock source"
                 )
@@ -1207,7 +1207,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
                     else pl.concat([df, repair_df], how="diagonal_relaxed")
                 )
         if run_flags_of(config).ca_ths_repair:
-            if not config.sources.get("ths_bonus", False):
+            if not source_enabled(config, "ths_bonus"):
                 raise RuntimeError(
                     "corporate_actions: the THS delisted-actions repair requires the ths_bonus source"
                 )
@@ -1280,7 +1280,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
                 )
         repair_dates = list(run_flags_of(config).ca_eastmoney_date_repair or [])
         if repair_dates:
-            if not config.sources.get("eastmoney", False):
+            if not source_enabled(config, "eastmoney"):
                 raise RuntimeError(
                     "corporate_actions: the ex-dates repair requires the eastmoney source"
                 )
@@ -1407,7 +1407,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
         tdx_scope = ""
         tdx_ok = False
         tdx_error: str | None = None
-        if config.sources.get("tdx_protocol", True) and trade_date == shanghai_today():
+        if source_enabled(config, "tdx_protocol") and trade_date == shanghai_today():
             try:
                 tdx_rows, tdx_scope = _tdx_primary_events(config, trade_date, run_id, rl)
                 tdx_ok = True
@@ -1415,7 +1415,7 @@ def step_corporate_actions(config: Config, trade_date: date, run_id: str, contex
                 tdx_error = f"{type(exc).__name__}: {exc}"[:200]
                 logger.warning("corporate_actions: TDX primary unavailable (%s)", tdx_error)
         df, findings = pl.DataFrame(), []
-        if config.sources.get("eastmoney", True):
+        if source_enabled(config, "eastmoney"):
             fetch_day = _window_fetcher(config, trade_date, run_id)
 
             try:
@@ -1676,7 +1676,7 @@ def step_corporate_actions_sweep(
     dated in the last month; scheduled weekly in its own group. Rows already
     in the lake are rewritten unchanged.
     """
-    if not config.sources.get("tdx_protocol", True):
+    if not source_enabled(config, "tdx_protocol"):
         return {"rows_written": 0, "status": "skipped", "reason": "tdx_protocol disabled"}
     rl = config.tdx_rate_limit_spec()
     since = trade_date - timedelta(days=_SWEEP_WINDOW_DAYS)
@@ -1783,7 +1783,7 @@ def step_earnings_disclosure_schedule(
 
 @register_step("announcement_index", group="capital", depends_on=["instruments"])
 def step_announcement_index(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    require_source(config, "announcement_index", "cninfo")
+    require_source(config, "cninfo", dataset="announcement_index")
     if backfill_of(config).active:
         return _cninfo_range_backfill(
             config,

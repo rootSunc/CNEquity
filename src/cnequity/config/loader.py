@@ -678,9 +678,8 @@ class Config:
                 value = self.workers
         return max(1, int(value))
 
-    def tdx_rate_limit_spec(self) -> RateLimitSpec | None:
-        if not self.tdx_enabled:
-            return None
+    def tdx_rate_limit_spec(self) -> RateLimitSpec:
+        """TDX's pacing. Whether TDX may be asked at all is ``source_enabled``'s to say."""
         self._validate_source_limits()
         return RateLimitSpec(
             str(self.rate_limit_root),

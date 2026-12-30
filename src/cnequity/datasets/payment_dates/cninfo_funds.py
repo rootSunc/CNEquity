@@ -19,6 +19,7 @@ import polars as pl
 from cnequity._lazy import lazy_attribute
 from cnequity.datasets.announcement_index.cninfo_query import post_with_retry
 from cnequity.datasets.payment_dates.cninfo import _get, _source_date
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.raw_archive import (
     StageWrite,
     run_archive,
@@ -184,7 +185,7 @@ def repair_fund_payment_notices(
     config, run_id: str, existing: pl.DataFrame, *, stage: StageWrite, metrics=None
 ):
     """Archive original responses and stage only unique exact issuer facts."""
-    if existing.is_empty() or not config.sources.get("cninfo", False):
+    if existing.is_empty() or not source_enabled(config, "cninfo"):
         return [], []
     client = httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"})
     done, diagnostics = [], []

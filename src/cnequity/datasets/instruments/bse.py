@@ -27,6 +27,7 @@ import polars as pl
 
 from cnequity.datasets.instruments.cninfo_listings import fetch_listing_calendar
 from cnequity.datasets.trading_status.bse import roster_names
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources.bse import BseMarketDataError
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ def fetch_bse_instruments(trade_date: date, *, client=None, config=None) -> pl.D
         raise BseMarketDataError("BSE instrument board is incomplete; cannot publish roster")
     symbols = sorted(listed)
     dates = {}
-    if symbols and config is not None and config.sources.get("cninfo", False):
+    if symbols and config is not None and source_enabled(config, "cninfo"):
         try:
             dates = fetch_listing_calendar(config, session)
         except (OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:

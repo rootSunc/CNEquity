@@ -3,6 +3,7 @@
 from datetime import date
 
 import polars as pl
+import pytest
 
 from cnequity.datasets.corporate_actions.baostock import (
     fetch_corporate_actions_baostock,
@@ -236,6 +237,7 @@ class _SocketBaostock(_Baostock):
         return super().query_dividend_data(code, year, **kwargs)
 
 
+@pytest.mark.real_source_defaults
 def test_the_archive_captures_the_bytes_the_sdk_read(tmp_path, monkeypatch):
     """The repair must be archivable, and the SDK hands out no bytes.
 

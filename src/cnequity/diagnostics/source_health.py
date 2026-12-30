@@ -46,6 +46,7 @@ from functools import partial
 
 from cnequity.config import Config
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.source_routes import source_enabled
 from cnequity.i18n import N_, Message, _
 from cnequity.sources import leased
 from equitylake_core.files import write_json_atomic
@@ -978,9 +979,7 @@ def _recent_passive_result(
 
 
 def _probe_disabled(probe: SourceProbe, config: Config) -> bool:
-    return (probe.key == "tdx_protocol" and not config.tdx_enabled) or bool(
-        probe.config_key and not config.sources.get(probe.config_key, True)
-    )
+    return bool(probe.config_key) and not source_enabled(config, probe.config_key)
 
 
 def run_probe(probe: SourceProbe, config: Config) -> ProbeResult:

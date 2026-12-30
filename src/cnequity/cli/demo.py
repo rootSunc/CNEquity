@@ -32,6 +32,7 @@ from cnequity.cli._shared import (
 from cnequity.config import Config, WaveConfig
 from cnequity.domain.market_time import shanghai_now, shanghai_today
 from cnequity.domain.schemas import validate_dataframe, with_provenance
+from cnequity.domain.source_defaults import DEFAULT_SOURCE_INTERVALS
 from cnequity.i18n import _
 from cnequity.orchestrator.engine import JobEngine
 from cnequity.run_scope import set_backfill
@@ -105,7 +106,23 @@ def _write_demo_config(path: Path, text: str, *, force: bool) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _write_demo_toml(path: Path, data_root: Path, *, force: bool = False) -> None:
+def _demo_sources(*, research: bool = False) -> dict[str, bool]:
+    """Every source off but Sina's under *research*: the demo asks TDX, the sample nobody.
+
+    A source a config does not name is on, so each is named.
+    """
+    switches = dict.fromkeys(sorted(DEFAULT_SOURCE_INTERVALS), False)
+    return {**switches, "sina": research, "sina_bars": research}
+
+
+def _sources_toml(*, research: bool = False) -> str:
+    lines = [f"{name} = {str(on).lower()}" for name, on in _demo_sources(research=research).items()]
+    return "\n".join(["[sources]", *lines])
+
+
+def _write_demo_toml(
+    path: Path, data_root: Path, *, force: bool = False, research: bool = False
+) -> None:
     """Persist a tiny config so follow-up ``cne query --config …`` works."""
     from cnequity.config.bootstrap import path_for_toml
 
@@ -127,6 +144,8 @@ enabled = true
 allow_mock = false
 min_interval_ms = 20
 servers = "auto"
+
+{_sources_toml(research=research)}
 """
     _write_demo_config(path, text, force=force)
 
@@ -149,6 +168,8 @@ batch_size = 50
 [tdx_protocol]
 enabled = false
 allow_mock = false
+
+{_sources_toml()}
 """
     _write_demo_config(path, text, force=force)
 
@@ -178,12 +199,7 @@ def _demo_config(
             "27.151.2.113:7709",
             "182.118.8.9:7709",
         ],
-        sources={
-            "eastmoney": False,
-            "sina": research,
-            "cninfo": False,
-            "baostock": False,
-        },
+        sources=_demo_sources(research=research),
         failover_enabled=False,
         daily_waves=[WaveConfig(name="demo", parallel=False, steps=["daily_bars", "compact"])],
         config_path=config_path,
@@ -809,7 +825,7 @@ def run_demo(
     config_out = config_out or Path(DEMO_CONFIG)
     steps = 8 if research and intraday else 7 if (research or intraday) else 6
     _banner(f"1/{steps}", _("Preparing a demo lake at {data_root}").format(data_root=data_root))
-    _write_demo_toml(config_out, data_root, force=force)
+    _write_demo_toml(config_out, data_root, force=force, research=research)
     cfg = _demo_config(data_root, config_path=config_out.resolve(), research=research)
     init_data_layout(cfg)
     attach_log_file(cfg, "init-demo")

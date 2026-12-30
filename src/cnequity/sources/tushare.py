@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 import httpx
 import polars as pl
 
+from cnequity.domain.source_routes import keyed_source_ready
 from equitylake_core.files import write_json_atomic
 from equitylake_core.http_policy import (
     SourceCoolingDown,
@@ -99,7 +100,6 @@ def api_url(config) -> str:
 
 def tushare_enabled(config) -> bool:
     """True only when the source is switched on and a token is configured."""
-    from cnequity.domain.datasets import keyed_source_ready
 
     return keyed_source_ready("tushare", config)
 

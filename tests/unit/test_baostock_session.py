@@ -11,6 +11,9 @@ from cnequity.config import Config
 from cnequity.sources.baostock.session import fetch_per_symbol
 from equitylake_core.http_policy import SourceCoolingDown
 
+#: baostock is this file's subject, so it is on as shipped.
+pytestmark = pytest.mark.real_source_defaults
+
 
 class _NoQueryBaostock:
     """A bs stub with just login/logout — queries are driven by the injected fetch."""

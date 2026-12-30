@@ -11,6 +11,7 @@ import httpx
 import polars as pl
 
 from cnequity.datasets.payment_dates.cninfo_funds import parse_fund_payment_pdf
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.raw_archive import (
     StageWrite,
     run_archive,
@@ -95,7 +96,7 @@ def repair_sse_fund_payment_notices(
     config, run_id: str, existing: pl.DataFrame, *, stage: StageWrite, metrics=None
 ):
     """Stage only unique code/date/amount matches from official PDFs."""
-    if existing.is_empty() or not config.sources.get("exchange", False):
+    if existing.is_empty() or not source_enabled(config, "exchange"):
         return [], []
     pending = existing.filter(pl.col("symbol").str.ends_with(".SH"))
     if pending.is_empty():

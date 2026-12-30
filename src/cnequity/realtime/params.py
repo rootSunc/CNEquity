@@ -8,10 +8,11 @@ from datetime import UTC, date, datetime
 
 import polars as pl
 
-from cnequity.datasets.derivatives.params import DATASET, read_day
+from cnequity.datasets.derivatives.params import DATASET, ROUTES, read_day
 from cnequity.domain.derivatives import EXCHANGES
 from cnequity.domain.futures_cost import estimate, resolve_params, validate_options
 from cnequity.domain.market_time import shanghai_now
+from cnequity.domain.source_routes import source_enabled
 from cnequity.realtime.futures import EXCHANGE_ALIASES, FUTURES, FuturesMarket
 from cnequity.realtime.market import previous_session, user_cache_dir
 from equitylake_core.realtime import (
@@ -75,9 +76,7 @@ def parameters(
     else:
         if as_of is not None or revision is not None:
             raise ValueError("as_of and revision require an offline trade_date")
-        disabled = {
-            name for name, enabled in getattr(client.config, "sources", {}).items() if not enabled
-        }
+        disabled = {name for name in ROUTES if not source_enabled(client.config, name)}
         raw, errors = read_day(
             day,
             exchanges,

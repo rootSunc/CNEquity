@@ -12,6 +12,9 @@ from cnequity.datasets.daily_bars.baostock_history import FIELDS, query_history
 from cnequity.sources.baostock.access import hold_baostock_connection
 from equitylake_core.http_policy import SourceCoolingDown, cooldown_status
 
+#: baostock is this file's subject, so it is on as shipped.
+pytestmark = pytest.mark.real_source_defaults
+
 
 class Result:
     error_code = "0"

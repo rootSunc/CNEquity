@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from cnequity.config.loader import ScheduleGroup
 
+from cnequity.domain.source_routes import keyed_source_ready
+
 CADENCES = ("daily", "weekly")
 DEFAULT_SCHEDULE_GROUPS = (
     "core",
@@ -52,7 +54,7 @@ def group_is_runnable(config: Any, group: ScheduleGroup) -> bool:
 
 def _keyed_ready(config: Any, dataset: str) -> bool:
     """A Tushare dataset joins a daily group only while its key passed the last check."""
-    from cnequity.domain.datasets import keyed_source_ready, tushare_backfill_dataset
+    from cnequity.domain.datasets import tushare_backfill_dataset
 
     if config is None or not tushare_backfill_dataset(dataset):
         return True

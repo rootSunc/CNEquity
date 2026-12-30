@@ -8,6 +8,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import split_by_quote_source
 from cnequity.run_scope import backfill_of
 from cnequity.steps.bars import staging
@@ -33,7 +34,7 @@ def _fetch_tip_via_exchange(
     from cnequity.storage import StagingWriter
 
     empty = {"rows_read": 0, "rows_written": 0, "covered": set(), "source_outcomes": {}}
-    if not config.sources.get("exchange", True) or not symbols:
+    if not source_enabled(config, "exchange") or not symbols:
         return empty
     wanted = set(symbols)
     try:
@@ -103,7 +104,7 @@ def _fetch_tip_via_tdx_quotes(
     from cnequity.storage import StagingWriter
 
     empty = {"rows_read": 0, "rows_written": 0, "covered": set()}
-    if not symbols or not getattr(config, "tdx_enabled", True):
+    if not symbols or not source_enabled(config, "tdx_protocol"):
         return empty
     if last_closed_session() != trade_date:
         return empty
@@ -350,7 +351,7 @@ def _fetch_bj_tip_via_bse(
     from cnequity.domain.schemas import data_version_for, with_provenance
     from cnequity.storage import StagingWriter
 
-    if not config.sources.get("bse", True) or not symbols:
+    if not source_enabled(config, "bse") or not symbols:
         return {"rows_read": 0, "rows_written": 0, "covered": set()}
     try:
         quotes = fetch_daily_quotes(trade_date, symbols=set(symbols), config=config)
@@ -402,7 +403,7 @@ def _fetch_bj_tip_via_sina_quotes(
     from cnequity.storage import StagingWriter
 
     empty = {"rows_read": 0, "rows_written": 0, "covered": set()}
-    if not symbols or not config.sources.get("sina", True) or last_closed_session() != trade_date:
+    if not symbols or not source_enabled(config, "sina") or last_closed_session() != trade_date:
         return empty
     try:
         quotes = fetch_daily_bars_sina_quotes(trade_date, symbols, config=config)

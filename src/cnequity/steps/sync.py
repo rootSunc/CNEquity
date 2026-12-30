@@ -17,10 +17,11 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets import eastmoney_reports
 from cnequity.domain.quarters import quarter_end, quarter_label
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.outcomes import SourcePayloadError
 from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.run_scope import backfill_of
-from cnequity.steps.common import add_findings, require_source
+from cnequity.steps.common import add_findings
 from cnequity.steps.http_common import (
     call_with_run_id,
     empty_ok,
@@ -52,7 +53,7 @@ def run_daily(
     *scope* begins the name of the run's archive capture; *options* are
     ``run_incremental_fetched``'s.
     """
-    require_source(config, dataset, source)
+    require_source(config, source, dataset=dataset)
     return run_incremental_fetched(
         config,
         trade_date,
@@ -101,7 +102,7 @@ def run_quarters(
     rest is written. *asks_owed* is off for a report that serves only its
     latest periods.
     """
-    require_source(config, dataset)
+    require_source(config, "eastmoney", dataset=dataset)
     backfill = backfill_of(config).active
     owed = owed_quarters(config, dataset, trade_date) if asks_owed and not backfill else []
     asked = {"owed": [quarter_end(quarter) for quarter in owed]} if asks_owed else {}

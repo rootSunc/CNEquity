@@ -58,11 +58,6 @@ class SnapshotBackfillError(CapabilityLimitError):
     """Raised when backfill is requested for a snapshot-only dataset."""
 
 
-def require_source(config: Config, dataset: str, source: str = "eastmoney") -> None:
-    if not config.sources.get(source, True):
-        raise SourceUnavailableError(f"{dataset}: {source} source disabled in config")
-
-
 def add_findings(result: dict, *findings: dict) -> dict:
     """*result* with *findings* added to those it already reports."""
     if findings:

@@ -30,6 +30,7 @@ from cnequity.datasets.index_constituents.index_notices import (
 )
 from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -83,7 +84,7 @@ def _payload(config, archive, client, spec, *, refresh, run_id):
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             continue
     if refresh:
-        if not config.sources.get(spec["source"], True):
+        if not source_enabled(config, spec["source"]):
             raise ValueError(f"{spec['source']} source disabled")
         response = leased.ask(
             config, spec["source"], lambda: client.get(spec["url"], params=spec["request_params"])

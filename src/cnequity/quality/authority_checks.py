@@ -16,8 +16,8 @@ Catching that needs an outside reading, so these three reach the publisher:
   it by comparing two vendors against each other, which cannot distinguish
   "both right" from "both wrong the same way".
 
-Both cost network requests, so both are gated on their ``[sources.*]`` flag —
-defaulting **off** when the section is absent — and degrade to silence when the
+Both cost network requests, so both are gated on their ``[sources.*]`` flag
+and degrade to silence when the
 source is unreachable, following ``daily_bars_close_crosscheck_findings``.
 
 **Why M2 is not here.** The PBOC publishes 货币供应量 as levels only, and revised
@@ -38,6 +38,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.trading_status import STATUS_DELISTED, normalize_legacy
 from cnequity.query.parquet_scan import (
     has_dataset,
@@ -94,9 +95,7 @@ def _curated_value(config: Config, indicator_id: str, obs_date: date) -> float |
 
 def _macro_pmi_vs_nbs_outcome(config: Config, trade_date: date) -> AuthorityCheckOutcome:
     """Newest curated ``pmi_manufacturing`` against the NBS release for that month."""
-    # Default off, like the sina close cross-check: absent config means an
-    # offline lake, and `cne audit` must not silently start making requests.
-    if not config.sources.get("nbs", False):
+    if not source_enabled(config, "nbs"):
         return AuthorityCheckOutcome("skipped_disabled", [])
     from cnequity.datasets.macro_indicators.nbs_pmi import fetch_latest_pmi
 
@@ -227,7 +226,7 @@ def _st_labels_vs_exchange_outcome(config: Config, trade_date: date) -> Authorit
     TDX had dropped. Judging over either side's full set would report that
     permanently.
     """
-    if not config.sources.get("exchange", False):
+    if not source_enabled(config, "exchange"):
         return AuthorityCheckOutcome("skipped_disabled", [])
     status = _curated_status(config, trade_date)
     if status is None:
@@ -387,7 +386,7 @@ def _daily_bars_vs_exchange_outcome(config: Config, trade_date: date) -> Authori
     Beijing here, and curated additionally carries symbols the equity feeds drop,
     so judging over either side's full set would report a permanent shortfall.
     """
-    if not config.sources.get("exchange", False):
+    if not source_enabled(config, "exchange"):
         return AuthorityCheckOutcome("skipped_disabled", [])
     curated = _curated_daily_bars(config, trade_date)
     if curated.is_empty():

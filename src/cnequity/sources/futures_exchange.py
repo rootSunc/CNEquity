@@ -36,6 +36,7 @@ import httpx
 import polars as pl
 
 from cnequity.config.loader import rate_limit_root_override
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.run_scope import run_flags_of
 from cnequity.sources.network import resending
 from equitylake_core.http_policy import (
@@ -320,7 +321,14 @@ def _send(
     judges the answer with :func:`check_response`, whose refusals (and the
     circuit they open) are raised as they are, never retried.
     """
-    from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
+    from equitylake_core.source import (
+        Fetcher,
+        FetchError,
+        Policy,
+        Request,
+        Response,
+        SourceDisabled,
+    )
 
     pacing = SOURCE + "_" + host if source == SOURCE else source
     sent = {"n": 0}
@@ -341,12 +349,20 @@ def _send(
         check_response(resp, url, config=config, source=source, page_marker=page_marker)
         return Response(200, extract(resp) if extract else bytes(resp.content))
 
+    policy = Policy(
+        pacing,
+        attempts=_NETWORK_ATTEMPTS,
+        transport=resending(transport),
+        disabled=disabled_reason(config, pacing),
+    )
     fetcher = Fetcher(
-        {pacing: Policy(pacing, attempts=_NETWORK_ATTEMPTS, transport=resending(transport))},
+        {pacing: policy},
         sleep=lambda _seconds: time.sleep(_RETRY_PAUSE_SECONDS),
     )
     try:
         return fetcher.fetch(Request(pacing, url, url, archive=False))
+    except SourceDisabled:
+        raise
     except FetchError as exc:
         raise FuturesPayloadError(f"{url}: {exc}") from exc
 

@@ -31,6 +31,7 @@ from cnequity.cli._shared import (
 )
 from cnequity.domain.datasets import get_dataset
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.source_routes import source_enabled
 from cnequity.i18n import N_, _
 from cnequity.orchestrator.backfill_request import (
     DERIVATIVE_DATASETS,
@@ -860,7 +861,6 @@ def _derive_suspensions(cfg, start: date, end: date) -> dict:
 def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> dict:
     from cnequity.diagnostics.source_limits import effective_source_policy
     from cnequity.domain.datasets import history_mode_for
-    from cnequity.domain.source_routes import source_family
     from equitylake_core.http_policy import cooldown_status
 
     spec = get_dataset(dataset)
@@ -884,12 +884,8 @@ def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> 
     }
     statuses = {}
     for name in sorted(names):
-        family = source_family(name)
         statuses[name] = {
-            "enabled": cfg.sources.get(name, True)
-            and cfg.sources.get(family, True)
-            and (not family.startswith("eastmoney") or cfg.sources.get("eastmoney", True))
-            and (family != "tdx_protocol" or cfg.tdx_enabled),
+            "enabled": source_enabled(cfg, name),
             **cooldown_status(cfg.rate_limit_root, name),
             **effective_source_policy(cfg, name, names),
         }
@@ -900,7 +896,7 @@ def _backfill_plan(cfg, dataset, start, end, symbols, workers, repair_modes) -> 
             routing = {
                 "selected": "rqdata",
                 "local_file_configured": bool(cfg.futures_rqdata_params),
-                "source_enabled": cfg.sources.get("rqdata", True),
+                "source_enabled": source_enabled(cfg, "rqdata"),
                 "exchanges": sorted(selected_exchanges(cfg)),
             }
         else:

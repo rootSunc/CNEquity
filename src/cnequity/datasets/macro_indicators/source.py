@@ -38,6 +38,7 @@ from datetime import date, timedelta
 import polars as pl
 
 from cnequity.domain.numeric import finite_float
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources import eastmoney_dc, pboc, safe, sina
 from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
@@ -364,9 +365,9 @@ def _fx_requests(lo: date, hi: date, config) -> list[Request]:
     if lo > hi:
         return []
     requests = []
-    if _sina_enabled(config):
+    if source_enabled(config, "sina"):
         requests.extend(_sina_fx_request(series, lo, hi) for series in SINA_FX)
-    if _safe_enabled(config):
+    if source_enabled(config, "safe"):
         requests.append(_central_parity_request(lo, hi))
     return requests
 
@@ -588,14 +589,6 @@ def _frame(rows: pl.DataFrame) -> pl.DataFrame:
     if rows.is_empty():
         return pl.DataFrame(schema=ROW_SCHEMA)
     return rows.cast(ROW_SCHEMA)
-
-
-def _sina_enabled(config) -> bool:
-    return config is None or config.sources.get("sina", True)
-
-
-def _safe_enabled(config) -> bool:
-    return config is None or config.sources.get("safe", True)
 
 
 def fetch_daily_rates_range(start: date, end: date, *, client=None, config=None) -> pl.DataFrame:
@@ -861,8 +854,7 @@ def _pboc_rows(
     completed_units: set[str] | None = None,
 ) -> list[dict]:
     """One PBOC series' rows for the run day; see :func:`fetch_pboc_series`."""
-    # Defaults on, like eastmoney: this is the primary feed for the indicator.
-    if config is not None and not config.sources.get("pboc", True):
+    if not source_enabled(config, "pboc"):
         return []
     unit = f"pboc:{series.indicator_id}"
     year_failures: dict[int, str] = {}

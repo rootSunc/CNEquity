@@ -35,6 +35,7 @@ class _Tracker:
 
 def _config(tmp_path, source: str, limit: int = 1) -> Config:
     return Config(
+        sources={source: True},
         data_root=tmp_path / source,
         workers=4,
         source_intervals={source: 0.0},

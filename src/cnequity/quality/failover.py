@@ -10,6 +10,7 @@ import polars as pl
 from cnequity.config import Config, FailoverDatasetSpec
 from cnequity.datasets.corporate_actions.eastmoney import fetch_corporate_actions_eastmoney
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.source_snapshots import SnapshotStore
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ def snapshot_daily_bars_peer(
     ``sina`` reads Sina's batch quotes (about eight requests for the market).
     """
     spec = failover_spec(config, "daily_bars")
-    if spec is None or not config.sources.get(spec.backup, True):
+    if spec is None or not source_enabled(config, spec.backup):
         return pl.DataFrame() if df is None else df
     batch_id = batch_id or PEER_SNAPSHOT_BATCH.get(spec.backup, f"{spec.backup}-snapshot")
     if df is None:
@@ -115,7 +116,7 @@ def snapshot_corporate_actions_backup(
     if not backfill:
         return
     spec = failover_spec(config, "corporate_actions")
-    if spec is None or not config.sources.get(spec.backup, True):
+    if spec is None or not source_enabled(config, spec.backup):
         return
     df = fetch_corporate_actions_eastmoney(
         trade_date,
@@ -164,7 +165,7 @@ def snapshot_trading_status_exchange(
     from cnequity.domain.market_profile import served
 
     sh_sz = served("exchange_boards", symbols)
-    if not sh_sz or not config.sources.get("exchange", True):
+    if not sh_sz or not source_enabled(config, "exchange"):
         return 0
     from cnequity.datasets.trading_status.exchange import (
         fetch_fund_trading_status_exchange,
@@ -222,7 +223,7 @@ def snapshot_corporate_actions_tdx_backup(
 ) -> bool:
     """Snapshot TDX xdxr for ex-date symbols when EastMoney is daily canonical."""
     spec = failover_spec(config, "corporate_actions")
-    if spec is None or not symbols or not config.tdx_enabled:
+    if spec is None or not symbols or not source_enabled(config, "tdx_protocol"):
         return False
     from cnequity.datasets.corporate_actions.xdxr import fetch_corporate_actions_tdx
 

@@ -31,6 +31,7 @@ from cnequity.cli._shared import (
     config_option,
     parse_date_option,
 )
+from cnequity.domain.source_routes import source_enabled
 from cnequity.i18n import N_, _
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
@@ -46,7 +47,7 @@ def _require_key(cfg) -> str | None:
             "no API key: set HITHINK_FINANCE_API_KEY, or [sources.ths_official].api_key "
             "in the config"
         )
-    if not cfg.sources.get("ths_official", False):
+    if not source_enabled(cfg, "ths_official"):
         return "source disabled: set [sources.ths_official] enabled = true"
     return None
 

@@ -17,6 +17,7 @@ from cnequity.datasets.index_constituents.index_snapshots import (
 from cnequity.domain.datasets import granularity_for_dataset
 from cnequity.domain.market_time import last_closed_session, shanghai_now
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -45,7 +46,7 @@ def repair_index_snapshots(config, *, indices=None, apply=False, refresh_sources
                 path = cache / f"{symbol}-{'weights' if weights else 'members'}.json"
                 try:
                     if refresh_sources:
-                        if not config.sources.get(lane, True):
+                        if not source_enabled(config, lane):
                             raise ValueError(f"{lane} source disabled")
                         get = partial(client.get, url, params=params)
                         response = leased.ask(config, lane, get)

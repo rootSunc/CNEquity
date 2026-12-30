@@ -19,6 +19,7 @@ from pathlib import Path
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from equitylake_core.files import replace_with_retry
@@ -192,7 +193,7 @@ def step_financial_statement_tdx_peer(
         package_rows,
     )
 
-    if not config.sources.get("tdx_fin", True):
+    if not source_enabled(config, "tdx_fin"):
         return {"rows_written": 0, "status": "skipped", "reason": "tdx_fin disabled"}
     try:
         periods = latest_periods(trade_date)

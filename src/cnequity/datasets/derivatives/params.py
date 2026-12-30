@@ -26,6 +26,7 @@ from cnequity.domain.futures_cost import SNAPSHOT_CUTOFF
 from cnequity.domain.futures_products import product_spec
 from cnequity.domain.market_time import SHANGHAI_TZ, shanghai_now
 from cnequity.domain.schemas import FUTURES_TRADING_PARAMS_SCHEMA
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources.futures_exchange import (
     SOURCE,
     FuturesDayUnavailable,
@@ -49,6 +50,10 @@ SCHEMA = {
     if k not in ("data_version", "fetched_at")
 }
 Row = dict[str, Any]
+
+
+#: Every source :func:`read_day` may ask; each can be switched off on its own.
+ROUTES = (SOURCE, guosheng.SOURCE, "qihuo9", "shinny")
 
 
 def _row(
@@ -348,9 +353,9 @@ def selected_exchanges(config) -> set[str]:
 
 def dated_exchanges(config, day: date | None = None) -> set[str]:
     selected = selected_exchanges(config)
-    if not config.sources.get(SOURCE, True):
+    if not source_enabled(config, SOURCE):
         selected -= {"SHF", "INE", "CZC", "CFE"}
-    if not config.sources.get(guosheng.SOURCE, True):
+    if not source_enabled(config, guosheng.SOURCE):
         selected -= set(guosheng.EXCHANGES.values())
     if day and day < gfex.FIRST_SESSION:
         selected.discard("GFE")
@@ -414,9 +419,7 @@ def read_day(
             errors.append(f"{label}: {exc}")
 
     def enabled(source: str) -> bool:
-        return source not in (disabled or set()) and getattr(config, "sources", {}).get(
-            source, True
-        )
+        return source not in (disabled or set()) and source_enabled(config, source)
 
     if enabled(SOURCE):
         if exchanges & {"SHF", "INE"}:

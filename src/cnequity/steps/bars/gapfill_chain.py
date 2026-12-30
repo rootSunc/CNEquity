@@ -9,6 +9,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 from cnequity.steps.bars import gapfill, sina_bars
 from cnequity.steps.bars._base import logger
 from cnequity.steps.common import (
@@ -117,7 +118,7 @@ def _stage_sina(run: _ChainRun) -> None:
     # Sina is a bounded recent-tail request now. It remains skipped for the
     # partial-only path because the bulk/primary staging may already contain
     # valid keys and THS below can filter exact missing pairs.
-    if not (run.require_complete and run.config.sources.get("sina", True)):
+    if not (run.require_complete and source_enabled(run.config, "sina")):
         return
     sina = sina_bars.fetch_bars_via_sina(
         run.config,

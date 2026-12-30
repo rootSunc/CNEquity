@@ -17,6 +17,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets import eastmoney_reports
 from cnequity.domain.market_time import shanghai_now
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap, source_gap_dates
@@ -26,7 +27,6 @@ from cnequity.steps.common import (
     BACKFILL_START,
     add_findings,
     list_trading_dates,
-    require_source,
 )
 from cnequity.steps.http_common import (
     run_incremental_fetched,
@@ -145,11 +145,7 @@ def _margin_source(config: Config) -> str:
         raise RuntimeError(
             f"margin_trading: unknown source {source!r}; expected one of {_MARGIN_SOURCES}"
         )
-    # Absent means enabled, as it does for every other ingest source. The
-    # fail-closed default belongs to the optional publisher *checks* in
-    # `quality/authority_checks.py`, which add network calls an operator opts
-    # into; this one is a dataset's primary feed and cannot default to off.
-    require_source(config, "margin_trading", source)
+    require_source(config, source, dataset="margin_trading")
     return source
 
 

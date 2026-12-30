@@ -26,6 +26,7 @@ from cnequity.derive.fund_factors import apply_fund_share_factors
 from cnequity.derive.stock_factors import apply_stock_event_factors
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.schemas import with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.quality.cross_checks import factor_action_contradictions
 from cnequity.query.parquet_scan import dataset_files, has_dataset, scan_dataset
 from cnequity.storage.instrument_catalog import load_curated_instruments
@@ -488,7 +489,7 @@ def settle_recent_unstepped_factors(
     proven miss gets repaired, and it must not fail a day on its own.
     Symbols Baostock's factor table does not cover are left untouched.
     """
-    if fetch is None and not config.sources.get("baostock", False):
+    if fetch is None and not source_enabled(config, "baostock"):
         return []
     try:
         from cnequity.quality.cross_checks import recent_unstepped_actions

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from cnequity.config import Config
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY, DEFAULT_SOURCE_INTERVALS
+from cnequity.domain.source_routes import require_source
 from cnequity.domain.source_routes import source_family as _source_family
 from cnequity.sources import network
 from equitylake_core.http_policy import check_source_cooldown, source_probe_slot
@@ -31,17 +32,16 @@ class SourceRateLimiters:
     def __post_init__(self) -> None:
         state_dir = self.config.rate_limit_root
         intervals = {**DEFAULT_SOURCE_INTERVALS, **self.config.source_intervals}
-        if self.config.tdx_enabled:
-            interval = self.config.tdx_rate_limit_spec().min_interval
-            intervals["tdx_protocol"] = interval
-            self._limiters["tdx_protocol"] = RateLimiter(
-                "tdx_protocol",
-                interval,
-                state_dir,
-                lock_timeout=self.config.tdx_lock_timeout_sec,
-            )
+        interval = self.config.tdx_rate_limit_spec().min_interval
+        intervals["tdx_protocol"] = interval
+        self._limiters["tdx_protocol"] = RateLimiter(
+            "tdx_protocol",
+            interval,
+            state_dir,
+            lock_timeout=self.config.tdx_lock_timeout_sec,
+        )
         for source, interval in intervals.items():
-            if source == "tdx_protocol" and self.config.tdx_enabled:
+            if source == "tdx_protocol":
                 continue  # Keep the wire lane's stricter interval and lock timeout.
             self._limiters[source] = RateLimiter(source, interval, state_dir)
         # Alias lanes also need one family-wide start spacing. An explicit
@@ -184,13 +184,7 @@ class SourceRateLimiters:
     ) -> Iterator[None]:
         """Acquire capacity, then pace immediately before the request."""
         family = _source_family(source)
-        switches = {source, family}
-        if family.startswith("eastmoney"):
-            switches.add("eastmoney")
-        if source.startswith("futures_exchange_"):
-            switches.add("futures_exchange")
-        if any(self.config.sources.get(name, True) is False for name in switches):
-            raise RuntimeError(f"{source}: source disabled in config")
+        require_source(self.config, source)
         active = getattr(self._request_local, "active", None)
         if active is None:
             active = set()

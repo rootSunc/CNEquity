@@ -53,7 +53,7 @@ def _cfg(tmp_path) -> Config:
                 backup="eastmoney",
             )
         ],
-        sources={"eastmoney": True, "tdx_protocol": True, "sina": True},
+        sources={"eastmoney": True, "tdx_protocol": True, "sina": True, "exchange": False},
     )
     init_data_layout(cfg)
     return cfg

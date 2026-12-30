@@ -10,7 +10,6 @@ import json
 from datetime import date, datetime, timezone
 
 import polars as pl
-import pytest
 
 from cnequity.config import Config
 from cnequity.quality import authority_checks as ac
@@ -107,15 +106,15 @@ def test_unreachable_publisher_is_silent(monkeypatch, tmp_path):
     assert ac.macro_pmi_vs_nbs(_lake(tmp_path, pmi=49.2), TD) == []
 
 
-def test_pmi_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
+def test_pmi_check_is_off_when_the_source_is(monkeypatch, tmp_path):
     def _boom(**_kw):
-        raise AssertionError("must not reach the network when [sources.nbs] is absent")
+        raise AssertionError("must not reach the network when [sources.nbs] is off")
 
     import cnequity.datasets.macro_indicators.nbs_pmi as nbs
 
     monkeypatch.setattr(nbs, "fetch_latest_pmi", _boom)
     cfg = _lake(tmp_path, pmi=49.2)
-    cfg.sources = {}
+    cfg.sources = {"nbs": False}
     assert ac.macro_pmi_vs_nbs(cfg, TD) == []
 
 
@@ -386,10 +385,9 @@ def test_a_failing_publisher_does_not_break_the_run(monkeypatch, tmp_path):
     assert "error" in json.loads(written.read_text(encoding="utf-8"))["checks"]["macro_pmi_vs_nbs"]
 
 
-@pytest.mark.parametrize("flag", [{}, {"nbs": False, "exchange": False}])
-def test_audit_stays_offline_when_the_sources_are_off(tmp_path, flag):
+def test_audit_stays_offline_when_the_sources_are_off(tmp_path):
     cfg = _lake(tmp_path, pmi=49.2)
-    cfg.sources = flag
+    cfg.sources = {"nbs": False, "exchange": False}
     # No monkeypatching: a network call here would be a real request.
     assert ac.run_authority_checks(cfg, TD) == []
     payload = json.loads(
@@ -560,11 +558,11 @@ def test_a_zero_on_either_side_is_not_relative_drift(monkeypatch, tmp_path):
     assert ac.daily_bars_vs_exchange(_bars_lake(tmp_path, curated), BARS_DATE) == []
 
 
-def test_bars_check_is_off_without_the_source_flag(monkeypatch, tmp_path):
+def test_bars_check_is_off_when_the_source_is(monkeypatch, tmp_path):
     rows = [{"symbol": "600000.SH", "close": 9.0}]
     _publish_quotes(monkeypatch, [{"symbol": "600000.SH", "close": 5.0}])
     cfg = _bars_lake(tmp_path, rows)
-    cfg.sources = {}
+    cfg.sources = {"exchange": False}
     outcome = ac._daily_bars_vs_exchange_outcome(cfg, BARS_DATE)
     assert outcome.status == "skipped_disabled"
     assert outcome.findings == []

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from cnequity.cli._shared import python_path, shell_path
 from cnequity.cli.demo import MCP_GUIDE_URL
+from cnequity.domain.source_routes import source_enabled
 from cnequity.i18n import N_, _
 
 STEP_LABELS = {
@@ -103,7 +104,7 @@ def beijing_missing(cfg) -> bool:
     """
     from cnequity.storage.instrument_catalog import load_curated_instruments
 
-    if cfg.ingest_universe not in {"all_a", "all_instruments"} or not cfg.sources.get("bse", True):
+    if cfg.ingest_universe not in {"all_a", "all_instruments"} or not source_enabled(cfg, "bse"):
         return False
     held = load_curated_instruments(cfg)
     if held is None or held.is_empty() or "symbol" not in held.columns:

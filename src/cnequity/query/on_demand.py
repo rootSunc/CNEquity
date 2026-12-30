@@ -9,6 +9,7 @@ from pathlib import Path
 
 from cnequity.config import Config
 from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
+from cnequity.domain.source_routes import require_source
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from equitylake_core.files import write_json_atomic
 
@@ -114,8 +115,7 @@ class OnDemandService:
         )
 
     def _fetch_stock_news(self, symbol: str, **kwargs) -> dict:
-        if not self.config.sources.get("eastmoney", True):
-            raise RuntimeError("stock_news: eastmoney source disabled in config")
+        require_source(self.config, "eastmoney", dataset="stock_news")
         on_date = kwargs.get("on_date")
         if isinstance(on_date, str):
             from datetime import date
@@ -135,8 +135,7 @@ class OnDemandService:
         return payload
 
     def _fetch_research_reports(self, symbol: str) -> dict:
-        if not self.config.sources.get("eastmoney", True):
-            raise RuntimeError("research_reports: eastmoney source disabled in config")
+        require_source(self.config, "eastmoney", dataset="research_reports")
         code = symbol.split(".")[0]
         url = f"https://reportapi.eastmoney.com/report/list?code={code}&pageSize=10"
         try:

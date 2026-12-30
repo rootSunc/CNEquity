@@ -24,7 +24,7 @@ def test_business_rate_limit_stops_remaining_symbols(tmp_path):
         calls.append(request)
         return httpx.Response(200, json={"code": -2001, "msg": "请求过于频繁"})
 
-    cfg = Config(data_root=tmp_path, source_intervals={"tushare": 0})
+    cfg = Config(data_root=tmp_path, sources={"tushare": True}, source_intervals={"tushare": 0})
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         rows, failed = fetch_st_history(
             ["920001.BJ", "920002.BJ"],
@@ -50,7 +50,12 @@ def test_http_429_does_not_sleep_and_retry(tmp_path):
         calls.append(request)
         return httpx.Response(429, headers={"Retry-After": "600"})
 
-    cfg = Config(data_root=tmp_path, source_intervals={"tushare": 0}, max_retries=4)
+    cfg = Config(
+        data_root=tmp_path,
+        sources={"tushare": True},
+        source_intervals={"tushare": 0},
+        max_retries=4,
+    )
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         with pytest.raises(SourceCoolingDown):
             _post_json(
@@ -197,7 +202,7 @@ def test_bak_basic_day_reused_across_owned_client_runs_and_partitioned_by_token(
         {"20161230": [["920001.BJ", "*ST甲", "20161230"], ["920002.BJ", "乙", "20161230"]]}
     )
     monkeypatch.setattr(st.httpx, "Client", lambda **kwargs: client)
-    cfg = Config(data_root=tmp_path, source_intervals={"tushare": 0})
+    cfg = Config(data_root=tmp_path, sources={"tushare": True}, source_intervals={"tushare": 0})
 
     def read(symbol):
         return fetch_st_history(
@@ -253,6 +258,7 @@ def test_bak_basic_valid_day_survives_later_failure_and_retry_uses_cache(tmp_pat
     monkeypatch.setattr(st.httpx, "Client", lambda **kwargs: client)
     cfg = Config(
         data_root=tmp_path,
+        sources={"tushare": True},
         source_intervals={"tushare": 0},
         max_retries=1,
     )
@@ -291,7 +297,7 @@ def test_bak_basic_damaged_or_expired_cache_refetches_and_write_failure_keeps_ro
 ):
     day = date(2016, 12, 30)
     client = _Client({}, {"20161230": [["920001.BJ", "*ST甲", "20161230"]]})
-    cfg = Config(data_root=tmp_path, source_intervals={"tushare": 0})
+    cfg = Config(data_root=tmp_path, sources={"tushare": True}, source_intervals={"tushare": 0})
 
     def read():
         return st._cached_bak_basic_rows(
@@ -332,7 +338,12 @@ def test_bak_basic_empty_or_wrong_day_never_becomes_normal_or_cached(
     day = date(2016, 12, 30)
     client = _OwnedClient({"20161230": source_rows})
     monkeypatch.setattr(st.httpx, "Client", lambda **kwargs: client)
-    cfg = Config(data_root=tmp_path, source_intervals={"tushare": 0}, max_retries=1)
+    cfg = Config(
+        data_root=tmp_path,
+        sources={"tushare": True},
+        source_intervals={"tushare": 0},
+        max_retries=1,
+    )
     for _ in range(2):
         frame, failed = fetch_st_history(
             ["920001.BJ"],
@@ -408,7 +419,9 @@ def test_retries_transient_timeout_before_emitting_evidence(tmp_path):
         {"920001.BJ": [_row("920001.BJ", "20170104")]},
         transient_failures=1,
     )
-    cfg = Config(data_root=tmp_path, max_retries=2, retry_backoff_seconds=0)
+    cfg = Config(
+        data_root=tmp_path, sources={"tushare": True}, max_retries=2, retry_backoff_seconds=0
+    )
     df, failed = fetch_st_history(
         ["920001.BJ"],
         date(2017, 1, 1),

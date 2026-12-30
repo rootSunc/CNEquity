@@ -32,6 +32,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.repairs.publish import publish_staged, scan_published
 from cnequity.storage.revisions import RevisionStore
@@ -105,7 +106,7 @@ def _tdx_history(config: Config, rows: pl.DataFrame) -> pl.DataFrame:
     """TDX's bars for the keys of *rows*; what it does not answer is left out."""
     from cnequity.datasets.daily_bars.tdx import fetch_daily_bars
 
-    if rows.is_empty() or not config.tdx_enabled or not config.sources.get("tdx_protocol", True):
+    if rows.is_empty() or not source_enabled(config, "tdx_protocol"):
         return pl.DataFrame()
     symbols = sorted(set(rows["symbol"]))
     start, end = min(rows["trade_date"]), max(rows["trade_date"])

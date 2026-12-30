@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx
 
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.sources import leased
 from cnequity.sources.network import resending
 from equitylake_core.source import Fetcher, FetchError, Policy, Request, Response
@@ -110,6 +111,7 @@ def policy(config, lane: str, *, client: httpx.Client | None = None) -> Policy:
         attempts=2 if lane == DATA else 3,
         headers=HEADERS,
         transport=resending(transport),
+        disabled=disabled_reason(config, lane),
     )
 
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import shlex
 
-from cnequity.domain.datasets import DATASETS, history_mode_for, keyed_source_ready
+from cnequity.domain.datasets import DATASETS, history_mode_for
 from cnequity.domain.market_time import shanghai_today
-from cnequity.domain.source_routes import source_route_enabled
+from cnequity.domain.source_routes import keyed_source_ready, source_enabled
 from cnequity.i18n import _
 
 
@@ -59,7 +59,7 @@ def fallback_options(config, manifest, run_id: str) -> list[dict]:
             {
                 "source": source,
                 "role": role,
-                "enabled": source_route_enabled(config, source)
+                "enabled": source_enabled(config, source)
                 and (
                     source != spec.sources.keyed_backfill_source
                     or keyed_source_ready(source, config)

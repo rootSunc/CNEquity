@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from cnequity.domain.source_routes import keyed_source_ready
 from cnequity.sources import leased
 from equitylake_core.http_policy import record_http_response
 
@@ -310,9 +311,6 @@ def client_from_config(config: Config) -> ThsOfficialClient | None:
     sources, so every caller treats ``None`` as "skip this check" rather than as
     an error.
     """
-    key = getattr(config, "ths_official_api_key", None)
-    if not key:
+    if not keyed_source_ready(SOURCE, config):
         return None
-    if not config.sources.get(SOURCE, False):
-        return None
-    return ThsOfficialClient(key, config=config)
+    return ThsOfficialClient(config.ths_official_api_key, config=config)

@@ -15,11 +15,12 @@ from cnequity.datasets.macro_indicators.source import (
     fetch_macro_indicators,
 )
 from cnequity.datasets.share_unlock_schedule.source import fetch_share_unlock_schedule
-from cnequity.orchestrator.outcomes import InputUnavailableError, SourceUnavailableError
+from cnequity.domain.source_routes import require_source
+from cnequity.orchestrator.outcomes import InputUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.quality.macro_checks import macro_revision_findings
 from cnequity.run_scope import backfill_of
-from cnequity.steps.common import BACKFILL_START, add_findings, list_trading_dates, require_source
+from cnequity.steps.common import BACKFILL_START, add_findings, list_trading_dates
 from cnequity.steps.http_common import run_incremental_fetched
 from cnequity.steps.sync import run_daily
 
@@ -123,7 +124,7 @@ def _recent_daily_rates(
 
 @register_step("macro_indicators", group="macro_risk")
 def step_macro_indicators(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    require_source(config, "macro_indicators", "eastmoney")
+    require_source(config, "eastmoney", dataset="macro_indicators")
     # Revisions have to be detected here, between fetch and write: compact keeps
     # only the newest row per (indicator_id, obs_date), so once the write lands
     # the previous published value is gone. The overwrite itself is deliberate —
@@ -239,7 +240,7 @@ def step_macro_indicators(config: Config, trade_date: date, run_id: str, context
 def step_share_unlock_schedule(
     config: Config, trade_date: date, run_id: str, context: dict
 ) -> dict:
-    require_source(config, "share_unlock_schedule")
+    require_source(config, "eastmoney", dataset="share_unlock_schedule")
     if backfill_of(config).active:
         return _backfill_share_unlock_schedule(config, trade_date, run_id)
     return run_daily(
@@ -457,11 +458,10 @@ def step_regulatory_events(config: Config, trade_date: date, run_id: str, contex
     from cnequity.domain.schemas import with_provenance
     from cnequity.steps.common import write_simple
 
-    if not config.sources.get("cninfo", True):
-        # The rows are CNINFO's disclosures either way, so turning the source
-        # off stops this dataset too rather than quietly re-deriving a tail
-        # nothing is refreshing any more.
-        raise SourceUnavailableError("regulatory_events: cninfo source disabled in config")
+    # The rows are CNINFO's disclosures either way, so turning the source
+    # off stops this dataset too rather than quietly re-deriving a tail
+    # nothing is refreshing any more.
+    require_source(config, "cninfo", dataset="regulatory_events")
     requested_start, requested_end = _regulatory_window(config, trade_date)
     start, end, findings = _announcement_coverage(config, requested_start, requested_end)
     if start > end:

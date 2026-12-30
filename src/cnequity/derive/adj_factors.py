@@ -29,6 +29,7 @@ from cnequity.derive.fund_factors import unit_series
 from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.adjustment import STORED_ADJUST_TYPE
 from cnequity.domain.schemas import with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_cdr as _is_cdr
 from cnequity.domain.symbols import is_reit_symbol
 from cnequity.meta_layout import DECISIONS
@@ -842,7 +843,7 @@ def prefetch_factor_caches(
     for a source problem.
     """
     stats = {"requested": 0, "cached": 0, "skipped": 0, "failed": 0, "left": 0}
-    if config.adj_factors_source != "sina" or not config.sources.get("sina", True):
+    if config.adj_factors_source != "sina" or not source_enabled(config, "sina"):
         stats["skipped"] = len(symbols)
         return stats
     overridden = _overridden_symbols(config)
@@ -962,10 +963,9 @@ def _resolve_factors_via_backup(
     Baostock publishes raw and back-adjusted closes, whose ratio is this exact
     factor — see the adapter for the measured agreement with Sina.
 
-    Default off, like every other network link the chain reaches implicitly;
-    the shipped config enables `[sources.baostock]`.
+    Asked only while ``[sources.baostock]`` is on.
     """
-    if adjust_type != STORED_ADJUST_TYPE or not config.sources.get("baostock", False):
+    if adjust_type != STORED_ADJUST_TYPE or not source_enabled(config, "baostock"):
         return None
     if sym_bars.is_empty():
         return None

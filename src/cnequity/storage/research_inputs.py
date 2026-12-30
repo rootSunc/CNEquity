@@ -7,6 +7,7 @@ from pathlib import Path
 
 from cnequity.config import Config
 from cnequity.domain.canonical import canonical_policy
+from cnequity.domain.source_routes import keyed_source_ready
 from cnequity.domain.universe_profiles import PROFILE_REGISTRY
 
 RESEARCH_DATASETS = frozenset(
@@ -31,7 +32,7 @@ def research_context(config: Config, datasets: list[str]) -> dict:
         return load_research_context(config)
     return {
         "schema_version": 1,
-        "tushare_st_enabled": bool(config.sources.get("tushare", False) and config.tushare_token),
+        "tushare_st_enabled": keyed_source_ready("tushare", config),
         "canonical_policies": {name: canonical_policy(name) for name in datasets},
         "universe_profiles": {
             name: profile.to_dict() for name, profile in PROFILE_REGISTRY.items()

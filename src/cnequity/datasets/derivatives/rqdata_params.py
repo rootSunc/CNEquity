@@ -12,6 +12,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets.derivatives.params import SCHEMA, Row, _fee, _number, _row
 from cnequity.domain.futures_products import PRODUCTS
+from cnequity.domain.source_routes import source_enabled
 
 SOURCE = "rqdata"
 _FEES = {
@@ -61,7 +62,7 @@ def _contract(raw: Row, exchanges: set[str]) -> Row | None:
 
 def read_export(config: Config, start: date, end: date, exchanges: set[str]) -> pl.DataFrame:
     """Read just this backfill slice. Preserve unknowns in a partial export."""
-    if not config.sources.get(SOURCE, True) or not config.futures_rqdata_params:
+    if not source_enabled(config, SOURCE) or not config.futures_rqdata_params:
         raise ValueError(
             "RQData: enable the source and set [futures].rqdata_params to a local Parquet file"
         )

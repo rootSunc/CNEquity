@@ -10,6 +10,7 @@ import polars as pl
 from cnequity.datasets.corporate_actions.baostock import fetch_corporate_actions_baostock
 from cnequity.domain.action_evidence import clear_invalid_payment_evidence, valid_payment_expr
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 from cnequity.orchestrator.source_gaps import record_source_gap
 from cnequity.query.reader import load
@@ -139,7 +140,7 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
         for issue in [*sse_fund_diagnostics, *cninfo_fund_diagnostics]
         if (issue["symbol"], issue["ex_date"]) not in repaired_fund_keys
     ]
-    if not config.sources.get("cninfo", False):
+    if not source_enabled(config, "cninfo"):
         diagnostics.extend(
             {
                 "symbol": row["symbol"],
@@ -203,7 +204,7 @@ def repair_payment_dates(config, trade_date: date, run_id: str, context: dict):
         for symbol in windows
     }
     issuer_only = bool(run_flags_of(config).ca_issuer_notice_only)
-    if windows and not issuer_only and not config.sources.get("baostock", False):
+    if windows and not issuer_only and not source_enabled(config, "baostock"):
         raise ValueError("unresolved payment events require the baostock source")
     if windows and not issuer_only:
         fetched, failed = fetch_corporate_actions_baostock(

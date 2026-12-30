@@ -22,6 +22,7 @@ from cnequity.datasets.industry_members.sw import (
 )
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.market_time import last_closed_session
+from cnequity.domain.source_routes import source_enabled
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.orchestrator.source_gaps import record_source_gap
@@ -203,7 +204,7 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
         with httpx.Client(timeout=60, follow_redirects=True) as client:
             for index_symbol in INDEX_COUNTS:
                 lane = "cni" if index_symbol.endswith(".SZ") else "exchange"
-                if not config.sources.get(lane, True):
+                if not source_enabled(config, lane):
                     failed[index_symbol] = f"{lane} source disabled"
                     continue
                 try:
@@ -217,7 +218,7 @@ def step_index_constituents(config: Config, trade_date: date, run_id: str, conte
                 weight_books.extend(weights)
 
         vendor = pl.DataFrame()
-        if config.sources.get("eastmoney", True):
+        if source_enabled(config, "eastmoney"):
             try:
                 vendor = fetch_index_constituents(d, config=config)
             except (httpx.HTTPError, OSError, RuntimeError) as exc:

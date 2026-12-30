@@ -191,7 +191,9 @@ def test_complete_board_is_shared_by_quotes_names_and_status(tmp_path, monkeypat
     from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
     from cnequity.sources import bse as board
 
-    cfg = Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
+    cfg = Config(
+        data_root=tmp_path / "data", sources={"cninfo": False}, source_intervals={"bse": 0.0}
+    )
     clients = []
 
     def client():

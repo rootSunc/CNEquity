@@ -24,6 +24,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key, dedupe_lazy_by_primary_key
 from cnequity.domain.market_profile import unserved_exchanges
+from cnequity.domain.source_routes import keyed_source_ready
 from cnequity.domain.symbols import is_all_a_symbol, is_cdr_symbol, parse_symbol
 from cnequity.meta_layout import SOURCE_CACHE
 from cnequity.query.parquet_scan import (
@@ -183,9 +184,7 @@ def _tushare_st_enabled(config: Config | None) -> bool:
 
         if (config.meta_root / CONTEXT_PATH).exists():
             return load_research_context(config)["tushare_st_enabled"]
-    return bool(
-        config is not None and config.sources.get("tushare", False) and config.tushare_token
-    )
+    return keyed_source_ready("tushare", config)
 
 
 def _tushare_floor_symbols(

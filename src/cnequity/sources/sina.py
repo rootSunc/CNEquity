@@ -21,6 +21,7 @@ from typing import TypeVar
 
 import httpx
 
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.sources import leased
 from cnequity.sources.network import resending
 from equitylake_core import http_policy, rate_limit
@@ -139,7 +140,13 @@ def policy(
         except httpx.HTTPError as exc:
             raise OSError(f"{type(exc).__name__}: {exc}") from exc
 
-    return Policy(SOURCE, attempts=1, transport=resending(transport), concurrency=concurrency)
+    return Policy(
+        SOURCE,
+        attempts=1,
+        transport=resending(transport),
+        concurrency=concurrency,
+        disabled=disabled_reason(config, SOURCE),
+    )
 
 
 def bars_policy(

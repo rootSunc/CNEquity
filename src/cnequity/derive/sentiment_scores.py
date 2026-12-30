@@ -12,6 +12,7 @@ from cnequity.config import Config
 from cnequity.datasets.stock_news.eastmoney import fetch_stock_news
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.sentiment import score_text
+from cnequity.domain.source_routes import source_enabled
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 
 logger = logging.getLogger(__name__)
@@ -212,7 +213,7 @@ def _news_sentiment_symbols(config: Config, trade_date: date, limit: int) -> lis
 
 def _stock_news_sentiment(config: Config, trade_date: date) -> pl.DataFrame:
     """HTTP fallback — capped universe + circuit breaker so batch never hangs."""
-    if not config.sources.get("eastmoney", True):
+    if not source_enabled(config, "eastmoney"):
         return pl.DataFrame()
 
     limit = max(0, int(config.sentiment_news_symbol_limit or _DEFAULT_NEWS_SYMBOL_LIMIT))

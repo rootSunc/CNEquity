@@ -438,7 +438,11 @@ def test_repair_step_stages_only_matched_cash_and_reports_missing(tmp_path, monk
     from cnequity.config import Config
     from cnequity.steps import payment_dates
 
-    cfg = Config(data_root=tmp_path / "lake", sources={"baostock": True}, raw_archive_enabled=False)
+    cfg = Config(
+        data_root=tmp_path / "lake",
+        sources={"baostock": True, "cninfo": False},
+        raw_archive_enabled=False,
+    )
     set_backfill(cfg, symbols=["600000.SH"], start=date(2023, 1, 1), end=date(2023, 12, 31))
     old = event(
         source="tdx_protocol",
@@ -468,7 +472,11 @@ def test_repair_treats_a_payment_before_ex_date_as_unknown(tmp_path, monkeypatch
     from cnequity.config import Config
     from cnequity.steps import payment_dates
 
-    cfg = Config(data_root=tmp_path / "lake", sources={"baostock": True}, raw_archive_enabled=False)
+    cfg = Config(
+        data_root=tmp_path / "lake",
+        sources={"baostock": True, "cninfo": False},
+        raw_archive_enabled=False,
+    )
     set_backfill(cfg, symbols=["600000.SH"], start=date(2023, 1, 1), end=date(2023, 12, 31))
     typo = event(
         payment_date=date(2022, 7, 21),
@@ -501,7 +509,9 @@ def test_repair_treats_a_payment_before_ex_date_as_unknown(tmp_path, monkeypatch
         lambda *a, **kw: (pl.DataFrame([fetched]), []),
     )
     cfg2 = Config(
-        data_root=tmp_path / "lake2", sources={"baostock": True}, raw_archive_enabled=False
+        data_root=tmp_path / "lake2",
+        sources={"baostock": True, "cninfo": False},
+        raw_archive_enabled=False,
     )
     set_backfill(
         cfg2,
@@ -694,7 +704,11 @@ def test_fund_gap_retained_without_stock_endpoint_or_archive_claim(tmp_path, mon
     from cnequity.config import Config
     from cnequity.steps import payment_dates
 
-    cfg = Config(data_root=tmp_path / "lake", sources={"baostock": True}, raw_archive_enabled=True)
+    cfg = Config(
+        data_root=tmp_path / "lake",
+        sources={"baostock": True, "cninfo": False},
+        raw_archive_enabled=True,
+    )
     set_backfill(cfg, symbols=["161010.SZ"], start=date(2023, 1, 1), end=date(2023, 12, 31))
     old = event()
     old["symbol"] = "161010.SZ"

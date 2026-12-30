@@ -41,6 +41,7 @@ from datetime import date
 
 import polars as pl
 
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import format_symbol, is_all_a_symbol, is_etf_symbol
 from cnequity.sources.exchange_boards import (
     PAST_BOARDS,
@@ -386,7 +387,7 @@ def fetch_previous_closes(wanted: Mapping[date, set[str]], *, config) -> pl.Data
     from equitylake_core.source import FetchError
 
     rows: list[tuple] = []
-    ask = bool(config.sources.get("exchange", True))
+    ask = source_enabled(config, "exchange")
     for day in sorted(wanted):
         for name in (n for exchange in sorted(wanted[day]) for n in PAST_BOARDS[exchange]):
             try:

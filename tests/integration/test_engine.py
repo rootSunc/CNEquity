@@ -56,6 +56,8 @@ def test_daily_job_mock(config, monkeypatch, caplog):
             {"trade_date": [date(2010, 1, 1)], "factor": [1.0]}
         ),
     )
+    # The audit would check the day against what these publish.
+    config.sources.update(exchange=False, nbs=False)
     init_data_layout(config)
     engine = JobEngine(config)
     result = engine.run_job("daily", date(2024, 6, 28))

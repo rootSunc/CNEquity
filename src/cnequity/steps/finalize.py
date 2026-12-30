@@ -16,6 +16,7 @@ from cnequity.derive.market_breadth import INPUTS as MARKET_BREADTH_INPUTS
 from cnequity.derive.minute_resample import INPUTS as MINUTE_RESAMPLE_INPUTS
 from cnequity.derive.option_greeks import INPUTS as OPTION_GREEK_INPUTS
 from cnequity.domain.datasets import DATASETS, PARTITION_COLS, RESAMPLED_MINUTE_DATASETS
+from cnequity.domain.source_routes import source_enabled
 from cnequity.orchestrator.outcomes import CoverageStatus, PublicationStatus, summarize_coverage
 from cnequity.orchestrator.registry import register_step
 from cnequity.progress import sweep_progress
@@ -1461,7 +1462,7 @@ def step_ths_official_snapshot(
     from cnequity.steps.capital import snapshot_valuations_ths_official
     from cnequity.steps.fundamentals import snapshot_corporate_actions_ths_official
 
-    if not config.sources.get("ths_official", False):
+    if not source_enabled(config, "ths_official"):
         return {"rows_written": 0, "status": "skipped", "reason": "source not enabled"}
     if not getattr(config, "ths_official_verify_enabled", True):
         return {"rows_written": 0, "status": "skipped", "reason": "verify off"}

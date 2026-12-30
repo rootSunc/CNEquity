@@ -34,6 +34,7 @@ from cnequity.domain.pit import (  # noqa: F401
     PitMode,
     PitQuality,
 )
+from cnequity.domain.source_routes import keyed_source_ready
 from cnequity.domain.value_rules import NO_RULES, ValueRules
 from cnequity.i18n import N_
 from equitylake_core.coverage import Coverage
@@ -3053,17 +3054,6 @@ def history_mode_for(spec: DatasetSpec, config=None) -> HistoryMode:
         if keyed_source_ready(spec.sources.keyed_backfill_source, config):
             return "snapshot_with_backfill"
     return "snapshot_only"
-
-
-def keyed_source_ready(source: str, config) -> bool:
-    """Whether *config* can call a credentialed *source* at all."""
-    if source == "tushare":
-        # Switched on and a token configured; the Tushare client asks this too.
-        if config is None:
-            return False
-        sources = getattr(config, "sources", None) or {}
-        return bool(sources.get("tushare", False) and getattr(config, "tushare_token", None))
-    return False
 
 
 def history_mode(dataset: str) -> HistoryMode:

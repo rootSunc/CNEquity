@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
+from cnequity.domain.source_routes import SourceUnavailableError as SourceUnavailableError
+
 RESULT_SCHEMA_VERSION = 2
 
 
@@ -165,12 +167,6 @@ COMPLETION_FLAGS = frozenset({"complete", "coverage_complete"})
 # (COMPLETION_FLAGS) are read by the engine as well.
 
 
-class SourceUnavailableError(RuntimeError):
-    """All permitted sources failed to produce a usable requested result."""
-
-    reason_code = "source_unavailable"
-
-
 class InputUnavailableError(RuntimeError):
     """A calculation has no trustworthy input for its requested scope."""
 
@@ -234,9 +230,9 @@ def error_kind(error: BaseException) -> str:
         return declared
     import httpx
 
-    from equitylake_core.source import BudgetExhausted, FetchError
+    from equitylake_core.source import BudgetExhausted, FetchError, SourceDisabled
 
-    if isinstance(error, BudgetExhausted):
+    if isinstance(error, (BudgetExhausted, SourceDisabled)):
         return "source_unavailable"
     if isinstance(error, FetchError):
         return "source_payload_invalid" if error.status == 200 else "source_transient"

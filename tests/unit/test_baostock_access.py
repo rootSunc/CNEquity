@@ -25,6 +25,9 @@ from cnequity.sources.baostock.access import (
 from cnequity.sources.baostock.session import fetch_per_symbol
 from equitylake_core.http_policy import SourceCoolingDown, cooldown_status
 
+#: baostock is this file's subject, so it is on as shipped.
+pytestmark = pytest.mark.real_source_defaults
+
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 

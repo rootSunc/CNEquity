@@ -49,7 +49,9 @@ def _row(code: str, name: str, trade_date: str = "20260915"):
 
 
 def _config(tmp_path):
-    return Config(data_root=tmp_path / "data", source_intervals={"bse": 0.0})
+    return Config(
+        data_root=tmp_path / "data", sources={"cninfo": False}, source_intervals={"bse": 0.0}
+    )
 
 
 def test_a_complete_board_makes_absence_a_halt_and_reads_st_from_the_name(tmp_path):

@@ -10,7 +10,7 @@ from contextlib import closing
 from cnequity.diagnostics.source_health import PROBES
 from cnequity.domain.datasets import DATASETS
 from cnequity.domain.source_defaults import DEFAULT_SOURCE_CONCURRENCY, DEFAULT_SOURCE_INTERVALS
-from cnequity.domain.source_routes import source_family, source_route_enabled
+from cnequity.domain.source_routes import source_enabled, source_family
 from cnequity.sources import eastmoney_host_guard as host_guard
 from cnequity.sqlite_readonly import connect_readonly
 from equitylake_core.http_policy import cooldown_status
@@ -42,7 +42,7 @@ def effective_source_policy(config, source: str, aliases: set[str] | None = None
     ]
     if configured_caps:
         configured_cap = min(configured_caps)
-    elif family == "tdx_protocol" and config.tdx_enabled:
+    elif family == "tdx_protocol":
         # Match the direct wire adapter and the shared source-request helper.
         # A macOS process-pool budget of one does not imply one TDX socket.
         configured_cap = config.tdx_rate_limit_spec().concurrency_limit
@@ -69,7 +69,7 @@ def effective_source_policy(config, source: str, aliases: set[str] | None = None
             ]
             if family_intervals:
                 configured = max(family_intervals)
-        if name == "tdx_protocol" and config.tdx_enabled:
+        if name == "tdx_protocol":
             configured = config.tdx_rate_limit_spec().min_interval
         elif configured is None and name.startswith("futures_exchange_"):
             configured = intervals["futures_exchange"]
@@ -196,8 +196,8 @@ def build_source_limits(config) -> dict:
     for family in families:
         aliases = sorted(name for name in names if source_family(name) == family)
         sources[family] = {
-            "enabled": any(source_route_enabled(config, name) for name in aliases),
-            "alias_enabled": {name: source_route_enabled(config, name) for name in aliases},
+            "enabled": any(source_enabled(config, name) for name in aliases),
+            "alias_enabled": {name: source_enabled(config, name) for name in aliases},
             **effective_source_policy(config, family, set(aliases)),
             **cooldown_status(config.rate_limit_root, family),
             "metered_attempts_today": _metered_attempts_today(config, family),

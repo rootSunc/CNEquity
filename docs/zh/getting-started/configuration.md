@@ -71,7 +71,7 @@ enabled = false
 
 ## 来源 {#sources}
 
-`[sources.<名称>]` 每段管一个来源或请求通道：`enabled` 和 `min_interval_seconds`（跨进程的请求间隔）是共同的键，东方财富另有分主机的限速、每日预算、熔断和代理设置，Baostock 有批次冷却。模板注释说明了每个键。这些是客户端的保守设置，不是来源承诺的安全配额；不用的来源写 `enabled = false`，不要靠删配置段表示关闭。
+`[sources.<名称>]` 每段管一个来源或请求通道：`enabled` 和 `min_interval_seconds`（跨进程的请求间隔）是共同的键，东方财富另有分主机的限速、每日预算、熔断和代理设置，Baostock 有批次冷却。模板注释说明了每个键。这些是客户端的保守设置，不是来源承诺的安全配额；不用的来源写 `enabled = false`，不要靠删配置段表示关闭：没写的来源视为开启，只有需要自备凭证的 `tushare` 和 `ths_official` 默认关闭。关闭一个来源会连同它的所有通道一起关（关 `ths` 也就关了 `ths_pages`，关 `sina` 也就关了 `sina_bars`），采集、审计和实时行情都不再向它发请求。通达信在 `[tdx_protocol]` 下写 `enabled = false`。
 
 `[tdx_protocol]` 管通达信行情协议（主机、限速、超时）；`[failover]` 配置主备来源快照与比对，不会自动切换主来源（日线用新浪批量行情做同日对照，全市场约 8 次请求）；`[exchange_audit]` 把日线与交易所发布的收盘价对照，结果只作提示，不让运行失败。
 

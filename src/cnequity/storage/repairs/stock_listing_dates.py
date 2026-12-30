@@ -11,6 +11,7 @@ import polars as pl
 
 from cnequity.datasets.instruments.cninfo_listings import IPO_CALENDAR_URL, parse_listing_calendar
 from cnequity.datasets.instruments.list_dates import _fill_list_dates
+from cnequity.domain.source_routes import source_enabled
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.sources import leased
 from cnequity.storage.lake_write import planned_on
@@ -48,7 +49,7 @@ def repair_stock_listing_dates(
         raise ValueError("event_dates must contain calendar dates")
     if len(requested) > max_sessions:
         raise ValueError("explicit event dates exceed max_sessions")
-    if refresh_sources and not config.sources.get("cninfo", False):
+    if refresh_sources and not source_enabled(config, "cninfo"):
         raise ValueError("cninfo source disabled")
     context = ReadContext.capture(config, ("instruments", "daily_bars"), {})
     if not has_dataset(config, "instruments", context=context):

@@ -23,6 +23,7 @@ from cnequity.datasets.announcement_index.cninfo_query import post_with_retry
 from cnequity.datasets.payment_dates.cninfo_reviewed_cash import reviewed_cash_correction
 from cnequity.datasets.payment_dates.cninfo_reviewed_holders import reviewed_holder_notice
 from cnequity.domain.market_time import SHANGHAI_TZ
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.raw_archive import (
     StageWrite,
     run_archive,
@@ -472,7 +473,7 @@ def repair_cninfo_payment_notices(
 ) -> tuple[list[tuple[str, date]], list[dict]]:
     """Fetch, validate, archive and stage exact issuer-notice repairs."""
 
-    if existing.is_empty() or not config.sources.get("cninfo", False):
+    if existing.is_empty() or not source_enabled(config, "cninfo"):
         return [], []
     client = httpx.Client(timeout=30.0, headers={"User-Agent": "Mozilla/5.0"})
     done: list[tuple[str, date]] = []

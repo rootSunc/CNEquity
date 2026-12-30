@@ -9,16 +9,16 @@ from cnequity.datasets.economic_calendar.jin10 import (
     fetch_economic_calendar,
     fetch_economic_calendar_window,
 )
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
 from cnequity.sources.jin10 import SOURCE
 from cnequity.steps import jin10_snapshot as shared
-from cnequity.steps.common import require_source
 
 
 @register_step("economic_calendar", group="macro_risk")
 def step_economic_calendar(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    require_source(config, "economic_calendar", SOURCE)
+    require_source(config, SOURCE, dataset="economic_calendar")
     # The daily run is a rolling live window with future dates; a backfill
     # walks past days of the same endpoint instead.
     if backfill_of(config).active:

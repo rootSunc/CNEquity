@@ -25,6 +25,7 @@ from cnequity.domain.frames import with_columns_unless_blank
 from cnequity.domain.market_profile import BSE_FIRST_SESSION, served
 from cnequity.domain.market_time import shanghai_today
 from cnequity.domain.schemas import normalize_with_source, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import (
     is_all_a_symbol,
     is_cdr_symbol,
@@ -140,14 +141,14 @@ def step_instruments(config: Config, trade_date: date, run_id: str, context: dic
     # The exchanges' own fund lists answer for nearly every ETF/LOF in two
     # requests, so they come before the vendors whatever the ingest scope:
     # behind them EastMoney's push2 was the only other source of these dates.
-    if ask_vendors and config.sources.get("exchange", True):
+    if ask_vendors and source_enabled(config, "exchange"):
         df, listing_findings = _enrich_fund_list_dates_from_exchange(config, df, trade_date, run_id)
         findings.extend(listing_findings)
     stage(N_("listing dates (Baostock, EastMoney)"), held=df.height)
     basics_source = _instrument_basics_once(config)
     if ask_vendors:
         df = enrich_instrument_list_dates(config, df, basics_source=basics_source)
-        if basics_source.fetched or not config.sources.get("baostock", False):
+        if basics_source.fetched or not source_enabled(config, "baostock"):
             _remember_undated(config, df, trade_date)
     if backfill:
         stage(N_("delisted directory (Baostock)"), held=df.height)
@@ -194,7 +195,7 @@ def _classify_new_delistings(config: Config) -> list[dict]:
     survivorship check reported an unprobed code (2026-10-30: 301139.SZ). The
     probe is the sweep's own and resumable; a failed probe stays pending.
     """
-    if config.tdx_allow_mock or not config.sources.get("sina", True):
+    if config.tdx_allow_mock or not source_enabled(config, "sina"):
         return []
     from cnequity.steps.delisted import discover_delisted
 
@@ -345,7 +346,7 @@ def _require_beijing_instrument_scope(
     """Keep missing Beijing coverage explicit while allowing partial delivery."""
     if config.ingest_universe not in {"all_a", "all_instruments"} or trade_date < BSE_FIRST_SESSION:
         return
-    if not config.sources.get("bse", True):
+    if not source_enabled(config, "bse"):
         return {
             "dataset": "instruments",
             "severity": "warning",
@@ -466,7 +467,7 @@ def _merge_bse_instruments(config: Config, df: pl.DataFrame, trade_date: date) -
     for — this must not be able to turn a bad Beijing day into a day that
     inferred delistings.
     """
-    if not config.sources.get("bse", True):
+    if not source_enabled(config, "bse"):
         return df
     from cnequity.datasets.instruments.bse import fetch_bse_instruments
 
@@ -628,7 +629,7 @@ def _fill_beijing_listing_dates(config: Config, frame: pl.DataFrame) -> pl.DataF
 
     if (
         config.tdx_allow_mock
-        or not config.sources.get("eastmoney", True)
+        or not source_enabled(config, "eastmoney")
         or "source" not in frame.columns
         or _undated_beijing(frame).is_empty()
     ):
@@ -657,7 +658,7 @@ def _fill_recent_beijing_listing_dates(
     from cnequity.datasets.instruments.list_dates import _fill_list_dates
     from cnequity.query.calendar import list_trading_dates as published_dates
 
-    if not config.sources.get("cninfo", False) or "source" not in frame.columns:
+    if not source_enabled(config, "cninfo") or "source" not in frame.columns:
         return frame
     missing = _undated_beijing(frame)
     if missing.is_empty():
@@ -755,7 +756,7 @@ def _merge_delisted_instruments(
     purpose is the delisted set, so a broken baostock session must not quietly
     degrade into "no delisted names exist".
     """
-    if not config.sources.get("baostock", False):
+    if not source_enabled(config, "baostock"):
         logger.warning(
             "instruments backfill: [sources.baostock] disabled — delisted symbols "
             "cannot be recovered from TDX/EastMoney alone; universe stays survivors-only"
@@ -854,7 +855,7 @@ def _refresh_szse_calendar(config: Config, start: date, end: date) -> None:
     """
     from cnequity.datasets.trading_calendar.szse import fetch_month, months_between, parse_month
 
-    if not config.sources.get("exchange", False):
+    if not source_enabled(config, "exchange"):
         return
     for year, month in months_between(start, end):
         path = szse_calendar_month_path(config.meta_root, year, month)
@@ -1006,7 +1007,7 @@ def _beijing_status(
     incomplete to read an absence, leaves EastMoney's rows exactly as they
     were, and `risk_warning` stays null, which is what unknown means here.
     """
-    if not config.sources.get("bse", True):
+    if not source_enabled(config, "bse"):
         return frame
     bj = served("bse_boards", day_symbols)
     if not bj or frame.is_empty():
@@ -1073,7 +1074,7 @@ def _drop_unlisted_codes(
     unlisted: set[str] = set()
     sh_sz_board = None
     sh_sz = set(served("exchange_boards", candidates))
-    if sh_sz and config.sources.get("exchange", True):
+    if sh_sz and source_enabled(config, "exchange"):
         from cnequity.datasets.trading_status.exchange import fetch_trading_status_exchange
 
         try:
@@ -1088,7 +1089,7 @@ def _drop_unlisted_codes(
             answered |= {"SZ"} if "szse" in sh_sz_board.covered else set()
             unlisted |= {s for s in sh_sz if s.rsplit(".", 1)[-1] in answered and s not in on_board}
     bj = candidates - sh_sz
-    if bj and config.sources.get("bse", True):
+    if bj and source_enabled(config, "bse"):
         from cnequity.datasets.trading_status.bse import board_names
 
         try:
@@ -1366,7 +1367,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
         sh_sz = served("exchange_boards", day_symbols)
         bj = served("bse_boards", day_symbols)
 
-        if sh_sz and config.sources.get("exchange", True):
+        if sh_sz and source_enabled(config, "exchange"):
             from cnequity.datasets.trading_status.exchange import fetch_trading_status_exchange
 
             try:
@@ -1385,7 +1386,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
         funds = [
             sym for sym in sh_sz if is_etf_symbol(sym.rsplit(".", 1)[0], sym.rsplit(".", 1)[-1])
         ]
-        if funds and config.sources.get("exchange", True):
+        if funds and source_enabled(config, "exchange"):
             from cnequity.datasets.trading_status.exchange import (
                 fetch_fund_trading_status_exchange,
             )
@@ -1401,7 +1402,7 @@ def step_trading_status(config: Config, trade_date: date, run_id: str, context: 
                 logger.warning("trading_status: fund boards unavailable for %s: %s", day, exc)
                 board_failures.append(f"{day.isoformat()}: fund boards: {exc}")
 
-        if bj and config.sources.get("bse", True):
+        if bj and source_enabled(config, "bse"):
             from cnequity.datasets.trading_status.bse import fetch_trading_status_bse
 
             try:
@@ -2027,7 +2028,7 @@ def _backfill_trading_status_st(
             )
         )
     beijing = sorted(symbol for symbol in universe if symbol.endswith(".BJ"))
-    if beijing and config.sources.get("bse", True):
+    if beijing and source_enabled(config, "bse"):
         replayed = _replay_bse_boards(config, run_id, beijing, start, end)
         if replayed is not None:
             results.append(replayed)

@@ -325,7 +325,7 @@ def test_bse_curated_repair_does_not_claim_success_when_bse_is_unavailable(tmp_p
 
 
 def test_one_dead_symbol_does_not_cost_the_whole_board(tmp_path):
-    cfg = Config(data_root=tmp_path / "data", sources={"sina": True})
+    cfg = Config(data_root=tmp_path / "data", sources={"sina": True, "bse": False})
 
     def flaky(symbol, client):
         if symbol == "920000.BJ":
@@ -687,7 +687,9 @@ def test_recovered_beijing_names_are_enriched_not_stranded(tmp_path, monkeypatch
     import cnequity.datasets.instruments.list_dates as em_instruments
     import cnequity.steps.reference as reference
 
-    cfg = Config(data_root=tmp_path / "data", sources={"bse": True, "eastmoney": True})
+    cfg = Config(
+        data_root=tmp_path / "data", sources={"bse": True, "eastmoney": True, "cninfo": False}
+    )
     _patch_board(monkeypatch, _board({"920038.BJ": "森合高科"}))
     monkeypatch.setattr(
         em_instruments, "_baostock_list_dates", lambda *_a, **_k: {"920038.BJ": date(2026, 8, 5)}

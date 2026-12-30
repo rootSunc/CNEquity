@@ -19,6 +19,7 @@ from cnequity.datasets.daily_bars.fund_quotes import (
 )
 from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.market_time import shanghai_today
+from cnequity.domain.source_routes import source_enabled
 from cnequity.meta_layout import lake_dir
 from cnequity.storage.instrument_catalog import load_curated_instruments
 from cnequity.storage.raw_archive import RawArchiveError, RawPayloadArchive
@@ -76,7 +77,7 @@ def repair_fund_no_print(config, *, apply=False, refresh_sources=False, max_sess
     archive = RawPayloadArchive(config.meta_root, enabled=True, datasets=["daily_bars"])
     run_id = "fund-no-print-" + uuid4().hex
     candidates, failures = [], []
-    if refresh_sources and not config.sources.get("exchange", True):
+    if refresh_sources and not source_enabled(config, "exchange"):
         raise ValueError("exchange source disabled")
     requests = []
     for day in selected:

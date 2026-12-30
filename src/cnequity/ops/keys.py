@@ -24,6 +24,14 @@ from equitylake_core.files import replace_with_retry
 PAID_SOURCES = tuple(KEYED_SOURCES)
 
 
+def _switched_on(config, source: str):
+    """*config* with *source* on, so a key can be checked before the source is enabled."""
+    probe = copy.copy(config)
+    probe.sources = {**(config.sources or {}), source: True}
+    probe._rate_limiters = None  # the ones it has read the switches of *config*
+    return probe
+
+
 def _probe_tushare(config) -> tuple[str, str]:
     from cnequity.sources.tushare import (
         TushareClient,
@@ -32,11 +40,9 @@ def _probe_tushare(config) -> tuple[str, str]:
         TushareRefused,
     )
 
-    probe = copy.copy(config)
-    probe.sources = {**(config.sources or {}), "tushare": True}
     today = datetime.now(timezone.utc).strftime("%Y%m%d")
     try:
-        with TushareClient(probe) as client:
+        with TushareClient(_switched_on(config, "tushare")) as client:
             client.rows(
                 "trade_cal", {"exchange": "SSE", "start_date": today, "end_date": today}, "cal_date"
             )
@@ -52,8 +58,9 @@ def _probe_tushare(config) -> tuple[str, str]:
 def _probe_ths_official(config) -> tuple[str, str]:
     from cnequity.sources.ths_official import ThsOfficialAuthError, ThsOfficialClient
 
+    key = configured_key(config, "ths_official")
     try:
-        with ThsOfficialClient(configured_key(config, "ths_official"), config=config) as client:
+        with ThsOfficialClient(key, config=_switched_on(config, "ths_official")) as client:
             client.get("/api/a-share/valuations/snapshot", thscodes="600000.SH")
     except ThsOfficialAuthError as exc:
         return ("limited" if exc.granted_elsewhere else "rejected"), str(exc)

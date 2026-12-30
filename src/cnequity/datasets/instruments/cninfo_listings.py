@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.storage.raw_archive import RawPayloadArchive
 from equitylake_core.files import write_json_atomic
@@ -15,7 +16,7 @@ IPO_CALENDAR_URL = "https://www.cninfo.com.cn/new/ipoSpecialArea/queryIPOEvent"
 
 def fetch_listing_calendar(config, day: date, *, client=None) -> dict[str, date]:
     """Replay recent evidence or archive a paced, explicitly dated calendar read."""
-    if not config.sources.get("cninfo", False):
+    if not source_enabled(config, "cninfo"):
         raise ValueError("cninfo source disabled")
     params = {"queryDate": str(day)}
     path = config.meta_root / "source_cache" / "stock_listing_dates" / f"{day}.json"

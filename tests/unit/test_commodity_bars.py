@@ -331,7 +331,7 @@ def test_a_disabled_sina_source_fails_the_step():
     from cnequity.steps.commodity import step_commodity_bars
 
     config = MagicMock(sources={"sina": False})
-    with pytest.raises(SourceUnavailableError, match="sina source is disabled"):
+    with pytest.raises(SourceUnavailableError, match="sina source disabled in config"):
         step_commodity_bars(config, date(2026, 10, 19), "run-1", {})
 
 

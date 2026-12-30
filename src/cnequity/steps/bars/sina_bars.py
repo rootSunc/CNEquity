@@ -7,6 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 from cnequity.run_scope import backfill_of
 from cnequity.sources.sina import sina_retry
 from cnequity.steps.bars import amounts, bar_scope
@@ -81,7 +82,7 @@ def fetch_bars_via_sina(
 
     bse_symbols = [s for s in requested_symbols if served("bse_boards", [s.upper()])]
     bse_attempted = False
-    if use_parallel and bse_symbols and config.sources.get("bse", False):
+    if use_parallel and bse_symbols and source_enabled(config, "bse"):
         sessions = list_trading_dates(config, start, end)
         if len(sessions) == 1 and not backfill_of(config).active:
             bse_attempted = True

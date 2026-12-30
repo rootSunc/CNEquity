@@ -388,6 +388,24 @@ def _close_cached_catalog_reads():
     revision_records.forget()
 
 
+@pytest.fixture(autouse=True)
+def _baostock_starts_off(request, monkeypatch):
+    """A test lake asks baostock only when the test's config switches it on.
+
+    It is the last resort of several chains, so a test about something else
+    reaches it whenever its fakes answer nothing, and then waits out the login
+    retries against the blocked network. ``real_source_defaults`` keeps the
+    shipped rule, under which a source nobody named is on.
+    """
+    if request.node.get_closest_marker("real_source_defaults"):
+        return
+    from cnequity.domain import source_routes
+
+    monkeypatch.setattr(
+        source_routes, "OPT_IN_SOURCES", source_routes.OPT_IN_SOURCES | {"baostock"}
+    )
+
+
 @pytest.fixture
 def config(tmp_path):
     """Minimal offline config wiring a daily Wave over mock adapters."""

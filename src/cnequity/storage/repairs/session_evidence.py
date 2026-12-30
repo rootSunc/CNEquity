@@ -18,6 +18,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.session_rules import Observation
+from cnequity.domain.source_routes import source_enabled
 from cnequity.storage.cell_decisions import Key, latest_decisions
 from cnequity.storage.repairs.cell_decisions import Case
 
@@ -166,7 +167,7 @@ def _ask_ths(config: Config, wanted: set[tuple[str, int]]) -> tuple[int, set[tup
     from cnequity.datasets.daily_bars.ths import fetch_stock_bars
 
     order = sorted(wanted, key=lambda k: (-k[1], k[0]))
-    if not config.sources.get("ths", False):
+    if not source_enabled(config, "ths"):
         return 0, set()
     asked, left = 0, set(order[FETCH_LIMIT:])
     for symbol, year in order[:FETCH_LIMIT]:

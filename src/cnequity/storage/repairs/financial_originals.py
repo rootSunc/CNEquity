@@ -23,6 +23,7 @@ from cnequity.datasets.payment_dates.cninfo import _get, _stock_directory
 from cnequity.domain.financial_statements import EVIDENCE_ORIGINAL_FILING, VINTAGE_DATA_VERSION
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.schemas import with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_all_a_symbol
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.storage.lake_write import planned_on
@@ -179,7 +180,7 @@ def repair_financial_originals(
         parts = symbol.split(".")
         if len(parts) != 2 or not is_all_a_symbol(*parts):
             raise ValueError(f"not a supported stock symbol: {symbol}")
-    if refresh_sources and not config.sources.get("cninfo", False):
+    if refresh_sources and not source_enabled(config, "cninfo"):
         raise ValueError("cninfo source disabled")
     done = set()
     if not reparse and has_dataset(config, DATASET, context=context):

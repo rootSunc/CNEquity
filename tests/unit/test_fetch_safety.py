@@ -162,7 +162,7 @@ def test_nested_same_family_request_rechecks_refusal(tmp_path):
     [(401, {}), (403, {"WWW-Authenticate": 'Bearer realm="api"'})],
 )
 def test_auth_refusal_does_not_block_other_credentials(tmp_path, status, headers):
-    cfg = Config(data_root=tmp_path)
+    cfg = Config(data_root=tmp_path, sources={"ths_official": True})
     record_http_response(cfg, "ths_official", httpx.Response(status, headers=headers))
     assert not (cfg.rate_limit_root / "circuit-ths_official.json").exists()
     with cfg.source_request("ths_official"):
@@ -261,7 +261,9 @@ def test_recovery_probe_auth_error_does_not_recool_shared_egress(tmp_path, monke
 
     now = [100.0]
     monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
-    cfg = Config(data_root=tmp_path, source_intervals={"ths_official": 0})
+    cfg = Config(
+        data_root=tmp_path, sources={"ths_official": True}, source_intervals={"ths_official": 0}
+    )
     record_http_response(cfg, "ths_official", httpx.Response(429))
     now[0] = 401
     response = httpx.Response(401, request=httpx.Request("GET", "https://example.test/data"))
@@ -280,7 +282,7 @@ def test_recovery_probe_auth_error_does_not_recool_shared_egress(tmp_path, monke
 def test_http_guard_expires_and_does_not_block_unrelated_source(tmp_path, monkeypatch):
     now = [100.0]
     monkeypatch.setattr("equitylake_core.http_policy.time.time", lambda: now[0])
-    cfg = Config(data_root=tmp_path, source_intervals={"sina": 0})
+    cfg = Config(data_root=tmp_path, sources={"ths_official": True}, source_intervals={"sina": 0})
     record_http_response(cfg, "sina", httpx.Response(429))
     with cfg.source_request("ths_official"):
         pass
@@ -290,7 +292,11 @@ def test_http_guard_expires_and_does_not_block_unrelated_source(tmp_path, monkey
 
 
 def test_ths_keyed_service_does_not_share_public_website_refusals(tmp_path):
-    cfg = Config(data_root=tmp_path, source_concurrency={"ths": 1, "ths_official": 4})
+    cfg = Config(
+        data_root=tmp_path,
+        sources={"ths_official": True},
+        source_concurrency={"ths": 1, "ths_official": 4},
+    )
     record_http_response(cfg, "ths_pages", httpx.Response(403))
     with cfg.source_request("ths_official"):
         state = json.loads((cfg.rate_limit_root / "concurrency-ths_official.json").read_text())

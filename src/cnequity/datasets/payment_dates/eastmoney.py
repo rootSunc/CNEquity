@@ -11,6 +11,7 @@ from datetime import date
 
 import polars as pl
 
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.storage.raw_archive import (
     StageWrite,
@@ -134,7 +135,7 @@ def repair_reviewed_notices(
     config, run_id: str, existing: pl.DataFrame, *, stage: StageWrite
 ) -> list[tuple[str, date]]:
     matches = [row for row in existing.to_dicts() if (row["symbol"], row["ex_date"]) in NOTICES]
-    if not matches or not config.sources.get("eastmoney", False):
+    if not matches or not source_enabled(config, "eastmoney"):
         return []
     client = EastMoneyClient(config=config)
     done = []

@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from cnequity.domain.source_defaults import CREDENTIAL_ATTRS
 from cnequity.i18n import N_
 
 
@@ -40,7 +41,7 @@ KEYED_SOURCES: dict[str, KeyedSource] = {
         label=N_("Tushare"),
         key="token",
         env="TUSHARE_TOKEN",
-        attr="tushare_token",
+        attr=CREDENTIAL_ATTRS["tushare"],
         # Backfill-only by default; daily only with a working key and this switch.
         daily_opt_in=True,
     ),
@@ -49,7 +50,7 @@ KEYED_SOURCES: dict[str, KeyedSource] = {
         label=N_("THS official API"),
         key="api_key",
         env="HITHINK_FINANCE_API_KEY",
-        attr="ths_official_api_key",
+        attr=CREDENTIAL_ATTRS["ths_official"],
     ),
 }
 

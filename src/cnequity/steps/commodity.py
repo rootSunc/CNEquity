@@ -16,6 +16,7 @@ from cnequity.datasets.commodity_bars.source import (
     fetch_commodity_bars_range,
     fetch_offshore_commodity_bars_range,
 )
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.run_scope import backfill_of
@@ -54,8 +55,7 @@ def _backfill_range(config: Config, trade_date: date, run_id: str) -> dict:
 
 @register_step("commodity_bars", group="macro_risk")
 def step_commodity_bars(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
-    if not bool(config.sources.get("sina", True)):
-        raise SourceUnavailableError("commodity_bars: the sina source is disabled")
+    require_source(config, "sina", dataset="commodity_bars")
     if backfill_of(config).active:
         return _backfill_range(config, trade_date, run_id)
     result = run_incremental_fetched(

@@ -40,6 +40,7 @@ import httpx
 import polars as pl
 
 from cnequity.domain.numeric import finite_float, finite_int64
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources import sina
 from cnequity.sources.archive import kept_archive
 from equitylake_core.source import Fetcher, FetchError, Request, gather
@@ -303,7 +304,7 @@ def fetch_commodity_bars_range(
     if start > end:
         return pl.DataFrame()
     universe = DOMESTIC_CONTRACTS if contracts is None else contracts
-    if config is not None and not bool(config.sources.get("sina", True)):
+    if not source_enabled(config, "sina"):
         return pl.DataFrame()
     tables = {"domestic": universe}
     if include_offshore:

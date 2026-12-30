@@ -42,6 +42,7 @@ from urllib.parse import quote
 
 import httpx
 
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.sources.eastmoney_common import DATACENTER_BASE
 from equitylake_core.http_policy import SourceCoolingDown, record_business_refusal
 from equitylake_core.source import FetchError, Policy, Request, Response, Retry
@@ -342,7 +343,12 @@ def policy(client, *, attempts: int = 3) -> Policy:
             raise SourceCoolingDown("EastMoney datacenter 报告请求过于频繁；共享冷却已开启")
         return Response(reply.status_code, body)
 
-    return Policy(SOURCE, attempts=attempts, transport=transport)
+    return Policy(
+        SOURCE,
+        attempts=attempts,
+        transport=transport,
+        disabled=disabled_reason(getattr(client, "config", None), SOURCE),
+    )
 
 
 def walk_kept(

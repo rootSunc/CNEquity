@@ -26,6 +26,7 @@ from cnequity.domain.action_sessions import effective_session
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.holidays_cn import session_expr
 from cnequity.domain.market_time import SHANGHAI_ZONE
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import parse_symbol
 from cnequity.domain.trading_status import not_trading_expr, risk_warning_value_expr
 from cnequity.quality.ex_events import (
@@ -1446,14 +1447,14 @@ def daily_bars_close_crosscheck_findings(
 ) -> list[dict]:
     """Compare a liquid sample of that day's closes against an independent vendor.
 
-    Runs only when ``[sources.sina]`` is enabled, so a lake configured without it
-    (and every unit test) makes no network call. A source that is unreachable
+    Runs only while ``[sources.sina]`` is on, so a lake that switches it off
+    makes no network call. A source that is unreachable
     yields an info finding, never an audit failure — an unavailable second
     opinion is not evidence of bad data.
 
     ``reference_closes`` is injectable for tests.
     """
-    if not config.sources.get("sina", False) and reference_closes is None:
+    if not source_enabled(config, "sina") and reference_closes is None:
         return []
 
     symbols = _liquid_symbols_on(config, trade_date, CLOSE_CROSSCHECK_SAMPLE)

@@ -64,3 +64,10 @@ DEFAULT_SOURCE_CONCURRENCY: dict[str, int] = {
     "ths_official": 2,
     "jin10": 1,
 }
+
+#: Sources that need the user's own credential, and the ``Config`` attribute
+#: that holds it. ``config.keyed_sources`` says where each one is read from.
+CREDENTIAL_ATTRS = {"tushare": "tushare_token", "ths_official": "ths_official_api_key"}
+
+#: Off until the config switches them on. Every other source is on until switched off.
+OPT_IN_SOURCES = frozenset(CREDENTIAL_ATTRS)

@@ -18,6 +18,7 @@ import polars as pl
 
 from cnequity._lazy import lazy_attribute
 from cnequity.domain.bse_codes import current_to_legacy
+from cnequity.domain.source_routes import source_enabled
 from cnequity.sources.eastmoney_client import EastMoneyClient
 from cnequity.storage.raw_archive import (
     StageWrite,
@@ -170,7 +171,7 @@ def repair_bj_payment_notices(
     metrics: dict | None = None,
 ):
     """Stage only unique four-field matches, preserving every unresolved row."""
-    if existing.is_empty() or not config.sources.get("eastmoney", False):
+    if existing.is_empty() or not source_enabled(config, "eastmoney"):
         return [], []
     pending = existing.filter(pl.col("symbol").str.ends_with(".BJ"))
     if pending.is_empty():

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
+from cnequity.domain.source_routes import disabled_reason
 from equitylake_core.source import FetchError, Policy, Request, Response
 
 #: The core policy name of these hosts.
@@ -39,7 +40,12 @@ def policy(client) -> Policy:
             )
         return Response(reply.status_code, bytes(reply.content))
 
-    return Policy(SOURCE, attempts=1, transport=transport)
+    return Policy(
+        SOURCE,
+        attempts=1,
+        transport=transport,
+        disabled=disabled_reason(getattr(client, "config", None), SOURCE),
+    )
 
 
 def get(url: str, *, key: str) -> Request:

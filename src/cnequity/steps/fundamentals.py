@@ -20,6 +20,7 @@ from cnequity.datasets.financial_statement_items.eastmoney_legacy import (
     valid_backfill_unit,
 )
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
+from cnequity.domain.source_routes import require_source, source_enabled
 from cnequity.domain.symbols import is_all_a_symbol, parse_symbol
 from cnequity.orchestrator.outcomes import SourcePayloadError, SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
@@ -33,7 +34,6 @@ from cnequity.steps.common import (
     instrument_metadata,
     load_bar_universe,
     load_symbols,
-    require_source,
 )
 from cnequity.steps.http_common import run_incremental_fetched, verify_raw_archive, write_fetched
 from cnequity.storage import StagingWriter
@@ -190,7 +190,7 @@ def _pb_on_announced_equity(config: Config, df: pl.DataFrame) -> pl.DataFrame:
 def step_valuation_metrics(config: Config, trade_date: date, run_id: str, context: dict) -> dict:
     if backfill_of(config).active:
         return _backfill_valuation_metrics(config, trade_date, run_id)
-    require_source(config, "valuation_metrics", "eastmoney")
+    require_source(config, "eastmoney", dataset="valuation_metrics")
     # The EastMoney clist snapshot returns delisted / non-tradable names that
     # never have a price bar (audit: valuation_bars_orphan_symbol). Pin the daily
     # snapshot to the same universe daily_bars actually realises so PE/PB rows are
@@ -302,7 +302,7 @@ _BY_SESSION_DAYS = 45
 def _read_by_session(config: Config, start: date, end: date) -> bool:
     """Whether the datacenter report answers [*start*, *end*] better than baostock."""
     return (
-        config.sources.get("eastmoney", True)
+        source_enabled(config, "eastmoney")
         and start >= _DATACENTER_FROM
         and (end - start).days <= _BY_SESSION_DAYS
     )
@@ -1426,12 +1426,11 @@ def _financial_statement_items(
     # every report period from 2001 (CLI --start/--end clips the walk;
     # NOTICE_DATE incremental cannot reach history).
     backfill = backfill_of(config).active
-    if not config.sources.get("eastmoney", True):
-        disabled = SourceUnavailableError(
-            "financial_statement_items: eastmoney source disabled in config"
-        )
+    try:
+        require_source(config, "eastmoney", dataset="financial_statement_items")
+    except SourceUnavailableError as disabled:
         if backfill:
-            raise disabled
+            raise
         return _financials_from_tdx_fin(config, run_id, trade_date, disabled)
     archive_source = "eastmoney_backfill" if backfill else "eastmoney"
     archive_scope = f"{'backfill' if backfill else 'daily'}:{trade_date.isoformat()}"
@@ -1730,7 +1729,7 @@ def _run_shareholder_step(
     daily_lookback_days: int,
 ) -> dict:
     """Persist complete date windows as they arrive and keep later failures scoped."""
-    require_source(config, dataset, "eastmoney")
+    require_source(config, "eastmoney", dataset=dataset)
 
     symbols = backfill_of(config).symbol_list() if dataset == "share_structure" else None
     if backfill_of(config).active:
@@ -2061,7 +2060,7 @@ def backfill_statement_gap_ths_official(
     if not getattr(config, "ths_official_backfill_enabled", False):
         return {"rows_read": 0, "rows_written": 0, "status": "skipped", "reason": "backfill off"}
     api_key = getattr(config, "ths_official_api_key", None)
-    if not api_key or not config.sources.get(THS_SOURCE, False):
+    if not api_key or not source_enabled(config, THS_SOURCE):
         return {"rows_read": 0, "rows_written": 0, "status": "skipped", "reason": "no api key"}
 
     # Exact wire evidence for every staged row; `write_fetched` requires the
@@ -2328,7 +2327,7 @@ def _financials_from_tdx_fin(
         latest_periods,
     )
 
-    if not config.sources.get(TDX_FIN, True):
+    if not source_enabled(config, TDX_FIN):
         raise primary_error
     logger.warning(
         "financial_statement_items: eastmoney failed (%s); using %s", primary_error, TDX_FIN

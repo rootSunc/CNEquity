@@ -20,8 +20,8 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.market_time import SHANGHAI_TZ
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.outcomes import SourceUnavailableError
-from cnequity.steps.common import require_source
 
 logger = logging.getLogger(__name__)
 CST = SHANGHAI_TZ
@@ -158,7 +158,7 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
     from cnequity.storage import StagingWriter
 
     source = news_source(config)
-    require_source(config, dataset, source)
+    require_source(config, source, dataset=dataset)
     if dataset not in {"news_headlines", "flash_news_wire"}:
         raise ValueError(f"unsupported news dataset {dataset!r}")
     canonical = "news_headlines"

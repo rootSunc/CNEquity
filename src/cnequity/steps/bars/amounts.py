@@ -9,6 +9,7 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
 from cnequity.domain.frames import with_columns_unless_blank
+from cnequity.domain.source_routes import source_enabled
 from cnequity.query.parquet_scan import scan_dataset
 from cnequity.steps.bars import bar_scope
 from cnequity.steps.bars._base import _yearly_slices, logger
@@ -380,7 +381,7 @@ def _supplement_bse_tip_amounts(
     from cnequity.domain.market_profile import served
 
     bse_symbols = sorted(set(served("bse_boards", symbols)))
-    if not bse_symbols or not config.sources.get("bse", False):
+    if not bse_symbols or not source_enabled(config, "bse"):
         return merged, []
 
     from cnequity.datasets.daily_bars.bse import fetch_daily_quotes

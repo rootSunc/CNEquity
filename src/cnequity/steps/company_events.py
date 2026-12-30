@@ -17,13 +17,14 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.datasets import eastmoney_reports
 from cnequity.domain.schemas import DATASET_SCHEMAS
+from cnequity.domain.source_routes import require_source
 from cnequity.orchestrator.outcomes import SourceUnavailableError
 from cnequity.orchestrator.registry import register_step
 from cnequity.query.parquet_scan import has_dataset, scan_dataset
 from cnequity.run_scope import backfill_of
 from cnequity.sources.tushare import SOURCE as TUSHARE
 from cnequity.sources.tushare import tushare_enabled
-from cnequity.steps.common import load_symbols, require_source, walk_day_backfill
+from cnequity.steps.common import load_symbols, walk_day_backfill
 from cnequity.steps.http_common import run_incremental_fetched, write_fetched
 
 SOURCE = eastmoney_reports.SOURCE
@@ -122,7 +123,7 @@ def _run_feed(dataset: str, config: Config, trade_date: date, run_id: str) -> di
     if window.active and tushare_enabled(config):
         source, fetch_day = TUSHARE, _tushare_day(config, dataset)
     else:
-        require_source(config, dataset, SOURCE)
+        require_source(config, SOURCE, dataset=dataset)
         until = min(window.end or trade_date, trade_date) if window.active else trade_date
         source, fetch_day = SOURCE, _by_day(config, dataset, feed, until, run_id)
     if not window.active:
@@ -206,7 +207,7 @@ def step_convertible_bonds(config: Config, trade_date: date, run_id: str, contex
         if bonds.is_empty():
             raise SourceUnavailableError(f"{dataset}: tushare returned no rows")
         return write_fetched(config, run_id, dataset, bonds, source=TUSHARE)
-    require_source(config, dataset, SOURCE)
+    require_source(config, SOURCE, dataset=dataset)
     bonds = eastmoney_reports.fetch(dataset, trade_date, config=config, run_id=run_id)
     if bonds.is_empty():
         raise SourceUnavailableError(f"{dataset}: eastmoney returned no rows")

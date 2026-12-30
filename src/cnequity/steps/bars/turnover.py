@@ -8,6 +8,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import (
     is_baostock_stock,
 )
@@ -174,7 +175,7 @@ def repair_daily_bar_turnover(
         ("rows_checked", "rows_unserved", "rows_disagreeing", "rows_replaced"), 0
     )
     peer_review = run_flags_of(config).turnover_peer_review
-    if peer_review and not (config.sources.get("exchange", True) or config.tdx_enabled):
+    if peer_review and not any(source_enabled(config, s) for s in ("exchange", "tdx_protocol")):
         raise ValueError("turnover peer review requires an enabled exchange or TDX source")
     failed: set[str] = set()
     rows_written = 0
@@ -278,7 +279,7 @@ def repair_daily_bar_turnover(
                     on=["symbol", "trade_date"],
                     how="anti",
                 )
-                if not unresolved.is_empty() and config.tdx_enabled:
+                if not unresolved.is_empty() and source_enabled(config, "tdx_protocol"):
                     from cnequity.datasets.daily_bars.tdx import fetch_daily_bars as fetch_tdx
                     from cnequity.storage.raw_archive import RawPayloadArchive
 

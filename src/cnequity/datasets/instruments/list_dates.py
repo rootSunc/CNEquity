@@ -15,6 +15,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import source_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ def _baostock_list_dates(
     config: Config, basics_source: Callable[[], pl.DataFrame] | None = None
 ) -> dict[str, date]:
     """SH/SZ stock and ETF listing dates from one baostock query; {} on failure."""
-    if not config.sources.get("baostock", False):
+    if not source_enabled(config, "baostock"):
         return {}
     try:
         if basics_source is None:

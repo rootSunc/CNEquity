@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.read_trace import carry
 from cnequity.sources import network
 from equitylake_core.source import FetchError, Policy, Request, Response
@@ -73,6 +74,7 @@ class Session:
         self.metrics = metrics
         if self.rate_limit is None and config is not None:
             self.rate_limit = config.tdx_rate_limit_spec()
+        self._disabled = disabled_reason(config, SOURCE)
         self._connect = connect or (lambda: _connect_with_retry(config))
         self._lock = threading.Lock()
         self._lines: list[_Line] = []
@@ -199,6 +201,7 @@ class Session:
             SOURCE,
             attempts=ATTEMPTS,
             transport=network.resending(self.transport),
+            disabled=self._disabled,
             concurrency=max(1, self.in_flight if concurrency is None else concurrency),
         )
 

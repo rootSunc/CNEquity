@@ -10,9 +10,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import require_source
 from cnequity.run_scope import backfill_of
 from cnequity.sources.jin10 import SOURCE
-from cnequity.steps.common import SnapshotBackfillError, require_source
+from cnequity.steps.common import SnapshotBackfillError
 from cnequity.steps.http_common import (
     call_with_run_id,
     empty_ok,
@@ -80,7 +81,7 @@ def jin10_snapshot(
     config: Config, trade_date: date, run_id: str, dataset: str, fetch, scope: str
 ) -> dict:
     """Publish *fetch*'s rolling live window as the day's snapshot; it has no history."""
-    require_source(config, dataset, SOURCE)
+    require_source(config, SOURCE, dataset=dataset)
     # Future dates are the point of the window, so there is nothing to
     # backfill by date through this step.
     if backfill_of(config).active:

@@ -18,6 +18,7 @@ from cnequity.datasets.daily_bars.fund_volume import (
 from cnequity.datasets.etf_profiles.exchange import _get_official_response
 from cnequity.domain.canonical import dedupe_lazy_by_primary_key
 from cnequity.domain.schemas import data_version_for, with_provenance
+from cnequity.domain.source_routes import source_enabled
 from cnequity.query.parquet_scan import scan_dataset
 from cnequity.storage.lake_write import planned_on
 from cnequity.storage.raw_archive import RawPayloadArchive
@@ -143,7 +144,7 @@ def _cached_peer(config, archive, path, params, symbol):
 def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbols=16):
     if max_symbols < 1:
         raise ValueError("max_symbols must be positive")
-    if refresh_sources and not config.sources.get("exchange", True):
+    if refresh_sources and not source_enabled(config, "exchange"):
         raise ValueError("exchange source disabled")
     context = ReadContext.capture(config, (DATASET, "instruments"), {})
     targets = _targets(config, context)
@@ -212,7 +213,7 @@ def repair_fund_volume(config, *, apply=False, refresh_sources=False, max_symbol
                         if (
                             cached is None
                             and refresh_sources
-                            and config.sources.get("eastmoney", True)
+                            and source_enabled(config, "eastmoney")
                         ):
                             from cnequity.sources.eastmoney_client import EastMoneyClient
 

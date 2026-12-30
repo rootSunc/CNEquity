@@ -7,6 +7,7 @@ from datetime import date
 import polars as pl
 
 from cnequity.config import Config
+from cnequity.domain.source_routes import keyed_source_ready
 from cnequity.domain.universe_profiles import (
     UniverseProfile,
     UniverseProfileError,
@@ -213,7 +214,7 @@ def historical_universe_validity(
                 f"{unsupported} {universe} symbol(s) belong to an exchange not served by "
                 "the configured historical source"
             )
-            tushare_ready = bool(config.sources.get("tushare", False) and config.tushare_token)
+            tushare_ready = keyed_source_ready("tushare", config)
             if tushare_ready:
                 remediation = (
                     "Tushare is enabled and covers BJ from 2016; symbols with bars "

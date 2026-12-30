@@ -10,6 +10,7 @@ import polars as pl
 
 from cnequity.config import Config
 from cnequity.domain.canonical import dedupe_by_primary_key
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import (
     in_ingest_universe,
     is_baostock_stock,
@@ -94,7 +95,7 @@ def _gapfill_complete_symbols_via_exchange(
 
     requested = set(dict.fromkeys(symbols))
     sessions = list_trading_dates(config, start, end)
-    if not requested or not sessions or not config.sources.get("exchange", False):
+    if not requested or not sessions or not source_enabled(config, "exchange"):
         return {
             "rows_read": 0,
             "rows_written": 0,
@@ -305,7 +306,7 @@ def _gapfill_fund_keys_via_exchange_dayk(
     # Empty responses from other vendors do not override conflicting or
     # unavailable evidence for a recent listed fund.
     needs_proof = {s for s, _ in recent}
-    if not config.sources.get("exchange", False):
+    if not source_enabled(config, "exchange"):
         return {
             "rows_read": 0,
             "rows_written": 0,
@@ -580,7 +581,7 @@ def _gapfill_missing_keys_via_ths(
 
     # A key THS is not trusted for stays missing for a source that is.
     missing_keys = {key for key in missing_keys if serves("ths_daily_bars", key[0])}
-    ths_enabled = config.sources.get("ths", False)
+    ths_enabled = source_enabled(config, "ths")
     if not missing_keys or not ths_enabled:
         # See the baostock link: "disabled" is a claim about configuration, and
         # an earlier link having resolved everything is not one.
@@ -742,10 +743,7 @@ def _gapfill_missing_keys_via_baostock(
         fetch_delisted_bars as fetch_baostock_bars,
     )
 
-    # Default off like the THS link: a chain that reaches a network vendor
-    # nobody enabled is a chain that reaches out from a unit test. Every
-    # shipped config sets `[sources.baostock] enabled = true`.
-    enabled = config.sources.get("baostock", False)
+    enabled = source_enabled(config, "baostock")
     if not missing_keys or not enabled:
         # "disabled" only when it really is. An earlier link resolving
         # everything is the chain working, and reporting that as a config
@@ -975,7 +973,7 @@ def _replay_owed_beijing_halts(
     from cnequity.sources.bse import BseBoardNotKept, BseMarketDataError
     from cnequity.steps.http_common import write_fetched
 
-    if not config.sources.get("bse", True):
+    if not source_enabled(config, "bse"):
         return set()
     by_day: dict[date, set[str]] = {}
     for symbol, iso in keys:
@@ -1031,7 +1029,7 @@ def _learn_suspensions_from_baostock(
     from cnequity.datasets.trading_status.baostock_st import fetch_st_history
     from cnequity.steps.http_common import write_fetched
 
-    if not missing or not config.sources.get("baostock", False):
+    if not missing or not source_enabled(config, "baostock"):
         return set(), {"status": "disabled" if missing else "not_needed", "requests": 0}
     # Unsupported funds, indexes and BJ securities cannot supply suspension
     # evidence merely because their codes can be requested through TDX.

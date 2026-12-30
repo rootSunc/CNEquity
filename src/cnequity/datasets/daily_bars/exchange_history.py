@@ -27,6 +27,7 @@ import polars as pl
 
 from cnequity.datasets.daily_bars.exchange import SZSE_URL
 from cnequity.datasets.etf_profiles.exchange import _workbook_records
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_all_a_symbol, is_etf_symbol
 from cnequity.sources import exchange
 from cnequity.sources.archive import kept_archive
@@ -244,7 +245,7 @@ def fetch_exchange_turnover_prices(targets, *, config, run_id):
     Returns ``(rows, failures)``; each failure is ``{"scope", "error"}`` and
     leaves its scope's rows out.
     """
-    if targets.is_empty() or not config.sources.get("exchange", True):
+    if targets.is_empty() or not source_enabled(config, "exchange"):
         return pl.DataFrame(schema=SCHEMA), []
     archive = _archive(config, run_id=run_id, always=True)
     asks = []

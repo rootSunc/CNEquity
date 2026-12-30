@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from cnequity.domain.source_routes import disabled_reason
 from cnequity.sources.network import resending
 from equitylake_core import http_policy, rate_limit
 from equitylake_core.source import Policy, Response
@@ -58,7 +59,14 @@ def policy(
 
         return response_of(ask(config, lane, once, expected_json=expected_json(body)))
 
-    return Policy(lane, attempts=attempts, timeout=timeout, transport=resending(transport), **more)
+    return Policy(
+        lane,
+        attempts=attempts,
+        timeout=timeout,
+        transport=resending(transport),
+        disabled=disabled_reason(config, lane),
+        **more,
+    )
 
 
 def response_of(reply: Any) -> Response:

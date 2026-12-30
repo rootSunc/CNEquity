@@ -36,6 +36,7 @@ from datetime import date, datetime
 import polars as pl
 
 from cnequity.domain.numeric import finite_int64
+from cnequity.domain.source_routes import source_enabled
 from cnequity.domain.symbols import is_etf_symbol, parse_symbol
 from cnequity.domain.units import lots_to_shares
 from cnequity.sources import tdx, tdx_bars
@@ -306,7 +307,7 @@ def confirm_quiet_funds(config, candidates: dict[str, dict[date, float]]) -> set
     symbol or date is absent the fetch has proved nothing about it.
     """
     confirmed: set[tuple[str, date]] = set()
-    if not candidates or config.tdx_allow_mock or not config.sources.get("tdx_protocol", True):
+    if not candidates or config.tdx_allow_mock or not source_enabled(config, "tdx_protocol"):
         return confirmed
     with tdx.Session(config) as session:
         fetcher = Fetcher({tdx.SOURCE: session.policy()}, archive=_kept(config))
