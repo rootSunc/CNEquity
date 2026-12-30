@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import polars as pl
 import pytest
@@ -156,12 +156,12 @@ def test_compact_confirms_both_intervals_and_preserves_a_reversal(lake, monkeypa
     rolled = resample_trade_bars(bars(), "5m")
     assert restored.select(rolled.columns).equals(rolled)
     changes = decode(events(lake)["payload"].item()).sort(BAR)
-    assert changes["rule"].to_list() == ["aggregate_1m+snapshot"] * 2 + ["aggregate_1m"] * 46
+    assert changes["rule"].to_list() == ["aggregate_1m+snapshot"] * 2
     proof = json.loads(changes["evidence"][0])
     assert proof["hosts"] == lake.tdx_host_pool and proof["interval_lots"] == 5
     assert proof["paired_with"] == changes["bar_time"][1].isoformat()
     assert review_minutes(lake, fetch_ticks=True)["changes"] == 0
-    assert review_minutes(lake, apply=True, undo="boundary")["changes"] == 48
+    assert review_minutes(lake, apply=True, undo="boundary")["changes"] == 2
     assert load(FIVE, config=lake).select(native.columns).sort(BAR).equals(native)
     assert review_minutes(lake, fetch_ticks=True)["changes"] == 0
     assert len(requests) == 2
@@ -264,7 +264,7 @@ def test_only_independently_witnessed_intervals_are_eligible():
 
 def test_reversible_mixed_batch_and_cli(lake, tmp_path):
     one = bars()
-    five = pl.concat([bars(5), bars(5, OTHER)])
+    five = pl.concat([bars(5).with_columns(high=pl.lit(10.5)), bars(5, OTHER)])
     for name, frame in [
         (ONE, one),
         (FIVE, five),
@@ -302,6 +302,35 @@ def test_compact_builds_5m_and_undo_removes_insertions(lake):
     assert review_minutes(lake, apply=True)["changes"] == 0
 
 
+def test_only_bars_that_change_value_are_replaced(lake):
+    # The vendor opens an interval at the carried quote when its first minute has no trade.
+    one = bars().with_columns(
+        *[
+            pl.when(pl.col("bar_time").dt.time() == time(10, 1)).then(9.9).otherwise(k).alias(k)
+            for k in ("open", "high", "low", "close")
+        ],
+        *[
+            pl.when(pl.col("bar_time").dt.time() == time(10, 1)).then(0).otherwise(k).alias(k)
+            for k in ("volume", "amount")
+        ],
+    )
+    quoted = pl.col("bar_time").dt.time() == time(10, 5)
+    native = resample_trade_bars(one, "5m").with_columns(
+        *[pl.when(quoted).then(9.9).otherwise(k).alias(k) for k in ("open", "low")],
+        source=pl.lit("tdx_protocol"),
+        data_version=pl.lit("v1"),
+        fetched_at=pl.lit(STAMP),
+    )
+    publish_rows(lake, ONE, one)
+    publish_rows(lake, FIVE, native)
+    assert cross_frequency_findings(lake, DAY, DAY)
+    assert review_minutes(lake, apply=True)["changes"] == 1
+    held = load(FIVE, config=lake).sort(BAR)
+    assert held.filter(quoted).select("open", "low", "source").rows() == [(10.0, 10.0, "derived")]
+    assert held.filter(~quoted).select(native.columns).equals(native.sort(BAR).filter(~quoted))
+    assert not cross_frequency_findings(lake, DAY, DAY)
+
+
 def test_drift_blocks_whole_reversal(lake):
     publish_rows(lake, ONE, bars())
     batch = review_minutes(lake, apply=True)["batch"]
@@ -328,7 +357,7 @@ def test_repeated_capture_preserves_opening_and_prior_values(lake):
     assert (
         decode(history.filter(pl.col("dataset") == ONE)["payload"][0])["rule"].item() == "opening"
     )
-    assert review_minutes(lake, undo="first", apply=True)["changes"] == 49
+    assert review_minutes(lake, undo="first", apply=True)["changes"] == 2
     assert load(ONE, config=lake).sort(BAR)["open"][0] == 10
 
 

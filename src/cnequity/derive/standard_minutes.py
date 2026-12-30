@@ -261,8 +261,14 @@ def plan_day(
                     conflict = conflict.join(accepted, on=DAY, how="anti")
             stats["conflicting_5m_days"] += conflict.height
             group = group.join(conflict, on=DAY, how="anti")
+            # A bar the vendor states alike stays as captured: relabelling it would
+            # rewrite the row and log a decision that changes no value.
+            replaced = compared.filter(
+                pl.any_horizontal("missing", "price_diff", "volume_diff", "amount_diff")
+            ).select(BAR)
             rebuilt = (
                 rolled.join(group, on=DAY)
+                .join(replaced, on=BAR, how="semi")
                 .with_columns(
                     source=pl.lit("derived"),
                     data_version=pl.lit("v1"),
@@ -270,15 +276,13 @@ def plan_day(
                 )
                 .select(COLUMNS)
             )
-            old = original.join(group.select(DAY), on=DAY, how="semi")
+            old = original.join(rebuilt.select(BAR), on=BAR, how="semi")
             delta = _changes(old, rebuilt, "aggregate_1m", shifts)
             if not delta.is_empty():
                 journal.add(FIVE, day, delta)
                 stats["aggregated_5m_days"] += delta.select(DAY).n_unique()
-                # Preserve timestamps for intervals whose values and lineage did not change.
-                rest = coarse.join(delta.select(BAR), on=BAR, how="anti")
-                changed = rebuilt.join(delta.select(BAR), on=BAR, how="semi")
-                coarse = pl.concat([rest.select(COLUMNS), changed]).sort(BAR)
+                rest = coarse.join(rebuilt.select(BAR), on=BAR, how="anti")
+                coarse = pl.concat([rest.select(COLUMNS), rebuilt]).sort(BAR)
                 out[FIVE] = coarse
     _report(stats, eligible(coarse, 5), daily, 5, "after")
     return out
