@@ -48,3 +48,44 @@ def test_rounding_to_the_cent():
 
 def test_a_limit_is_at_least_one_tick_away():
     assert limits("600000.SH", date(2026, 7, 3), 0.08, True) == pytest.approx((0.09, 0.07))
+
+
+def test_one_expression_covers_many_sessions_as_a_date_each_does():
+    days = [
+        date(2019, 1, 2),
+        date(2020, 7, 24),
+        date(2020, 7, 27),
+        date(2020, 8, 21),
+        date(2020, 8, 24),
+        date(2021, 11, 15),
+        date(2026, 7, 3),
+        date(2026, 7, 6),
+    ]
+    names = ["600000.SH", "000001.SZ", "300750.SZ", "688981.SH", "830799.BJ"]
+    rows = pl.DataFrame(
+        [
+            {"symbol": name, "trade_date": day, "risk_warning": warned}
+            for name in names
+            for day in days
+            for warned in (True, False, None)
+        ]
+    )
+
+    together = rows.with_columns(band=limit_band_expr(pl.col("trade_date")))
+    apart = pl.concat(
+        rows.filter(pl.col("trade_date") == day).with_columns(band=limit_band_expr(day))
+        for day in days
+    )
+
+    keys = ["symbol", "trade_date", "risk_warning"]
+    assert together.sort(keys).equals(apart.sort(keys))
+    band = {
+        (r["symbol"], r["trade_date"], r["risk_warning"]): r["band"]
+        for r in together.rows(named=True)
+    }
+    assert band["600000.SH", date(2026, 7, 3), True] == 0.05
+    assert band["600000.SH", date(2026, 7, 6), True] == 0.10
+    assert band["300750.SZ", date(2020, 8, 21), None] == 0.10
+    assert band["300750.SZ", date(2020, 8, 24), True] == 0.20
+    assert band["830799.BJ", date(2020, 7, 24), False] is None
+    assert band["830799.BJ", date(2020, 7, 27), False] == 0.30

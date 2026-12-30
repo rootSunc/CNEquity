@@ -130,6 +130,42 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 | `dataset_revisions(dataset, after=revision_id)` | Committed revisions after that one, oldest first. Raises `ValueError` when the history after it is incomplete; callers should then treat the dataset as changed |
 | `dataset_attempt(dataset)` | The most severe step outcome for the dataset in the latest collection (stage, status, reason, run id). A failed collection does not remove the previous readable data, so show the data date and the failure reason together |
 | `dataset_schema(dataset)` | Declared columns and Polars types |
+| `dataset_coverage(dataset)` | First and last date as `(date, date)`, or `None` with no data. Read from the catalog's file statistics, so it costs the same however long the history is. It does not prove there are no gaps either |
+| `dataset_contract(dataset)`, `data_contract_fingerprint(dataset)` | What the dataset declares (primary key, date column, units, PIT, allowed staleness and so on), and a fingerprint of its row shape |
+
+### Run record {#runs}
+
+A latest date cannot say whether last night's job ran, or whether all of it did. The run record can. `cnequity.query.runs.open_run_log()` opens it read-only: it creates and migrates nothing and takes no write lock. It raises `FileNotFoundError` when no job has run in the lake.
+
+| Method | Returns |
+|---|---|
+| `runs(job=None)` | Runs, newest first; `job` is a name such as `daily:core` or `init` |
+| `dataset_results(run_id)` | What the run did with each dataset at each stage |
+| `verdict(run_id)` | Whether everything due arrived, why not, and the totals |
+| `incomplete_init()` | The `cne init` that still has an unfinished step, or `None` |
+
+### What the data can support {#evidence}
+
+`cnequity.query.evidence` reads what the lake already holds and never uses the network. The first argument of each function is the config that `resolve_config(...)` returns.
+
+| Function | Answers |
+|---|---|
+| `historical_universe_validity(config, start, end)` | Whether the universe over this history is fit for strict research |
+| `st_evidence_coverage_report(config, start, end)` | Whether ST evidence covers this window |
+| `st_evidence_supported_window(config)` | The window ST evidence does support, with each source's interval |
+| `current_st_universe(config)` | The securities that need ST evidence |
+| `unexplained_factor_steps(config, upto=day)` | Recent factor steps with no corporate action behind them |
+| `reviewed_rights_inventory(...)` | The inventory of reviewed cash rights |
+
+`cnequity.query.trading_status` holds the shared rules for reading `trading_status` rows: `is_risk_warning`, `risk_warning_expr`, `not_trading_expr`, `evidence_rank`, and others. `cnequity.query.symbols` tells a code's market and kind, and `cnequity.query.sources` reads the register of source terms.
+
+### Price-limit rules {#price-limits}
+
+`limit_band_expr(day)` returns a Polars expression for the daily limit as a fraction, reading the `symbol` and `risk_warning` columns; `day` is one date or `pl.col("trade_date")`. It is null where the market had no limit. `limit_price_exprs(reference, band)` gives the upper and lower prices under the exchanges' rounding. Neither knows that a new listing's first sessions have no limit; for published results read `limit_prices`.
+
+### Portable snapshots {#portable-snapshots}
+
+`SnapshotStore(config, snapshot_root=directory)` saves chosen datasets with checksums as a standalone snapshot: `create(name, datasets)`, `verify(name)`, `restore(name, target_data_root=...)`. The snapshot goes under `snapshot_root`; creating one holds the lake's write lock briefly while it lists the files, not while it copies them.
 
 ## Minute resampling {#resample}
 
@@ -141,7 +177,7 @@ Returned columns are `value_num`, `value_str`, `label`, `field_date`, `visible_f
 
 ## Security identifier continuity {#identifiers}
 
-`cnequity.domain.security_identifiers` is a public read contract offering `canonical_symbol`, `canonicalize_dated_identifiers`, `identifier_aliases`, `identifier_changes`, `transitions_on`, `former_codes`, and `drop_former_code_twins`. The registry lists only code changes whose effective date and exchange ratio are supported by announcements. `canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` maps dated rows to the code in effect on that day. `drop_former_code_twins(frame, date_col=...)` goes the other way: when a day holds both codes it keeps the current one. `former_codes()` returns former code to current code, Beijing included. Removing or renaming these functions requires a deprecation period.
+`canonical_symbol`, `canonicalize_dated_identifiers`, and `identifier_changes` can be imported from `cnequity.query` directly. `cnequity.domain.security_identifiers` is a public read contract offering `canonical_symbol`, `canonicalize_dated_identifiers`, `identifier_aliases`, `identifier_changes`, `transitions_on`, `former_codes`, and `drop_former_code_twins`. The registry lists only code changes whose effective date and exchange ratio are supported by announcements. `canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` maps dated rows to the code in effect on that day. `drop_former_code_twins(frame, date_col=...)` goes the other way: when a day holds both codes it keeps the current one. `former_codes()` returns former code to current code, Beijing included. Removing or renaming these functions requires a deprecation period.
 
 ## SQL {#sql}
 

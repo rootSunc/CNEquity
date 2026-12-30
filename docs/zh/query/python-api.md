@@ -130,6 +130,42 @@ p = load_profile(
 | `dataset_revisions(dataset, after=修订id)` | 该修订之后的已提交修订，从旧到新；之后的历史不完整时抛 `ValueError`，调用方应按「已变化」处理 |
 | `dataset_attempt(dataset)` | 最近一次采集中该数据集最严重的步骤结果（阶段、状态、原因、运行 id）。采集失败不会删除上一份可读数据，展示时应同时给出数据日期和失败原因 |
 | `dataset_schema(dataset)` | 登记的列和 Polars 类型 |
+| `dataset_coverage(dataset)` | 首日和末日 `(date, date)`，没有数据时为 `None`。读目录里的文件统计，耗时与历史长度无关；同样不证明中间没有缺口 |
+| `dataset_contract(dataset)`、`data_contract_fingerprint(dataset)` | 数据集的登记信息（主键、日期列、单位、PIT 声明、允许滞后天数等），以及行结构的指纹 |
+
+### 作业记录 {#runs}
+
+最大日期说不清昨晚的作业有没有跑、是否全部跑完，作业记录可以。`cnequity.query.runs.open_run_log()` 以只读方式打开它，不建表、不迁移、不加写锁；湖里没有作业记录时抛 `FileNotFoundError`。
+
+| 方法 | 返回 |
+|---|---|
+| `runs(job=None)` | 各次运行，从新到旧；`job` 如 `daily:core`、`init` |
+| `dataset_results(run_id)` | 该次运行对每个数据集、每个阶段的结果 |
+| `verdict(run_id)` | 应得的数据是否到齐、原因和合计 |
+| `incomplete_init()` | 仍有步骤未完成的 `cne init`，没有则为 `None` |
+
+### 数据能支持到哪里 {#evidence}
+
+`cnequity.query.evidence` 只读已有数据，不联网。各函数的第一个参数是 `resolve_config(...)` 返回的配置。
+
+| 函数 | 回答 |
+|---|---|
+| `historical_universe_validity(config, start, end)` | 这段历史的股票池能否用于严格研究 |
+| `st_evidence_coverage_report(config, start, end)` | ST 证据是否覆盖这段窗口 |
+| `st_evidence_supported_window(config)` | ST 证据实际支持的窗口，以及各来源的区间 |
+| `current_st_universe(config)` | 需要 ST 证据的证券 |
+| `unexplained_factor_steps(config, upto=日期)` | 近期复权因子有变动、却没有对应公司行动的证券日 |
+| `reviewed_rights_inventory(...)` | 已核对的现金权益清单 |
+
+`cnequity.query.trading_status` 提供读取 `trading_status` 行时的统一判断：`is_risk_warning`、`risk_warning_expr`、`not_trading_expr`、`evidence_rank` 等。`cnequity.query.symbols` 按代码判断市场和品种，`cnequity.query.sources` 读取数据来源的条款登记。
+
+### 涨跌幅规则 {#price-limits}
+
+`limit_band_expr(day)` 返回涨跌幅比例的 Polars 表达式，读取 `symbol` 和 `risk_warning` 两列；`day` 可以是一个日期，也可以是 `pl.col("trade_date")`。当时没有涨跌幅限制的返回空值。`limit_price_exprs(reference, band)` 按交易所的取整规则算出涨停价和跌停价。新股上市初期不设涨跌幅，这里不判断；已发布的结果见 `limit_prices`。
+
+### 可携带快照 {#portable-snapshots}
+
+`SnapshotStore(config, snapshot_root=目录)` 把选定数据集连同校验和存成一份独立快照：`create(name, datasets)`、`verify(name)`、`restore(name, target_data_root=...)`。快照写在 `snapshot_root` 下；创建时短暂持有湖的写锁以确定要复制的文件，复制期间不占用。
 
 ## 分钟重采样 {#resample}
 
@@ -141,7 +177,7 @@ p = load_profile(
 
 ## 证券代码延续 {#identifiers}
 
-`cnequity.domain.security_identifiers` 是公开的读取契约，提供 `canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_aliases`、`identifier_changes`、`transitions_on`、`former_codes`、`drop_former_code_twins`。登记表只收录生效日和换股比例都有公告佐证的代码变更。`canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` 把带日期的行换成当日有效的代码；`drop_former_code_twins(frame, date_col=...)` 相反，同一天新旧代码都有行时只留新代码，`former_codes()` 返回旧代码到新代码的对照（含北交所）。删除或改名这些函数须先经过弃用周期。
+`canonical_symbol`、`canonicalize_dated_identifiers` 和 `identifier_changes` 可以直接从 `cnequity.query` 导入。`cnequity.domain.security_identifiers` 是公开的读取契约，提供 `canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_aliases`、`identifier_changes`、`transitions_on`、`former_codes`、`drop_former_code_twins`。登记表只收录生效日和换股比例都有公告佐证的代码变更。`canonicalize_dated_identifiers(frame, date_col=..., key_columns=...)` 把带日期的行换成当日有效的代码；`drop_former_code_twins(frame, date_col=...)` 相反，同一天新旧代码都有行时只留新代码，`former_codes()` 返回旧代码到新代码的对照（含北交所）。删除或改名这些函数须先经过弃用周期。
 
 ## SQL {#sql}
 

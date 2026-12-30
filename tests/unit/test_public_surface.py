@@ -13,7 +13,14 @@ from pathlib import Path
 from equitylake_core.app.cli import public_surface
 
 SNAPSHOT = Path(__file__).with_name("public_surface.txt")
-MODULES = ("cnequity.query",)
+MODULES = (
+    "cnequity.query",
+    "cnequity.query.evidence",
+    "cnequity.query.runs",
+    "cnequity.query.sources",
+    "cnequity.query.symbols",
+    "cnequity.query.trading_status",
+)
 
 
 def current() -> list[str]:

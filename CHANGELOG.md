@@ -9,6 +9,8 @@
 - `market_breadth` 改在日更的 `core` 组计算，排在复权因子之后，每个交易日都有；此前随 `macro_risk` 组，设为每周的配置平日没有数据。
 - `market_breadth` 的 `data_version` 升为 `v2`，对应现行口径（按涨跌停价、除权参考价和换代码合并统计）。口径版本计入输入摘要，升级后日更自动重算最近 45 天，更早的运行 `cne derive market_breadth`。自行列出 `core` 步骤的配置，把 `market_breadth` 从 `macro_risk` 移到 `core`。
 
+- 新增只读查询接口：`dataset_coverage()` 从目录统计取数据集的首末日期；`cnequity.query.runs.open_run_log()` 以只读方式读取作业记录；`cnequity.query.evidence` 汇总股票池与 ST 证据的可用窗口；`cnequity.query.trading_status`、`cnequity.query.symbols`、`cnequity.query.sources` 提供交易状态、证券代码和数据来源条款的统一判断。`dataset_contract`、`data_contract_fingerprint`、`build_contract`、`classify_pit_rows`、`ex_date_rule_applies`、`canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_changes`、`profile_for_legacy_universe` 和 `SnapshotStore` 可直接从 `cnequity.query` 导入。`limit_band_expr` 与 `limit_price_exprs` 按板块、风险警示和日期给出涨跌幅比例与涨跌停价，可一次处理多个交易日。数据集契约新增 `session_scope`，说明日期按交易日还是自然日计；行结构指纹不变。
+
 - 修复源码可编辑安装在升版本后未重新安装时，后台任务可能一直排队、执行器反复重启的问题。
 
 - 收盘发布检查在同一快照内复用只读连接，保留各表的交易日、缺失数据与质量检查。

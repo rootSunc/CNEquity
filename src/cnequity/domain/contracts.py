@@ -145,6 +145,7 @@ def _metadata(spec: DatasetSpec) -> dict[str, Any]:
         "primary_source": spec.sources.primary_source,
         "backup_source": spec.sources.backup_source,
         "backfill_source": spec.sources.backfill_source,
+        "session_scope": spec.session_scope,
         "max_staleness_days": spec.max_staleness_days,
         "required": spec.required,
         "empty_severity": spec.empty_severity,

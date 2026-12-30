@@ -37,17 +37,27 @@ _NOISE = 1e-6
 
 
 def limit_band_expr(
-    day: date, *, symbol: str = "symbol", risk_warning: str = "risk_warning"
+    day: date | pl.Expr, *, symbol: str = "symbol", risk_warning: str = "risk_warning"
 ) -> pl.Expr:
-    """The limit on *day* as a fraction; null where the market had none."""
+    """The limit on *day* as a fraction; null where the market had none.
+
+    *day* is one session, or an expression such as ``pl.col("trade_date")`` for
+    rows of many.
+    """
     name = pl.col(symbol)
-    main = pl.lit(0.10)
-    if day < MAIN_RISK_WARNING_WIDENED:
-        main = pl.when(pl.col(risk_warning).fill_null(False)).then(0.05).otherwise(main)
-    chinext = pl.lit(0.20) if day >= CHINEXT_WIDENED else main
+    on = day if isinstance(day, pl.Expr) else pl.lit(day)
+    warned = pl.col(risk_warning).fill_null(False) & (on < MAIN_RISK_WARNING_WIDENED)
+    main = pl.when(warned).then(0.05).otherwise(0.10)
+    chinext = pl.when(on >= CHINEXT_WIDENED).then(0.20).otherwise(main)
+    beijing = pl.coalesce(
+        pl.when(on.is_between(era.start or date.min, era.end or date.max)).then(
+            pl.lit(era.price_limit, dtype=pl.Float64)
+        )
+        for era in BJ.eras
+    )
     return (
         pl.when(name.str.ends_with(f".{BJ.exchange}"))
-        .then(pl.lit(BJ.era_on(day).price_limit, dtype=pl.Float64))
+        .then(beijing)
         .when(name.str.starts_with("68"))
         .then(0.20)
         .when(name.str.starts_with("30"))

@@ -1116,6 +1116,38 @@ def scan(
     )
 
 
+def dataset_coverage(
+    dataset: str,
+    *,
+    config: Config | str | Path | None = None,
+    data_root: str | Path | None = None,
+) -> tuple[date, date] | None:
+    """The first and last date *dataset* holds rows for, or ``None`` when it holds none.
+
+    Read from the lake catalog's file statistics, so it costs the same however
+    long the history is.
+    """
+    if dataset not in CURATED_DATASETS | DERIVED_DATASETS:
+        raise ReaderError(f"unknown dataset {dataset!r}")
+    column = DATE_COLUMNS.get(dataset)
+    if column is None:
+        raise ReaderError(f"dataset {dataset!r} has no date column")
+    from cnequity.query.catalog_read import column_bounds
+
+    cfg = resolve_config(config=config, data_root=data_root)
+    if not has_dataset(cfg, dataset):
+        return None
+    if (bounds := column_bounds(cfg, dataset, column)) is not None:
+        return bounds
+    low, high = (
+        scan(dataset, config=cfg)
+        .select(pl.col(column).min().alias("low"), pl.col(column).max().alias("high"))
+        .collect()
+        .row(0)
+    )
+    return None if low is None else (low, high)
+
+
 def dataset_schema(dataset: str) -> dict[str, pl.DataType]:
     """Column contract (polars dtypes) for a dataset."""
     if dataset not in DATASET_SCHEMAS:
