@@ -340,7 +340,7 @@ def _sql_sources() -> list[Path]:
     return sorted([*query, *(package / "domain").glob("*.py")])
 
 
-def _views_inputs(config: Config, *, require_data: bool) -> dict:
+def _views_inputs(config: Config, *, require_data: bool, previous: dict | None = None) -> dict:
     """Digests of everything the view database is derived from.
 
     A dataset's view reads the generation its ``current.json`` names, so that
@@ -366,19 +366,41 @@ def _views_inputs(config: Config, *, require_data: bool) -> dict:
             )
         ).encode()
     )
+    common_digest = common.hexdigest()
+    prev_pointers: dict[object, object] = {}
+    prev_datasets: dict[object, object] = {}
+    reuse = False
+    if previous is not None and previous.get("common") == common_digest:
+        raw_pointers = previous.get("pointers")
+        raw_datasets = previous.get("datasets")
+        if isinstance(raw_pointers, dict) and isinstance(raw_datasets, dict):
+            prev_pointers = raw_pointers
+            prev_datasets = raw_datasets
+            reuse = True
     datasets: dict[str, str] = {}
+    pointers: dict[str, str] = {}
     # A lake reads only its catalog: no folder can change its views. A folder
     # of Parquet that is not a lake (no ``meta/storage.json``) is read as it is.
     catalog_lake = is_lake_meta(config.meta_root)
     for name, spec in sorted(DATASETS.items()):
-        digest = hashlib.sha256()
         pointer = _current_pointer(config.data_root / "meta", name)
         if pointer is not None:
-            digest.update(json.dumps(pointer, sort_keys=True, default=str).encode())
+            pointer_bytes = json.dumps(pointer, sort_keys=True, default=str).encode()
+            pointer_digest = hashlib.sha256(pointer_bytes).hexdigest()
+            pointers[name] = pointer_digest
+            cached = prev_datasets.get(name)
+            if reuse and prev_pointers.get(name) == pointer_digest and isinstance(cached, str):
+                datasets[name] = cached
+                continue
+            digest = hashlib.sha256()
+            digest.update(pointer_bytes)
             published = _catalog_table(config, name)
             if published is not None:
                 digest.update(repr((published.files, published.unique_keys)).encode())
-        elif not catalog_lake:
+            datasets[name] = digest.hexdigest()
+            continue
+        digest = hashlib.sha256()
+        if not catalog_lake:
             root = logical_root(config, spec)
             if root.is_dir():
                 for path in sorted(root.rglob("*.parquet")):
@@ -387,7 +409,7 @@ def _views_inputs(config: Config, *, require_data: bool) -> dict:
                         f"{path.relative_to(root)}:{info.st_size}:{info.st_mtime_ns}".encode()
                     )
         datasets[name] = digest.hexdigest()
-    return {"common": common.hexdigest(), "datasets": datasets}
+    return {"common": common_digest, "pointers": pointers, "datasets": datasets}
 
 
 @contextlib.contextmanager
@@ -456,13 +478,19 @@ def ensure_duckdb_views(config: Config, *, require_data: bool = False, force: bo
 def _build_duckdb_views(config: Config, db_path: Path, *, require_data: bool, force: bool) -> Path:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     stamp = db_path.with_name(db_path.name + ".inputs")
-    inputs = _views_inputs(config, require_data=require_data)
-    only: set[str] | None = None
+    previous: dict = {}
     if not force and db_path.is_file():
         try:
-            previous = json.loads(stamp.read_text(encoding="utf-8"))
+            loaded = json.loads(stamp.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous = loaded
         except (OSError, ValueError):
             previous = {}
+    inputs = _views_inputs(
+        config, require_data=require_data, previous=previous if previous else None
+    )
+    only: set[str] | None = None
+    if not force and db_path.is_file():
         if previous == inputs:
             return db_path
         if previous.get("common") == inputs["common"] and isinstance(

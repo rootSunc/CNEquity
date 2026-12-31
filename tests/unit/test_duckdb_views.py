@@ -908,3 +908,43 @@ def test_adjustment_macros_refuse_a_lake_without_factors_like_load(tmp_path):
         # Unadjusted bars are still there to read.
         assert con.execute("SELECT count(*) FROM daily_bars").fetchone()[0] == 1
     assert "adj_factors" in str(refused.value)
+
+
+def test_views_inputs_skips_catalog_table_lookup_when_pointer_unchanged(tmp_path, monkeypatch):
+    from cnequity.query import views as views_mod
+
+    cfg = Config(data_root=tmp_path / "data")
+    pointers = {
+        "daily_bars": {"revision": 1, "revision_id": "rev-bars-1"},
+        "news_headlines": {"revision": 1, "revision_id": "rev-news-1"},
+    }
+    monkeypatch.setattr(views_mod, "_current_pointer", lambda _meta, ds: pointers.get(ds))
+    calls: list[str] = []
+
+    def fake_catalog_table(_cfg, ds: str):
+        calls.append(ds)
+        return type("Pub", (), {"files": (f"{ds}.parquet",), "unique_keys": True})()
+
+    monkeypatch.setattr(views_mod, "_catalog_table", fake_catalog_table)
+
+    first = views_mod._views_inputs(cfg, require_data=False)
+    assert set(calls) == {"daily_bars", "news_headlines"}
+
+    # Only news_headlines advances: daily_bars must reuse its cached digest
+    # without touching the catalog again.
+    calls.clear()
+    pointers["news_headlines"] = {"revision": 2, "revision_id": "rev-news-2"}
+    second = views_mod._views_inputs(cfg, require_data=False, previous=first)
+    assert calls == ["news_headlines"]
+    assert second["datasets"]["daily_bars"] == first["datasets"]["daily_bars"]
+    assert second["datasets"]["news_headlines"] != first["datasets"]["news_headlines"]
+
+
+def test_top_level_open_lake_matches_query_open_lake():
+    import cnequity
+    from cnequity.query import CNLake, open_lake
+
+    assert cnequity.open_lake is open_lake
+    assert cnequity.CNLake is CNLake
+    assert "open_lake" in dir(cnequity)
+    assert "CNLake" in dir(cnequity)
