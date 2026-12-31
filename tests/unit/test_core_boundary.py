@@ -316,5 +316,7 @@ def test_the_registry_uses_the_shared_column_names():
         # A public field in 万股 (10,000 shares) with decimals: 77,089 of 178,203
         # rows on 2026-12-11 are fractional, and volume * price = amount in 万元.
         "block_trades.volume": "public field in 10,000-share units",
+        "valuation_metrics.total_mv": "public field older than the shared name",
+        "limit_events.total_market_cap": "public field older than the shared name",
     }
     assert check(core_registry(), allowed) == []

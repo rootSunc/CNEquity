@@ -56,6 +56,8 @@ CONCEPTS: Mapping[str, Concept] = {
     "event_date": Concept("DATE", "Day an event took effect."),
     "event_type": Concept("VARCHAR", "The kind of event, in the market's own vocabulary."),
     "as_of_date": Concept("DATE", "Day a reported figure describes."),
+    "market_cap": Concept("DOUBLE", "Price times shares outstanding, in the market's currency."),
+    "indicator_id": Concept("VARCHAR", "Which macroeconomic series an observation belongs to."),
     "source": Concept("VARCHAR", "Where the row came from."),
 }
 
@@ -68,6 +70,9 @@ SYNONYMS: Mapping[str, str] = {
     "type": "asset_type",
     "event": "event_type",
     "as_of": "as_of_date",
+    "total_mv": "market_cap",
+    "total_market_cap": "market_cap",
+    "series_id": "indicator_id",
 }
 
 
