@@ -233,8 +233,18 @@ CONTEXT_SETTINGS = {"token_normalize_func": str.lower, "help_option_names": ["-h
 
 @click.group(cls=SectionedGroup, context_settings=CONTEXT_SETTINGS)
 @click.version_option(package_name="cnequity", help=N_("Show the version and exit."))
-def cli():
+@click.option(
+    "--config",
+    "-c",
+    "root_config_path",
+    default=None,
+    help=N_("Path to the config file."),
+)
+@click.pass_context
+def cli(ctx: click.Context, root_config_path: str | None):
     """cnequity: a CLI for collecting China A-share data."""
+    if root_config_path is not None:
+        ctx.ensure_object(dict)["config_path"] = root_config_path
 
 
 @cli.group()

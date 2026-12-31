@@ -4,12 +4,16 @@ Provides the market-neutral core read API (``load``, ``scan``, ``snapshot``,
 ``columns=``, ``where=``, ``sort=``, ``versions=``, ``strict_adjust=``) plus
 an explicit ``eligibility_mask`` query that separates universe/tradability
 eligibility from raw price bars without deleting held-position quotes.
+
+Rows mean what they mean in :func:`cnequity.query.load`: the same source wins
+where several answered (``domain.source_rules``), and the same rows are left
+out by default (``query.universe.ExchangeReadScope``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +22,27 @@ import polars as pl
 from cnequity.config import Config
 from cnequity.domain.adjustment import ExchangeAdjustment
 from cnequity.domain.core_registry import core_registry
-from cnequity.query.reader import resolve_config
-from cnequity.query.universe import SUPPORTED_UNIVERSES, _all_a_symbol_expr, _exchange_listing_expr
+from cnequity.domain.security_identifiers import drop_former_code_twins
+from cnequity.domain.source_rules import ExchangeSourceRules
+from cnequity.domain.trading_status import LEGACY_ST_STATUSES, risk_warning_expr
+from cnequity.query.reader import PIT_DATASETS, _requested_symbols, resolve_config
+from cnequity.query.universe import (
+    EXCLUDED_STATUSES,
+    SUPPORTED_UNIVERSES,
+    ExchangeReadScope,
+    _all_a_symbol_expr,
+    _exchange_listing_expr,
+)
 from cnequity.storage.catalog_bridge import lake_root
 from equitylake_core.catalog import CATALOG_FILE, pinned_snapshots
 from equitylake_core.lake import Lake as CoreLake
+from equitylake_core.lake import Scan
 
 __all__ = ["CNLake", "open_lake"]
+
+_PRICES = ("open", "high", "low", "close")
+#: Statuses that say the security was not trading; ST is judged on its own.
+_HALTED = EXCLUDED_STATUSES - LEGACY_ST_STATUSES
 
 
 class CNLake(CoreLake):
@@ -41,6 +59,60 @@ class CNLake(CoreLake):
             core_registry(),
             adjustment=ExchangeAdjustment(),
             catalog_options=catalog_options,
+            sources=ExchangeSourceRules(),
+            scope=ExchangeReadScope(),
+        )
+
+    def load(self, dataset: str, **options: Any) -> pl.DataFrame:
+        """The rows of *dataset*: :meth:`scan`, with the same arguments, collected."""
+        return self.scan(dataset, **options).collect()
+
+    def scan(
+        self,
+        dataset: str,
+        *,
+        symbols: str | Sequence[str] | None = None,
+        as_of: date | datetime | str | None = None,
+        versions: bool = False,
+        include_otc: bool = False,
+        where: pl.Expr | None = None,
+        **options: Any,
+    ) -> Scan:
+        """The lazy rows of *dataset*; see :meth:`equitylake_core.lake.Lake.scan`.
+
+        *symbols* takes what :func:`cnequity.query.load` takes: one code or a
+        list, ``600519`` read as ``600519.SH``, and ``ValueError`` for one that
+        names nothing. It selects codes; a renumbered company's other code is
+        not added.
+
+        A point-in-time dataset (financial statements, share structure,
+        shareholders, announcements) needs *as_of*, the day its rows must have
+        been known by, so that a later restatement cannot slip into a
+        historical read. ``versions=True`` without *as_of* returns every
+        announced version, each with its ``announce_date``.
+
+        *include_otc* also returns Beijing securities' NEEQ quotes from before
+        their exchange start (``daily_bars`` and ``adj_factors``).
+        """
+        if dataset in PIT_DATASETS and as_of is None and not versions:
+            raise ValueError(
+                f"{dataset} requires as_of= for point-in-time queries, "
+                "or versions=True for every announced version"
+            )
+        if symbols is not None:
+            wanted = _requested_symbols(dataset, symbols)
+            if wanted is not None:
+                if "symbol" not in self.registry[dataset].columns:
+                    raise ValueError(f"{dataset} has no symbol column")
+                named = pl.col("symbol").is_in(wanted)
+                where = named if where is None else named & where
+        return super().scan(
+            dataset,
+            as_of=as_of,
+            versions=versions,
+            where=where,
+            scoped=not include_otc,
+            **options,
         )
 
     def eligibility_mask(
@@ -56,6 +128,11 @@ class CNLake(CoreLake):
 
         Returns columns: ``symbol``, ``trade_date``, ``in_universe``,
         ``is_listed``, ``is_trading``, ``is_risk_warning``, ``eligible``.
+
+        A company stored under a former and its current code on one day counts
+        once: the former code's row has ``in_universe`` false. A day with no
+        ``trading_status`` row is judged by its bar, so a bar without volume is
+        not eligible there.
         """
         if universe not in SUPPORTED_UNIVERSES:
             raise ValueError(
@@ -64,7 +141,6 @@ class CNLake(CoreLake):
             )
         start_d = date.fromisoformat(start) if isinstance(start, str) else start
         end_d = date.fromisoformat(end) if isinstance(end, str) else end
-        sym_filter = pl.col("symbol").is_in(list(symbols)) if symbols is not None else None
 
         with pinned_snapshots():
             pinned = self.snapshot() if snapshot is None else int(snapshot)
@@ -72,8 +148,8 @@ class CNLake(CoreLake):
                 "daily_bars",
                 start=start_d,
                 end=end_d,
-                columns=["symbol", "trade_date", "close", "volume"],
-                where=sym_filter,
+                columns=["symbol", "trade_date", *_PRICES, "volume"],
+                symbols=symbols,
                 snapshot=pinned,
                 sort=False,
             )
@@ -91,7 +167,7 @@ class CNLake(CoreLake):
                 )
             inst = self.load(
                 "instruments",
-                where=sym_filter,
+                symbols=symbols,
                 snapshot=pinned,
                 sort=False,
             )
@@ -99,8 +175,8 @@ class CNLake(CoreLake):
                 "trading_status",
                 start=start_d,
                 end=end_d,
-                columns=["symbol", "trade_date", "is_trading", "risk_warning"],
-                where=sym_filter,
+                columns=["symbol", "trade_date", "is_trading", "status", "risk_warning"],
+                symbols=symbols,
                 snapshot=pinned,
                 sort=False,
             )
@@ -128,8 +204,12 @@ class CNLake(CoreLake):
                 status.select(
                     "symbol",
                     "trade_date",
-                    pl.col("is_trading").alias("_st_is_trading"),
-                    pl.col("risk_warning").alias("_st_risk_warning"),
+                    # A missing flag or status excludes nothing, as in load(universe=).
+                    (
+                        pl.col("is_trading").fill_null(True)
+                        & ~pl.col("status").is_in(list(_HALTED)).fill_null(False)
+                    ).alias("_st_is_trading"),
+                    risk_warning_expr(status.columns).fill_null(False).alias("_st_risk_warning"),
                 ).unique(subset=["symbol", "trade_date"], keep="last"),
                 on=["symbol", "trade_date"],
                 how="left",
@@ -140,20 +220,32 @@ class CNLake(CoreLake):
                 pl.lit(None, dtype=pl.Boolean).alias("_st_risk_warning"),
             )
 
-        in_universe = pl.col("in_universe").fill_null(False)
+        usable = pl.all_horizontal(pl.col(name) > 0 for name in _PRICES).fill_null(False)
         is_listed = (
             pl.col("list_date").is_null() | (pl.col("list_date") <= pl.col("trade_date"))
         ) & (pl.col("delist_date").is_null() | (pl.col("delist_date") >= pl.col("trade_date")))
+        out = out.with_columns(pl.col("in_universe").fill_null(False), is_listed.alias("is_listed"))
+        counted = drop_former_code_twins(out.filter("in_universe", "is_listed"))
+        twins = out.filter("in_universe", "is_listed").join(
+            counted, on=["symbol", "trade_date"], how="anti"
+        )
+        out = out.join(
+            twins.select("symbol", "trade_date", _twin=pl.lit(True)),
+            on=["symbol", "trade_date"],
+            how="left",
+        ).with_columns(in_universe=pl.col("in_universe") & pl.col("_twin").is_null())
         is_trading = pl.col("_st_is_trading").fill_null(
-            (pl.col("close") > 0) & (pl.col("volume").fill_null(0) > 0)
+            usable & (pl.col("volume").fill_null(0) > 0)
         )
         is_risk_warning = pl.col("_st_risk_warning").fill_null(False)
-        eligible = in_universe & is_listed & is_trading & ~is_risk_warning & (pl.col("close") > 0)
+        eligible = (
+            pl.col("in_universe") & pl.col("is_listed") & is_trading & ~is_risk_warning & usable
+        )
         return out.select(
             "symbol",
             "trade_date",
-            in_universe.alias("in_universe"),
-            is_listed.alias("is_listed"),
+            "in_universe",
+            "is_listed",
             is_trading.alias("is_trading"),
             is_risk_warning.alias("is_risk_warning"),
             eligible.alias("eligible"),

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="CNEquity">
+  <title>CNEquity</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .face { fill: #ff7357; }
+      .base { fill: #f0433a; }
+    }
+  </style>
+  <path class="face" fill="#e23926" d="M7.166 60.062A44 44 0 0 1 90.304 32.349L66 40.45V34H34V51.117Z"/>
+  <path class="base" fill="#af1827" d="M92.834 39.938A44 44 0 0 1 9.696 67.651L34 59.55V66H66V48.883Z"/>
+</svg>

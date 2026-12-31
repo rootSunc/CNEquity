@@ -2,7 +2,7 @@
 
 from cnequity import _core_hooks  # noqa: F401 - installs the core's callbacks
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"
 
 #: Realtime quotes at the top level (``cne.quote(...)``), imported on first use
 #: so ``import cnequity`` stays light.
@@ -65,9 +65,19 @@ _REALTIME_ASYNC = (
 )
 
 
+#: Unified lake entrypoints (``cne.open_lake(...)``), imported on first use
+#: so ``import cnequity`` stays light.
+_LAKE = (
+    "CNLake",
+    "open_lake",
+)
+
+
 def __getattr__(name: str):
     import importlib
 
+    if name in _LAKE:
+        return getattr(importlib.import_module("cnequity.query.lake"), name)
     if name in _REALTIME:
         api = importlib.import_module("cnequity.realtime.api")
         return api.bars if name == "load_bars" else getattr(api, name)
@@ -77,4 +87,4 @@ def __getattr__(name: str):
 
 
 def __dir__() -> list[str]:
-    return sorted([*globals(), *_REALTIME, *_REALTIME_ASYNC])
+    return sorted([*globals(), *_LAKE, *_REALTIME, *_REALTIME_ASYNC])

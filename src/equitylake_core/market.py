@@ -7,9 +7,9 @@ protocols are all the core knows of either.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Protocol
 
 import polars as pl
@@ -17,11 +17,14 @@ import polars as pl
 __all__ = [
     "Adjustment",
     "AdjustmentUnavailable",
+    "Arbitration",
     "Calendar",
+    "DefaultScope",
     "Read",
     "ReadScope",
     "Scope",
     "ScopedViews",
+    "SourceRules",
     "Universe",
 ]
 
@@ -86,6 +89,37 @@ class Adjustment(Protocol):
 
 
 @dataclass(frozen=True)
+class Arbitration:
+    """How a market settles one dataset's stored rows when several answer for the same thing.
+
+    A dataset may keep more than one source's copy of a fact. Which copy a
+    reader gets is the market's to say; when it is asked is the core's.
+
+    *settle* gets the stored rows of whole groups, already cut to what was
+    known by *as_of* when the read has one (``settle(rows, as_of, versions)``),
+    and returns the rows that stand. For a dataset with a ``fact`` the core then
+    keeps the latest version of each, unless *versions* asked for all: then
+    *settle* leaves every version in and removes only the copies that are none.
+    """
+
+    #: Columns whose equal values are settled together. A read's filter on other
+    #: columns runs on the settled rows, so that it cannot change who wins.
+    group: tuple[str, ...]
+    settle: Callable[[pl.LazyFrame, date | datetime | None, bool], pl.LazyFrame]
+    #: Stored columns (name to SQL type) *settle* reads and the dataset does not
+    #: declare. It gets those the table has; no read returns them.
+    columns: Mapping[str, str] = field(default_factory=dict)
+
+
+class SourceRules(Protocol):
+    """Which datasets a market settles between sources, and how."""
+
+    def arbitration(self, dataset: str) -> Arbitration | None:
+        """The rule for *dataset*, or ``None`` when its stored rows stand as they are."""
+        ...
+
+
+@dataclass(frozen=True)
 class ScopedViews:
     """How a market's default scope shows in the SQL views of one dataset.
 
@@ -112,7 +146,20 @@ class Scope:
     detail: object = None
 
 
-class ReadScope(Protocol):
+class DefaultScope(Protocol):
+    """Which stored rows a market's readers do not get unless they ask."""
+
+    def default(self, dataset: str) -> Callable[[pl.LazyFrame, Read], pl.LazyFrame] | None:
+        """The default scope of *dataset* for a :class:`~equitylake_core.lake.Lake` read.
+
+        A function of the stored rows and the read's own :data:`Read`, returning
+        the rows kept; ``None`` when the dataset has no default scope. It
+        judges each row by itself, so a read may filter before it.
+        """
+        ...
+
+
+class ReadScope(DefaultScope, Protocol):
     """Which rows one read keeps: the market's universes and quote venues.
 
     The planner's ``Universe`` says which securities are owed data; this says

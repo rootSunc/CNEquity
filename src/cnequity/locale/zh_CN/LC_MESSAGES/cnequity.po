@@ -3906,6 +3906,10 @@ msgstr "离线列出探测源名称，不需要配置。"
 msgid "List profile registry records (machine-readable)."
 msgstr "列出 profile 注册表记录（机器可读）。"
 
+#: cnequity/cli/govern_cmds.py
+msgid "List registered datasets grouped by core vs optional layer."
+msgstr "按 core / optional 两层列出注册数据集。"
+
 #: cnequity/cli/quality_cmds.py
 msgid ""
 "List the locks held right now and who holds them.\n"
@@ -4673,7 +4677,7 @@ msgstr "基线契约文件路径。"
 msgid "Path to the candidate contract file."
 msgstr "候选契约文件路径。"
 
-#: cnequity/cli/_shared.py
+#: cnequity/cli/_root.py cnequity/cli/_shared.py
 msgid "Path to the config file."
 msgstr "配置文件路径。"
 

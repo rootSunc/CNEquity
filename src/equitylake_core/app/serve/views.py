@@ -39,6 +39,8 @@ __all__ = [
     "rows",
     "run",
     "runs",
+    "sql_presets",
+    "sql_query",
 ]
 
 #: The most rows one page of ``rows`` returns.
@@ -93,6 +95,9 @@ class Console:
     market: str = ""
     #: The first month the heatmap shows; rows before it are summed as ``before``.
     since: date | None = None
+    #: Optional read-only SQL studio presets and query callback.
+    sql_presets: Sequence[Any] = ()
+    sql_runner: Callable[[str, int], dict[str, Any]] | None = None
     _cache: dict[tuple[str, int], Any] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -564,3 +569,21 @@ def checks(console: Console) -> dict[str, Any] | None:
             "counts": {s: sum(c.state == s for c in report.checks) for s in CHECK_STATES},
         }
     )
+
+
+def sql_presets(console: Console) -> list[dict[str, Any]]:
+    """Named read-only SQL presets configured by the market console."""
+    out: list[dict[str, Any]] = []
+    for item in console.sql_presets:
+        if hasattr(item, "as_dict"):
+            out.append(item.as_dict())
+        elif isinstance(item, Mapping):
+            out.append(dict(item))
+    return jsonable(out)
+
+
+def sql_query(console: Console, sql_text: str, *, limit: int = 100) -> dict[str, Any]:
+    """Execute a read-only SQL query via the console's configured ``sql_runner``."""
+    if console.sql_runner is None:
+        raise LookupError("this console does not expose a SQL runner")
+    return jsonable(console.sql_runner(sql_text, int(limit)))

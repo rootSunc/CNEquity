@@ -24,7 +24,11 @@
   </style>
 
   <rect width="1200" height="744" rx="24" fill="#f8fafc"/>
-  <text class="title" x="32" y="56">CNEquity 架构</text>
+  <g transform="translate(30 19) scale(.43)">
+    <path fill="#e23926" d="M7.166 60.062A44 44 0 0 1 90.304 32.349L66 40.45V34H34V51.117Z"/>
+    <path fill="#af1827" d="M92.834 39.938A44 44 0 0 1 9.696 67.651L34 59.55V66H66V48.883Z"/>
+  </g>
+  <text class="title" x="80" y="56">CNEquity 架构</text>
   <text class="detail" x="34" y="85">按覆盖缺口采集，经湖目录原子发布，按快照读取本地 Parquet。</text>
 
   <rect x="28" y="108" width="1144" height="239" rx="16" fill="#edf4ff" stroke="#bfd4ef"/>

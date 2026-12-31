@@ -67,6 +67,7 @@ def test_only_a_writing_job_takes_the_machine_slot(monkeypatch):
     [
         (["run", "events", "--group", "news"], True),
         (["run", "events", "--group=news", "--config", "c.toml"], True),
+        (["-c", "c.toml", "run", "events", "--group", "news"], True),
         (["run", "events", "--group", "filings"], False),
         (["run", "events", "--group", "gone"], False),
         (["run", "events"], False),

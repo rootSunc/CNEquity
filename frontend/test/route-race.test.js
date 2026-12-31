@@ -13,6 +13,7 @@ test("a render that finishes after the next route does not repaint the page", as
   globalThis.location = { search: "", hash: "#/quality/slow-run" };
   globalThis.document = {
     getElementById: (id) => {
+      if (id === "app-icon") return { href: "/static/logo.png?v=123" };
       if (id === "app") return app;
       if (!app.innerHTML.includes(`id="${id}"`)) return null;
       if (!sections.has(id)) sections.set(id, { innerHTML: "", addEventListener() {} });
@@ -44,6 +45,7 @@ test("a render that finishes after the next route does not repaint the page", as
   location.hash = "#/quality/fast-run";
   await listeners.hashchange();
   assert.match(app.innerHTML, /FAST-RUN/);
+  assert.ok(app.innerHTML.includes('src="/static/logo.png?v=123"'));
 
   pending.get("/api/quality/runs/slow-run").resolve({ trade_date: "SLOW-RUN", run_id: "slow", findings: [], diffs: [] });
   await new Promise((resolve) => setTimeout(resolve, 0));

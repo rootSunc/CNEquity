@@ -14,6 +14,7 @@ Checked against the Click command registry by `scripts/dev/sync_docs.py`. “Whe
 | `cne config upgrade` | none | Backs up, then adds this version's schedule steps; --minimize rewrites it to extend the defaults; --dry-run writes nothing |
 | `cne config validate` | none | Read-only: validates the config |
 | `cne contract diff` | none | Reads contracts and prints the diff |
+| `cne contract layers` | none | Read-only: lists registered datasets grouped into core and optional layers |
 | `cne contract show` | none | Reads the contract; writes a file when an output path is given |
 | `cne contract validate` | none | Validates the contract |
 | `cne decision-data cash-rights` | none | Reads the lake and prints decision data |

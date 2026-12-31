@@ -27,6 +27,7 @@ from typing import Any
 
 from cnequity.config.trial import is_trial_lake
 from cnequity.i18n import N_, _
+from cnequity.orchestrator.run_lock import command_args
 from cnequity.serve.display import en, local, zh
 from equitylake_core.app.jobs import Job, Jobs, JobState, shown_state
 from equitylake_core.files import write_json_atomic
@@ -85,7 +86,7 @@ _LIGHT_LIMIT_MIB = 3072
 
 def _is_light(argv: Sequence[str] | None, config) -> bool:
     """Whether ``cne`` *argv* runs one event group made of light steps only."""
-    words = list(argv or ())
+    words = command_args(argv)
     if words[:2] != ["run", "events"]:
         return False
     name = None
@@ -134,7 +135,7 @@ _PRIORITIES = {
 def job_priority(argv: list[str] | None) -> int:
     """The priority of the ``cne`` command *argv* (without the program)."""
     words: list[str] = []
-    for token in argv or ():
+    for token in command_args(argv):
         if token.startswith("-"):
             break
         words.append(token)

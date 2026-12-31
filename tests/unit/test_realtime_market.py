@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 
 import cnequity
+from cnequity.datasets.instruments.tdx import SecurityListError
 from cnequity.domain.market_time import SHANGHAI_TZ
 from cnequity.domain.symbols import (
     infer_symbol,
@@ -309,6 +310,14 @@ def test_boards_come_from_the_lake_or_a_cached_listing(tmp_path):
         market(tmp_path=tmp_path / "empty").universe()
     with pytest.raises(RealtimeUnavailable, match="no 'bj' securities"):
         market(lake={"instruments": LISTING.filter(pl.col("symbol") != "920002.BJ")}).universe("bj")
+
+
+def test_a_listing_that_cannot_be_read_is_no_source_answering(tmp_path):
+    def refused(known):
+        raise SecurityListError("market fetch failed: source disabled in config")
+
+    with pytest.raises(RealtimeUnavailable, match="source disabled in config"):
+        market(listing=refused, tmp_path=tmp_path).universe()
 
 
 def test_the_top_level_names_are_the_realtime_functions():

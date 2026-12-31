@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
 from cnequity.ops.records import P0, P1, P2, P3, job_priority
+from cnequity.orchestrator.run_lock import command_args
 
 
 def test_each_command_gets_its_priority():
@@ -13,6 +16,12 @@ def test_each_command_gets_its_priority():
     assert job_priority(["backfill", "daily_bars"]) == P3
     assert job_priority(["repair", "ex-dates", "--apply"]) == P3
     assert job_priority(None) == P3
+
+
+@pytest.mark.parametrize("config", [["--config", "x.toml"], ["-c", "x.toml"], ["--config=x.toml"]])
+def test_a_config_given_first_does_not_hide_the_command(config):
+    assert job_priority([*config, "run", "daily"]) == P0
+    assert command_args([*config, "sync", "--config", "y.toml"]) == ["sync", "--config", "y.toml"]
 
 
 def test_a_daily_run_queued_after_a_backfill_is_claimed_first(tmp_path):

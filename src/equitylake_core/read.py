@@ -10,13 +10,15 @@ return the same rows in the same positions.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import polars as pl
 
 from equitylake_core.catalog import Catalog, pinned_snapshots, quote_identifier
+from equitylake_core.market import Arbitration
 from equitylake_core.spec import DatasetSpec, Lookup, Registry
 
 __all__ = [
@@ -113,6 +115,8 @@ def load(
     as_of: date | datetime | str | None = None,
     versions: bool = False,
     registry: Registry | None = None,
+    arbitration: Arbitration | None = None,
+    keep: Callable[[pl.LazyFrame], pl.LazyFrame] | None = None,
 ) -> pl.DataFrame:
     """The rows of *spec*'s dataset, in its declared order.
 
@@ -129,6 +133,10 @@ def load(
     returns one row per fact, its latest version, unless *versions* asks
     for all of them. Both need the market's *registry*: it gives the time zone a day is
     in and the datasets a :class:`~equitylake_core.spec.Lookup` reads.
+
+    *arbitration* is the market's rule for rows several sources answered
+    (:class:`~equitylake_core.market.Arbitration`), and *keep* its default
+    scope. Without them the stored rows are read as they are.
     """
     with pinned_snapshots():
         return rows(
@@ -143,6 +151,8 @@ def load(
             as_of=as_of,
             versions=versions,
             registry=registry,
+            arbitration=arbitration,
+            keep=keep,
         ).collect()
 
 
@@ -159,6 +169,8 @@ def rows(
     as_of: date | datetime | str | None = None,
     versions: bool = False,
     registry: Registry | None = None,
+    arbitration: Arbitration | None = None,
+    keep: Callable[[pl.LazyFrame], pl.LazyFrame] | None = None,
 ) -> pl.LazyFrame:
     """The lazy form of :func:`load`: the same rows, collected by the caller.
 
@@ -176,25 +188,46 @@ def rows(
         available_last = (
             moment.astimezone(registry.zone).date() if isinstance(moment, datetime) else moment
         )
+    stored, after_end, after_where = spec, None, None
+    if arbitration is not None:
+        # The rule must see whole groups: what would cut into one waits for its answer.
+        if where is not None and not _reads_only(where, arbitration.group):
+            where, after_where = None, where
+        if end is not None and spec.time not in arbitration.group:
+            end, after_end = None, end
+        present = catalog.column_types(spec.name, snapshot) if catalog.has_table(spec.name) else {}
+        extra = {k: v for k, v in arbitration.columns.items() if k in present}
+        if extra:
+            stored = replace(spec, columns={**spec.columns, **extra})
     frame = _scan_table(
         catalog,
-        spec,
+        stored,
         start=start,
         end=end,
         snapshot=snapshot,
         where=where,
         available_last=available_last,
     )
+    if keep is not None:
+        frame = keep(frame)
+    if arbitration is not None and moment is None:
+        frame = arbitration.settle(frame, None, versions)
     if moment is not None or collapse:
         if registry is None:
             raise ValueError(f"{spec.name}: a read as of a moment needs the market's registry")
         frame, available, kind = _with_available(catalog, registry, spec, frame, snapshot)
         if moment is not None:
             frame = frame.filter(known_by(pl.col(available), kind, moment, registry.zone))
+            if arbitration is not None:
+                frame = arbitration.settle(frame, moment, versions)
         if collapse:
             if spec.version:  # equal availability: the greatest version wins
                 frame = frame.sort(list(spec.version), maintain_order=True)
             frame = latest(frame, spec, available)
+    if after_end is not None:
+        frame = _within(frame, spec, None, _day(after_end))
+    if after_where is not None:
+        frame = frame.filter(after_where)
     if sort:
         frame = frame.sort(list(spec.order), maintain_order=True)
     wanted = list(columns) if columns is not None else list(spec.columns)
@@ -380,26 +413,45 @@ def _scan_table(
             # ALTER changes no file, and widening loses nothing.
             cast_options=pl.ScanCastOptions(integer_cast="upcast", float_cast="upcast"),
         )
-    if spec.time is not None and (first is not None or last is not None):
-        moment = pl.col(spec.time)
-        if schema.schema[spec.time] == pl.Date:
-            low, high = first, None if last is None else last + timedelta(days=1)
-        else:
-            zone = getattr(schema.schema[spec.time], "time_zone", None)
-            tzinfo = timezone.utc if zone else None
-            low = None if first is None else datetime.combine(first, time.min, tzinfo)
-            high = (
-                None
-                if last is None
-                else datetime.combine(last + timedelta(days=1), time.min, tzinfo)
-            )
-        if low is not None:
-            frame = frame.filter(moment >= low)
-        if high is not None:
-            frame = frame.filter(moment < high)
+    frame = _within(frame, spec, first, last, schema.schema)
     if where is not None:
         frame = frame.filter(where)
     return frame
+
+
+def _within(
+    frame: pl.LazyFrame,
+    spec: DatasetSpec,
+    first: date | None,
+    last: date | None,
+    schema: Mapping[str, pl.DataType] | None = None,
+) -> pl.LazyFrame:
+    """The rows of *frame* dated *first* to *last*, both included."""
+    if last == date.max:
+        last = None
+    if spec.time is None or (first is None and last is None):
+        return frame
+    kind = (frame.collect_schema() if schema is None else schema)[spec.time]
+    moment = pl.col(spec.time)
+    if kind == pl.Date:
+        low, high = first, None if last is None else last + timedelta(days=1)
+    else:
+        tzinfo = timezone.utc if getattr(kind, "time_zone", None) else None
+        low = None if first is None else datetime.combine(first, time.min, tzinfo)
+        high = (
+            None if last is None else datetime.combine(last + timedelta(days=1), time.min, tzinfo)
+        )
+    if low is not None:
+        frame = frame.filter(moment >= low)
+    if high is not None:
+        frame = frame.filter(moment < high)
+    return frame
+
+
+def _reads_only(where: pl.Expr, columns: Sequence[str]) -> bool:
+    """Whether *where* names its columns, and only some of *columns*."""
+    names = where.meta.root_names()
+    return bool(names) and not where.meta.has_multiple_outputs() and set(names) <= set(columns)
 
 
 def _through_catalog(

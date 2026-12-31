@@ -227,3 +227,65 @@ def test_the_app_is_read_only_and_answers_loopback_names_only(console):
     assert rebound.get("/api/health").status_code == 403
     remote = TestClient(create_app(console, allow_remote=True), base_url="http://lake.example.com")
     assert remote.get("/api/health").status_code == 200
+    assert local.get("/api/sql/presets").json() == []
+    assert local.get("/api/sql?q=SELECT%201").status_code == 404
+
+
+def test_readonly_sql_studio_guards_mutations_and_serves_presets(tmp_path, lake):
+    import duckdb
+
+    from equitylake_core.app.serve import (
+        SqlPreset,
+        create_app,
+        guard_select,
+        lock_readonly_connection,
+        run_readonly_sql,
+    )
+
+    for bad in ("", "SELECT 1; SELECT 2", "CREATE TABLE t (x INT)", "PRAGMA version"):
+        with pytest.raises(ValueError):
+            guard_select(bad)
+
+    secret = tmp_path / "secret.csv"
+    secret.write_text("a\n1\n", encoding="utf-8")
+
+    def runner(sql_text: str, limit: int) -> dict:
+        with duckdb.connect(":memory:") as con:
+            con.execute("CREATE VIEW sample AS SELECT 1 AS n UNION ALL SELECT 2 AS n")
+            return run_readonly_sql(
+                con,
+                sql_text,
+                allowed_dirs=[lake.root / "data"],
+                snapshot=1,
+                limit=limit,
+            )
+
+    preset = SqlPreset("sample", "Sample rows", "SELECT n FROM sample ORDER BY n")
+    studio = Console(lake=lake, title="SQL Studio", sql_presets=[preset], sql_runner=runner)
+
+    out = views.sql_query(studio, "SELECT n FROM sample ORDER BY n", limit=1)
+    assert out["returned"] == 1 and out["total"] == 2 and out["truncated"] is True
+    assert out["rows"] == [[1]]
+    assert views.sql_presets(studio) == [preset.as_dict()]
+
+    # External files outside allowed_dirs cannot be read.
+    with pytest.raises(ValueError, match="Query failed"):
+        views.sql_query(studio, f"SELECT * FROM read_csv_auto('{secret.as_posix()}')")
+
+    with duckdb.connect(":memory:") as con:
+        lock_readonly_connection(con, [lake.root / "data"])
+        kept = "allow_community_extensions", "enable_external_access"
+        for name in kept:
+            assert con.sql(f"SELECT current_setting('{name}')").fetchall() == [(False,)]
+            with pytest.raises(duckdb.Error):
+                con.execute(f"SET {name} = true")
+
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    client = TestClient(create_app(studio), base_url="http://127.0.0.1:8765")
+    assert client.get("/api/sql/presets").json()[0]["id"] == "sample"
+    ok = client.get("/api/sql", params={"q": "SELECT n FROM sample ORDER BY n", "limit": 2})
+    assert ok.status_code == 200 and ok.json()["rows"] == [[1], [2]]
+    assert client.get("/api/sql", params={"q": "DROP VIEW sample"}).status_code == 400

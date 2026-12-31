@@ -1,6 +1,11 @@
 <div align="center">
+  <img src="docs/assets/logo.svg" width="60" height="60" alt="CNEquity logo">
   <h1>CNEquity · China A-share local data lake</h1>
   <p><b>One command turns Shanghai, Shenzhen, and Beijing A-share data into a data lake on your own disk for quant research and backtesting: updated daily, reproducible, and queryable from Python, SQL, and AI.</b></p>
+
+<sub>`90 Datasets` · `SH · SZ · BJ Full Market` · `Delisted Stocks Preserved` · `Point-in-Time Financials` · `Python · DuckDB SQL · Web Console · MCP`</sub>
+
+<br>
 
 [![CI](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/cnequity?logo=pypi&logoColor=white)](https://pypi.org/project/cnequity/)
@@ -145,6 +150,11 @@ AKShare, Tushare, and Baostock are data APIs, made for fetching on demand; CNEqu
 **Can I use the data commercially?** The code is [Apache-2.0](LICENSE); upstream data has [separate terms](docs/en/legal-and-data-sources.md). No data lake is distributed with the repository.
 
 **How do I upgrade?** `pip install -U cnequity`, then run `cne upgrade` to preview and add `--apply` to carry it out. Upgrading from 0.24.0 or earlier? Back up first and read [Upgrade to 0.25.0](docs/en/getting-started/upgrade-0.25.md).
+
+## Ecosystem & Sister Project
+
+- **US Equities Sister Project — [USEquity](https://github.com/rootSunc/USEquity)** shares the same `equitylake-core` (DuckLake + Parquet) engine and MCP contract, providing 33 US datasets, 21,500+ delisted stocks, ticker lineage, and point-in-time SEC EDGAR financials.
+- **Local Console & Read-Only SQL** — `cne serve` opens the local dashboard and exposes coverage heatmaps alongside sandboxed read-only `/api/sql` queries.
 
 ## Documentation and contributions
 

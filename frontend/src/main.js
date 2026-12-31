@@ -34,6 +34,7 @@ const TOKEN = qs.get("token");
 // snapshot datasets look like a large unexplained blank block.
 const DAYS = Number(qs.get("days") || 90);
 const app = document.getElementById("app");
+const logo = document.getElementById("app-icon")?.href || "/static/logo.png";
 
 function navItems() {
   return [
@@ -59,7 +60,7 @@ function pageShell(content, active = "overview") {
   return `<div class="app-shell">
     <header class="topbar">
       <a class="brand-lockup" href="#/" aria-label="${tr("概览", "Overview")}">
-        <span class="brand-mark">CNE</span>
+        <img src="${esc(logo)}" width="28" height="28" alt="">
         <span class="brand-copy"><strong>CNEquity</strong></span>
       </a>
       <nav class="nav" aria-label="${tr("主导航", "Main")}">${nav}</nav>

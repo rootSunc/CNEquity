@@ -12,8 +12,8 @@ theme:
   custom_dir: docs/overrides
   language: zh
   font: false
-  icon:
-    logo: material/database-outline
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   features:
     - navigation.instant
     - navigation.sections

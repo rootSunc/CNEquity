@@ -875,7 +875,10 @@ def test_static_asset_urls_are_stamped_so_an_upgrade_is_not_served_from_cache(cl
     import re
 
     body = client.get("/").text
-    for asset in ("bundle.js", "styles.css"):
+    assert 'rel="apple-touch-icon" href="/static/logo.png?v=' in body
+    assert 'href="/static/logo.png"' in client.get("/api/docs").text
+    assert client.get("/favicon.ico").content == client.get("/static/logo.png").content
+    for asset in ("bundle.js", "styles.css", "logo.png"):
         match = re.search(rf"/static/{re.escape(asset)}\?v=(\d+)", body)
         assert match, f"{asset} URL is not version-stamped"
         assert client.get(f"/static/{asset}?v={match.group(1)}").status_code == 200

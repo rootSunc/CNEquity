@@ -2,6 +2,7 @@
 
 {% block extrahead %}
   {{ super() }}
+  <link rel="apple-touch-icon" href="{{ 'assets/logo.png' | url }}">
   {% if page %}
     {% set social_title = page.meta.title | default(page.title, true) | default(config.site_name, true) %}
     {% set social_description = page.meta.description | default(config.site_description, true) %}

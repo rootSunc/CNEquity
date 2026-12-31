@@ -9,6 +9,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from cnequity.orchestrator.run_lock import command_args
 from cnequity.orchestrator.run_table import RUNS
 from cnequity.orchestrator.verdict import Shortfall, catches_up, stored_verdict
 from cnequity.sqlite_readonly import connect_readonly
@@ -89,7 +90,7 @@ def unfinished_maintenance(cfg) -> dict | None:
         return None  # a lake that has never queued a job
     stopped: list[tuple[str, str | None]] = []
     for state, finished_at, outcome_json, payload_json in rows:
-        argv = json.loads(payload_json).get("argv") or []
+        argv = command_args(json.loads(payload_json).get("argv"))
         if argv[:2] != ["run", "maintain"] or "--full-audit-only" in argv:
             continue
         if state == "cancelled":

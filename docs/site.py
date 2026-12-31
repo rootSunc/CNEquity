@@ -83,11 +83,14 @@ def on_files(files, config):
     from mkdocs.structure.files import File
 
     assets = Path(__file__).resolve().parent / "assets"
+    logo = assets.parents[1] / "src/cnequity/serve/static/logo.png"
+    files.append(File.generated(config, "assets/logo.png", abs_src_path=str(logo)))
     shared_assets = [
         *assets.glob("architecture-diagram.*.svg"),
         *assets.glob("cne-serve-sample.*.png"),
         *assets.glob("readme-*.svg"),
         *assets.glob("site-*.svg"),
+        assets / "logo.svg",
         assets / "site.css",
     ]
     for path in sorted(shared_assets):
@@ -180,7 +183,7 @@ def on_post_build(config):
     if config.theme["language"] == "zh":
         versions_file = site_dir / "versions.json"
         if not versions_file.exists():
-            doc_version = config.extra.get("doc_version", "0.33.0")
+            doc_version = config.extra.get("doc_version", "0.34.0")
             versions_file.write_text(
                 json.dumps([_version_entry(doc_version)], indent=2) + "\n",
                 encoding="utf-8",

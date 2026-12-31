@@ -2985,8 +2985,24 @@ def dataset_criticality(dataset: str) -> str | None:
     return _CRITICALITY[spec.support]
 
 
+DATASET_LAYERS: tuple[str, str] = ("core", "optional")
+
+
 def core_dataset_names() -> frozenset[str]:
     return frozenset(s.name for s in DATASETS.values() if s.support == "core")
+
+
+def dataset_layer(name: str) -> str:
+    """Return ``'core'`` or ``'optional'`` for a registered dataset name."""
+    spec = DATASETS[name]
+    return "core" if spec.support == "core" else "optional"
+
+
+def datasets_by_layer(layer: str) -> tuple[str, ...]:
+    """Return sorted dataset names in the requested layer (``core`` or ``optional``)."""
+    if layer not in DATASET_LAYERS:
+        raise ValueError(f"Unknown dataset layer {layer!r}; expected one of {DATASET_LAYERS}")
+    return tuple(sorted(name for name in DATASETS if dataset_layer(name) == layer))
 
 
 def best_effort_dataset_names() -> frozenset[str]:

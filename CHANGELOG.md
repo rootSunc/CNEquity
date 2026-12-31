@@ -4,6 +4,34 @@
 
 ## [Unreleased]
 
+## [0.34.0] — 2027-01-02 · 两种读取方式结果一致，新增只读 SQL 接口，命令行可前置 --config
+
+### 新增
+
+- `equitylake-core` 0.5.1 新增市场中立的只读 SQL Studio 引擎（`equitylake_core.app.serve.sql`）与 `/api/sql`、`/api/sql/presets` 控制台接口；查询只能读取已发布的数据集，读不到数据湖里的运行记录、任务文件和配置。
+- 新增 `cne contract layers` 与 `dataset_layer()` / `datasets_by_layer()`，将全部注册数据集清晰划分为 `core` 与 `optional` 两层。
+- 顶层包导出 `cnequity.open_lake` 与 `cnequity.CNLake`（延迟导入，不影响 `import cnequity` 启动速度），可直接写作 `from cnequity import open_lake`。
+
+### 改进
+
+- 根命令支持前置 `--config` / `-c`（如 `cne --config path/to/cnequity.toml status`），与子命令后置 `--config` 一致，方便跨湖操作。
+- 增量抓取 `news_headlines` 快讯时，若 30 分钟重叠窗口内无新增 `news_id`，跳过暂存与月度分区重写，减少静默时段的磁盘写入与快照膨胀。
+- 增量重建外部 DuckDB 视图库 `duckdb/cnequity.duckdb` 时，仅查询修订指针发生变化的数据集目录文件，不再在每次快讯或小批入库时扫描全部 80 张表的目录文件列表，降低后台写入内存尖峰。
+- README、文档站、`cne serve` 控制台及其演示、数据源健康报告和 MCP 注册信息统一使用方孔钱图标。
+
+### 变更
+
+- `open_lake()` 读取财报、股本、股东户数、十大股东和公告时必须写明 `as_of=`，与 `load()` 一致，避免历史研究读到当时还没有公布的数据。确实需要全部历史版本时用 `versions=True`。
+- `cnequity` 现在要求 `equitylake-core` 0.5.1 或更高版本。
+
+### 修复
+
+- `open_lake().load()` 与 `load()` 对同一问题返回相同的数据。此前同一份公告有多个来源时，`open_lake()` 没有按来源可信度选择：以 2022Q4 财报为例，82 万个值中有 2,063 个不同。
+- `open_lake()` 读取 `daily_bars` 与 `adj_factors` 时，默认不再包含北交所证券上市前的新三板报价；需要时传入 `include_otc=True`。
+- `open_lake()` 支持 `symbols=`，写法与 `load()` 相同，此前会报错。
+- `eligibility_mask()` 不再把换过代码的同一家公司算成两只股票，并排除任一开高低收价格无效的行。
+- 没有完整数据湖、又关闭了 `tdx_protocol` 时（例如样例配置），`cne serve` 的全市场榜单接口返回 503 并说明原因；此前返回 500。
+
 ## [0.33.0] — 2027-01-01 · 收盘后即可读取核对过的数据，修复历史分钟线与维护任务
 
 **本版重点：日更写出收盘发布清单，说明当天数据是否完整；北交所分钟线、期货开仓成本和按快照读取可直接使用；历史 5 分钟线、财报披露日和换代码公司的重复统计得到修正。**
