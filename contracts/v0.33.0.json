@@ -63,6 +63,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": "canonical",
@@ -107,6 +108,7 @@
         "trade_date": "date"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": "canonical",
@@ -178,6 +180,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -229,6 +232,7 @@
         "target_price": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -313,6 +317,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "calendar",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": "canonical",
@@ -365,6 +370,7 @@
         "url": "string"
       },
       "schema_version": 1,
+      "session_scope": "calendar",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": "canonical",
@@ -434,6 +440,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -487,6 +494,7 @@
         "volume": "float64"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -578,6 +586,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -649,6 +658,7 @@
         "tp": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -732,6 +742,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -786,6 +797,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -865,6 +877,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": "canonical",
@@ -919,6 +932,7 @@
         "verdict": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": "canonical",
@@ -993,6 +1007,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -1052,6 +1067,7 @@
         "winner_rate": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -1136,6 +1152,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -1190,6 +1207,7 @@
         "volume": "int64"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -1267,6 +1285,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -1322,6 +1341,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -1404,6 +1424,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -1462,6 +1483,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -1544,6 +1566,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -1608,6 +1631,7 @@
         "total_shares": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -1688,6 +1712,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": {
@@ -1733,6 +1758,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": {
@@ -1824,6 +1850,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": {
@@ -1894,6 +1921,7 @@
         "value_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": {
@@ -1977,6 +2005,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -2037,6 +2066,7 @@
         "transfer_ratio": "float64"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -2117,6 +2147,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -2168,6 +2199,7 @@
         "volume": "int64"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -2244,6 +2276,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -2293,6 +2326,7 @@
         "worst_final_return": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -2365,6 +2399,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": "canonical",
@@ -2408,6 +2443,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": "canonical",
@@ -2477,6 +2513,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": "canonical",
@@ -2523,6 +2560,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": "canonical",
@@ -2591,6 +2629,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": "canonical",
@@ -2634,6 +2673,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": "canonical",
@@ -2709,6 +2749,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -2767,6 +2808,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -2848,6 +2890,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -2898,6 +2941,7 @@
         "withdrawn": "bool"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -2972,6 +3016,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -3017,6 +3062,7 @@
         "withdrawn": "bool"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -3092,6 +3138,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -3142,6 +3189,7 @@
         "tracking_index_name": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -3208,6 +3256,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -3251,6 +3300,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -3324,6 +3374,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -3371,6 +3422,7 @@
         "title": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -3449,6 +3501,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -3497,6 +3550,7 @@
         "title": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -3579,6 +3633,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -3644,6 +3699,7 @@
         "vintage_kind": "string"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -3719,6 +3775,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "calendar",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -3767,6 +3824,7 @@
         "wire_source": "string"
       },
       "schema_version": 1,
+      "session_scope": "calendar",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -3837,6 +3895,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -3888,6 +3947,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -3965,6 +4025,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -4018,6 +4079,7 @@
         "turnover_pct": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -4100,6 +4162,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -4161,6 +4224,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -4255,6 +4319,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -4332,6 +4397,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -4429,6 +4495,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -4487,6 +4554,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -4571,6 +4639,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -4634,6 +4703,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -4718,6 +4788,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -4771,6 +4842,7 @@
         "tick_size": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -4849,6 +4921,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -4908,6 +4981,7 @@
         "volume_change": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -5002,6 +5076,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -5083,6 +5158,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -5174,6 +5250,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -5227,6 +5304,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -5299,6 +5377,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": "canonical",
@@ -5338,6 +5417,7 @@
         "trader": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": "canonical",
@@ -5408,6 +5488,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -5461,6 +5542,7 @@
         "trader": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -5533,6 +5615,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -5576,6 +5659,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -5649,6 +5733,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -5703,6 +5788,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -5774,6 +5860,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L5",
         "unit_contract": {
@@ -5820,6 +5907,7 @@
         "weight": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L5",
       "unit_contract": {
@@ -5894,6 +5982,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L5",
         "unit_contract": {
@@ -5948,6 +6037,7 @@
         "weighting": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L5",
       "unit_contract": {
@@ -6025,6 +6115,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L5",
         "unit_contract": "canonical",
@@ -6076,6 +6167,7 @@
         "symbol": "string"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L5",
       "unit_contract": "canonical",
@@ -6145,6 +6237,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -6195,6 +6288,7 @@
         "symbol": "string"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -6269,6 +6363,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -6312,6 +6407,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -6383,6 +6479,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -6427,6 +6524,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -6499,6 +6597,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": "canonical",
@@ -6544,6 +6643,7 @@
         "visitors": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": "canonical",
@@ -6620,6 +6720,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -6678,6 +6779,7 @@
         "turnover_rate": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -6765,6 +6867,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -6829,6 +6932,7 @@
         "turnover_rate": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -6904,6 +7008,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": "canonical",
@@ -6945,6 +7050,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": "canonical",
@@ -7012,6 +7118,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -7057,6 +7164,7 @@
         "up_limit": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -7127,6 +7235,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L6",
         "unit_contract": {
@@ -7171,6 +7280,7 @@
         "value": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L6",
       "unit_contract": {
@@ -7242,6 +7352,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 3,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -7291,6 +7402,7 @@
         "trade_date": "date"
       },
       "schema_version": 3,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -7362,6 +7474,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L6",
         "unit_contract": "canonical",
@@ -7403,6 +7516,7 @@
         "value": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L6",
       "unit_contract": "canonical",
@@ -7472,6 +7586,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -7514,6 +7629,7 @@
         "source": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -7587,6 +7703,7 @@
         "required": false,
         "row_grain": "1m",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -7643,6 +7760,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -7721,6 +7839,7 @@
         "required": false,
         "row_grain": "15m",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -7778,6 +7897,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -7856,6 +7976,7 @@
         "required": false,
         "row_grain": "30m",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -7913,6 +8034,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -7990,6 +8112,7 @@
         "required": false,
         "row_grain": "5m",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -8046,6 +8169,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -8124,6 +8248,7 @@
         "required": false,
         "row_grain": "60m",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -8181,6 +8306,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -8255,6 +8381,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -8302,6 +8429,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -8372,6 +8500,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "calendar",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": "canonical",
@@ -8415,6 +8544,7 @@
         "title": "string"
       },
       "schema_version": 2,
+      "session_scope": "calendar",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": "canonical",
@@ -8483,6 +8613,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": "2024-08-16",
         "tier": "L4",
         "unit_contract": {
@@ -8530,6 +8661,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": "2024-08-16",
       "tier": "L4",
       "unit_contract": {
@@ -8603,6 +8735,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -8653,6 +8786,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -8730,6 +8864,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L4",
         "unit_contract": {
@@ -8787,6 +8922,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L4",
       "unit_contract": {
@@ -8879,6 +9015,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -8949,6 +9086,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -9040,6 +9178,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -9098,6 +9237,7 @@
         "underlying_symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -9181,6 +9321,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L9",
         "unit_contract": {
@@ -9245,6 +9386,7 @@
         "vega": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L9",
       "unit_contract": {
@@ -9325,6 +9467,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L8",
         "unit_contract": {
@@ -9375,6 +9518,7 @@
         "unrestricted_pledged_shares": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L8",
       "unit_contract": {
@@ -9455,6 +9599,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -9513,6 +9658,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -9611,6 +9757,7 @@
         "required": false,
         "row_grain": "snapshot",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -9686,6 +9833,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -9758,6 +9906,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "calendar",
         "source_retired_date": null,
         "tier": "L8",
         "unit_contract": "canonical",
@@ -9799,6 +9948,7 @@
         "title": "string"
       },
       "schema_version": 1,
+      "session_scope": "calendar",
       "source_retired_date": null,
       "tier": "L8",
       "unit_contract": "canonical",
@@ -9873,6 +10023,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -9926,6 +10077,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -10000,6 +10152,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -10049,6 +10202,7 @@
         "turnover_pct": "float64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -10126,6 +10280,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -10183,6 +10338,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -10257,6 +10413,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L5",
         "unit_contract": "canonical",
@@ -10301,6 +10458,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L5",
       "unit_contract": "canonical",
@@ -10369,6 +10527,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -10417,6 +10576,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -10493,6 +10653,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L2",
         "unit_contract": {
@@ -10544,6 +10705,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L2",
       "unit_contract": {
@@ -10631,6 +10793,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -10696,6 +10859,7 @@
         "total_shares": "float64"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -10770,6 +10934,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L8",
         "unit_contract": {
@@ -10816,6 +10981,7 @@
         "unlock_type": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L8",
       "unit_contract": {
@@ -10899,6 +11065,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -10961,6 +11128,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -11038,6 +11206,7 @@
         "required": false,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L7",
         "unit_contract": {
@@ -11087,6 +11256,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L7",
       "unit_contract": {
@@ -11172,6 +11342,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -11241,6 +11412,7 @@
         "symbol": "string"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -11314,6 +11486,7 @@
         "required": false,
         "row_grain": "tick",
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L1",
         "unit_contract": {
@@ -11365,6 +11538,7 @@
         "volume": "int64"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L1",
       "unit_contract": {
@@ -11434,6 +11608,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 1,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -11472,6 +11647,7 @@
         "trade_date": "date"
       },
       "schema_version": 1,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -11540,6 +11716,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L0",
         "unit_contract": "canonical",
@@ -11583,6 +11760,7 @@
         "trade_date": "date"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L0",
       "unit_contract": "canonical",
@@ -11657,6 +11835,7 @@
         "required": true,
         "row_grain": null,
         "schema_version": 2,
+        "session_scope": "session",
         "source_retired_date": null,
         "tier": "L3",
         "unit_contract": {
@@ -11713,6 +11892,7 @@
         "trade_date": "date"
       },
       "schema_version": 2,
+      "session_scope": "session",
       "source_retired_date": null,
       "tier": "L3",
       "unit_contract": {
@@ -11726,7 +11906,7 @@
       "watermark": true
     }
   },
-  "fingerprint": "b6bcdefd8e1d9005d4ebcc2331bb26a65faaadbca5255121dc98fe8d81659e80",
+  "fingerprint": "fbfdfc25564da9ed4690aca4f709c66d8fdf25e510b11c73e5dc1675baa83a48",
   "format": "cnequity.dataset-contract",
   "pit_contract": {
     "modes": [

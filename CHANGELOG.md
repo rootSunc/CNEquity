@@ -4,66 +4,78 @@
 
 ## [Unreleased]
 
-- 修复：Windows 可编辑安装启用原生定时任务时，解析 `direct_url.json` 的本地 `file://` 路径在盘符前多出分隔符，导致无法读取 Git 提交和建立固定副本（#88）；同时兼容转义字符、`localhost` 与 UNC 路径，并统一子进程 UTF-8 解码。
-- 修复：配置中关闭腾讯或新浪后，实时行情自动选源直接报错，`cne serve` 返回 500（#87）。现在自动跳过已关闭的源，改问下一个；都不可用时抛 `RealtimeUnavailable`，凭证的 `attempts` 写明哪个源被关闭。报价、分时、逐笔、板块、期货、期权和推送一致。
-- 改进：`cne schedule install` 先确认新版本能读取配置和数据湖，再替换定时任务；替换失败时恢复原来的定时任务和设置。
-- 新增：`cnequity.query.data_versions()` 返回当前安装的各表口径版本，可与 `meta/latest_release.json` 比较，判断湖是否由更新的规则写成。
-- 新增：维护任务中途停止时，`cne status` 会显示连续几次没有跑完、最后一次的时间和原因，并提示运行 `cne run maintain`。
-- 修复：全历史的湖上，`cne run maintain` 开头清点欠缺行时会占用超过 12 GB 内存，在 24 GB 的 macOS 上每次都被内存保护停掉，后面的修复、检查和备份都没有执行。现在每次只算几年，实测峰值 4.3 GB，结果不变。任务被内存保护停掉时，操作页会写明内存用量，退出码不再是 0。
-- 修复：某个交易日的行情晚到时，当天的交易状态、涨跌停价、市场宽度和行业指数不会随之更新。日更重试欠缺行情后，以及 `cne run maintain` 修复数据后，现在先按成交补交易状态，再重算输入有变化的交易日。漏跑一天日更后，北交所等晚到的股票此前会缺这两项数据。
-- 修复：没有任何来源读取过的交易日，股票的 ST 标记一直为空。前后 5 个交易日内两侧的一手读数一致时，现在采用该标记；不一致仍留空。存托凭证（如 689009.SH）有成交而缺交易状态的日子也会补上，首次维护会补齐历史。
-- 改进：收盘发布检查新增两项：当日或前一交易日有超过 50 只已成交的证券没有交易状态，或前一交易日仍欠超过 50 只股票的行情，都不会标为就绪。
-- 修复：`[tdx_protocol] enabled = false` 时，实时行情和部分采集步骤仍会连接通达信。
-- 变更：来源是否启用改由同一条规则判断。没写进配置的来源一律视为开启，只有 `tushare` 和 `ths_official` 默认关闭；此前 `exchange`、`cninfo`、`bse`、`eastmoney`、`ths`、`sina`、`baostock`、`nbs` 在部分步骤里按关闭处理。使用 `extends = "builtin"` 或完整模板的配置不受影响；自行精简的配置若不想请求某个来源，请写明 `enabled = false`。
-- 修复：`cne init --profile demo|sample` 不再登记到正式湖的任务队列，也不占它的初始化锁；此前已有正式湖时，试用会和它互相等待。演示湖和样例湖上的任务在 macOS 上不再排批处理队列，内存紧张时此前要静默等 5 分钟。
-- 修复：没有写 `extends` 的配置省略 `[sources.eastmoney].timeout_sec` 和 `[raw_archive].max_payload_bytes` 时，现在取模板的值（30 秒、32 MB）；此前是 15 秒和不限大小。
-- 修复：`economic_calendar`、`economic_events`、`market_holidays` 写进 `[datasets].best_effort` 后仍不会采集；现在随 `macro_risk` 组运行，没写的湖照旧不采集。
-- 改进：模板补上 `[sources.tencent]`、`[sources.tdx_fin]`、`[sources.jin10]` 和 `js_runtime`；演示湖改用模板里的通达信主机。配置文档补齐缺少的配置段和环境变量。
-- 变更：`cne serve` 的实时接口在没有源给出行情时返回 503，参数有误仍返回 400；此前两者都是 400。
-- 修复：在操作页保存设置后，旧配置的实时行情连接没有关闭；同花顺官方数据源在启用前无法检查密钥。
+## [0.33.0] — 2027-01-01 · 收盘后即可读取核对过的数据，修复历史分钟线与维护任务
 
-- 期货交易参数回补新增大商所和广期所的交易所结算保证金率。可用 `--source rqdata` 从本地授权导出文件补充历史最低开仓手数、手续费和保证金率。
+**本版重点：日更写出收盘发布清单，说明当天数据是否完整；北交所分钟线、期货开仓成本和按快照读取可直接使用；历史 5 分钟线、财报披露日和换代码公司的重复统计得到修正。**
 
+0.32.0 的提速在真实的每周完整更新上得到验证（全市场、同一台机器，各组耗时合计）：
+
+| 环节 | 12-25（0.32.0 之前） | 12-31 | 约快 |
+|---|---|---|---|
+| 每周完整更新 | 174 分钟 | 93 分钟 | 1.9 倍 |
+| 其中：全市场除权除息巡检 | 54 分钟 | 8 分钟 | 6 倍 |
+| 其中：全市场分钟线 | 75 分钟 | 19 分钟 | 4 倍 |
+| 其中：期货与期权 | 11 分钟 | 3 分钟 | 4 倍 |
+
+升级前请先看[安装页的升级说明](https://rootsunc.github.io/CNEquity/getting-started/installation/)。
+
+### 变更
+
+- 来源是否启用改由同一条规则判断。没写进配置的来源一律视为开启，只有 `tushare` 和 `ths_official` 默认关闭；此前 `exchange`、`cninfo`、`bse`、`eastmoney`、`ths`、`sina`、`baostock`、`nbs` 在部分步骤里按关闭处理。使用 `extends = "builtin"` 或完整模板的配置不受影响；自行精简的配置若不想请求某个来源，请写明 `enabled = false`。
+- `cne serve` 的实时接口在没有源给出行情时返回 503，参数有误仍返回 400；此前两者都是 400。
 - `market_breadth` 改在日更的 `core` 组计算，排在复权因子之后，每个交易日都有；此前随 `macro_risk` 组，设为每周的配置平日没有数据。
 - `market_breadth` 的 `data_version` 升为 `v2`，对应现行口径（按涨跌停价、除权参考价和换代码合并统计）。口径版本计入输入摘要，升级后日更自动重算最近 45 天，更早的运行 `cne derive market_breadth`。自行列出 `core` 步骤的配置，把 `market_breadth` 从 `macro_risk` 移到 `core`。
 
+### 新增
+
+- `cnequity.query.data_versions()` 返回当前安装的各表口径版本，可与 `meta/latest_release.json` 比较，判断湖是否由更新的规则写成。
+- 维护任务中途停止时，`cne status` 会显示连续几次没有跑完、最后一次的时间和原因，并提示运行 `cne run maintain`。
 - `equitylake-core`：`equitylake_core.app.batch` 新增 `hold_slot`、`child_environment`、`MemoryGuard` 等公开接口，供在子进程里跑批处理任务、并自己负责中止它的程序使用。
+- 只读查询接口：`dataset_coverage()` 从目录统计取数据集的首末日期；`cnequity.query.runs.open_run_log()` 以只读方式读取作业记录；`cnequity.query.evidence` 汇总股票池与 ST 证据的可用窗口；`cnequity.query.trading_status`、`cnequity.query.symbols`、`cnequity.query.sources` 提供交易状态、证券代码和数据来源条款的统一判断。`dataset_contract`、`data_contract_fingerprint`、`build_contract`、`classify_pit_rows`、`ex_date_rule_applies`、`canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_changes`、`profile_for_legacy_universe` 和 `SnapshotStore` 可直接从 `cnequity.query` 导入。`limit_band_expr` 与 `limit_price_exprs` 按板块、风险警示和日期给出涨跌幅比例与涨跌停价，可一次处理多个交易日。数据集契约新增 `session_scope`，说明日期按交易日还是自然日计；行结构指纹不变。
+- 期货交易参数与最低开仓资金估算。用 `futures_params()` 查询限价开平仓手数、手续费和保证金率，用 `futures_cost()` 按预算筛选。命令行、MCP 和 HTTP 共用同一口径，可选保存交易参数并回补有日期的交易所文件。
+- 分钟线默认保留通达信原始报文，按证券日核对各周期和日线，用完整且通过核对的 1 分钟线生成 5 分钟线。`cne repair minute-bars` 支持预览、按需核实北交所分笔、查看订正依据和按批撤销。
+- 北交所股票的历史分钟线和实时分钟线接入现有通达信协议，支持 1 分钟和 5 分钟等周期。
+- `cnequity.query.history.iter_pit_history`，可按证券分批读取指定版本的财报与股东披露历史，保留更正记录，支持筛选科目并保留公告发布时间信息。
+- 统一内核湖入口 `cnequity.query.open_lake` / `CNLake`，支持按湖级快照 `snapshot`、`columns`、`where`、`sort` 与独立股票池资格掩码 `eligibility_mask` 查询（全量报价不删行）。
+- `load()` 新增 `pit_mode="published"`（接受原始公告 PDF 与实时观测、排除厂商回填）、`adjust="split_only"`（纯拆股/送转复权并产出 `adj_volume`）、`columns` 与 `sort` 参数；对不支持 `as_of` 或 `adjust` 的数据集改为显式报错，不再静默忽略。
+- 通过 `cnequity.query.open_lake` 打开 `CNLake`，可指定快照、列和筛选条件。依赖固定数据版本的研究应在各次读取中使用同一快照。
 
-- 新增只读查询接口：`dataset_coverage()` 从目录统计取数据集的首末日期；`cnequity.query.runs.open_run_log()` 以只读方式读取作业记录；`cnequity.query.evidence` 汇总股票池与 ST 证据的可用窗口；`cnequity.query.trading_status`、`cnequity.query.symbols`、`cnequity.query.sources` 提供交易状态、证券代码和数据来源条款的统一判断。`dataset_contract`、`data_contract_fingerprint`、`build_contract`、`classify_pit_rows`、`ex_date_rule_applies`、`canonical_symbol`、`canonicalize_dated_identifiers`、`identifier_changes`、`profile_for_legacy_universe` 和 `SnapshotStore` 可直接从 `cnequity.query` 导入。`limit_band_expr` 与 `limit_price_exprs` 按板块、风险警示和日期给出涨跌幅比例与涨跌停价，可一次处理多个交易日。数据集契约新增 `session_scope`，说明日期按交易日还是自然日计；行结构指纹不变。
+### 改进
 
-- 修复源码可编辑安装在升版本后未重新安装时，后台任务可能一直排队、执行器反复重启的问题。
-
+- `cne schedule install` 先确认新版本能读取配置和数据湖，再替换定时任务；替换失败时恢复原来的定时任务和设置。
+- 收盘发布检查新增两项：当日或前一交易日有超过 50 只已成交的证券没有交易状态，或前一交易日仍欠超过 50 只股票的行情，都不会标为就绪。
+- 模板补上 `[sources.tencent]`、`[sources.tdx_fin]`、`[sources.jin10]` 和 `js_runtime`；演示湖改用模板里的通达信主机。配置文档补齐缺少的配置段和环境变量。
+- 期货交易参数回补新增大商所和广期所的交易所结算保证金率。可用 `--source rqdata` 从本地授权导出文件补充历史最低开仓手数、手续费和保证金率。
 - 收盘发布检查在同一快照内复用只读连接，保留各表的交易日、缺失数据与质量检查。
-
-- 新增期货交易参数与最低开仓资金估算。用 `futures_params()` 查询限价开平仓手数、手续费和保证金率，用 `futures_cost()` 按预算筛选。命令行、MCP 和 HTTP 共用同一口径，可选保存交易参数并回补有日期的交易所文件。
-
 - 收盘发布清单 `meta/latest_release.json` 在算出市场宽度的那一组（默认是 `core`）结束后立即写入，不再等新闻、热榜等其他组；其后每组结束和日更结束时各核对一次；其间补回的日线会先用于重算宽度。清单记录交易日、快照、各表版本、口径版本（`data_versions`）与质量检查结果，读取前请检查 `quality_gate_ok`。
 - 自动清理和看板手动删除都会保留 `meta/latest_release.json` 指向的快照，直到新的清单替换它。此前发布后不久的清理可能删掉该快照，按清单读取会失败。
 - 收盘质量检查只看收盘所需的表：缺失、为空、仍有欠缺证券或待重算时才不通过，其他组失败不再影响。清单另列出 `valuation_metrics` 的版本，当日估值落湖后随即更新清单，缺它不影响结论。列出的表没有变化时保留原清单，`release_id` 不变。`cne run daily` 的结果新增 `release` 一项。
-
 - 契约校验兼容已发布的两种历史查询模式。新版契约包含按公告时间查询的模式，所有数据集须与文档声明一致。
 - 股本查询默认保留证券代码、变动日和总股本三列。历史估值按公告日期读取各次修订，避免提前采用后续披露的股本。
-- 优化：用 1 分钟线核对 5 分钟线时，只替换缺失或数值不同的区间，一致的区间保留通达信原生行，不再整天改标 `derived`。全市场每日订正从约 35 万行减到约 2 万行，写进湖目录的撤销记录随之变小。升级前采集的沪深 5 分钟线可用 `cne repair minute-bars --apply` 按同一规则重算。
-- 修复：开启分笔核对后，北交所相邻 5 分钟区间的量额错位经双节点分笔证实、合计量额核对通过时，可按完整的 1 分钟线重建该证券日。订正记录保留配对区间与分笔依据，支持整批撤销。
-- 新增：分钟线默认保留通达信原始报文，按证券日核对各周期和日线，用完整且通过核对的 1 分钟线生成 5 分钟线。`cne repair minute-bars` 支持预览、按需核实北交所分笔、查看订正依据和按批撤销。
-
-- 修复：北交所分钟线核对开盘集合竞价，5 分钟线用完整的 1 分钟成交数据排除开盘前收价占位。新增 `resample_trade_bars(frame, "1d")` 按成交汇总完整交易日，无成交分钟保留原始报价。
-- 修复：日线详情和操作页共用近期逐证券覆盖检查，区分整日缺失与个别证券缺失，列出待补的证券和日期。
-- 修复：从近期覆盖预览回填时，只修复窗口内缺失的证券日，完成后复查并显示剩余缺口。北交所停牌可用已保存的交易所行情核实。
-- 新增：北交所股票的历史分钟线和实时分钟线接入现有通达信协议，支持 1 分钟和 5 分钟等周期。
-- 修复：换过代码的公司不再被当成两只股票。000022/001872、000043/001914、300114/302132、600849/601607、601313/601360 和改为 920 代码的北交所公司，新旧代码在湖里都有同一段行情；股票池读取和 `market_breadth` 现在每天只算一次，记在新代码下，湖内行情不删，单独读旧代码照常返回。300114.SZ → 302132.SZ 按公告登记（2025-02-17 生效），`instruments.prev_symbol` 会补上沪深的旧代码。已有的 `market_breadth` 历史要运行一次 `cne derive market_breadth --full` 重算。
-- 修复：东财把 2010 年以前的多数财报标成次年报告的日期，按 `as_of` 读取会晚一年才看到。`financial_statement_items` 现在按财报预约披露表或同一份报告其他报表的日期还原真实披露日，采集与回补同样按此记日期。新命令 `cne repair statement-dates` 预览并修正湖内已有数据，日常维护也会自动执行；数值与来源不变，改过日期的行标为重建，严格时点读取不采用。没有日期证据的报告期保留较晚的日期。
-
+- 用 1 分钟线核对 5 分钟线时，只替换缺失或数值不同的区间，一致的区间保留通达信原生行，不再整天改标 `derived`。全市场每日订正从约 35 万行减到约 2 万行，写进湖目录的撤销记录随之变小。升级前采集的沪深 5 分钟线可用 `cne repair minute-bars --apply` 按同一规则重算。
 - 在 macOS 上为写湖的任务提供同一用户共享的串行队列；内存压力为“警告”时最多等 1 分钟再开始，持续“危急”或任务自身超过物理内存一半时才中断；只读检查和报告不排队。任务内每个数据库连接默认可用总预算的三分之一。预算不超过物理内存八分之一的短任务另有两个名额，不必等长任务结束，警告级也立即开始，内存告急时先让出。只含新闻快讯的事件组按短任务运行（预算 3 GB，物理内存 24 GB 起生效），不再排在日更后面。设环境变量 `EQUITYLAKE_BATCH_SLOT=0` 可关闭。
-- 新增 `cnequity.query.history.iter_pit_history`，可按证券分批读取指定版本的财报与股东披露历史，保留更正记录，支持筛选科目并保留公告发布时间信息。
-- 新增统一内核湖入口 `cnequity.query.open_lake` / `CNLake`，支持按湖级快照 `snapshot`、`columns`、`where`、`sort` 与独立股票池资格掩码 `eligibility_mask` 查询（全量报价不删行）。
-- `load()` 新增 `pit_mode="published"`（接受原始公告 PDF 与实时观测、排除厂商回填）、`adjust="split_only"`（纯拆股/送转复权并产出 `adj_volume`）、`columns` 与 `sort` 参数；对不支持 `as_of` 或 `adjust` 的数据集改为显式报错，不再静默忽略。
-- 修复 `total_return` 基金复权遗漏 LOF 与停牌前除息日、`load_profile("fsi:...")` 跨报表同名科目冲突、`reconstruct_total_mv` 股本公告日前视及 `load_with_receipt` 跨表快照撕裂风险。
-
-## [0.33.0] — 待发布 · 按统一快照读取行情并核验收盘数据
-
-- 通过 `cnequity.query.open_lake` 打开 `CNLake`，可指定快照、列和筛选条件。依赖固定数据版本的研究应在各次读取中使用同一快照。
 - 收盘数据的发布清单记录市场、交易日、快照和数据集版本。发现缺失的行情、复权因子、市场宽度或尚未完成的派生任务时，质量检查会报告原因。
+
+### 修复
+
+- Windows 可编辑安装启用原生定时任务时，解析 `direct_url.json` 的本地 `file://` 路径在盘符前多出分隔符，导致无法读取 Git 提交和建立固定副本（#88）；同时兼容转义字符、`localhost` 与 UNC 路径，并统一子进程 UTF-8 解码。
+- 配置中关闭腾讯或新浪后，实时行情自动选源直接报错，`cne serve` 返回 500（#87）。现在自动跳过已关闭的源，改问下一个；都不可用时抛 `RealtimeUnavailable`，凭证的 `attempts` 写明哪个源被关闭。报价、分时、逐笔、板块、期货、期权和推送一致。
+- 全历史的湖上，`cne run maintain` 开头清点欠缺行时会占用超过 12 GB 内存，在 24 GB 的 macOS 上每次都被内存保护停掉，后面的修复、检查和备份都没有执行。现在每次只算几年，实测峰值 4.3 GB，结果不变。任务被内存保护停掉时，操作页会写明内存用量，退出码不再是 0。
+- 某个交易日的行情晚到时，当天的交易状态、涨跌停价、市场宽度和行业指数不会随之更新。日更重试欠缺行情后，以及 `cne run maintain` 修复数据后，现在先按成交补交易状态，再重算输入有变化的交易日。漏跑一天日更后，北交所等晚到的股票此前会缺这两项数据。
+- 没有任何来源读取过的交易日，股票的 ST 标记一直为空。前后 5 个交易日内两侧的一手读数一致时，现在采用该标记；不一致仍留空。存托凭证（如 689009.SH）有成交而缺交易状态的日子也会补上，首次维护会补齐历史。
+- `[tdx_protocol] enabled = false` 时，实时行情和部分采集步骤仍会连接通达信。
+- `cne init --profile demo|sample` 不再登记到正式湖的任务队列，也不占它的初始化锁；此前已有正式湖时，试用会和它互相等待。演示湖和样例湖上的任务在 macOS 上不再排批处理队列，内存紧张时此前要静默等 5 分钟。
+- 没有写 `extends` 的配置省略 `[sources.eastmoney].timeout_sec` 和 `[raw_archive].max_payload_bytes` 时，现在取模板的值（30 秒、32 MB）；此前是 15 秒和不限大小。
+- `economic_calendar`、`economic_events`、`market_holidays` 写进 `[datasets].best_effort` 后仍不会采集；现在随 `macro_risk` 组运行，没写的湖照旧不采集。
+- 在操作页保存设置后，旧配置的实时行情连接没有关闭；同花顺官方数据源在启用前无法检查密钥。
+- 源码可编辑安装在升版本后未重新安装时，后台任务可能一直排队、执行器反复重启的问题。
+- 开启分笔核对后，北交所相邻 5 分钟区间的量额错位经双节点分笔证实、合计量额核对通过时，可按完整的 1 分钟线重建该证券日。订正记录保留配对区间与分笔依据，支持整批撤销。
+- 北交所分钟线核对开盘集合竞价，5 分钟线用完整的 1 分钟成交数据排除开盘前收价占位。新增 `resample_trade_bars(frame, "1d")` 按成交汇总完整交易日，无成交分钟保留原始报价。
+- 日线详情和操作页共用近期逐证券覆盖检查，区分整日缺失与个别证券缺失，列出待补的证券和日期。
+- 从近期覆盖预览回填时，只修复窗口内缺失的证券日，完成后复查并显示剩余缺口。北交所停牌可用已保存的交易所行情核实。
+- 换过代码的公司不再被当成两只股票。000022/001872、000043/001914、300114/302132、600849/601607、601313/601360 和改为 920 代码的北交所公司，新旧代码在湖里都有同一段行情；股票池读取和 `market_breadth` 现在每天只算一次，记在新代码下，湖内行情不删，单独读旧代码照常返回。300114.SZ → 302132.SZ 按公告登记（2025-02-17 生效），`instruments.prev_symbol` 会补上沪深的旧代码。已有的 `market_breadth` 历史要运行一次 `cne derive market_breadth --full` 重算。
+- 东财把 2010 年以前的多数财报标成次年报告的日期，按 `as_of` 读取会晚一年才看到。`financial_statement_items` 现在按财报预约披露表或同一份报告其他报表的日期还原真实披露日，采集与回补同样按此记日期。新命令 `cne repair statement-dates` 预览并修正湖内已有数据，日常维护也会自动执行；数值与来源不变，改过日期的行标为重建，严格时点读取不采用。没有日期证据的报告期保留较晚的日期。
+- `total_return` 基金复权遗漏 LOF 与停牌前除息日、`load_profile("fsi:...")` 跨报表同名科目冲突、`reconstruct_total_mv` 股本公告日前视及 `load_with_receipt` 跨表快照撕裂风险。
 
 ## [0.32.0] — 2026-12-27 · 采集与计算大幅提速，扩展实时行情、免 Token 数据集与公募 REIT
 
