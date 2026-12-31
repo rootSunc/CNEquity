@@ -460,7 +460,7 @@ class Timer:
                 return line + "\n"
         return None
 
-    def replace(self, argv: Sequence[str]) -> None:
+    def swap(self, argv: Sequence[str]) -> None:
         """Run *argv* from now on, confirmed active; on any failure keep the present entry.
 
         ``self.argv`` must be what the present entry runs, if there is one. When

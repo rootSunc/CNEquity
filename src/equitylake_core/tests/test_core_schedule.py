@@ -113,13 +113,13 @@ def test_replacing_an_entry_puts_the_old_one_back_unless_the_new_one_is_confirme
 
     monkeypatch.setattr(timer, "_crontab", lambda: table[0])
     monkeypatch.setattr(timer, "run", run)
-    timer.replace(old)  # nothing there yet: a plain install
+    timer.swap(old)  # nothing there yet: a plain install
     first = table[0]
     assert timer.definition() == timer.render()
 
     refuse[0] = True
     with pytest.raises(ScheduleError) as failed:
-        timer.replace(new)
+        timer.swap(new)
     assert failed.value.reason == "refused"
     assert table[0] == first and timer.argv == old
 
@@ -129,12 +129,12 @@ def test_replacing_an_entry_puts_the_old_one_back_unless_the_new_one_is_confirme
         timer, "observe", lambda: {**seen(), **({"active": False} if timer.argv == new else {})}
     )
     with pytest.raises(ScheduleError) as failed:
-        timer.replace(new)
+        timer.swap(new)
     assert failed.value.reason == "inactive"
     assert table[0] == first and timer.argv == old
 
     monkeypatch.setattr(timer, "observe", seen)
-    timer.replace(new)
+    timer.swap(new)
     assert "/pins/b/" in table[0] and "/pins/a/" not in table[0]
     assert table[0].startswith("0 0 * * * /usr/bin/true\n")
 

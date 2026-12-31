@@ -217,7 +217,9 @@ def test_auto_backup_and_events_can_enable_without_daily(automation, tmp_path):
             acknowledged=True,
             requested_by="test",
         )
-    assert not settings(automation.config)["events"] and not settings(automation.config)["backup"]
+    # The refused change left the running schedule and its settings as they were.
+    kept = settings(automation.config)
+    assert kept["events"] and kept["backup"] and kept["events_interval_minutes"] == 5
 
 
 @pytest.mark.parametrize(

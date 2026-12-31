@@ -427,7 +427,7 @@ class ScheduleService:
                     replace_config(self.path, plan["text"])
                 try:
                     if plan["enabled"]:
-                        self.backend.replace([python, *self.backend.argv[1:]])
+                        self.backend.swap([python, *self.backend.argv[1:]])
                     else:
                         self.backend.apply(False, "")
                 except (OpsError, ScheduleError) as exc:

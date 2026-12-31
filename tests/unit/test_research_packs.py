@@ -34,6 +34,7 @@ from cnequity.storage.bar_preview import (
     retire_preview_symbols,
 )
 from cnequity.storage.parquet import StagingWriter
+from equitylake_core.app.schedule import Timer
 
 
 def _bars() -> pl.DataFrame:
@@ -216,13 +217,17 @@ def test_init_pack_is_saved_and_does_not_fetch_a_different_spine(config, monkeyp
     assert calls["n"] == 2
 
 
-class _Timer:
+class _Timer(Timer):
     kind = "isolated timer"
 
     def __init__(self, *_args, **kwargs):
         self.working_directory = kwargs.get("working_directory") or "."
         self.enabled = False
+        self.artifact = None
         self.argv = [os.path.abspath(sys.executable)]
+
+    def definition(self):
+        return self.artifact
 
     def observe(self):
         return {
