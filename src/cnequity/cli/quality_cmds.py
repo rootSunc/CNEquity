@@ -989,7 +989,15 @@ def _today_lines(screen: dict | None) -> list[str]:
         if commands
         else _("To do: nothing")
     )
-    lines = [core, update, todo]
+    lines = [core, update]
+    if stopped := screen.get("maintenance"):
+        line = _("Maintenance: did not finish in its last {count} run(s), latest {at}").format(
+            count=stopped["count"], at=str(stopped["last"])[:16].replace("T", " ") + " UTC"
+        )
+        if stopped["message"]:
+            line += _(" ({error})").format(error=stopped["message"])
+        lines.append(line)
+    lines.append(todo)
     fillable = [d for d in screen["debts"] if d["kind"] == "fillable"]
     if fillable:
         lines.append(

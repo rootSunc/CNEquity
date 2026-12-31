@@ -298,3 +298,42 @@ def test_the_gate_judges_core_unless_told_whom_to_judge(tmp_path, monkeypatch, a
     path.write_text(f'extends = "builtin"\n[data]\nroot = "{(tmp_path / "data").as_posix()}"\n')
     CliRunner().invoke(cli, ["status", "--datasets", "--gate", *args, "--config", str(path)])
     assert asked["core_only"] is core_only
+
+
+def test_maintenance_that_stopped_early_is_reported_until_one_finishes(tmp_path):
+    from cnequity.cli.quality_cmds import _today_lines
+    from cnequity.config import Config
+    from cnequity.services.today import unfinished_maintenance
+    from equitylake_core.app.jobs import Jobs, JobState
+
+    cfg = Config(data_root=tmp_path / "lake")
+    assert unfinished_maintenance(cfg) is None
+    cfg.manifest_path.parent.mkdir(parents=True)
+    jobs = Jobs(cfg.manifest_path)
+
+    def run(state, *extra, message=None):
+        job = jobs.submit("command", {"argv": ["run", "maintain", *extra]})
+        assert jobs.claim(job.job_id)
+        jobs.report(job.job_id, {"state": state, "message": message})
+        jobs.close(job.job_id, JobState.DONE, exit_code=0)
+
+    run("findings")  # it ran to the end and found problems
+    assert unfinished_maintenance(cfg) is None
+    run("interrupted")
+    run("interrupted", message="out of memory")
+    run("complete", "--full-audit-only")
+    found = unfinished_maintenance(cfg)
+    assert (found["count"], found["message"]) == (2, "out of memory")
+    screen = {
+        "core_through": "2026-12-31",
+        "last_trading_day": "2026-12-31",
+        "core_stale": [],
+        "missing": [],
+        "maintenance": found,
+        "debts": [],
+        "next_commands": ["cne run maintain"],
+    }
+    text = "\n".join(_today_lines(screen))
+    assert "2" in text and "out of memory" in text and "`cne run maintain`" in text
+    run("complete")
+    assert unfinished_maintenance(cfg) is None

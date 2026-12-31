@@ -801,6 +801,11 @@ msgstr "（相关步骤会降级，不挡住建湖）"
 msgid " ({blocked_by} has no receipt covering the current stock pool yet{near})"
 msgstr "（{blocked_by} 尚无覆盖当前股票池的回执{near}）"
 
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid " ({error})"
+msgstr "（{error}）"
+
 #: cnequity/cli/backfill_cmds.py
 #, python-brace-format
 msgid " ({skipped})"
@@ -3992,6 +3997,11 @@ msgstr "维护发现问题：{names}"
 #: cnequity/serve/storage.py
 msgid "Maintenance is running; follow its progress in the operation records."
 msgstr "维护正在执行，请通过操作记录查看进度。"
+
+#: cnequity/cli/quality_cmds.py
+#, python-brace-format
+msgid "Maintenance: did not finish in its last {count} run(s), latest {at}"
+msgstr "维护：最近 {count} 次没有跑完，最后一次在 {at}"
 
 #: cnequity/research/packs.py
 msgid "Market"

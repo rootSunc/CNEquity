@@ -3,6 +3,8 @@ update get what was due, and is there anything to do."""
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -64,6 +66,43 @@ def open_shortfalls(cfg, session: date, *, now: datetime | None = None) -> list[
     ]
 
 
+#: How a job ends without having done its work; a check that found problems did finish.
+_UNFINISHED = frozenset({"interrupted", "error", "rejected", "lost"})
+
+
+def unfinished_maintenance(cfg) -> dict | None:
+    """The maintenance runs that stopped early since the last one that finished, or None.
+
+    Maintenance repairs, checks and backs up the lake, and nothing else reports that it
+    never got there: the daily update before it can be complete on every one of those days.
+    """
+    if not cfg.manifest_path.exists():
+        return None
+    try:
+        with closing(connect_readonly(cfg.manifest_path)) as conn:
+            rows = conn.execute(
+                "SELECT state, finished_at, outcome_json, payload_json FROM jobs "
+                "WHERE finished_at IS NOT NULL AND payload_json LIKE '%\"maintain\"%' "
+                "ORDER BY finished_at DESC LIMIT 60"
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return None  # a lake that has never queued a job
+    stopped: list[tuple[str, str | None]] = []
+    for state, finished_at, outcome_json, payload_json in rows:
+        argv = json.loads(payload_json).get("argv") or []
+        if argv[:2] != ["run", "maintain"] or "--full-audit-only" in argv:
+            continue
+        if state == "cancelled":
+            continue  # it never started
+        outcome = json.loads(outcome_json) if outcome_json else {}
+        if state == "done" and outcome.get("state") not in _UNFINISHED:
+            break
+        stopped.append((finished_at, outcome.get("message")))
+    if not stopped:
+        return None
+    return {"count": len(stopped), "last": stopped[0][0], "message": stopped[0][1]}
+
+
 def today(cfg) -> dict:
     """Core coverage, what the latest update lacks, the debts, and the next commands."""
     from cnequity.quality.gate import is_core
@@ -86,12 +125,16 @@ def today(cfg) -> dict:
         commands.append("cne sync")
     if any(item["dataset"] == "audit" for item in missing):
         commands.append("cne check")
+    maintenance = unfinished_maintenance(cfg)
+    if maintenance is not None:
+        commands.append("cne run maintain")
     behind = min((d.date() if isinstance(d, datetime) else d for d in behind_days), default=None)
     return {
         "last_trading_day": verdict.anchor.isoformat(),
         "core_through": (behind or verdict.anchor).isoformat(),
         "core_stale": verdict.stale,
         "missing": missing,
+        "maintenance": maintenance,
         "debts": [item.to_dict() for item in debts(cfg)],
         "next_commands": commands,
     }
