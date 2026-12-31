@@ -55,7 +55,7 @@ The tables are `daily_bars`, `adj_factors`, `index_bars`, `market_breadth`, `tra
 | `session_date` | The session that was checked |
 | `snapshot` | The lake snapshot that was checked |
 | `revisions` | Each table's revision at that snapshot |
-| `data_versions` | Each table's rule version, raised when its definition changes |
+| `data_versions` | Each table's rule version, raised when its definition changes. `cnequity.query.data_versions()` gives the versions of this install; a higher one in the manifest means the lake was written by newer rules |
 | `quality_gate_ok`, `quality_issues` | Whether the check passed, and what failed |
 | `release_id` | Follows from everything above except `snapshot`: it stays the same while the closing data does, so use it to avoid processing a session twice |
 | `published_at_utc` | When it was written |

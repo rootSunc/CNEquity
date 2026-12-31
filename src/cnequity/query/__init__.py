@@ -8,6 +8,7 @@ from cnequity.domain.contracts import (
 )
 from cnequity.domain.pit import PitMode, PitQuality, classify_pit_rows
 from cnequity.domain.price_limits import limit_band_expr, limit_price_exprs
+from cnequity.domain.schemas import data_versions
 from cnequity.domain.security_identifiers import (
     SecurityIdentifierChange,
     canonical_symbol,
@@ -80,6 +81,7 @@ __all__ = [
     "canonicalize_dated_identifiers",
     "classify_pit_rows",
     "data_contract_fingerprint",
+    "data_versions",
     "dataset_contract",
     "dataset_coverage",
     "ex_date_rule_applies",

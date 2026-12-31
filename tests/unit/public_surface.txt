@@ -605,6 +605,7 @@ cnequity.query.canonicalize_dated_identifiers
 cnequity.query.classify_pit_rows
 cnequity.query.compute_market_breadth
 cnequity.query.data_contract_fingerprint
+cnequity.query.data_versions
 cnequity.query.dataset_attempt
 cnequity.query.dataset_contract
 cnequity.query.dataset_coverage

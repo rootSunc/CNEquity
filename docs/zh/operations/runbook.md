@@ -55,7 +55,7 @@ cne check
 | `session_date` | 检查的交易日 |
 | `snapshot` | 通过检查的湖快照 |
 | `revisions` | 各表在该快照的版本 |
-| `data_versions` | 各表的口径版本，口径变化时提升 |
+| `data_versions` | 各表的口径版本，口径变化时提升。`cnequity.query.data_versions()` 返回当前安装的版本；清单里的更高，说明湖由更新的规则写成 |
 | `quality_gate_ok`、`quality_issues` | 是否通过，以及未通过的原因 |
 | `release_id` | 由以上除 `snapshot` 外的内容得出；收盘数据没变就不变，可用来避免重复处理 |
 | `published_at_utc` | 写入时间 |

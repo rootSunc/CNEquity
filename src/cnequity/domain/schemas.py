@@ -36,6 +36,15 @@ def data_version_for(dataset: str) -> str:
     return DATASET_DATA_VERSION.get(dataset, DEFAULT_DATA_VERSION)
 
 
+def data_versions() -> dict[str, str]:
+    """The rule version of each dataset as this install computes and reads it.
+
+    Compare it with ``data_versions`` in a lake's ``meta/latest_release.json``: a
+    higher version there means the lake was written by newer rules than these.
+    """
+    return {dataset: data_version_for(dataset) for dataset in PRIMARY_KEYS}
+
+
 # Columns a writer may leave out; validation adds them as null. Older rows and
 # sources that do not publish the value read the same way.
 #: Action types that carry the exchange's ex-rights reference price.
