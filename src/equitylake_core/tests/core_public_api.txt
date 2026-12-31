@@ -7,6 +7,7 @@ equitylake_core.app.batch.child_environment
 equitylake_core.app.batch.hold_slot
 equitylake_core.app.batch.memory_pressure
 equitylake_core.app.batch.process_memory
+equitylake_core.app.batch.stopped_for_memory
 equitylake_core.app.cli.CONTEXT_SETTINGS
 equitylake_core.app.cli.ECHOED_BY_CLICK
 equitylake_core.app.cli.LocalizedHelpOption
@@ -28,6 +29,7 @@ equitylake_core.app.executor.job_session
 equitylake_core.app.executor.run_here
 equitylake_core.app.install.InstallError
 equitylake_core.app.install.Pinned
+equitylake_core.app.install.check_command
 equitylake_core.app.install.editable
 equitylake_core.app.install.installed
 equitylake_core.app.install.installed_from

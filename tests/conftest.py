@@ -332,6 +332,7 @@ def _no_real_timer_pin(monkeypatch):
         "cnequity.ops.scheduler_backend.scheduled_python",
         lambda: os.path.abspath(sys.executable),
     )
+    monkeypatch.setattr("cnequity.ops.scheduler_backend.check_install", lambda *_: None)
 
 
 @pytest.fixture(autouse=True)

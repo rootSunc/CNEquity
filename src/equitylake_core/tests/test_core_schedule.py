@@ -94,6 +94,59 @@ def test_cron_keeps_other_lines_and_refuses_a_foreign_entry(timer, monkeypatch):
     assert caught.value.reason == "foreign"
 
 
+def test_replacing_an_entry_puts_the_old_one_back_unless_the_new_one_is_confirmed(
+    timer, monkeypatch
+):
+    timer.platform = "linux"
+    timer.working_directory = "/lake"
+    old, new = ["/pins/a/market", "tick"], ["/pins/b/market", "tick"]
+    timer.argv = old
+    table = ["0 0 * * * /usr/bin/true\n"]
+    refuse = [False]
+
+    def run(argv, *, input=None):
+        text = input.decode()
+        if refuse[0] and "/pins/b/" in text:
+            raise timer._fail("refused", name="crontab", returncode=1)
+        table[0] = text
+        return b""
+
+    monkeypatch.setattr(timer, "_crontab", lambda: table[0])
+    monkeypatch.setattr(timer, "run", run)
+    timer.replace(old)  # nothing there yet: a plain install
+    first = table[0]
+    assert timer.definition() == timer.render()
+
+    refuse[0] = True
+    with pytest.raises(ScheduleError) as failed:
+        timer.replace(new)
+    assert failed.value.reason == "refused"
+    assert table[0] == first and timer.argv == old
+
+    refuse[0] = False
+    seen = timer.observe
+    monkeypatch.setattr(
+        timer, "observe", lambda: {**seen(), **({"active": False} if timer.argv == new else {})}
+    )
+    with pytest.raises(ScheduleError) as failed:
+        timer.replace(new)
+    assert failed.value.reason == "inactive"
+    assert table[0] == first and timer.argv == old
+
+    monkeypatch.setattr(timer, "observe", seen)
+    timer.replace(new)
+    assert "/pins/b/" in table[0] and "/pins/a/" not in table[0]
+    assert table[0].startswith("0 0 * * * /usr/bin/true\n")
+
+
+def test_a_new_install_is_asked_to_read_the_lake():
+    install.check_command([sys.executable, "-c", "pass"])
+    with pytest.raises(install.InstallError, match="cannot read the lake: no such table"):
+        install.check_command([sys.executable, "-c", "raise SystemExit('x\\nno such table')"])
+    with pytest.raises(install.InstallError, match="did not answer"):
+        install.check_command([sys.executable, "-c", "import time; time.sleep(9)"], timeout=0.2)
+
+
 def test_errors_are_english_with_a_reason_and_never_carry_output(timer, monkeypatch):
     monkeypatch.setattr(
         "equitylake_core.app.schedule.subprocess.run",

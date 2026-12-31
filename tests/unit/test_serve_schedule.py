@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -18,20 +19,22 @@ from cnequity.serve.ops.catalog import OpsError
 from cnequity.serve.ops.records import atomic_write, read_record
 from cnequity.serve.ops.scheduled import claim_session, tick
 from cnequity.serve.ops.scheduler import ScheduleService, edit_times, settings, state_dir
+from equitylake_core.app.schedule import Timer
 
 
-class FakeBackend:
+class FakeBackend(Timer):
     kind = "isolated timer"
 
     def __init__(self, *_args, **kwargs):
         self.working_directory = kwargs.get("working_directory") or os.getcwd()
         self.enabled = False
+        self.installed = None
         self.calls = []
         self.failure = False
         self.argv = [os.path.abspath(sys.executable), "-m", "cnequity.serve.ops.scheduled"]
 
-    def use_python(self, python):
-        self.argv = [python, *self.argv[1:]]
+    def definition(self):
+        return self.installed
 
     def observe(self):
         return {
@@ -51,6 +54,7 @@ class FakeBackend:
         if self.failure:
             raise OpsError("permission denied")
         self.enabled = enabled
+        self.installed = artifact or None
 
 
 @pytest.fixture
@@ -115,6 +119,59 @@ def test_enabling_from_a_checkout_replaces_the_timer_with_a_pinned_python(schedu
         (True, "ISOLATED TIMER /pins/abc/bin/python"),
     ]
     assert scheduler.backend.argv[0] == "/pins/abc/bin/python"
+
+
+def _as_it_was(service):
+    return (
+        service.backend.installed,
+        service.path.read_bytes(),
+        (state_dir(service.config) / "settings.json").read_bytes(),
+    )
+
+
+def test_an_install_that_cannot_read_the_lake_changes_nothing(scheduler, monkeypatch):
+    scheduler.apply(preview(scheduler)["token"], acknowledged=True, requested_by="test")
+    before = _as_it_was(scheduler)
+
+    def refuse(*_args):
+        raise OpsError("cannot read")
+
+    monkeypatch.setattr("cnequity.ops.scheduler_backend.check_install", refuse)
+    plan = preview(scheduler, stale=False)
+    with pytest.raises(OpsError, match="cannot read"):
+        scheduler.apply(plan["token"], acknowledged=True, requested_by="test")
+    assert _as_it_was(scheduler) == before and scheduler.backend.enabled
+
+
+def test_a_new_timer_that_fails_puts_the_old_one_and_its_settings_back(scheduler, monkeypatch):
+    scheduler.apply(preview(scheduler)["token"], acknowledged=True, requested_by="test")
+    before = _as_it_was(scheduler)
+    apply = scheduler.backend.apply
+
+    def refuse_new(enabled, artifact):
+        if "/pins/" in artifact:
+            raise OpsError("permission denied")
+        apply(enabled, artifact)
+
+    monkeypatch.setattr(scheduler.backend, "apply", refuse_new)
+    monkeypatch.setattr("cnequity.ops.scheduler_backend.scheduled_python", lambda: "/pins/a/python")
+    plan = scheduler.preview(daily=True, stale=False, daily_run_at="19:00", stale_run_at="22:00")
+    with pytest.raises(OpsError, match="permission denied"):
+        scheduler.apply(plan["token"], acknowledged=True, requested_by="test")
+    now = _as_it_was(scheduler)
+    assert now[:2] == before[:2] and scheduler.backend.enabled
+    assert json.loads(now[2]) == json.loads(before[2])
+
+
+def test_the_install_check_reads_the_config_and_the_lake(scheduler, tmp_path, capsys):
+    from cnequity.ops.scheduled import check
+
+    assert check(scheduler.path) == 0
+    assert check(tmp_path / "missing.toml") == 1 and capsys.readouterr().err
+    lake = scheduler.config.data_root / "lake"
+    lake.mkdir(parents=True, exist_ok=True)
+    (lake / "catalog.sqlite").write_bytes(b"not a catalog")
+    assert check(scheduler.path) == 1 and capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("chinese_output")

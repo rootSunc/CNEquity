@@ -9,10 +9,10 @@ from pathlib import Path
 from cnequity.i18n import N_, _
 from cnequity.meta_layout import WEB_SCHEDULER
 from cnequity.ops.catalog import OpsError
-from equitylake_core.app.install import InstallError, editable, pin
+from equitylake_core.app.install import InstallError, check_command, editable, pin
 from equitylake_core.app.schedule import NS, ScheduleError, Timer, timer_name
 
-__all__ = ["NS", "SchedulerBackend", "scheduled_python"]
+__all__ = ["NS", "SchedulerBackend", "check_install", "scheduled_python"]
 
 
 def scheduled_python() -> str:
@@ -35,6 +35,15 @@ def scheduled_python() -> str:
     return str(Path(pinned.executable).with_name(Path(sys.executable).name))
 
 
+def check_install(python: str, config_path: Path) -> None:
+    """Refuse a *python* whose cnequity cannot load this config and read its lake."""
+    argv = [python, "-X", "utf8", "-m", "cnequity.ops.scheduled", "--config", str(config_path)]
+    try:
+        check_command([*argv, "--check"])
+    except InstallError as exc:
+        raise OpsError(_("The timer was not changed: {exc}").format(exc=exc)) from exc
+
+
 _MESSAGES = {
     "call_failed": N_("Cannot call the system scheduler ({name})."),
     "refused": N_("The system scheduler refused the request ({name}, exit code {returncode})."),
@@ -50,6 +59,9 @@ _MESSAGES = {
     ),
     "foreign": N_(
         "The program of the same-named system task does not match the current install; check it in the system scheduler first."
+    ),
+    "inactive": N_(
+        "The system task was registered but could not be confirmed active (installed={installed}, active={active}, matches={matches}). {detail}"
     ),
 }
 

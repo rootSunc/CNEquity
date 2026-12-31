@@ -75,6 +75,10 @@ MESSAGES = {
         "The program of the same-named system task does not match the current install; "
         "check it in the system scheduler first."
     ),
+    "inactive": (
+        "The system task was registered but could not be confirmed active "
+        "(installed={installed}, active={active}, matches={matches}). {detail}"
+    ),
 }
 
 
@@ -444,6 +448,56 @@ class Timer:
 
     def remove(self) -> None:
         self.apply(False, "")
+
+    def definition(self) -> str | None:
+        """The entry as the scheduler holds it, in the form :meth:`apply` takes; None when absent."""
+        if self.backend == "launchd":
+            return self.plist.read_text(encoding="utf-8") if self.plist.exists() else None
+        if self.backend == "task_scheduler":
+            return self._windows_xml() or None
+        for line in self._crontab().splitlines():
+            if line.rstrip().endswith(f"# {self.name}"):
+                return line + "\n"
+        return None
+
+    def replace(self, argv: Sequence[str]) -> None:
+        """Run *argv* from now on, confirmed active; on any failure keep the present entry.
+
+        ``self.argv`` must be what the present entry runs, if there is one. When
+        the new entry cannot be confirmed, the old definition goes back in as it
+        was and the error is raised; an entry that was not active stays out.
+        """
+        before = self.observe()
+        if before["error"]:
+            raise ScheduleError("observe", before["error"])
+        old, new = self.argv, list(argv)
+        saved = self.definition() if before["installed"] else None
+        if saved is not None and not before.get("owned", before["matches"]):
+            raise self._fail("foreign")
+        try:
+            if saved is not None and new != old:
+                self.remove()
+            self.argv = new
+            self.install()
+            seen = self.observe()
+            if not (seen["active"] and seen["matches"]):
+                detail = " ".join(str(seen[k]) for k in ("state", "error") if seen.get(k))
+                raise self._fail(
+                    "inactive",
+                    installed=seen["installed"],
+                    active=seen["active"],
+                    matches=seen["matches"],
+                    detail=detail,
+                )
+        except BaseException:
+            try:
+                self.remove()  # whichever of the two is in, under the command it has
+            except Exception:  # noqa: BLE001 - the restore below is what matters
+                pass
+            self.argv = old
+            if saved is not None and before["active"]:
+                self.apply(True, saved)
+            raise
 
     def apply(self, enabled: bool, artifact: str) -> None:
         """Install *artifact* (a :meth:`render` result) as the entry, or remove it."""

@@ -6838,6 +6838,11 @@ msgstr "页面确认凭据已失效，请刷新页面。"
 msgid "The preview has expired; preview again."
 msgstr "预览已失效，请重新预览。"
 
+#: cnequity/ops/scheduler.py
+#, python-brace-format
+msgid "The previous schedule was put back and keeps running. {exc}"
+msgstr "已恢复原来的定时任务，它会继续运行。{exc}"
+
 #: cnequity/diagnostics/online.py
 msgid "The problem you are looking at may already be fixed there."
 msgstr "你遇到的问题可能已在新版本中修复。"
@@ -6944,9 +6949,10 @@ msgstr "起点不能晚于终点。"
 msgid "The system scheduler refused the request ({name}, exit code {returncode})."
 msgstr "系统调度器拒绝请求（{name}，退出码 {returncode}）。"
 
-#: cnequity/ops/scheduler.py
-msgid "The system task was registered but could not be confirmed active."
-msgstr "系统任务注册后没有确认到活动状态。"
+#: cnequity/ops/scheduler_backend.py
+#, python-brace-format
+msgid "The system task was registered but could not be confirmed active (installed={installed}, active={active}, matches={matches}). {detail}"
+msgstr "系统任务注册后没有确认到活动状态（installed={installed}，active={active}，matches={matches}）。{detail}"
 
 #: cnequity/ops/scheduler.py
 msgid "The system will fetch or copy backups automatically for the selected scope (backups keep using disk and are not deleted automatically); it keeps running after the web service is closed."
@@ -6963,6 +6969,11 @@ msgstr "任务进程异常退出。"
 #: cnequity/ops/runner.py
 msgid "The task was rejected."
 msgstr "任务被拒绝。"
+
+#: cnequity/ops/scheduler_backend.py
+#, python-brace-format
+msgid "The timer was not changed: {exc}"
+msgstr "定时任务没有改动：{exc}"
 
 #: cnequity/ops/settings.py
 #, python-brace-format
@@ -8224,11 +8235,6 @@ msgstr "industry_index / market_breadth / trading_status / option_greeks / minut
 #: cnequity/cli/maintain_cmds.py
 msgid "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m: derive only this date (YYYY-MM-DD) and later."
 msgstr "industry_index / market_breadth / trading_status / option_greeks / minute_bars_15m|30m|60m：只派生这个日期（YYYY-MM-DD）及之后的。"
-
-#: cnequity/ops/scheduler.py
-#, python-brace-format
-msgid "installed={installed}, active={active}, matches={matches}"
-msgstr "installed={installed}，active={active}，matches={matches}"
 
 #: cnequity/cli/quality_cmds.py
 msgid "it was interrupted"

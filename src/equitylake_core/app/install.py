@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
@@ -38,6 +39,7 @@ __all__ = [
     "editable",
     "installed",
     "installed_from",
+    "check_command",
     "InstallError",
     "pin",
     "Pinned",
@@ -383,6 +385,28 @@ def _running_commands() -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None
+
+
+def check_command(argv: Sequence[str], *, timeout: float = 300) -> None:
+    """Run *argv*, a market's own check that this install can read its lake.
+
+    For a new install, before a timer starts to run it. Raises
+    :class:`InstallError` with the end of what it printed.
+    """
+    try:
+        done = subprocess.run(
+            list(argv),
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise InstallError(f"the new install did not answer: {exc}") from exc
+    if done.returncode != 0:
+        said = [line for line in (done.stderr or done.stdout).splitlines() if line.strip()]
+        why = said[-1].strip() if said else f"exit code {done.returncode}"
+        raise InstallError(f"the new install cannot read the lake: {why}")
 
 
 def installed_from(executable: str, package: str) -> str | None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import secrets
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -374,10 +375,31 @@ def tick(config, *, now: datetime | None = None) -> dict:
     return report
 
 
+def check(config_path: Path) -> int:
+    """Whether this install can run the lake's schedule: 0 when it reads config and lake."""
+    from cnequity.query.lake import CNLake
+    from cnequity.storage.catalog_bridge import lake_root
+    from equitylake_core.catalog import CATALOG_FILE
+
+    try:
+        root = lake_root(load_config(config_path))
+        if (root / CATALOG_FILE).is_file():  # a new lake has none yet
+            CNLake(root).summary()
+    except Exception as exc:  # noqa: BLE001 - the caller shows this one line
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument(
+        "--check", action="store_true", help="only read the config and the lake, then exit"
+    )
     args = parser.parse_args()
+    if args.check:
+        return check(args.config)
     # launchd starts this at a 256-descriptor soft limit; the jobs it spawns
     # inherit whatever this process holds.
     raise_open_file_limit()

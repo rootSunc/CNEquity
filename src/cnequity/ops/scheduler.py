@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import secrets
@@ -19,25 +20,9 @@ from cnequity.ops import scheduler_backend
 from cnequity.ops.catalog import OpsError, config_file
 from cnequity.ops.records import atomic_write, read_record
 from cnequity.ops.scheduler_backend import SchedulerBackend
+from equitylake_core.app.schedule import ScheduleError
 from equitylake_core.files import replace_with_retry
 from equitylake_core.lock import LockLevel, LockUnavailable, exclusive_lock
-
-
-def _observe_failure(native: dict) -> str:
-    """Why a just-registered task is not confirmed active."""
-    bits = [
-        _("The system task was registered but could not be confirmed active."),
-        _("installed={installed}, active={active}, matches={matches}").format(
-            installed=native.get("installed"),
-            active=native.get("active"),
-            matches=native.get("matches"),
-        ),
-    ]
-    if native.get("state"):
-        bits.append(str(native["state"]))
-    if native.get("error"):
-        bits.append(str(native["error"]))
-    return " ".join(bits)
 
 
 def state_dir(config) -> Path:
@@ -336,6 +321,7 @@ class ScheduleService:
             "text": text,
             "artifact": artifact,
             "native": native["fingerprint"],
+            "active": bool(native["active"]),
             "state": _settings_bytes(self.config),
             "daily": daily,
             "stale": stale,
@@ -402,6 +388,12 @@ class ScheduleService:
                     or _settings_bytes(self.config) != plan["state"]
                 ):
                     raise OpsError(_("The config or system tasks have changed; preview again."))
+                python = self.backend.argv[0]
+                if plan["enabled"]:
+                    # Before anything changes: a copy that cannot be made or cannot
+                    # read this lake leaves the present timer and settings alone.
+                    python = scheduler_backend.scheduled_python()
+                    scheduler_backend.check_install(python, self.path)
                 state = {
                     "schema_version": 1,
                     "config_path": str(self.path),
@@ -434,24 +426,23 @@ class ScheduleService:
                             handle.write(plan["raw"])
                     replace_config(self.path, plan["text"])
                 try:
-                    artifact = plan["artifact"]
                     if plan["enabled"]:
-                        python = scheduler_backend.scheduled_python()
-                        if python != self.backend.argv[0]:
-                            # A new pin is a new command: take the old entry away first.
-                            if self.backend.observe()["installed"]:
-                                self.backend.apply(False, "")
-                            self.backend.use_python(python)
-                            artifact = self.backend.render()
-                    self.backend.apply(plan["enabled"], artifact)
-                    native = self.backend.observe()
-                    if plan["enabled"] and not (native["active"] and native["matches"]):
-                        try:
-                            self.backend.apply(False, "")
-                        except Exception:
-                            pass
-                        raise OpsError(_observe_failure(native))
-                except OpsError as exc:
+                        self.backend.replace([python, *self.backend.argv[1:]])
+                    else:
+                        self.backend.apply(False, "")
+                except (OpsError, ScheduleError) as exc:
+                    if plan["enabled"] and plan["active"] and self.backend.observe()["active"]:
+                        # The old entry is back; so are the settings it ran with.
+                        replace_config(self.path, plan["raw"].decode("utf-8"))
+                        if plan["state"]:
+                            atomic_write(destination, json.loads(plan["state"]))
+                        else:
+                            destination.unlink(missing_ok=True)
+                        raise OpsError(
+                            _("The previous schedule was put back and keeps running. {exc}").format(
+                                exc=exc
+                            )
+                        ) from exc
                     if plan["enabled"]:
                         raise OpsError(
                             _(
