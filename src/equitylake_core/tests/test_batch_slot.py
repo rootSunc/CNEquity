@@ -106,6 +106,9 @@ def test_budget_interrupts_own_process(monkeypatch):
     monkeypatch.setattr(batch.os, "kill", lambda *args: notified.append(args))
     batch._watch(batch.MemoryGuard(1000, 40), threading.Event())
     assert notified == [(1000, batch.signal.SIGINT)]
+    # The job sees an ordinary interrupt; this says it was the guard.
+    assert "footprint=45 MiB" in batch.stopped_for_memory()
+    monkeypatch.setattr(batch, "_stopped", None)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="advisory locks require fcntl")

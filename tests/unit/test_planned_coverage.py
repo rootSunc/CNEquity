@@ -209,3 +209,35 @@ def test_a_part_answered_day_outside_the_sync_window_still_settles(tmp_path):
     with Catalog(lake_root(cfg), read_only=True) as catalog:
         latest = cov.attempted(catalog, "corporate_actions")
     assert latest.select("period", "outcome").rows() == [("2026-09-17", "complete")]
+
+
+def test_owed_days_are_the_same_however_the_window_is_cut(monkeypatch):
+    """Planned a few years at a time; a day near a cut is due by the whole window's end."""
+    from datetime import timedelta
+
+    import polars as pl
+
+    from cnequity.quality import planned_coverage as pc
+
+    end = date(2026, 11, 13)
+    lag = timedelta(days=2)
+    asked = []
+
+    def planned(config, catalog, scope, wanted, *, keep=True):
+        asked.append((scope.start, scope.end))
+        days = [scope.start + timedelta(days=i) for i in range((scope.end - scope.start).days + 1)]
+        state = ["gap" if day + lag <= scope.end else "not_due" for day in days]
+        cells = pl.DataFrame(
+            {"period": [day.isoformat() for day in days], "entity": "600000.SH", "state": state}
+        )
+        return {wanted[0]: SimpleNamespace(cells=cells)}
+
+    monkeypatch.setattr(pc, "planned", planned)
+    monkeypatch.setattr(
+        pc, "coverage_of", lambda *a: SimpleNamespace(entity="symbol", by="rows", lag=lag)
+    )
+    cut = pc._gaps(None, None, "daily_bars", date(2018, 5, 2), end)
+    assert len(asked) == 3
+    monkeypatch.setattr(pc, "_WINDOW_YEARS", 50)
+    assert cut.equals(pc._gaps(None, None, "daily_bars", date(2018, 5, 2), end))
+    assert cut["period"].max() == (end - lag).isoformat()

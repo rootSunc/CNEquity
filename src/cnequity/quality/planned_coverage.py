@@ -210,12 +210,18 @@ class BarUniverse(Universe):
 
     def excused(self, dataset: str, start: date, end: date) -> pl.DataFrame:
         keys = {"symbol": pl.String, "trade_date": pl.Date}
-        status = load_curated_trading_status(self._config, start=start, end=end)
-        halted = (
-            independent_suspension_keys(status)
-            if status is not None and not status.is_empty()
-            else pl.DataFrame(schema=keys)
-        )
+        halts = [pl.DataFrame(schema=keys)]
+        # A year at a time: every status row since 1990 at once takes over 12 GB
+        # to dedupe, and only the halted keys are kept.
+        for year in range(start.year, end.year + 1):
+            status = load_curated_trading_status(
+                self._config,
+                start=max(start, date(year, 1, 1)),
+                end=min(end, date(year, 12, 31)),
+            )
+            if status is not None and not status.is_empty():
+                halts.append(independent_suspension_keys(status).select(*keys))
+        halted = pl.concat(halts)
         quiet = (
             approved_no_print_keys(self._config, start=start, end=end)
             | quiet_fund_keys(self._config, start=start, end=end)
@@ -282,8 +288,18 @@ def plan_key(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | Non
     )
 
 
-def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None = None):
-    """The plan of *wanted* (default: every dataset) over *scope*, inputs planned first."""
+def planned(
+    config,
+    catalog: Catalog,
+    scope: Scope,
+    wanted: Iterable[str] | None = None,
+    *,
+    keep: bool = True,
+):
+    """The plan of *wanted* (default: every dataset) over *scope*, inputs planned first.
+
+    *keep* holds the plan for the next caller; a pass over many windows does not want that.
+    """
     wanted = None if wanted is None else list(wanted)
     key = plan_key(config, catalog, scope, wanted)
     hit = _PLANNED.get(key)
@@ -299,6 +315,8 @@ def planned(config, catalog: Catalog, scope: Scope, wanted: Iterable[str] | None
         written=last_written(catalog),
         zone=MARKET_ZONE,
     )
+    if not keep:
+        return result
     # In this process only, for the current snapshot: a plan lists every cell of
     # its scope, and the lake commits every few minutes.
     for held in list(_PLANNED):
@@ -650,12 +668,37 @@ def owed_cells(config, dataset: str, start: date | None, end: date) -> list[tupl
         first = lake_history_start(config, catalog, dataset, end) if start is None else start
         if first is None or first > end:
             return []
-        cells = planned(config, catalog, Scope(first, end), [dataset])[dataset].cells
-    gaps = cells.filter(pl.col("state") == "gap")
+        gaps = _gaps(config, catalog, dataset, first, end)
     return sorted(
         (entity, date.fromisoformat(period))
         for period, entity in gaps.select("period", "entity").iter_rows()
     )
+
+
+#: Years of per-entity days planned at once. The whole market since 1990 is over
+#: 20 million cells, and joining them in one plan takes more memory than a job may use.
+_WINDOW_YEARS = 3
+
+
+def _gaps(config, catalog: Catalog, dataset: str, first: date, end: date) -> pl.DataFrame:
+    """The cells *dataset* owes in [*first*, *end*], planned a few years at a time."""
+    coverage = coverage_of(DATASETS[dataset], end, config)
+    is_gap = pl.col("state") == "gap"
+    if coverage.entity is None or coverage.by == "write":
+        cells = planned(config, catalog, Scope(first, end), [dataset])[dataset].cells
+        return cells.filter(is_gap)
+    found = []
+    start = first
+    while start <= end:
+        last = min(end, date(start.year + _WINDOW_YEARS - 1, 12, 31))
+        # Whether a cell is due is judged at the end of the scope, so the window
+        # reaches past its last day by the dataset's lag.
+        until = min(end, last + coverage.lag)
+        whole = start == first and last == end
+        cells = planned(config, catalog, Scope(start, until), [dataset], keep=whole)[dataset].cells
+        found.append(cells.filter(is_gap & (pl.col("period") <= last.isoformat())))
+        start = last + timedelta(days=1)
+    return pl.concat(found)
 
 
 def last_answered(config, dataset: str) -> date | None:

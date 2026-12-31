@@ -91,3 +91,13 @@ def test_only_a_news_run_states_a_small_budget(monkeypatch, argv, small):
     with job_slot("ingest-events", config, argv):
         pass
     assert [limit is not None for limit in limits] == [small]
+
+
+def test_a_job_stopped_for_memory_says_so(monkeypatch):
+    from cnequity.ops.job import _stopped_message
+    from equitylake_core.app import batch
+
+    monkeypatch.setattr(batch, "_stopped", None)
+    assert "executor went away" in _stopped_message()
+    monkeypatch.setattr(batch, "_stopped", "footprint=12344 MiB budget=12288 MiB")
+    assert "memory limit (footprint=12344 MiB" in _stopped_message()

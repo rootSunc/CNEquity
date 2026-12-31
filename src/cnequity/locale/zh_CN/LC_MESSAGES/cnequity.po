@@ -5826,7 +5826,7 @@ msgstr "调度组 {name}：跳过（尚未到 {cadence} 采集日）"
 msgid "Schedule group {name}: {name2}: {exc}"
 msgstr "调度组 {name}：{name2}: {exc}"
 
-#: cnequity/cli/run_cmds.py
+#: cnequity/cli/run_cmds.py cnequity/cli/schedule_cmds.py
 #, python-brace-format
 msgid "Schedule group {name}: {status}"
 msgstr "调度组 {name}：{status}"
@@ -6332,6 +6332,11 @@ msgstr ""
 #: cnequity/ops/job.py
 msgid "Stopped because the lake's job executor went away; run it again."
 msgstr "湖的任务执行进程已退出，任务随之停止；请重新运行。"
+
+#: cnequity/ops/job.py
+#, python-brace-format
+msgid "Stopped by the memory limit ({reason}); it did not finish."
+msgstr "因内存超出上限而停止（{reason}），任务没有完成。"
 
 #: cnequity/cli/_root.py
 msgid "Stopped. Finished batches are kept and the run is recorded as interrupted; run the same command again to continue, and `cne status` shows what it finished."

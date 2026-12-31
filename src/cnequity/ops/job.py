@@ -390,6 +390,15 @@ def _execute(job: Job, config, result_path: Path) -> dict[str, Any]:
     return _ending(state, message, exit_code, _result(state, runs, stdout, result))
 
 
+def _stopped_message() -> str:
+    """Why a job nobody cancelled was interrupted."""
+    from equitylake_core.app.batch import stopped_for_memory
+
+    if (reason := stopped_for_memory()) is not None:
+        return _("Stopped by the memory limit ({reason}); it did not finish.").format(reason=reason)
+    return _("Stopped because the lake's job executor went away; run it again.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m cnequity.ops.job")
     parser.add_argument("--jobs", type=Path, required=True, help="the job table's SQLite file")
@@ -427,10 +436,9 @@ def main(argv: list[str] | None = None) -> int:
             if outcome.get("state") == "interrupted":
                 current = jobs.get(job.job_id)
                 if current is not None and not current.cancel_requested:
-                    # Ctrl-C that nobody asked for: the executor went away.
-                    outcome["message"] = _(
-                        "Stopped because the lake's job executor went away; run it again."
-                    )
+                    # Ctrl-C that nobody asked for.
+                    outcome["message"] = _stopped_message()
+                    outcome["exit_code"] = 1
             # Reported while the job lock is held: the executor closes the job
             # only once this process has exited.
             jobs.report(job.job_id, outcome)
@@ -440,16 +448,13 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         # The executor went away while the session was starting or stopping,
         # before the command itself could report.
-        outcome = _ending(
-            "interrupted",
-            _("Stopped because the lake's job executor went away; run it again."),
-            None,
-            {},
-        )
+        outcome = _ending("interrupted", _stopped_message(), 1, {})
         jobs.report(job.job_id, outcome)
     finally:
         result_path.unlink(missing_ok=True)
     if outcome is None:
+        return 1
+    if outcome.get("state") == "interrupted" and outcome.get("exit_code"):
         return 1
     return 0 if outcome.get("state") not in {"error", "rejected"} else 1
 

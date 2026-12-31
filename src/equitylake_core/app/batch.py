@@ -26,6 +26,7 @@ __all__ = [
     "hold_slot",
     "memory_pressure",
     "process_memory",
+    "stopped_for_memory",
 ]
 
 _OWNER = "EQUITYLAKE_BATCH_OWNER"
@@ -48,6 +49,8 @@ _SMALL_SHARE = 8
 _SMALL_SLOTS = 2
 _SMALL_GRACE = 3
 _local = threading.local()
+#: Why the guard of this process's slot interrupted it.
+_stopped: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -214,7 +217,14 @@ class MemoryGuard:
         )
 
 
+def stopped_for_memory() -> str | None:
+    """What the guard of the last :func:`batch_slot` of this process measured when it
+    interrupted the job, or None: the job sees only an ordinary interrupt."""
+    return _stopped
+
+
 def _watch(guard: MemoryGuard, stop: threading.Event) -> None:
+    global _stopped
     while not stop.wait(0.1):
         try:
             reason = guard.breach()
@@ -223,6 +233,7 @@ def _watch(guard: MemoryGuard, stop: threading.Event) -> None:
         if reason is None:
             continue
         if not stop.is_set():
+            _stopped = reason
             print(f"Batch interrupted by memory guard ({reason})", file=sys.stderr, flush=True)
             os.kill(guard.pid, signal.SIGINT)
         return
@@ -296,6 +307,8 @@ def batch_slot(*, timeout: float = 3600, limit_mib: int | None = None) -> Iterat
         pid = os.getpid()
         if max(process_memory(pid)) > limit_mib * _MIB:
             raise MemoryError("process already over batch memory limit")
+        global _stopped
+        _stopped = None
         stop = threading.Event()
         monitor = threading.Thread(
             target=_watch,
