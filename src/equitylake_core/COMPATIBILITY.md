@@ -15,6 +15,11 @@ keep everything below. A market raises FLOOR only when it needs the newer core.
 | 0.4.0 | 0.31.0 | 1.0.0 (unreleased) |
 | 0.4.1 | 0.32.0 | 1.0.0 (unreleased; full 836-test wheel check passed) |
 | 0.5.0 | 0.33.0 (unreleased) | 1.1.0 (unreleased) |
+| 0.5.1 | 0.33.0 (unreleased) | 1.2.0 (unreleased) |
+
+0.5.1 is a backward-compatible patch release (within `>=0.5.0,<0.6`):
+- Adds `equitylake_core.app.serve.sql`: market-neutral read-only DuckDB SQL studio helpers (`SqlPreset`, `guard_select`, `lock_readonly_connection`, `run_readonly_sql`, `SQL_DEFAULT_LIMIT`, `SQL_MAX_LIMIT`), re-exported from `equitylake_core.app.serve`.
+- Adds optional `sql_presets` and `sql_runner` attributes on `equitylake_core.app.serve.Console`, `views.sql_presets` / `views.sql_query`, and read-only `GET /api/sql/presets` and `GET /api/sql` endpoints on `create_app`.
 
 0.5.0 is a minor bump:
 - Adds `split_only` to `equitylake_core.adjust.MODES` (and exports `MODES` in `adjust.__all__`), separating split/spinoff price and volume adjustment from cash dividend reinvestment.

@@ -17,9 +17,30 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from equitylake_core.app.serve.sql import (
+    SQL_DEFAULT_LIMIT,
+    SQL_MAX_LIMIT,
+    SqlPreset,
+    guard_select,
+    lock_readonly_connection,
+    run_readonly_sql,
+)
 from equitylake_core.app.serve.views import Check, Console, Report
 
-__all__ = ["LOOPBACK_HOSTS", "Check", "Console", "Report", "create_app", "serve"]
+__all__ = [
+    "LOOPBACK_HOSTS",
+    "SQL_DEFAULT_LIMIT",
+    "SQL_MAX_LIMIT",
+    "Check",
+    "Console",
+    "Report",
+    "SqlPreset",
+    "create_app",
+    "guard_select",
+    "lock_readonly_connection",
+    "run_readonly_sql",
+    "serve",
+]
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 STATIC = Path(__file__).with_name("static")
@@ -119,6 +140,17 @@ def create_app(console: Console, *, allow_remote: bool = False) -> Any:
     @app.get("/api/checks")
     def checks():
         return answer(views.checks)
+
+    @app.get("/api/sql/presets")
+    def sql_presets():
+        return answer(views.sql_presets)
+
+    @app.get("/api/sql")
+    def sql(
+        q: str = Query(..., min_length=1),
+        limit: int = Query(SQL_DEFAULT_LIMIT, ge=1, le=SQL_MAX_LIMIT),
+    ):
+        return answer(views.sql_query, q, limit=limit)
 
     @app.get("/", include_in_schema=False)
     def index():

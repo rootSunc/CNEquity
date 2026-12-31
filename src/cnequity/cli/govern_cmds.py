@@ -87,6 +87,26 @@ def contract_grp():
     """View and validate registered dataset data contracts."""
 
 
+@contract_grp.command("layers")
+@click.option("--json", "as_json", is_flag=True, help=N_("Output machine-readable JSON."))
+def contract_layers(as_json: bool):
+    """List registered datasets grouped by core vs optional layer."""
+    from cnequity.domain.datasets import DATASETS, datasets_by_layer
+
+    core = list(datasets_by_layer("core"))
+    optional = list(datasets_by_layer("optional"))
+    payload = {
+        "total": len(DATASETS),
+        "core": {"count": len(core), "datasets": core},
+        "optional": {"count": len(optional), "datasets": optional},
+    }
+    if as_json:
+        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    click.echo(f"core ({len(core)}): {', '.join(core)}")
+    click.echo(f"optional ({len(optional)}): {', '.join(optional)}")
+
+
 @contract_grp.command("show")
 @click.argument("dataset", required=False)
 @click.option(
