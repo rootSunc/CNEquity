@@ -81,7 +81,24 @@ def config_option(func):
     )(func)
 
 
+def _root_config(ctx: click.Context | None) -> str | None:
+    if ctx is None:
+        return None
+    root_obj = ctx.find_root().obj
+    if isinstance(root_obj, dict):
+        value = root_obj.get("config_path")
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def _implicit_config(ctx: click.Context, param: click.Parameter, value: str | None) -> str:
+    source = ctx.get_parameter_source(param.name or "config_path")
+    if source is click.core.ParameterSource.COMMANDLINE and value is not None:
+        return value
+    root_cfg = _root_config(ctx)
+    if root_cfg is not None:
+        return root_cfg
     if value is not None:
         return value
     if ctx.info_name in TRIAL_READERS and ctx.parent is not None and ctx.parent.parent is None:
@@ -130,8 +147,10 @@ def config_argument(config: Path) -> str:
 def config_is_implicit() -> bool:
     """Whether the running command got its config from neither --config nor CNE_CONFIG."""
     ctx = click.get_current_context(silent=True)
-    return ctx is not None and (
-        ctx.get_parameter_source("config_path") is click.core.ParameterSource.DEFAULT
+    return (
+        ctx is not None
+        and _root_config(ctx) is None
+        and ctx.get_parameter_source("config_path") is click.core.ParameterSource.DEFAULT
     )
 
 

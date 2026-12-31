@@ -45,6 +45,44 @@ def test_help_prints_sections_and_no_leftovers():
     assert "Other:" not in result.output
 
 
+def test_root_config_option_works_before_subcommand_and_beats_envvar(tmp_path, monkeypatch):
+    from cnequity.cli._shared import config_is_implicit
+
+    root_cfg = tmp_path / "root.toml"
+    sub_cfg = tmp_path / "sub.toml"
+    env_cfg = tmp_path / "env.toml"
+    for p in (root_cfg, sub_cfg, env_cfg):
+        p.write_text("", encoding="utf-8")
+
+    seen: list[tuple[str, bool]] = []
+
+    @cli.command("_test_root_cfg_probe", hidden=True)
+    @click.option(
+        "--config",
+        "config_path",
+        default=None,
+        callback=__import__("cnequity.cli._shared", fromlist=["_implicit_config"])._implicit_config,
+        envvar="CNE_CONFIG",
+    )
+    def _probe(config_path: str):
+        seen.append((config_path, config_is_implicit()))
+
+    try:
+        monkeypatch.setenv("CNE_CONFIG", str(env_cfg))
+        res1 = CliRunner().invoke(cli, ["--config", str(root_cfg), "_test_root_cfg_probe"])
+        assert res1.exit_code == 0, res1.output
+        assert seen[-1] == (str(root_cfg), False)
+
+        # Subcommand --config still takes precedence over root --config.
+        res2 = CliRunner().invoke(
+            cli, ["--config", str(root_cfg), "_test_root_cfg_probe", "--config", str(sub_cfg)]
+        )
+        assert res2.exit_code == 0, res2.output
+        assert seen[-1] == (str(sub_cfg), False)
+    finally:
+        cli.commands.pop("_test_root_cfg_probe", None)
+
+
 @pytest.mark.parametrize("name", sorted(MOVED))
 def test_a_moved_command_names_its_replacement(name: str):
     """The point of MOVED: the error says where the command went."""
