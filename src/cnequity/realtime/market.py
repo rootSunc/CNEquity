@@ -316,7 +316,12 @@ class AShareMarket:
         key = board or "all"
         if key not in BOARDS:
             raise ValueError(f"unknown board {board!r}; known: {', '.join(BOARDS)}")
-        listing = self.bonds(fetch=True) if key == "cb" else self._market_listing()
+        try:
+            listing = self.bonds(fetch=True) if key == "cb" else self._market_listing()
+        except (RuntimeError, OSError) as exc:
+            # The vendors' listing failed or its source is disabled: no source
+            # answered, which callers handle, rather than an unexpected error.
+            raise RealtimeUnavailable(f"no listing for the {key!r} board: {exc}") from exc
         if listing is None:
             raise RealtimeUnavailable(f"no listing to take the {key!r} board from: build a lake")
         today = self._clock().date()
