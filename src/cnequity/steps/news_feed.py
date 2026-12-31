@@ -146,6 +146,30 @@ def _archive(
         )
 
 
+def _filter_new_rows(config: Config, frame: pl.DataFrame) -> pl.DataFrame:
+    """Drop overlap items already held in ``news_headlines`` to avoid empty rewrites."""
+    from cnequity.query.parquet_scan import has_dataset, scan_dataset
+    from cnequity.run_scope import backfill_of
+
+    if (
+        frame.is_empty()
+        or "news_id" not in frame.columns
+        or backfill_of(config).active
+        or not has_dataset(config, "news_headlines")
+    ):
+        return frame
+    scan = scan_dataset(config, "news_headlines", partition_col="publish_date")
+    if "news_id" not in scan.collect_schema().names():
+        return frame
+    min_day = frame["publish_date"].min()
+    if min_day is not None:
+        scan = scan.filter(pl.col("publish_date") >= pl.lit(min_day))
+    existing = scan.select(pl.col("news_id").cast(pl.Utf8)).unique().collect()["news_id"].to_list()
+    if not existing:
+        return frame
+    return frame.filter(~pl.col("news_id").cast(pl.Utf8).is_in(existing))
+
+
 def stage_news(config: Config, trade_date: date, run_id: str, dataset: str) -> dict:
     """Stage the canonical news rows once; old wire step is a thin alias."""
     with _STAGE_LOCK:
@@ -189,8 +213,20 @@ def _stage_news_locked(config: Config, trade_date: date, run_id: str, dataset: s
             raise SourceUnavailableError(
                 f"{dataset}: no fast news returned and the lake holds none"
             )
+        _STAGED.add(run_id)
         return {
             "rows_read": 0,
+            "rows_written": 0,
+            "pages": len(pages),
+            "dataset": canonical,
+            "compat_view": dataset,
+        }
+    fetched_count = frame.height
+    frame = _filter_new_rows(config, frame)
+    if frame.is_empty():
+        _STAGED.add(run_id)
+        return {
+            "rows_read": fetched_count,
             "rows_written": 0,
             "pages": len(pages),
             "dataset": canonical,

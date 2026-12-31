@@ -297,3 +297,45 @@ def test_sina_pages_are_archived_under_their_own_source(tmp_path, monkeypatch):
     _wire(monkeypatch, "sina", [[_sina_item(1, "2026-09-27 09:00:00")]], [])
     result = steps.step_news_headlines(cfg, date(2026, 9, 27), "run-arch", {})
     assert result["rows_written"] == 1
+
+
+def test_overlap_only_fetch_skips_staging_and_rewrite(tmp_path, monkeypatch):
+    from cnequity.steps import news_headlines as steps
+
+    cfg = Config(data_root=tmp_path / "data", raw_archive_enabled=False)
+    part = cfg.curated_root / "news_headlines" / "publish_date=2026-09"
+    part.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "news_id": ["sina:1"],
+            "publish_date": [date(2026, 9, 27)],
+            "publish_time": ["09:00:00"],
+        }
+    ).write_parquet(part / "part-0.parquet")
+
+    # All fetched items already exist: skip staging so compact does not rewrite the partition.
+    _wire(monkeypatch, "sina", [[_sina_item(1, "2026-09-27 09:00:00")]], [])
+    written: list[int] = []
+    monkeypatch.setattr(
+        "cnequity.steps.http_common.write_fetched",
+        lambda config, run_id, dataset, df, **k: (
+            written.append(df.height) or {"rows_written": df.height}
+        ),
+    )
+    res_idle = steps.step_news_headlines(cfg, date(2026, 9, 27), "run-dup", {})
+    assert res_idle["rows_read"] == 1
+    assert res_idle["rows_written"] == 0
+    assert written == []
+
+    # When one new item arrives alongside an existing overlap item, stage only the new row.
+    news_feed._CACHE.clear()
+    news_feed._STAGED.clear()
+    _wire(
+        monkeypatch,
+        "sina",
+        [[_sina_item(2, "2026-09-27 09:10:00"), _sina_item(1, "2026-09-27 09:00:00")]],
+        [],
+    )
+    res_new = steps.step_news_headlines(cfg, date(2026, 9, 27), "run-new", {})
+    assert res_new["rows_written"] == 1
+    assert written == [1]
