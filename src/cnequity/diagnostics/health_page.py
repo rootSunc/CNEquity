@@ -22,8 +22,10 @@ rather than footnotes:
 from __future__ import annotations
 
 import html
+from base64 import b64encode
 from collections import Counter
 from datetime import datetime, timezone
+from importlib.resources import files
 
 from cnequity.diagnostics.source_health import (
     PROBES,
@@ -87,6 +89,7 @@ body {
 }
 main { max-width: 1080px; margin: 0 auto; }
 h1 { font-size: 1.6rem; margin: 0 0 .3rem; }
+h1 img { vertical-align: middle; margin-right: .4em; }
 h2 { font-size: 1.05rem; margin: 2.2rem 0 .6rem; }
 .sub { color: var(--muted); margin: 0 0 1.4rem; }
 a { color: inherit; }
@@ -175,9 +178,13 @@ def render_page(reports: list[HealthReport]) -> str:
     vantages = [r.vantage for r in reports]
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
+    logo = files("cnequity").joinpath("serve/static/logo.png").read_bytes()
+    icon = "data:image/png;base64," + b64encode(logo).decode("ascii")
     head = [
         "<main>",
-        "<h1>" + _e(_("A-share public data source health")) + "</h1>",
+        f'<h1><img alt="" width="32" height="32" src="{icon}">'
+        + _e(_("A-share public data source health"))
+        + "</h1>",
         '<p class="sub">'
         + _(
             "These are the dozen or so endpoints that AkShare, data-fetching skills and your own "
@@ -297,6 +304,7 @@ def render_page(reports: list[HealthReport]) -> str:
         "<!doctype html>\n"
         f'<html lang="{"en" if current_language() == "en" else "zh-CN"}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<link rel="icon" type="image/png" href="{icon}">'
         "<title>" + _e(_("A-share public data source health")) + " · cnequity</title>"
         f'<meta name="description" content="{_e(_(DESCRIPTION))}">'
         f"<style>{_CSS}</style></head><body>\n{body}\n</body></html>\n"

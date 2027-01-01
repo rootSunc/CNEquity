@@ -1,8 +1,13 @@
 <!-- Generated from README.md by scripts/dev/sync_docs.py; edit README.md. -->
 
 <div align="center">
+  <img src="https://raw.githubusercontent.com/rootSunc/CNEquity/main/docs/assets/logo.svg" width="60" height="60" alt="CNEquity 图标">
   <h1>CNEquity · 中国 A股本地数据湖</h1>
   <p><b>一条命令，把沪深京 A股数据建成你自己的本地数据湖，面向量化研究与回测：每天续上、可以复现，Python、SQL 和 AI 都能直接查。</b></p>
+
+<sub>`90 个数据集` · `沪深京全市场` · `退市股保留` · `财报 PIT 披露日对齐` · `Python · DuckDB SQL · Web 控制台 · MCP`</sub>
+
+<br>
 
 [![CI](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/CNEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/cnequity?logo=pypi&logoColor=white)](https://pypi.org/project/cnequity/)
@@ -137,6 +142,11 @@ AKShare、Tushare、Baostock 是取数接口，适合即取即用；CNEquity 是
 **数据可以商用吗？** 代码采用 [Apache-2.0](https://github.com/rootSunc/CNEquity/blob/main/LICENSE)；数据另受[上游许可](https://rootsunc.github.io/CNEquity/legal-and-data-sources/)约束，仓库不附带数据湖。
 
 **怎么升级？** `pip install -U cnequity`，再运行 `cne upgrade` 预览、加 `--apply` 执行。从 0.24.0 及更早版本升级，请先备份并阅读[升级到 0.25.0](https://rootsunc.github.io/CNEquity/getting-started/upgrade-0.25/)。
+
+## 生态与姐妹项目
+
+- **美股姐妹项目 · [USEquity](https://github.com/rootSunc/USEquity)** — 与 CNEquity 共用同一套 `equitylake-core`（DuckLake + Parquet）数据湖引擎与 MCP 协议，提供 33 个美股数据集、21,500+ 只退市股、代码更名谱系与 SEC EDGAR 严格 PIT 财报。
+- **本地控制台与只读 SQL** — `cne serve` 启动本地仪表盘，提供数据集覆盖率热力图与沙箱化只读 `/api/sql` 查询接口。
 
 ## 文档与参与
 

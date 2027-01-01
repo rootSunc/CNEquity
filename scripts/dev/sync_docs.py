@@ -242,6 +242,7 @@ EFFECTS: dict[str, tuple[str, str]] = {
     ),
     "config validate": ("无", "只读：校验配置"),
     "contract diff": ("无", "读取契约并输出差异"),
+    "contract layers": ("无", "只读：按 core / optional 两层列出注册数据集"),
     "contract show": ("无", "读取契约；指定输出路径时写文件"),
     "contract validate": ("无", "校验契约"),
     "decision-data cash-rights": ("无", "读取湖并输出决策资料"),

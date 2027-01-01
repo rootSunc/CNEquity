@@ -83,11 +83,14 @@ def on_files(files, config):
     from mkdocs.structure.files import File
 
     assets = Path(__file__).resolve().parent / "assets"
+    logo = assets.parents[1] / "src/cnequity/serve/static/logo.png"
+    files.append(File.generated(config, "assets/logo.png", abs_src_path=str(logo)))
     shared_assets = [
         *assets.glob("architecture-diagram.*.svg"),
         *assets.glob("cne-serve-sample.*.png"),
         *assets.glob("readme-*.svg"),
         *assets.glob("site-*.svg"),
+        assets / "logo.svg",
         assets / "site.css",
     ]
     for path in sorted(shared_assets):

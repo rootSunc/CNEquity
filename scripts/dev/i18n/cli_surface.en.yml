@@ -10,6 +10,7 @@ config show: ["none", "Read-only: prints the effective config; --defaults lists 
 config upgrade: ["none", "Backs up, then adds this version's schedule steps; --minimize rewrites it to extend the defaults; --dry-run writes nothing"]
 config validate: ["none", "Read-only: validates the config"]
 contract diff: ["none", "Reads contracts and prints the diff"]
+contract layers: ["none", "Read-only: lists registered datasets grouped into core and optional layers"]
 contract show: ["none", "Reads the contract; writes a file when an output path is given"]
 contract validate: ["none", "Validates the contract"]
 decision-data cash-rights: ["none", "Reads the lake and prints decision data"]

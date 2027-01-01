@@ -41,8 +41,9 @@
 .md-header--shadow {
   box-shadow: none;
 }
-.md-header__button.md-logo {
-  color: var(--cne-green);
+.md-header__button.md-logo img {
+  width: 30px;
+  height: 30px;
 }
 .md-search__form {
   background: var(--cne-soft);

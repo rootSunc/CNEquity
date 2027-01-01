@@ -2,6 +2,13 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.rootSunc/cnequity",
   "title": "CNEquity",
+  "icons": [
+    {
+      "src": "https://rootsunc.github.io/CNEquity/assets/logo.png",
+      "mimeType": "image/png",
+      "sizes": ["180x180"]
+    }
+  ],
   "description": "Open-source China A-share data lake for AI agents: prices, fundamentals, flows, events, PIT.",
   "websiteUrl": "https://rootsunc.github.io/CNEquity/query/mcp/",
   "repository": {

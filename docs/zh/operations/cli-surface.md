@@ -14,6 +14,7 @@
 | `cne config upgrade` | 无 | 先备份再加入新版本的调度步骤；--minimize 改写为继承默认值；--dry-run 不写文件 |
 | `cne config validate` | 无 | 只读：校验配置 |
 | `cne contract diff` | 无 | 读取契约并输出差异 |
+| `cne contract layers` | 无 | 只读：按 core / optional 两层列出注册数据集 |
 | `cne contract show` | 无 | 读取契约；指定输出路径时写文件 |
 | `cne contract validate` | 无 | 校验契约 |
 | `cne decision-data cash-rights` | 无 | 读取湖并输出决策资料 |

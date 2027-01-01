@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 新增
+
+- `equitylake-core` 0.5.1 新增市场中立的只读 SQL Studio 引擎（`equitylake_core.app.serve.sql`）与 `/api/sql`、`/api/sql/presets` 控制台接口。
+- 新增 `cne contract layers` 与 `dataset_layer()` / `datasets_by_layer()`，将全部注册数据集清晰划分为 `core` 与 `optional` 两层。
+- 顶层包导出 `cnequity.open_lake` 与 `cnequity.CNLake`（延迟导入，不影响 `import cnequity` 启动速度），可直接写作 `from cnequity import open_lake`。
+
+### 改进
+
+- 根命令支持前置 `--config` / `-c`（如 `cne --config path/to/cnequity.toml status`），与子命令后置 `--config` 一致，方便跨湖操作。
+- 增量抓取 `news_headlines` 快讯时，若 30 分钟重叠窗口内无新增 `news_id`，跳过暂存与月度分区重写，减少静默时段的磁盘写入与快照膨胀。
+- 增量重建外部 DuckDB 视图库 `duckdb/cnequity.duckdb` 时，仅查询修订指针发生变化的数据集目录文件，不再在每次快讯或小批入库时扫描全部 80 张表的目录文件列表，降低后台写入内存尖峰。
+- README、文档站、`cne serve` 控制台及其演示、数据源健康报告和 MCP 注册信息统一使用方孔钱图标。
+
 ### 修复
 
 - 没有完整数据湖、又关闭了 `tdx_protocol` 时（例如样例配置），`cne serve` 的全市场榜单接口返回 503 并说明原因；此前返回 500。

@@ -191,6 +191,7 @@ cnequity = [
     "serve/static/*.html",
     "serve/static/*.js",
     "serve/static/*.css",
+    "serve/static/logo.png",
     "serve/static/swagger/*",
     # MIT requires the notice to travel with every copy of the vendored code.
     "sources/tdx_protocol/_wire/LICENSE.tdxpy",

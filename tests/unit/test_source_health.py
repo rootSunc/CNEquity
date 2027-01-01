@@ -388,6 +388,8 @@ def test_page_is_self_contained():
     question — an external asset is one more host that can break the page."""
     page = render_page([_report("cn", {})])
     assert "<style>" in page
+    assert 'rel="icon" type="image/png" href="data:image/png;base64,' in page
+    assert 'src="data:image/png;base64,' in page
     for marker in ("<script", "cdn.", "googleapis", "unpkg"):
         assert marker not in page
 
