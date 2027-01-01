@@ -241,6 +241,16 @@ def _date_expr(df: pl.DataFrame, column: str) -> pl.Expr:
     return expr.cast(pl.Date, strict=False)
 
 
+def known_moments(schema: Mapping[str, pl.DataType], as_of: date | datetime) -> pl.Expr:
+    """Whether no recorded publication or availability moment is later than *as_of*."""
+    zone = ZoneInfo(SHANGHAI_ZONE)
+    known = pl.lit(True)
+    for column in ("available_at", "source_published_at"):
+        moment = pl.col(column)
+        known &= moment.is_null() | known_by(moment, schema[column], as_of, zone)
+    return known
+
+
 def classify_pit_rows(
     df: pl.DataFrame,
     dataset: str,
@@ -311,9 +321,7 @@ def classify_pit_rows(
     zone = ZoneInfo(SHANGHAI_ZONE)
     announced = known_by(pl.col("__pit_announce_date"), pl.Date, as_of, zone)
     visible = announced.fill_null(False)
-    for column in ("available_at", "source_published_at"):
-        moment = pl.col(column)
-        visible &= moment.is_null() | known_by(moment, out.schema[column], as_of, zone)
+    visible &= known_moments(out.schema, as_of)
     observed = pl.max_horizontal(pl.col("__pit_observed_date"), pl.col("__pit_fetched_date"))
     exact = (
         visible

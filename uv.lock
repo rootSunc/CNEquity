@@ -431,7 +431,7 @@ wheels = [
 
 [[package]]
 name = "equitylake-core"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "src/equitylake_core" }
 dependencies = [
     { name = "click" },

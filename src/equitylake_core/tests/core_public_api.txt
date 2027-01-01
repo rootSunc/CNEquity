@@ -263,11 +263,14 @@ equitylake_core.lock_view.HeldLock
 equitylake_core.lock_view.held_locks
 equitylake_core.market.Adjustment
 equitylake_core.market.AdjustmentUnavailable
+equitylake_core.market.Arbitration
 equitylake_core.market.Calendar
+equitylake_core.market.DefaultScope
 equitylake_core.market.Read
 equitylake_core.market.ReadScope
 equitylake_core.market.Scope
 equitylake_core.market.ScopedViews
+equitylake_core.market.SourceRules
 equitylake_core.market.Universe
 equitylake_core.partitions.Granularity
 equitylake_core.partitions.PartitionPeriod

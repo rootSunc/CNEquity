@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date
+from functools import partial
 from typing import cast
 
 import polars as pl
@@ -37,7 +39,7 @@ from cnequity.query.parquet_scan import (
 )
 from cnequity.query.reader import DATE_COLUMNS, ReaderError
 from cnequity.storage.read_context import ReadContext
-from equitylake_core.market import Scope, ScopedViews
+from equitylake_core.market import Read, Scope, ScopedViews
 
 logger = logging.getLogger(__name__)
 
@@ -463,6 +465,24 @@ def has_listing_dates(config: Config) -> bool:
     return revision_store(config).revision_id("instruments") is not None
 
 
+def _listing_dates(instruments: pl.DataFrame) -> pl.DataFrame:
+    """``symbol`` and ``_list_date``, one row per symbol; empty without listing dates."""
+    if instruments.is_empty() or "list_date" not in instruments.columns:
+        return pl.DataFrame(schema={"symbol": pl.Utf8, "_list_date": pl.Date})
+    return instruments.select("symbol", _list_date="list_date").unique("symbol")
+
+
+def _without_otc(date_col: str, rows: pl.LazyFrame, read: Read) -> pl.LazyFrame:
+    """The lazy form of :func:`_drop_otc_quotes`, for a read through the core."""
+    listing = _listing_dates(read("instruments", missing_ok=True)).filter(otc_candidate_expr())
+    early = otc_quote_expr(day=date_col, list_date="_list_date").fill_null(False)
+    return (
+        rows.join(listing.lazy(), on="symbol", how="left", maintain_order="left")
+        .filter(~early)
+        .drop("_list_date")
+    )
+
+
 def _drop_otc_quotes(
     df: pl.DataFrame, config: Config, read_context: ReadContext | None, date_col: str
 ) -> pl.DataFrame:
@@ -470,13 +490,7 @@ def _drop_otc_quotes(
     # A pinned read carries instruments when the lake has a committed one;
     # otherwise the listing dates come from what the lake holds now.
     pinned = read_context if read_context and "instruments" in read_context.revisions else None
-    instruments = _load_instruments(config, pinned)
-    listing = (
-        instruments.select("symbol", "list_date").unique("symbol")
-        if not instruments.is_empty() and "list_date" in instruments.columns
-        else pl.DataFrame(schema={"symbol": pl.Utf8, "list_date": pl.Date})
-    )
-    listing = listing.rename({"list_date": "_list_date"})
+    listing = _listing_dates(_load_instruments(config, pinned))
     early = otc_quote_expr(day=date_col, list_date="_list_date").fill_null(False)
     # Only Beijing rows can be early, and most reads hold none: look at those
     # few rows first and leave the frame untouched when nothing is dropped.
@@ -570,6 +584,11 @@ class ExchangeReadScope:
         profile = scope.detail[1]
         if profile is not None:
             _require_profile_delisting_evidence(lake.config, rows, profile, lake.read_context)
+
+    def default(self, dataset: str) -> Callable[[pl.LazyFrame, Read], pl.LazyFrame] | None:
+        if dataset not in OTC_SCOPED_DATASETS:
+            return None
+        return partial(_without_otc, DATE_COLUMNS.get(dataset, "trade_date"))
 
     def views(self, dataset: str) -> ScopedViews | None:
         if dataset not in OTC_SCOPED_DATASETS:

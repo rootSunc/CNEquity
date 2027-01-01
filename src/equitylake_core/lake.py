@@ -70,7 +70,7 @@ from equitylake_core.catalog import REVISIONS_TABLE as REVISIONS
 from equitylake_core.coverage import ATTEMPT_COLUMNS, ATTEMPTS, Cell, cell_keys
 from equitylake_core.intervals import Identity
 from equitylake_core.lock import LAKE_LOCK_FILE, lake_operation, lake_read
-from equitylake_core.market import Adjustment
+from equitylake_core.market import Adjustment, Arbitration, DefaultScope, Read, SourceRules
 from equitylake_core.read import _day, as_of_moment, empty, load
 from equitylake_core.read import rows as read_rows
 from equitylake_core.records import (
@@ -383,7 +383,10 @@ class Lake:
     """The lake at *root*, holding the datasets *registry* declares.
 
     *adjustment* is the market's, for reads with ``adjust``; *identity* says
-    which security a symbol meant on a day, for reads by security.
+    which security a symbol meant on a day, for reads by security. *sources*
+    settles the rows several sources answered, and *scope* leaves out what the
+    market's readers do not get by default. Without these two a read returns
+    the stored rows as they are.
     """
 
     def __init__(
@@ -393,6 +396,9 @@ class Lake:
         adjustment: Adjustment | None = None,
         identity: Identity | None = None,
         catalog_options: Mapping[str, Any] | None = None,
+        *,
+        sources: SourceRules | None = None,
+        scope: DefaultScope | None = None,
     ):
         self.root = Path(root).expanduser().resolve()
         self.registry = registry
@@ -400,6 +406,8 @@ class Lake:
         self.catalog_options = dict(catalog_options or {})
         self.adjustment = adjustment
         self.identity = identity
+        self.sources = sources
+        self.scope = scope
         if identity is not None and registry[identity.dataset].interval is None:
             raise ValueError(f"identity dataset {identity.dataset} declares no interval")
         if not (self.root / CATALOG_FILE).exists():
@@ -430,6 +438,43 @@ class Lake:
         """A write to this lake; use as a context manager. *run* names it in the records."""
         return LakeWrite(self, run)
 
+    def _arbitration(self, dataset: str) -> Arbitration | None:
+        return None if self.sources is None else self.sources.arbitration(dataset)
+
+    def _keep(
+        self, dataset: str, read: Read, scoped: bool = True
+    ) -> Callable[[pl.LazyFrame], pl.LazyFrame] | None:
+        """The market's default scope of *dataset*, reading what it needs through *read*."""
+        default = self.scope.default(dataset) if scoped and self.scope is not None else None
+        return None if default is None else lambda rows: default(rows, read)
+
+    def _reader(self, catalog: Catalog, version: int | None) -> Read:
+        """:data:`~equitylake_core.market.Read` at *version*: settled rows, no default scope."""
+
+        def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
+            other = self.registry[name]
+            chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
+            try:
+                return load(
+                    catalog,
+                    other,
+                    start=start,
+                    end=end,
+                    snapshot=version,
+                    where=chosen,
+                    registry=self.registry,
+                    arbitration=self._arbitration(name),
+                )
+            except duckdb.CatalogException as exc:
+                # Not created yet, or not at the pinned snapshot.
+                if f"Table with name {name} does not exist" not in str(exc):
+                    raise
+                if missing_ok:
+                    return empty(catalog, other)
+                raise CatalogError(f"{name} has nothing published") from None
+
+        return read
+
     def by_security(self, dataset: str) -> bool:
         """Whether *dataset* is read by security: the lake has an identity, the dataset a
         symbol key column and a time column."""
@@ -458,6 +503,7 @@ class Lake:
         identify: bool = False,
         on: date | str | None = None,
         sort: bool = True,
+        scoped: bool = True,
     ):
         """The rows of *dataset* as a Polars frame: :meth:`scan` collected."""
         return Lake.scan(
@@ -476,6 +522,7 @@ class Lake:
             identify=identify,
             on=on,
             sort=sort,
+            scoped=scoped,
         ).collect()
 
     def load_session(
@@ -499,6 +546,8 @@ class Lake:
                         snapshot=version,
                         sort=False,
                         registry=self.registry,
+                        arbitration=self._arbitration(name),
+                        keep=self._keep(name, self._reader(catalog, version)),
                     )
                 except duckdb.CatalogException as exc:
                     if f"Table with name {name} does not exist at version" not in str(exc):
@@ -523,6 +572,7 @@ class Lake:
         identify: bool = False,
         on: date | str | None = None,
         sort: bool = True,
+        scoped: bool = True,
     ) -> Scan:
         """The rows of *dataset* as a lazy read; see :func:`equitylake_core.read.load`.
 
@@ -545,6 +595,9 @@ class Lake:
 
         *sort* keeps the declared order. ``sort=False`` leaves the scan order,
         which is the fast path for a later aggregation.
+
+        ``scoped=False`` also returns the rows the market's default scope
+        leaves out; it changes nothing in a lake without one.
         """
         spec = self.registry[dataset]
         market, time, identity = self.adjustment, spec.time, self.identity
@@ -597,6 +650,7 @@ class Lake:
                 as_of=as_of,
                 versions=versions,
                 sort=sort,
+                scoped=scoped,
             )
 
         def collect() -> pl.DataFrame:
@@ -605,28 +659,7 @@ class Lake:
                 self._read_catalog() as catalog,
                 catalog.pin_snapshot(snapshot) as version,
             ):
-
-                def read(name, *, start=None, end=None, symbols=None, missing_ok=False):
-                    other = self.registry[name]
-                    chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
-                    try:
-                        return load(
-                            catalog,
-                            other,
-                            start=start,
-                            end=end,
-                            snapshot=version,
-                            where=chosen,
-                            registry=self.registry,
-                        )
-                    except duckdb.CatalogException as exc:
-                        # Not created yet, or not at the pinned snapshot.
-                        if f"Table with name {name} does not exist" not in str(exc):
-                            raise
-                        if missing_ok:
-                            return empty(catalog, other)
-                        raise CatalogError(f"{name} has nothing published") from None
-
+                read = self._reader(catalog, version)
                 spans = intervals = span = None
                 held_where = where
                 if resolving and identity is not None and time is not None:
@@ -652,6 +685,8 @@ class Lake:
                         versions=versions,
                         registry=self.registry,
                         sort=sort,
+                        arbitration=self._arbitration(dataset),
+                        keep=self._keep(dataset, read, scoped),
                     )
                 except duckdb.CatalogException as exc:
                     # Created after the pinned snapshot: it had no rows then.
@@ -707,6 +742,7 @@ class Lake:
         as_of,
         versions,
         sort,
+        scoped,
     ) -> Scan:
         stack = ExitStack()
         try:
@@ -728,6 +764,8 @@ class Lake:
                     as_of=as_of,
                     versions=versions,
                     registry=self.registry,
+                    arbitration=self._arbitration(spec.name),
+                    keep=self._keep(spec.name, self._reader(catalog, version), scoped),
                 )
             except duckdb.CatalogException as exc:
                 if f"Table with name {spec.name} does not exist at version" not in str(exc):
