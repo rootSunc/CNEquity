@@ -15,13 +15,13 @@
     "url": "https://github.com/rootSunc/CNEquity",
     "source": "github"
   },
-  "version": "0.33.0",
+  "version": "0.34.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "cnequity",
-      "version": "0.33.0",
+      "version": "0.34.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

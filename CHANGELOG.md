@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.34.0] — 2027-01-02 · 两种读取方式结果一致，新增只读 SQL 接口，命令行可前置 --config
+
 ### 新增
 
 - `equitylake-core` 0.5.1 新增市场中立的只读 SQL Studio 引擎（`equitylake_core.app.serve.sql`）与 `/api/sql`、`/api/sql/presets` 控制台接口；查询只能读取已发布的数据集，读不到数据湖里的运行记录、任务文件和配置。
