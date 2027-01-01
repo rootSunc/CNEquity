@@ -167,6 +167,7 @@ DIRECT = frozenset(
         "config upgrade",
         "config validate",
         "contract diff",
+        "contract layers",
         "contract show",
         "contract validate",
         "decision-data cash-rights",

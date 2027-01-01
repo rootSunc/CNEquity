@@ -1,4 +1,5 @@
 cne
+cne --config / -c
 cne --version
 cne audit
 cne audit --config
@@ -54,6 +55,8 @@ cne contract diff --old
 cne contract diff --to
 cne contract diff <new_contract>
 cne contract diff <old_contract>
+cne contract layers
+cne contract layers --json
 cne contract show
 cne contract show --dataset
 cne contract show --json
