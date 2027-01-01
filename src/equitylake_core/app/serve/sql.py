@@ -73,12 +73,22 @@ def lock_readonly_connection(
     con: duckdb.DuckDBPyConnection,
     allowed_dirs: Iterable[Path | str],
 ) -> None:
-    """Lock a DuckDB connection to read-only files under *allowed_dirs*."""
+    """Let SQL on *con* read files under *allowed_dirs* and nothing else, for good.
+
+    A read-only catalog does not stop a table function reading any file the
+    process can, or the network. Name the directories that hold the tables'
+    data, not the lake's root: what sits beside the data (run records, job
+    environments, settings) is not for a query. Memory and thread limits must
+    be set on *con* before this call, which also locks its settings.
+    """
+    # The separator keeps the prefix match from also admitting a sibling
+    # directory whose name merely starts the same.
     roots = [os.path.join(str(Path(path)), "") for path in allowed_dirs]
     con.execute("SET allowed_directories = ?", [roots])
     con.execute("SET enable_external_access = false")
     con.execute("SET autoinstall_known_extensions = false")
     con.execute("SET autoload_known_extensions = false")
+    con.execute("SET allow_community_extensions = false")
     con.execute("SET lock_configuration = true")
 
 

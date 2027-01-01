@@ -25,7 +25,6 @@ stays answerable without paying for it on every row.
 from __future__ import annotations
 
 import math
-import os
 from datetime import date, datetime
 from typing import Any
 
@@ -755,22 +754,11 @@ def _configure_sql_connection(con: Any, config: Config) -> None:
     lake neither are its ``curated/`` and ``derived/`` folders.
     """
     from cnequity.query.views import view_read_roots
+    from equitylake_core.app.serve.sql import lock_readonly_connection
 
-    # A trailing separator keeps the prefix match from also admitting a
-    # sibling such as ``daily_bars_adj`` beside ``daily_bars``.
-    allowed = [os.path.join(str(path), "") for path in view_read_roots(config)]
-    # This must be configured before enable_external_access is disabled.  Use
-    # a bound list parameter so paths containing quotes cannot alter SQL.
-    con.execute("SET allowed_directories = ?", [allowed])
+    # Before the lock, which also keeps a query from raising them again.
     resources_for(config, "read").apply(con)
-    con.execute("SET enable_external_access = false")
-    con.execute("SET autoinstall_known_extensions = false")
-    con.execute("SET autoload_known_extensions = false")
-    con.execute("SET allow_community_extensions = false")
-
-    # Prevent a query from re-enabling filesystem, extension, or network
-    # capabilities after this function returns.
-    con.execute("SET lock_configuration = true")
+    lock_readonly_connection(con, view_read_roots(config))
 
 
 def run_sql(config: Config, *, sql: str, limit: int | None = None) -> dict:

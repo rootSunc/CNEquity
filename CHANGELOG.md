@@ -6,7 +6,7 @@
 
 ### 新增
 
-- `equitylake-core` 0.5.1 新增市场中立的只读 SQL Studio 引擎（`equitylake_core.app.serve.sql`）与 `/api/sql`、`/api/sql/presets` 控制台接口。
+- `equitylake-core` 0.5.1 新增市场中立的只读 SQL Studio 引擎（`equitylake_core.app.serve.sql`）与 `/api/sql`、`/api/sql/presets` 控制台接口；查询只能读取已发布的数据集，读不到数据湖里的运行记录、任务文件和配置。
 - 新增 `cne contract layers` 与 `dataset_layer()` / `datasets_by_layer()`，将全部注册数据集清晰划分为 `core` 与 `optional` 两层。
 - 顶层包导出 `cnequity.open_lake` 与 `cnequity.CNLake`（延迟导入，不影响 `import cnequity` 启动速度），可直接写作 `from cnequity import open_lake`。
 

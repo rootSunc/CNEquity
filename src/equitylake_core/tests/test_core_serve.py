@@ -238,6 +238,7 @@ def test_readonly_sql_studio_guards_mutations_and_serves_presets(tmp_path, lake)
         SqlPreset,
         create_app,
         guard_select,
+        lock_readonly_connection,
         run_readonly_sql,
     )
 
@@ -270,6 +271,14 @@ def test_readonly_sql_studio_guards_mutations_and_serves_presets(tmp_path, lake)
     # External files outside allowed_dirs cannot be read.
     with pytest.raises(ValueError, match="Query failed"):
         views.sql_query(studio, f"SELECT * FROM read_csv_auto('{secret.as_posix()}')")
+
+    with duckdb.connect(":memory:") as con:
+        lock_readonly_connection(con, [lake.root / "data"])
+        kept = "allow_community_extensions", "enable_external_access"
+        for name in kept:
+            assert con.sql(f"SELECT current_setting('{name}')").fetchall() == [(False,)]
+            with pytest.raises(duckdb.Error):
+                con.execute(f"SET {name} = true")
 
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
