@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 # minutes, so this is responsive without making the manifest a hot file.
 _STREAM_POLL_SECONDS = 2.0
 
-_STATIC_ASSETS = ("/static/styles.css", "/static/bundle.js")
+_STATIC_ASSETS = ("/static/styles.css", "/static/bundle.js", "/static/logo.png")
 
 
 def _asset_stamp(source: str) -> str:
@@ -790,6 +790,10 @@ def create_app(
     # serving index.html as JavaScript.
     app.mount("/static", StaticFiles(directory=STATIC_DIR, html=False), name="static")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> RedirectResponse:
+        return RedirectResponse("/static/logo.png")
+
     @app.get("/api/docs", include_in_schema=False)
     def swagger_docs() -> HTMLResponse:
         """Swagger UI from files packaged with the dashboard, not a CDN."""
@@ -798,7 +802,7 @@ def create_app(
             title="cnequity dashboard",
             swagger_js_url="/static/swagger/swagger-ui-bundle.js",
             swagger_css_url="/static/swagger/swagger-ui.css",
-            swagger_favicon_url="/static/swagger/favicon-32x32.png",
+            swagger_favicon_url="/static/logo.png",
         )
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -1112,5 +1116,9 @@ def create_app(
         ] = 90,
     ) -> Heatmap:
         return Heatmap(**view.heatmap(days=days))
+
+    from cnequity.serve.sql_routes import make_sql_router
+
+    app.include_router(make_sql_router(lambda: app.state.view.config))
 
     return app
